@@ -21,6 +21,8 @@ func TestAutodevSkillSleepsAndChecksAgainWhenFinished(t *testing.T) {
 		"Comment on issues that are asking a question",
 		"do not start a branch or open a PR",
 		"watch for replies",
+		"check for new items between working on others",
+		"Keep work in subagents",
 		"Do not exit simply because the current PR is ready",
 	}
 

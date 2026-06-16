@@ -17,6 +17,10 @@ coordination breadcrumbs.
 
 ## Ground Rules
 
+- Keep work in subagents when subagent tooling is available. The main autodev
+  session should coordinate discovery, clustering, PR babysitting, merging, and
+  issue/PR comments; implementation and focused investigation should run in
+  task-scoped subagents with their own worktrees.
 - Work from a fresh branch and a task-specific git worktree for each cluster.
 - Use Conventional Commits for every commit.
 - Prefer small PRs that resolve a coherent issue cluster over one PR per tiny
@@ -189,6 +193,10 @@ GitHub renders them correctly.
   open PRs, inspect their check/review/merge state, and continue or repair any
   PR that is blocked by failing checks, stale branches, or missing follow-up
   commits.
+- While work is in progress, occasionally check for new items between working on others.
+  Re-run lightweight issue/PR discovery between clusters, after a
+  subagent finishes a meaningful step, and before starting another large chunk
+  of implementation.
 - Push the branch and watch PR checks with `gh pr checks --watch`.
 - If checks fail, inspect logs, fix the branch with another Conventional
   Commit, push again, and keep watching.

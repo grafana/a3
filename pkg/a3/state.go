@@ -1,0 +1,118 @@
+package a3
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+type RunInfo struct {
+	ID           string         `json:"id"`
+	Provider     Provider       `json:"provider"`
+	Workdir      string         `json:"workdir"`
+	StartedAt    time.Time      `json:"started_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+	PID          int            `json:"pid"`
+	PGID         int            `json:"pgid"`
+	Status       string         `json:"status"`
+	Conversation ConversationID `json:"conversation"`
+}
+
+func ListRuns(stateDir string) ([]RunInfo, error) {
+	if stateDir == "" {
+		stateDir = defaultStateDir()
+	}
+	entries, err := os.ReadDir(stateDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RunInfo, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(stateDir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		var info RunInfo
+		if err := json.Unmarshal(b, &info); err != nil {
+			return nil, err
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+func SignalRun(stateDir, id string, hard bool) error {
+	runs, err := ListRuns(stateDir)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if run.ID != id {
+			continue
+		}
+		if run.PGID <= 0 {
+			return errors.New("run has no process group")
+		}
+		if hard {
+			return killProcessGroup(run.PGID)
+		}
+		return signalProcessGroup(run.PGID)
+	}
+	return os.ErrNotExist
+}
+
+func writeRunState(stateDir string, r *Run, status string) error {
+	if stateDir == "" {
+		stateDir = defaultStateDir()
+	}
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		return err
+	}
+	now := time.Now()
+	started := now
+	path := filepath.Join(stateDir, r.id+".json")
+	if b, err := os.ReadFile(path); err == nil {
+		var existing RunInfo
+		if json.Unmarshal(b, &existing) == nil && !existing.StartedAt.IsZero() {
+			started = existing.StartedAt
+		}
+	}
+	info := RunInfo{
+		ID:           r.id,
+		Provider:     r.req.Provider,
+		Workdir:      r.spec.Workdir,
+		StartedAt:    started,
+		UpdatedAt:    now,
+		PID:          r.PID(),
+		PGID:         r.PGID(),
+		Status:       status,
+		Conversation: r.req.Conversation,
+	}
+	b, err := json.MarshalIndent(info, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o644)
+}
+
+func defaultStateDir() string {
+	if v := os.Getenv("A3_STATE_DIR"); v != "" {
+		return v
+	}
+	if v := os.Getenv("XDG_STATE_HOME"); v != "" {
+		return filepath.Join(v, "a3")
+	}
+	home, err := os.UserHomeDir()
+	if err == nil && home != "" {
+		return filepath.Join(home, ".local", "state", "a3")
+	}
+	return filepath.Join(os.TempDir(), "a3")
+}

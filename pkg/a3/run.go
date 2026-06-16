@@ -1,0 +1,185 @@
+package a3
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type Run struct {
+	id       string
+	req      Request
+	spec     CommandSpec
+	proc     process
+	stateDir string
+
+	events chan Event
+	done   chan struct{}
+	capWG  sync.WaitGroup
+
+	mu       sync.Mutex
+	result   Result
+	waitErr  error
+	finished bool
+	stdout   bytes.Buffer
+	stderr   bytes.Buffer
+}
+
+func (c *Client) Start(ctx context.Context, req Request) (*Run, error) {
+	spec, err := BuildCommand(req)
+	if err != nil {
+		return nil, err
+	}
+	proc, err := c.runner.StartProcess(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	run := &Run{
+		id:       newRunID(),
+		req:      req,
+		spec:     spec,
+		proc:     proc,
+		stateDir: c.StateDir,
+		events:   make(chan Event, 64),
+		done:     make(chan struct{}),
+		result: Result{
+			Provider:     req.Provider,
+			Conversation: req.Conversation,
+		},
+	}
+	run.result.RunID = run.id
+	run.emit(Event{Type: EventStarted, Time: time.Now(), Data: fmt.Sprintf("pid=%d pgid=%d", proc.PID(), proc.PGID())})
+	_ = writeRunState(c.StateDir, run, "running")
+	run.capWG.Add(2)
+	go run.capture(proc.Stdout(), EventStdout)
+	go run.capture(proc.Stderr(), EventStderr)
+	go run.wait()
+	return run, nil
+}
+
+func (r *Run) ID() string {
+	return r.id
+}
+
+func (r *Run) PID() int {
+	if r.proc == nil {
+		return 0
+	}
+	return r.proc.PID()
+}
+
+func (r *Run) PGID() int {
+	if r.proc == nil {
+		return 0
+	}
+	return r.proc.PGID()
+}
+
+func (r *Run) Events() <-chan Event {
+	return r.events
+}
+
+func (r *Run) Send(ctx context.Context, msg Message) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	_, err := r.proc.Stdin().Write([]byte(normalizeInput(msg.Text)))
+	return err
+}
+
+func (r *Run) closeInput() error {
+	return r.proc.Stdin().Close()
+}
+
+func (r *Run) CloseInput() error {
+	return r.closeInput()
+}
+
+func (r *Run) Wait(ctx context.Context) (Result, error) {
+	if err := waitContext(ctx, r.done); err != nil {
+		return Result{}, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.result, r.waitErr
+}
+
+func (r *Run) Shutdown(ctx context.Context) error {
+	if err := r.proc.Signal(syscall.SIGTERM); err != nil {
+		return err
+	}
+	if err := waitContext(ctx, r.done); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r *Run) Kill(ctx context.Context) error {
+	if err := r.proc.Kill(); err != nil {
+		return err
+	}
+	if err := waitContext(ctx, r.done); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r *Run) capture(reader interface{}, typ EventType) {
+	defer r.capWG.Done()
+	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
+		scanLines(rd, typ, r.emit)
+	}
+}
+
+func (r *Run) wait() {
+	err := r.proc.Wait()
+	r.capWG.Wait()
+	code := exitCodeFromError(err)
+	r.mu.Lock()
+	r.result.Output = r.stdout.String()
+	r.result.Stderr = r.stderr.String()
+	r.result.ExitCode = code
+	r.waitErr = err
+	r.finished = true
+	r.mu.Unlock()
+	if err != nil {
+		r.emit(Event{Type: EventExit, Time: time.Now(), Data: fmt.Sprintf("exit=%d error=%v", code, err)})
+	} else {
+		r.emit(Event{Type: EventExit, Time: time.Now(), Data: "exit=0"})
+	}
+	_ = writeRunState(r.stateDir, r, "exited")
+	close(r.done)
+	close(r.events)
+}
+
+func (r *Run) emit(ev Event) {
+	r.mu.Lock()
+	switch ev.Type {
+	case EventStdout:
+		r.stdout.WriteString(ev.Data)
+		r.stdout.WriteByte('\n')
+	case EventStderr:
+		r.stderr.WriteString(ev.Data)
+		r.stderr.WriteByte('\n')
+	}
+	r.mu.Unlock()
+	select {
+	case r.events <- ev:
+	default:
+	}
+}
+
+func (r *Run) Err() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.finished {
+		return errors.New("run still active")
+	}
+	return r.waitErr
+}

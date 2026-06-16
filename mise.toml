@@ -1,0 +1,4 @@
+[tasks.install]
+description = "Install the a3 CLI and test echo helper"
+run = "go install ./cmd/a3 ./cmd/a3-testecho"
+

@@ -169,9 +169,17 @@ GitHub renders them correctly.
 
 ## Babysit
 
+- Babysit all open PRs, not only PRs opened in the current turn. Regularly list
+  open PRs, inspect their check/review/merge state, and continue or repair any
+  PR that is blocked by failing checks, stale branches, or missing follow-up
+  commits.
 - Push the branch and watch PR checks with `gh pr checks --watch`.
 - If checks fail, inspect logs, fix the branch with another Conventional
   Commit, push again, and keep watching.
+- Merge ready PRs when they are clean, non-draft, have passing required checks,
+  and satisfy the repository review policy. Merge prerequisite or stacked PRs in
+  dependency order, then retarget or refresh dependent PRs and continue
+  babysitting them.
 - Keep the working tree clean when finished.
 - Report the PR URL, check status, branch name, and any issues that were
   intentionally left out of the cluster.

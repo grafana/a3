@@ -16,6 +16,8 @@ func TestAutodevSkillSleepsAndChecksAgainWhenFinished(t *testing.T) {
 	required := []string{
 		"sleep before checking for new work again",
 		"repeat the discovery flow",
+		"Babysit all open PRs",
+		"Merge ready PRs",
 		"Do not exit simply because the current PR is ready",
 	}
 

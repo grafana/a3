@@ -111,6 +111,18 @@ status and tests. If the existing work is stale, broken, or not meaningfully
 usable, restart from the current base branch in a new worktree and mention the
 restart in the issue comment.
 
+## Answer Question Issues
+
+- Comment on issues that are asking a question, requesting clarification, or
+  seeking guidance rather than asking for a code change.
+- For question issues, answer directly in an issue comment and do not start a branch or open a PR
+  unless the conversation later produces a concrete
+  implementation request.
+- For question issues, watch for replies during the idle loop. Re-check them when
+  rediscovering work, answer follow-up questions, and only convert them into an
+  implementation cluster after the requested code or documentation change is
+  clear.
+
 ## Claim Work
 
 Before coding:

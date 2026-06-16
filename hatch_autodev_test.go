@@ -18,6 +18,9 @@ func TestAutodevSkillSleepsAndChecksAgainWhenFinished(t *testing.T) {
 		"repeat the discovery flow",
 		"Babysit all open PRs",
 		"Merge ready PRs",
+		"Comment on issues that are asking a question",
+		"do not start a branch or open a PR",
+		"watch for replies",
 		"Do not exit simply because the current PR is ready",
 	}
 

@@ -1,0 +1,181 @@
+---
+name: autodev
+description: Coordinate autonomous GitHub issue pickup by clustering related work, avoiding code conflicts, recovering stalled work, and opening well-linked PRs.
+metadata:
+  generated: hatch@v0.6.0
+  source: .hatch/_skills/autodev/SKILL.md
+---
+
+# autodev
+
+Use this skill when asked to autonomously pick up work from the GitHub project
+or issue tracker, coordinate several issues, or continue/restart stalled issue
+work.
+
+The goal is to move issues to review with minimal branch conflicts and clear
+coordination breadcrumbs.
+
+## Ground Rules
+
+- Work from a fresh branch and a task-specific git worktree for each cluster.
+- Use Conventional Commits for every commit.
+- Prefer small PRs that resolve a coherent issue cluster over one PR per tiny
+  issue or one large mixed PR.
+- Never overwrite another active contributor's work. Treat assignment, recent
+  comments, open PRs, pushed branches, and active local worktrees as signals of
+  ownership.
+- Leave GitHub comments when starting work and when opening a PR so humans and
+  other agents can see the coordination state.
+
+## Discover Work
+
+1. Inspect the repository metadata:
+
+   ```sh
+   gh repo view --json nameWithOwner,url
+   gh issue list --state open --limit 100 --json number,title,body,labels,assignees,updatedAt,url
+   gh pr list --state open --limit 100 --json number,title,headRefName,author,assignees,updatedAt,url,closingIssuesReferences
+   git worktree list --porcelain
+   git branch --all --format='%(refname:short) %(committerdate:iso8601) %(subject)'
+   ```
+
+2. If the project uses GitHub Projects, inspect likely project boards with
+   `gh project list --owner <owner>` and `gh project item-list` when project
+   access is available. If the project API is unavailable, continue from issues
+   and PRs.
+3. Build a candidate list from open issues that are unassigned, assigned to you,
+   or appear stalled.
+
+## Cluster Issues
+
+Cluster candidate issues before starting implementation. The cluster should
+reduce merge conflicts and produce a coherent PR.
+
+Use these signals:
+
+- Same package, directory, command, workflow, or generated output.
+- Same user workflow or test surface.
+- One issue naturally unblocks or validates another.
+- Shared files are expected and desirable.
+- Labels indicate the same area, such as `cli`, `docs`, `tests`, `ci`, or
+  `provider`.
+
+Avoid grouping issues when:
+
+- They touch unrelated files or ownership boundaries.
+- One change is risky and the other is mechanical.
+- The cluster would obscure review.
+- The likely branch diff would conflict with active local worktrees or open PRs.
+
+Name clusters in plain language, for example `cli-install-docs` or
+`provider-lifecycle-tests`.
+
+## Check For Stalled Work
+
+Assigned issues may still be stalled. Before taking one:
+
+1. Check comments and linked PRs for recent activity.
+2. Check open PRs that mention or close the issue.
+3. Check local worktrees and branches for the issue number, cluster name, or
+   related files.
+4. Treat work as active if it has recent commits/comments or an open PR that is
+   moving.
+5. Treat work as stalled if there is no active PR and the branch/worktree has no
+   recent meaningful progress, or if the user explicitly asks you to take over.
+
+If there is a usable local worktree or branch, continue from it after checking
+status and tests. If the existing work is stale, broken, or not meaningfully
+usable, restart from the current base branch in a new worktree and mention the
+restart in the issue comment.
+
+## Claim Work
+
+Before coding:
+
+1. Assign the issue or issues to yourself when permissions allow:
+
+   ```sh
+   gh issue edit <issue> --add-assignee @me
+   ```
+
+2. Leave a comment on each issue in the cluster:
+
+   ```text
+   Starting work on this as part of the `<cluster-name>` cluster.
+
+   Also working in this cluster:
+   - #123 - short reason it belongs with this issue
+   - #124 - short reason it belongs with this issue
+
+   Plan:
+   - concise implementation/test approach
+   - expected files or areas to touch
+   ```
+
+Keep the comment short. If you are continuing or restarting stalled work, say so
+explicitly and link the stale PR/branch/worktree if useful.
+
+## Implement
+
+- Create one branch per cluster, for example
+  `feat/autodev-<cluster-name>` or `fix/autodev-<cluster-name>`.
+- Use a git worktree outside the main checkout.
+- Write or update tests before implementation when behavior changes.
+- Keep commits meaningful and conventional.
+- Run the relevant test suite before pushing.
+- If generated files are part of the workflow, commit source and generated
+  output together.
+
+## Open The PR
+
+The PR title should be a Conventional Commit subject that describes the cluster,
+for example:
+
+```text
+feat(cli): improve install and run workflow
+```
+
+The PR body should mention issues naturally and use GitHub closing keywords
+only when the PR fully resolves them:
+
+```markdown
+## Summary
+- implement the shared CLI install flow for #123 and #124
+- update tests for the affected commands
+
+## Code Tour
+- [cmd/a3/main.go](cmd/a3/main.go): wires the new CLI behavior
+- [pkg/a3/run.go](pkg/a3/run.go): updates run lifecycle handling
+
+## Tests
+- `go test ./...`
+
+Closes #123
+Closes #124
+```
+
+After opening the PR, comment on each issue:
+
+```markdown
+Opened PR #456 for this as part of the `<cluster-name>` cluster.
+
+Code overview:
+- [path/to/file.go](path/to/file.go): brief reason this file matters
+- [path/to/test.go](path/to/test.go): brief test coverage note
+
+Also included in the cluster:
+- #123 - short relationship
+- #124 - short relationship
+```
+
+Use relative repository paths for code links in PR bodies and issue comments so
+GitHub renders them correctly.
+
+## Babysit
+
+- Push the branch and watch PR checks with `gh pr checks --watch`.
+- If checks fail, inspect logs, fix the branch with another Conventional
+  Commit, push again, and keep watching.
+- Keep the working tree clean when finished.
+- Report the PR URL, check status, branch name, and any issues that were
+  intentionally left out of the cluster.

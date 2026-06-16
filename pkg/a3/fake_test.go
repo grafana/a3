@@ -1,0 +1,217 @@
+package a3
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestClientLifecycleWithFakeRunner(t *testing.T) {
+	fake := newFakeRunner()
+	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.ID() == "" {
+		t.Fatal("empty run id")
+	}
+	if err := run.Send(context.Background(), Message{Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	fake.last.stdout.WriteString("out\n")
+	fake.last.stderr.WriteString("err\n")
+	fake.last.finish(nil)
+	result, err := run.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "out\n" || result.Stderr != "err\n" || result.ExitCode != 0 {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+	if got := fake.last.stdin.String(); got != "hello\n" {
+		t.Fatalf("stdin = %q", got)
+	}
+}
+
+func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
+	fake := newFakeRunner()
+	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	go func() {
+		for fake.last == nil {
+			time.Sleep(time.Millisecond)
+		}
+		fake.last.stdout.WriteString("answer\n")
+		fake.last.finish(nil)
+	}()
+	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, Prompt: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "answer\n" {
+		t.Fatalf("output = %q", result.Output)
+	}
+	if got := fake.last.stdin.String(); got != "question\n" {
+		t.Fatalf("stdin = %q", got)
+	}
+}
+
+func TestRunCancellationAndSignals(t *testing.T) {
+	fake := newFakeRunner()
+	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	if _, err := run.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Wait error = %v, want deadline", err)
+	}
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		fake.last.finish(nil)
+	}()
+	if err := run.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if fake.last.signal != syscall.SIGTERM {
+		t.Fatalf("signal = %v", fake.last.signal)
+	}
+}
+
+func TestConcurrentRunsAreIndependent(t *testing.T) {
+	fake := newFakeRunner()
+	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	run1, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1 := fake.last
+	run2, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2 := fake.last
+	p2.stdout.WriteString("two\n")
+	p2.finish(nil)
+	p1.stdout.WriteString("one\n")
+	p1.finish(nil)
+	r2, err := run2.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, err := run1.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.Output != "one\n" || r2.Output != "two\n" {
+		t.Fatalf("outputs = %q %q", r1.Output, r2.Output)
+	}
+}
+
+type fakeRunner struct {
+	mu   sync.Mutex
+	last *fakeProcess
+	next int
+}
+
+func newFakeRunner() *fakeRunner {
+	return &fakeRunner{}
+}
+
+func (r *fakeRunner) StartProcess(context.Context, CommandSpec) (process, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.next++
+	p := &fakeProcess{
+		pid:    1000 + r.next,
+		pgid:   2000 + r.next,
+		stdin:  &bytes.Buffer{},
+		stdout: newBlockingBuffer(),
+		stderr: newBlockingBuffer(),
+		done:   make(chan error, 1),
+	}
+	r.last = p
+	return p, nil
+}
+
+type fakeProcess struct {
+	pid    int
+	pgid   int
+	stdin  *bytes.Buffer
+	stdout *blockingBuffer
+	stderr *blockingBuffer
+	done   chan error
+	signal syscall.Signal
+	killed bool
+}
+
+func (p *fakeProcess) PID() int              { return p.pid }
+func (p *fakeProcess) PGID() int             { return p.pgid }
+func (p *fakeProcess) Stdin() io.WriteCloser { return nopWriteCloser{p.stdin} }
+func (p *fakeProcess) Stdout() io.Reader     { return p.stdout }
+func (p *fakeProcess) Stderr() io.Reader     { return p.stderr }
+func (p *fakeProcess) Wait() error           { return <-p.done }
+func (p *fakeProcess) Signal(sig os.Signal) error {
+	p.signal = sig.(syscall.Signal)
+	return nil
+}
+func (p *fakeProcess) Kill() error {
+	p.killed = true
+	return nil
+}
+func (p *fakeProcess) finish(err error) {
+	p.stdout.Close()
+	p.stderr.Close()
+	p.done <- err
+}
+
+type nopWriteCloser struct{ *bytes.Buffer }
+
+func (nopWriteCloser) Close() error { return nil }
+
+type blockingBuffer struct {
+	mu     sync.Mutex
+	cond   *sync.Cond
+	buf    bytes.Buffer
+	closed bool
+}
+
+func newBlockingBuffer() *blockingBuffer {
+	b := &blockingBuffer{}
+	b.cond = sync.NewCond(&b.mu)
+	return b
+}
+
+func (b *blockingBuffer) WriteString(s string) {
+	b.mu.Lock()
+	_, _ = b.buf.WriteString(s)
+	b.cond.Broadcast()
+	b.mu.Unlock()
+}
+
+func (b *blockingBuffer) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.buf.Len() == 0 && !b.closed {
+		b.cond.Wait()
+	}
+	if b.buf.Len() == 0 && b.closed {
+		return 0, io.EOF
+	}
+	return b.buf.Read(p)
+}
+
+func (b *blockingBuffer) Close() {
+	b.mu.Lock()
+	b.closed = true
+	b.cond.Broadcast()
+	b.mu.Unlock()
+}

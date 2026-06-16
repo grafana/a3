@@ -1,0 +1,248 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/grafana/exp-a3/pkg/a3"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Stdin))
+}
+
+func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
+	if len(args) == 0 {
+		usage(stderr)
+		return 2
+	}
+
+	stateDir := os.Getenv("A3_STATE_DIR")
+	client := a3.NewClient(a3.WithStateDir(stateDir))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	switch args[0] {
+	case "ask":
+		return runAsk(ctx, client, args[1:], stdout, stderr)
+	case "run":
+		stop()
+		return runInteractive(context.Background(), client, args[1:], stdout, stderr, stdin)
+	case "ps":
+		return runPS(stateDir, stdout, stderr)
+	case "kill":
+		return runKill(stateDir, args[1:], stderr)
+	default:
+		fmt.Fprintf(stderr, "unknown command %q\n", args[0])
+		usage(stderr)
+		return 2
+	}
+}
+
+func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("ask", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	flags := requestFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(stderr, "ask requires exactly one prompt")
+		return 2
+	}
+
+	req := flags.request()
+	req.Prompt = fs.Arg(0)
+	result, err := client.Ask(ctx, req)
+	if err != nil {
+		fmt.Fprint(stderr, result.Stderr)
+		fmt.Fprintln(stderr, err)
+		if result.ExitCode > 0 {
+			return result.ExitCode
+		}
+		return 1
+	}
+	fmt.Fprint(stdout, result.Output)
+	return result.ExitCode
+}
+
+func runInteractive(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, stdin io.Reader) int {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	flags := requestFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		fmt.Fprintln(stderr, "run accepts at most one prompt")
+		return 2
+	}
+
+	req := flags.request()
+	if fs.NArg() == 1 {
+		req.Prompt = fs.Arg(0)
+	}
+	run, err := client.Start(ctx, req)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+
+	eventsDone := make(chan struct{})
+	go func() {
+		defer close(eventsDone)
+		for ev := range run.Events() {
+			switch ev.Type {
+			case a3.EventStdout:
+				fmt.Fprintln(stdout, ev.Data)
+			case a3.EventStderr:
+				fmt.Fprintln(stderr, ev.Data)
+			}
+		}
+	}()
+
+	inputCtx, cancelInput := context.WithCancel(ctx)
+	defer cancelInput()
+	go forwardInput(inputCtx, stdin, run)
+
+	waitDone := make(chan struct{})
+	handleInteractiveSignals(run, waitDone, cancelInput)
+
+	result, err := run.Wait(context.Background())
+	close(waitDone)
+	cancelInput()
+	<-eventsDone
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		if result.ExitCode > 0 {
+			return result.ExitCode
+		}
+		return 1
+	}
+	return result.ExitCode
+}
+
+func handleInteractiveSignals(run *a3.Run, waitDone <-chan struct{}, cancelInput context.CancelFunc) {
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+
+	var once sync.Once
+	go func() {
+		defer signal.Stop(sigCh)
+		gracefulStarted := false
+		for {
+			select {
+			case <-waitDone:
+				return
+			case <-sigCh:
+				if gracefulStarted {
+					_ = run.Kill(context.Background())
+					return
+				}
+				gracefulStarted = true
+				cancelInput()
+				once.Do(func() {
+					go gracefulThenKill(run)
+				})
+			}
+		}
+	}()
+}
+
+func gracefulThenKill(run *a3.Run) {
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := run.Shutdown(shutdownCtx); errors.Is(err, context.DeadlineExceeded) {
+		_ = run.Kill(context.Background())
+	}
+}
+
+func runPS(stateDir string, stdout, stderr io.Writer) int {
+	runs, err := a3.ListRuns(stateDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "RUN ID\tPROVIDER\tWORKDIR\tSTARTED\tUPDATED\tPID\tPGID\tSTATUS\tCONVERSATION")
+	for _, run := range runs {
+		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
+			run.ID, run.Provider, run.Workdir,
+			run.StartedAt.Format(time.RFC3339), run.UpdatedAt.Format(time.RFC3339),
+			run.PID, run.PGID, run.Status, run.Conversation)
+	}
+	return 0
+}
+
+func runKill(stateDir string, args []string, stderr io.Writer) int {
+	fs := flag.NewFlagSet("kill", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	hard := fs.Bool("hard", false, "send SIGKILL")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(stderr, "kill requires a run id")
+		return 2
+	}
+	if err := a3.SignalRun(stateDir, fs.Arg(0), *hard); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+type requestFlagValues struct {
+	provider     string
+	conversation string
+	workdir      string
+	mode         string
+}
+
+func requestFlags(fs *flag.FlagSet) *requestFlagValues {
+	values := &requestFlagValues{}
+	fs.StringVar(&values.provider, "provider", "", "provider")
+	fs.StringVar(&values.conversation, "conversation", "", "conversation id")
+	fs.StringVar(&values.workdir, "workdir", "", "working directory")
+	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
+	return values
+}
+
+func (v *requestFlagValues) request() a3.Request {
+	return a3.Request{
+		Provider:     a3.Provider(v.provider),
+		Conversation: a3.ConversationID(v.conversation),
+		Workdir:      v.workdir,
+		TestEchoMode: v.mode,
+	}
+}
+
+func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
+	sc := bufio.NewScanner(stdin)
+	for sc.Scan() {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		_ = run.Send(ctx, a3.Message{Text: sc.Text()})
+	}
+	_ = run.CloseInput()
+}
+
+func usage(w io.Writer) {
+	fmt.Fprintln(w, strings.TrimSpace(`usage:
+  a3 ask --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] "prompt"
+  a3 run --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] ["prompt"]
+  a3 ps
+  a3 kill <run-id> [--hard]`))
+}

@@ -42,6 +42,32 @@ To install the CLI directly from the module:
 go install github.com/grafana/exp-a3/cmd/a3@latest
 ```
 
+## CLI
+
+The CLI sits on top of the package:
+
+```sh
+a3 ask --provider codex --workdir . "Summarize this repository."
+a3 run --provider testecho --workdir . "hello"
+a3 ps
+a3 kill <run-id> --hard
+```
+
+Full command forms:
+
+```text
+a3 ask --provider claude|codex|opencode|testecho [--conversation <id>] [--workdir <dir>] "<prompt>"
+a3 run --provider claude|codex|opencode|testecho [--conversation <id>] [--workdir <dir>] ["prompt"]
+a3 ps
+a3 kill <run-id> [--hard]
+```
+
+`ask` runs non-interactive mode and prints the final output. `run` starts an
+interactive PTY-backed provider session. `ps` lists known runs with run ID,
+provider, workdir, started/updated time, PID, process group, status, and
+conversation ID. `kill` terminates by run ID, gracefully by default and hard
+with `--hard`.
+
 ## Plan
 
 Build a greenfield Go module with:
@@ -156,23 +182,6 @@ claude=abc&codex=def&opencode=ghi
 
 Unknown provider keys are preserved so future adapters can coexist with current
 ones.
-
-## CLI
-
-The CLI sits on top of the package:
-
-```text
-a3 ask --provider claude|codex|opencode|testecho [--conversation <id>] [--workdir <dir>] "<prompt>"
-a3 run --provider claude|codex|opencode|testecho [--conversation <id>] [--workdir <dir>] ["prompt"]
-a3 ps
-a3 kill <run-id> [--hard]
-```
-
-`ask` runs non-interactive mode and prints the final output. `run` starts an
-interactive PTY-backed provider session. `ps` lists known runs with run ID,
-provider, workdir, started/updated time, PID, process group, status, and
-conversation ID. `kill` terminates by run ID, gracefully by default and hard
-with `--hard`.
 
 ## Provider Commands
 

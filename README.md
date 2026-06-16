@@ -7,14 +7,40 @@ Codex, and opencode. It wraps provider processes behind one async-first API for
 starting runs, sending input, observing output, waiting for results, and
 terminating long-running sessions.
 
-The target module path is `github.com/grafana/exp-a3`, with public package
-`a3`, a future `cmd/a3` CLI, and a test-only echo agent used for integration
-coverage.
+The module path is `github.com/grafana/exp-a3`, with public package
+`github.com/grafana/exp-a3/pkg/a3`, a `cmd/a3` CLI, and a test-only echo agent
+used for integration coverage.
 
 ## Status
 
 This repository is a greenfield experiment. APIs, CLI flags, and provider
 behavior are expected to change while the implementation follows the plan.
+
+## Install
+
+Install the CLI from this checkout:
+
+```sh
+go install ./cmd/a3
+```
+
+Install the optional test echo helper for local diagnostics:
+
+```sh
+go install ./cmd/a3-testecho
+```
+
+You can also install both local binaries with mise:
+
+```sh
+mise run install
+```
+
+To install the CLI directly from the module:
+
+```sh
+go install github.com/grafana/exp-a3/cmd/a3@latest
+```
 
 ## Plan
 
@@ -131,9 +157,9 @@ claude=abc&codex=def&opencode=ghi
 Unknown provider keys are preserved so future adapters can coexist with current
 ones.
 
-## CLI Plan
+## CLI
 
-The planned CLI will sit on top of the package:
+The CLI sits on top of the package:
 
 ```text
 a3 ask --provider claude|codex|opencode|testecho [--conversation <id>] [--workdir <dir>] "<prompt>"

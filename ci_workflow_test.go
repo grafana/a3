@@ -26,3 +26,25 @@ func TestGitHubActionsWorkflowRunsGoTestsOnPullRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestMainBranchProtectionDocumentation(t *testing.T) {
+	doc, err := os.ReadFile("docs/branch-protection.md")
+	if err != nil {
+		t.Fatalf("read branch protection docs: %v", err)
+	}
+
+	content := string(doc)
+	required := []string{
+		"`main`",
+		"`Go tests`",
+		"pull request",
+		"Direct pushes",
+		"Force pushes and branch deletion are disabled",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("branch protection docs missing %q", want)
+		}
+	}
+}

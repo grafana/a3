@@ -175,3 +175,9 @@ GitHub renders them correctly.
 - Keep the working tree clean when finished.
 - Report the PR URL, check status, branch name, and any issues that were
   intentionally left out of the cluster.
+- After reporting a ready PR, sleep before checking for new work again and
+  repeat the discovery flow from the top, including issues, PRs, worktrees,
+  branches, and project boards when available.
+- Do not exit simply because the current PR is ready. Stay in the idle loop
+  until the user explicitly stops or redirects you, and start a new cluster when
+  actionable unowned or stalled work appears.

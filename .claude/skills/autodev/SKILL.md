@@ -17,6 +17,10 @@ coordination breadcrumbs.
 
 ## Ground Rules
 
+- Keep work in subagents when subagent tooling is available. The main autodev
+  session should coordinate discovery, clustering, PR babysitting, merging, and
+  issue/PR comments; implementation and focused investigation should run in
+  task-scoped subagents with their own worktrees.
 - Work from a fresh branch and a task-specific git worktree for each cluster.
 - Use Conventional Commits for every commit.
 - Prefer small PRs that resolve a coherent issue cluster over one PR per tiny
@@ -87,6 +91,18 @@ If there is a usable local worktree or branch, continue from it after checking
 status and tests. If the existing work is stale, broken, or not meaningfully
 usable, restart from the current base branch in a new worktree and mention the
 restart in the issue comment.
+
+## Answer Question Issues
+
+- Comment on issues that are asking a question, requesting clarification, or
+  seeking guidance rather than asking for a code change.
+- For question issues, answer directly in an issue comment and do not start a branch or open a PR
+  unless the conversation later produces a concrete
+  implementation request.
+- For question issues, watch for replies during the idle loop. Re-check them when
+  rediscovering work, answer follow-up questions, and only convert them into an
+  implementation cluster after the requested code or documentation change is
+  clear.
 
 ## Claim Work
 
@@ -173,9 +189,27 @@ GitHub renders them correctly.
 
 ## Babysit
 
+- Babysit all open PRs, not only PRs opened in the current turn. Regularly list
+  open PRs, inspect their check/review/merge state, and continue or repair any
+  PR that is blocked by failing checks, stale branches, or missing follow-up
+  commits.
+- While work is in progress, occasionally check for new items between working on others.
+  Re-run lightweight issue/PR discovery between clusters, after a
+  subagent finishes a meaningful step, and before starting another large chunk
+  of implementation.
 - Push the branch and watch PR checks with `gh pr checks --watch`.
 - If checks fail, inspect logs, fix the branch with another Conventional
   Commit, push again, and keep watching.
+- Merge ready PRs when they are clean, non-draft, have passing required checks,
+  and satisfy the repository review policy. Merge prerequisite or stacked PRs in
+  dependency order, then retarget or refresh dependent PRs and continue
+  babysitting them.
 - Keep the working tree clean when finished.
 - Report the PR URL, check status, branch name, and any issues that were
   intentionally left out of the cluster.
+- After reporting a ready PR, sleep before checking for new work again and
+  repeat the discovery flow from the top, including issues, PRs, worktrees,
+  branches, and project boards when available.
+- Do not exit simply because the current PR is ready. Stay in the idle loop
+  until the user explicitly stops or redirects you, and start a new cluster when
+  actionable unowned or stalled work appears.

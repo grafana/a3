@@ -1,0 +1,34 @@
+package exp_a3_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestAutodevSkillSleepsAndChecksAgainWhenFinished(t *testing.T) {
+	skill, err := os.ReadFile(".hatch/_skills/autodev/SKILL.md")
+	if err != nil {
+		t.Fatalf("read autodev skill source: %v", err)
+	}
+
+	content := string(skill)
+	required := []string{
+		"sleep before checking for new work again",
+		"repeat the discovery flow",
+		"Babysit all open PRs",
+		"Merge ready PRs",
+		"Comment on issues that are asking a question",
+		"do not start a branch or open a PR",
+		"watch for replies",
+		"check for new items between working on others",
+		"Keep work in subagents",
+		"Do not exit simply because the current PR is ready",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("autodev skill missing %q", want)
+		}
+	}
+}

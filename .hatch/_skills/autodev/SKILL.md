@@ -99,6 +99,9 @@ restart in the issue comment.
   rediscovering work, answer follow-up questions, and only convert them into an
   implementation cluster after the requested code or documentation change is
   clear.
+- Stop watching issues that get closed. When a watched question issue is closed,
+  remove it from the follow-up watch list and do not keep polling it unless it
+  is reopened or explicitly mentioned again.
 
 ## Claim Work
 

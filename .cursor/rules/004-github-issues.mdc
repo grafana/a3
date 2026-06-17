@@ -1,0 +1,11 @@
+---
+alwaysApply: true
+metadata:
+  generated: hatch@v0.6.0
+  source: .hatch/_rules/004-github-issues.md
+---
+
+# 004 GitHub Issues
+
+When creating GitHub issues for project work, add the `AGENT` label by default
+so autonomous agents can discover and pick them up, unless the user explicitly asks not to.

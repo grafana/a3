@@ -166,6 +166,20 @@ func TestPagesDocsUseCustomGrafanaLabsLikeTheme(t *testing.T) {
 	}
 }
 
+func TestPagesDocsInlineCodeDoesNotUseSpecialBackground(t *testing.T) {
+	stylesheet := readFile(t, "docs/assets/main.scss")
+	codeBlock := stylesheetRule(t, stylesheet, "code")
+
+	if strings.Contains(codeBlock, "background:") {
+		t.Fatalf("inline code should not set a special background color")
+	}
+
+	preBlock := stylesheetRule(t, stylesheet, "pre,\npre code")
+	if !strings.Contains(preBlock, "background: #151820;") {
+		t.Fatalf("preformatted code blocks should keep their dark background")
+	}
+}
+
 func TestPagesDocsDoNotDuplicateFrontMatterTitles(t *testing.T) {
 	files, err := filepath.Glob("docs/*.md")
 	if err != nil {
@@ -207,6 +221,23 @@ func readFile(t *testing.T, name string) string {
 		t.Fatalf("read %s: %v", name, err)
 	}
 	return string(content)
+}
+
+func stylesheetRule(t *testing.T, stylesheet, selector string) string {
+	t.Helper()
+
+	start := strings.Index(stylesheet, selector+" {\n")
+	if start < 0 {
+		t.Fatalf("stylesheet missing %q rule", selector)
+	}
+
+	contentStart := start + len(selector+" {\n")
+	contentEnd := strings.Index(stylesheet[contentStart:], "\n}")
+	if contentEnd < 0 {
+		t.Fatalf("stylesheet has unterminated %q rule", selector)
+	}
+
+	return stylesheet[contentStart : contentStart+contentEnd]
 }
 
 func frontMatterTitle(content string) (string, bool) {

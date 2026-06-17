@@ -57,7 +57,7 @@ GitHub Pages is enabled for the repository with source branch `main` and path
 `/docs`. The published site is:
 
 ```text
-https://fuzzy-carnival-p3vw26j.pages.github.io/
+https://grafana.github.io/a3/
 ```
 
 Documentation source lives in `docs/`. Keep `docs/index.md` useful as the

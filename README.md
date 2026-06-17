@@ -47,10 +47,10 @@ go install github.com/grafana/exp-a3/cmd/a3@latest
 The CLI sits on top of the package:
 
 ```sh
-a3 ask --provider codex --workdir . "Summarize this repository."
+a3 ask --provider codex "Summarize this repository."
 a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
 a3 run --provider claude --claude-model sonnet --claude-fast "Help me refactor this package."
-a3 run --provider testecho --workdir . "hello"
+a3 run --provider testecho "hello"
 a3 ps
 a3 kill <run-id> --hard
 ```
@@ -71,6 +71,9 @@ interactive PTY-backed provider session. `ps` lists known runs with run ID,
 provider, workdir, started/updated time, PID, process group, status, and
 conversation ID. `kill` terminates by run ID, gracefully by default and hard
 with `--hard`.
+
+When `--workdir` is omitted, `ask` and `run` use the current directory where
+the `a3` command is started.
 
 Provider-prefixed CLI flags pass through to matching provider-native options,
 including options A3 does not know about. The provider prefix is stripped before

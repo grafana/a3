@@ -59,7 +59,7 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 
 	switch args[0] {
 	case "ask":
-		return runAsk(ctx, client, args[1:], stdout, stderr, cfg)
+		return runAsk(ctx, client, args[1:], stdout, stderr, stdin, cfg)
 	case "run":
 		stop()
 		return runInteractive(context.Background(), client, args[1:], stdout, stderr, stdin, cfg)
@@ -85,7 +85,7 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, cfg runConfig) int {
+func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
 	fs := flag.NewFlagSet("ask", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	flags := requestFlags(fs, cfg)
@@ -97,13 +97,15 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 	if err := fs.Parse(parseArgs); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "ask requires exactly one prompt")
-		return 2
+
+	prompt, code, err := promptInput("ask", flags.promptFile, fs.Args(), stdin)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return code
 	}
 
 	req := flags.request()
-	req.Prompt = fs.Arg(0)
+	req.Prompt = prompt
 	result, err := client.Ask(ctx, req)
 	if err != nil {
 		fmt.Fprint(stderr, result.Stderr)
@@ -184,15 +186,15 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 	if err := fs.Parse(parseArgs); err != nil {
 		return 2
 	}
-	if fs.NArg() > 1 {
-		fmt.Fprintln(stderr, "run accepts at most one prompt")
-		return 2
+
+	prompt, code, err := promptInput("run", flags.promptFile, fs.Args(), stdin)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return code
 	}
 
 	req := flags.request()
-	if fs.NArg() == 1 {
-		req.Prompt = fs.Arg(0)
-	}
+	req.Prompt = prompt
 	run, err := client.Start(ctx, req)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -311,6 +313,7 @@ type requestFlagValues struct {
 	mode         string
 	logOutput    bool
 	outputLogDir string
+	promptFile   string
 	extraArgs    []string
 	testEchoBin  string
 }
@@ -327,6 +330,7 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
 	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
 	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
+	fs.StringVar(&values.promptFile, "prompt-file", "", "read the initial prompt from this file, or - for stdin with ask")
 	return values
 }
 
@@ -356,6 +360,49 @@ func (v *requestFlagValues) request() a3.Request {
 		req.CommandPath = v.testEchoBin
 	}
 	return req
+}
+
+func promptInput(command, promptFile string, args []string, stdin io.Reader) (string, int, error) {
+	if promptFile != "" && len(args) > 0 {
+		return "", 2, fmt.Errorf("cannot use prompt and --prompt-file together")
+	}
+
+	if promptFile != "" {
+		if promptFile == "-" {
+			if command == "run" {
+				return "", 2, fmt.Errorf("run --prompt-file - cannot read the initial prompt from stdin")
+			}
+			data, err := io.ReadAll(stdin)
+			if err != nil {
+				return "", 1, fmt.Errorf("read prompt from stdin: %w", err)
+			}
+			return string(data), 0, nil
+		}
+
+		data, err := os.ReadFile(promptFile)
+		if err != nil {
+			return "", 1, fmt.Errorf("read prompt file %s: %w", promptFile, err)
+		}
+		return string(data), 0, nil
+	}
+
+	switch command {
+	case "ask":
+		if len(args) != 1 {
+			return "", 2, fmt.Errorf("ask requires exactly one prompt")
+		}
+		return args[0], 0, nil
+	case "run":
+		if len(args) > 1 {
+			return "", 2, fmt.Errorf("run accepts at most one prompt")
+		}
+		if len(args) == 1 {
+			return args[0], 0, nil
+		}
+		return "", 0, nil
+	default:
+		return "", 2, fmt.Errorf("unknown prompt command %q", command)
+	}
 }
 
 func defaultOutputLogDir() string {
@@ -443,8 +490,8 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] "prompt"
-  a3 run --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] ["prompt"]
+  a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
   a3 task run [--output-log-dir dir] <task-file>
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]

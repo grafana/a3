@@ -28,9 +28,26 @@ args:
   - gpt-5.5
 ```
 
-Supported fields are `provider`, `prompt`, `workdir`, `conversation`,
-`output_log_dir`, `args`, and `env`. `provider` and `prompt` are required.
-Prompts are raw text; A3 does not template them.
+Long prompts can live in a separate file:
+
+```yaml
+provider: codex
+prompt_file: prompts/autodev.md
+workdir: .
+```
+
+Supported fields are `provider`, `prompt`, `prompt_file`, `workdir`,
+`conversation`, `output_log_dir`, `args`, and `env`. `provider` is required, and
+task files must set exactly one of `prompt` or `prompt_file`. Relative
+`prompt_file` paths are resolved relative to the task file, so
+`.a3/tasks/autodev.yaml` can reference `.a3/tasks/prompts/autodev.md` as
+`prompts/autodev.md`.
+
+Prompts are raw text; A3 does not template them. `prompt_file: -` is not
+supported in task files because `a3 task run` does not reserve stdin for the
+initial prompt. For a one-shot CLI prompt from stdin, use
+`a3 ask --prompt-file -` with the usual provider flag, such as
+`--provider codex`.
 
 ## GitHub Action
 

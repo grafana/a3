@@ -3,6 +3,7 @@ package a3
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -17,6 +18,7 @@ type TaskFileDefaults struct {
 type taskFile struct {
 	Provider     string            `yaml:"provider"`
 	Prompt       string            `yaml:"prompt"`
+	PromptFile   string            `yaml:"prompt_file"`
 	Workdir      string            `yaml:"workdir"`
 	Conversation string            `yaml:"conversation"`
 	OutputLogDir string            `yaml:"output_log_dir"`
@@ -44,8 +46,10 @@ func LoadTaskFileWithDefaults(path string, defaults TaskFileDefaults) (Request, 
 	if strings.TrimSpace(file.Provider) == "" {
 		return Request{}, fmt.Errorf("task file %s: provider is required", path)
 	}
-	if strings.TrimSpace(file.Prompt) == "" {
-		return Request{}, fmt.Errorf("task file %s: prompt is required", path)
+
+	prompt, err := taskPrompt(path, file)
+	if err != nil {
+		return Request{}, err
 	}
 
 	outputLogDir := file.OutputLogDir
@@ -55,13 +59,45 @@ func LoadTaskFileWithDefaults(path string, defaults TaskFileDefaults) (Request, 
 
 	return Request{
 		Provider:     Provider(strings.TrimSpace(file.Provider)),
-		Prompt:       file.Prompt,
+		Prompt:       prompt,
 		Workdir:      file.Workdir,
 		Conversation: ConversationID(file.Conversation),
 		ExtraArgs:    append([]string(nil), file.Args...),
 		Env:          taskEnv(file.Env),
 		OutputLogDir: outputLogDir,
 	}, nil
+}
+
+func taskPrompt(taskPath string, file taskFile) (string, error) {
+	hasPrompt := strings.TrimSpace(file.Prompt) != ""
+	promptFile := strings.TrimSpace(file.PromptFile)
+	hasPromptFile := promptFile != ""
+
+	if hasPrompt && hasPromptFile {
+		return "", fmt.Errorf("task file %s: prompt and prompt_file are mutually exclusive", taskPath)
+	}
+	if !hasPrompt && !hasPromptFile {
+		return "", fmt.Errorf("task file %s: prompt or prompt_file is required", taskPath)
+	}
+	if hasPrompt {
+		return file.Prompt, nil
+	}
+	if promptFile == "-" {
+		return "", fmt.Errorf("task file %s: prompt_file - is not supported in task files", taskPath)
+	}
+
+	path := promptFile
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(filepath.Dir(taskPath), path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read prompt_file %s for task file %s: %w", path, taskPath, err)
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return "", fmt.Errorf("task file %s: prompt_file %s is empty", taskPath, path)
+	}
+	return string(data), nil
 }
 
 func taskEnv(values map[string]string) []string {

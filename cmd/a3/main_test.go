@@ -31,6 +31,75 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 }
 
+func TestCLIAskReadsPromptFile(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(promptFile, []byte("hello from file\nsecond line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"ask", "--provider", "testecho", "--prompt-file", promptFile},
+		&stdout,
+		&stderr,
+		strings.NewReader(""),
+		runConfig{stateDir: t.TempDir(), testEchoBin: bin},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "echo: hello from file\necho: second line\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
+func TestCLIAskReadsPromptFileFromStdin(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"ask", "--provider", "testecho", "--prompt-file", "-"},
+		&stdout,
+		&stderr,
+		strings.NewReader("hello from stdin\n"),
+		runConfig{stateDir: t.TempDir(), testEchoBin: bin},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "echo: hello from stdin\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
+func TestCLIRunReadsPromptFile(t *testing.T) {
+	mockCodex, cleanup := mockproc.New("codex")
+	defer cleanup()
+	t.Setenv("A3_CODEX_BIN", mockCodex.Command)
+	mockCodex.On(mockproc.Args("exec", "run prompt from file\n")).Reply("")
+
+	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(promptFile, []byte("run prompt from file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"run", "--provider", "codex", "--prompt-file", promptFile},
+		&stdout,
+		&stderr,
+		strings.NewReader(""),
+		runConfig{stateDir: t.TempDir()},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+}
+
 func TestCLIVersion(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -395,6 +464,55 @@ func TestCLIFlagParsing(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "requires exactly one prompt") {
 		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestCLIPromptFileUsageErrors(t *testing.T) {
+	t.Parallel()
+
+	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(promptFile, []byte("prompt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "ask prompt and prompt file",
+			args: []string{"ask", "--provider", "testecho", "--prompt-file", promptFile, "hello"},
+			want: "cannot use prompt and --prompt-file together",
+		},
+		{
+			name: "run prompt and prompt file",
+			args: []string{"run", "--provider", "codex", "--prompt-file", promptFile, "hello"},
+			want: "cannot use prompt and --prompt-file together",
+		},
+		{
+			name: "run prompt file from stdin",
+			args: []string{"run", "--provider", "codex", "--prompt-file", "-"},
+			want: "run --prompt-file - cannot read the initial prompt from stdin",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var stdout, stderr bytes.Buffer
+			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader("stdin prompt\n"), runConfig{stateDir: t.TempDir()})
+			if code != 2 {
+				t.Fatalf("code = %d, want 2; stderr = %q", code, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tt.want) {
+				t.Fatalf("stderr = %q, want %q", stderr.String(), tt.want)
+			}
+			if stdout.String() != "" {
+				t.Fatalf("stdout = %q", stdout.String())
+			}
+		})
 	}
 }
 

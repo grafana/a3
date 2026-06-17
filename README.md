@@ -9,8 +9,9 @@ terminating long-running sessions.
 
 The module path is `github.com/grafana/a3`, with public package
 `github.com/grafana/a3/pkg/a3`, reusable subprocess support in
-`github.com/grafana/a3/pkg/cess`, a `cmd/a3` CLI, and a test-only echo agent
-used for integration coverage.
+`github.com/grafana/a3/pkg/cess`, subprocess test doubles in
+`github.com/grafana/a3/pkg/mockproc`, a `cmd/a3` CLI, and a test-only echo
+agent used for integration coverage.
 
 ## What It Provides
 
@@ -24,6 +25,8 @@ used for integration coverage.
   reported back as `Result.OutputLogPaths`.
 - A small `pkg/cess` subprocess package for starting, streaming, waiting for,
   and terminating child processes from Go code.
+- A `pkg/mockproc` test helper for creating fake commands such as `gh` with
+  argument and flag matchers.
 
 ## Documentation
 

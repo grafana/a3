@@ -6,12 +6,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/grafana/a3/pkg/mockproc"
 )
 
 func TestRealProcessEchoAsk(t *testing.T) {
@@ -37,6 +40,41 @@ func TestRealProcessErrorExit(t *testing.T) {
 	}
 	if result.ExitCode != 7 || result.Stderr != "testecho error\n" {
 		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestClientAskUsesMockProviderCommand(t *testing.T) {
+	t.Parallel()
+
+	mockCodex, cleanup := mockproc.New("codex")
+	defer cleanup()
+
+	mockCodex.On(
+		mockproc.Args("exec", "Summarize this repository."),
+		mockproc.Flags("--model", "gpt-5.5"),
+	).Reply("mocked codex\n")
+
+	c := NewClient(WithStateDir(t.TempDir()))
+	result, err := c.Ask(context.Background(), Request{
+		Provider:    ProviderCodex,
+		CommandPath: mockCodex.Command,
+		Prompt:      "Summarize this repository.",
+		ExtraArgs:   []string{"--model", "gpt-5.5"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "mocked codex\n" {
+		t.Fatalf("output = %q", result.Output)
+	}
+
+	calls, err := mockCodex.Calls()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"exec", "--model", "gpt-5.5", "Summarize this repository."}
+	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, want) {
+		t.Fatalf("calls = %#v, want args %#v", calls, want)
 	}
 }
 

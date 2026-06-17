@@ -32,6 +32,7 @@ func TestReadmeCoversCurrentPublicCapabilities(t *testing.T) {
 		"Result.OutputLogPaths",
 		"Client.StartTask",
 		"github.com/grafana/a3/pkg/cess",
+		"github.com/grafana/a3/pkg/mockproc",
 	}
 
 	for _, want := range required {

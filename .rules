@@ -31,6 +31,10 @@ Prefer small focused functions, table-driven tests for cases, tiny interfaces
 defined near their consumers, clear errors with useful context, and concrete
 types until an abstraction has proved it is needed.
 
+Never ignore errors. If a function returns an error, handle it, return it with
+context, or make the intentionally safe exception explicit in code structure
+instead of discarding it with the blank identifier.
+
 When in doubt, prefer to avoid needless abstraction, package-level cleverness,
 and indirection that makes call flow harder to follow.
 
@@ -63,6 +67,9 @@ coordination breadcrumbs.
   session should coordinate discovery, clustering, PR babysitting, merging, and
   issue/PR comments; implementation and focused investigation should run in
   task-scoped subagents with their own worktrees.
+- Run multiple independent clusters at the same time when their likely file
+  sets do not overlap. Prefer parallel worker subagents over serial main-agent
+  implementation once there is more than one safe cluster to advance.
 - Work from a fresh branch and a task-specific git worktree for each cluster.
 - Use Conventional Commits for every commit.
 - Prefer small PRs that resolve a coherent issue cluster over one PR per tiny
@@ -113,6 +120,37 @@ Avoid grouping issues when:
 
 Name clusters in plain language, for example `cli-install-docs` or
 `provider-lifecycle-tests`.
+
+## Plan Parallel Work
+
+Before claiming implementation clusters, map each candidate cluster to its
+likely file set:
+
+- Use issue bodies, labels, existing code paths, recent PRs, and `rg`/`git log`
+  searches to estimate touched directories and files.
+- Treat generated output and source files as one file set. For example, Hatch
+  source under `.hatch/` and generated agent files belong to the same cluster.
+- Keep clusters separate when their likely file sets overlap unless they are
+  naturally one PR.
+- Prefer two to four active worker subagents at a time when there are enough
+  independent clusters. Start fewer when the work is risky, repo state is
+  noisy, or the review/CI queue would become hard to babysit.
+
+For each active cluster:
+
+- Create a distinct branch and a distinct worktree before handing work to a
+  subagent.
+- Tell the subagent the exact issue cluster, branch, worktree path, expected
+  file ownership, and relevant tests.
+- Tell the subagent that other agents may be working in nearby areas and it
+  must not revert changes it did not make.
+- Keep a simple coordination table in the main session with cluster name,
+  issue numbers, worktree, branch, expected file set, subagent id, PR, and
+  status.
+
+Do not start parallel subagents when the likely changes would touch the same
+files, when one cluster depends on the result of another, or when an existing
+open PR already owns that area.
 
 ## Check For Stalled Work
 
@@ -196,6 +234,13 @@ or PR links when they help another contributor understand the state.
 - Create one branch per cluster, for example
   `feat/autodev-<cluster-name>` or `fix/autodev-<cluster-name>`.
 - Use a git worktree outside the main checkout.
+- Delegate implementation to one worker subagent per active cluster when
+  subagent tooling is available. Give each worker a disjoint file-ownership
+  boundary and keep the main session focused on coordination, integration,
+  review, and CI repair.
+- If a cluster later needs files owned by another active subagent, pause and
+  re-cluster before editing. Do not let two workers independently modify the
+  same files.
 - Write or update tests before implementation when behavior changes.
 - Keep commits meaningful and conventional.
 - Run the relevant test suite before pushing.

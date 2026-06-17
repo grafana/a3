@@ -1,7 +1,6 @@
 title: A3 Agent Abstraction API
 description: Documentation for running agent CLIs through one Go interface.
-url: https://grafana.github.io
-baseurl: /a3
+url: https://fuzzy-carnival-p3vw26j.pages.github.io
 theme: minima
 header_pages:
   - api-lifecycle.md

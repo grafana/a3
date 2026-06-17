@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -95,6 +97,150 @@ func TestCLIFlagParsing(t *testing.T) {
 	if !strings.Contains(stderr.String(), "requires exactly one prompt") {
 		t.Fatalf("stderr = %q", stderr.String())
 	}
+}
+
+func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want a3.Request
+	}{
+		{
+			name: "codex known value",
+			args: []string{"--provider", "codex", "--codex-model", "gpt-5.5", "prompt"},
+			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--model", "gpt-5.5"}},
+		},
+		{
+			name: "codex unknown value",
+			args: []string{"--provider", "codex", "--codex-sandbox", "read-only", "prompt"},
+			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--sandbox", "read-only"}},
+		},
+		{
+			name: "codex boolean style",
+			args: []string{"--provider", "codex", "--codex-fast", "prompt"},
+			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--fast"}},
+		},
+		{
+			name: "codex equals form",
+			args: []string{"--provider", "codex", "--codex-model=gpt-5.5"},
+			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--model=gpt-5.5"}},
+		},
+		{
+			name: "claude model",
+			args: []string{"--provider", "claude", "--claude-model", "sonnet", "prompt"},
+			want: a3.Request{Provider: a3.ProviderClaude, ExtraArgs: []string{"--model", "sonnet"}},
+		},
+		{
+			name: "opencode unknown value",
+			args: []string{"--provider", "opencode", "--opencode-session-mode", "continue", "prompt"},
+			want: a3.Request{Provider: a3.ProviderOpencode, ExtraArgs: []string{"--session-mode", "continue"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := parseRequestForTest(tt.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if req.Provider != tt.want.Provider || !reflect.DeepEqual(req.ExtraArgs, tt.want.ExtraArgs) {
+				t.Fatalf("request = %#v, want %#v", req, tt.want)
+			}
+		})
+	}
+}
+
+func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
+	req, err := parseRequestForTest([]string{
+		"--provider", "codex",
+		"--conversation", "abc",
+		"--workdir", "/tmp/work",
+		"--codex-model", "gpt-5.5",
+		"prompt",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Provider != a3.ProviderCodex || req.Conversation != "abc" || req.Workdir != "/tmp/work" {
+		t.Fatalf("request = %#v", req)
+	}
+	if want := []string{"--model", "gpt-5.5"}; !reflect.DeepEqual(req.ExtraArgs, want) {
+		t.Fatalf("ExtraArgs = %#v, want %#v", req.ExtraArgs, want)
+	}
+}
+
+func TestRequestFlagsRejectProviderMismatchedNativeFlags(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "codex flag with claude",
+			args: []string{"--provider", "claude", "--codex-sandbox", "read-only"},
+			want: "--codex-sandbox requires --provider codex",
+		},
+		{
+			name: "claude flag with codex",
+			args: []string{"--provider", "codex", "--claude-fast"},
+			want: "--claude-fast requires --provider claude",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := parseRequestForTest(tt.args)
+			if err == nil {
+				t.Fatal("err = nil, want mismatch error")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %q, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "ask",
+			args: []string{"ask", "--provider", "claude", "--codex-model", "gpt-5.5", "hello"},
+		},
+		{
+			name: "run",
+			args: []string{"run", "--provider", "claude", "--codex-model", "gpt-5.5", "hello"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("A3_STATE_DIR", t.TempDir())
+			var stdout, stderr bytes.Buffer
+			code := run(tt.args, &stdout, &stderr, strings.NewReader(""))
+			if code != 2 {
+				t.Fatalf("code = %d, want 2", code)
+			}
+			if !strings.Contains(stderr.String(), "--codex-model requires --provider codex") {
+				t.Fatalf("stderr = %q", stderr.String())
+			}
+			if stdout.String() != "" {
+				t.Fatalf("stdout = %q", stdout.String())
+			}
+		})
+	}
+}
+
+func parseRequestForTest(args []string) (a3.Request, error) {
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags := requestFlags(fs)
+	parseArgs, err := flags.prepareArgs(args)
+	if err != nil {
+		return a3.Request{}, err
+	}
+	if err := fs.Parse(parseArgs); err != nil {
+		return a3.Request{}, err
+	}
+	return flags.request(), nil
 }
 
 func runCLI(args []string, stdout, stderr *bytes.Buffer) int {

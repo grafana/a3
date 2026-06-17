@@ -53,7 +53,12 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 	fs := flag.NewFlagSet("ask", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	flags := requestFlags(fs)
-	if err := fs.Parse(args); err != nil {
+	parseArgs, err := flags.prepareArgs(args)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if err := fs.Parse(parseArgs); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 {
@@ -80,7 +85,12 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	flags := requestFlags(fs)
-	if err := fs.Parse(args); err != nil {
+	parseArgs, err := flags.prepareArgs(args)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if err := fs.Parse(parseArgs); err != nil {
 		return 2
 	}
 	if fs.NArg() > 1 {
@@ -206,6 +216,7 @@ type requestFlagValues struct {
 	conversation string
 	workdir      string
 	mode         string
+	extraArgs    []string
 }
 
 func requestFlags(fs *flag.FlagSet) *requestFlagValues {
@@ -217,13 +228,75 @@ func requestFlags(fs *flag.FlagSet) *requestFlagValues {
 	return values
 }
 
+func (v *requestFlagValues) prepareArgs(args []string) ([]string, error) {
+	parseArgs, extraArgs, err := extractProviderPrefixedArgs(args, providerValue(args))
+	if err != nil {
+		return nil, err
+	}
+	v.extraArgs = extraArgs
+	return parseArgs, nil
+}
+
 func (v *requestFlagValues) request() a3.Request {
 	return a3.Request{
 		Provider:     a3.Provider(v.provider),
 		Conversation: a3.ConversationID(v.conversation),
 		Workdir:      v.workdir,
+		ExtraArgs:    v.extraArgs,
 		TestEchoMode: v.mode,
 	}
+}
+
+func providerValue(args []string) a3.Provider {
+	for i, arg := range args {
+		if arg == "--provider" && i+1 < len(args) {
+			return a3.Provider(args[i+1])
+		}
+		if provider, ok := strings.CutPrefix(arg, "--provider="); ok {
+			return a3.Provider(provider)
+		}
+	}
+	return ""
+}
+
+func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string, []string, error) {
+	parseArgs := make([]string, 0, len(args))
+	extraArgs := []string{}
+	for i := 0; i < len(args); i++ {
+		provider, nativeArg, flagName, hasValue := providerNativeArg(args[i])
+		if provider == "" {
+			parseArgs = append(parseArgs, args[i])
+			continue
+		}
+		if selected != provider {
+			return nil, nil, fmt.Errorf("%s requires --provider %s", flagName, provider)
+		}
+		extraArgs = append(extraArgs, nativeArg)
+		if hasValue || i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+			continue
+		}
+		if i+2 >= len(args) {
+			continue
+		}
+		extraArgs = append(extraArgs, args[i+1])
+		i++
+	}
+	return parseArgs, extraArgs, nil
+}
+
+func providerNativeArg(arg string) (a3.Provider, string, string, bool) {
+	flagPart, value, hasValue := strings.Cut(arg, "=")
+	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderOpencode} {
+		prefix := "--" + string(provider) + "-"
+		if name, ok := strings.CutPrefix(flagPart, prefix); ok && name != "" {
+			nativeArg := "--" + name
+			if hasValue {
+				nativeArg += "=" + value
+			}
+			return provider, nativeArg, flagPart, hasValue
+		}
+	}
+	return "", "", "", false
 }
 
 func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
@@ -243,6 +316,8 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
   a3 ask --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] "prompt"
   a3 run --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] ["prompt"]
+  a3 ask --provider codex --codex-<native-flag> [value] "prompt"
+  a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ps
   a3 kill <run-id> [--hard]`))
 }

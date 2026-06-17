@@ -2,7 +2,7 @@
 
 ## Summary
 
-Build a greenfield Go module `github.com/grafana/exp-a3` with package `a3`, CLI `cmd/a3`, and a test-only echo agent binary. A3 wraps Claude, Codex, opencode, and test agent processes behind one async-first API for starting, sending input to, observing, waiting on, and terminating long-running agent sessions.
+Build a greenfield Go module `github.com/grafana/a3` with package `a3`, CLI `cmd/a3`, and a test-only echo agent binary. A3 wraps Claude, Codex, opencode, and test agent processes behind one async-first API for starting, sending input to, observing, waiting on, and terminating long-running agent sessions.
 
 Use TDD throughout. First write failing tests for process lifecycle, signal handling, conversation IDs, provider command construction, and CLI behavior. Then implement the smallest code needed to pass.
 
@@ -90,7 +90,7 @@ Use it to test:
 
 ## Assumptions
 
-- Module path is `github.com/grafana/exp-a3`.
+- Module path is `github.com/grafana/a3`.
 - Package name is exactly `a3`.
 - First-class production providers are Claude, Codex, and opencode.
 - `testecho` is for tests and local diagnostics; it should not complicate production provider APIs.

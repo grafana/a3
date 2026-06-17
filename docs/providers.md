@@ -2,8 +2,6 @@
 title: Providers
 ---
 
-# Providers
-
 A3 normalizes provider process startup while preserving each provider's native
 command-line surface.
 

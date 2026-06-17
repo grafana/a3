@@ -2,8 +2,6 @@
 title: State And Process Management
 ---
 
-# State And Process Management
-
 A3 records process metadata for each run and owns provider process groups so
 long-running or nested provider work can be listed and stopped.
 

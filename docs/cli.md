@@ -2,8 +2,6 @@
 title: CLI Usage
 ---
 
-# CLI Usage
-
 The `a3` command exposes one-shot prompts, interactive runs, run listing,
 process termination, and version reporting.
 

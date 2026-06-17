@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/grafana/exp-a3/pkg/a3"
+	"github.com/grafana/a3/pkg/a3"
 )
 
 var version = "0.1.0"

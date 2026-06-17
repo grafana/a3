@@ -16,10 +16,10 @@ Current repository-level protection for `main`:
   restrictions are not required.
 
 The protection was applied with the GitHub branch protection API for
-`repos/grafana/exp-a3/branches/main/protection`.
+`repos/grafana/a3/branches/main/protection`.
 
 Verify the live settings with:
 
 ```sh
-gh api repos/grafana/exp-a3/branches/main/protection
+gh api repos/grafana/a3/branches/main/protection
 ```

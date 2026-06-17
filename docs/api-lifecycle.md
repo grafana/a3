@@ -2,9 +2,7 @@
 title: API And Lifecycle
 ---
 
-# API And Lifecycle
-
-The public package is `github.com/grafana/exp-a3/pkg/a3`. Its central model is
+The public package is `github.com/grafana/a3/pkg/a3`. Its central model is
 an independent `Run` started by a `Client`.
 
 ## Client

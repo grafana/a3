@@ -42,6 +42,33 @@ func TestReadmeCoversCurrentPublicCapabilities(t *testing.T) {
 	}
 }
 
+func TestDocsUsePreferredProjectTitle(t *testing.T) {
+	readme := readFile(t, "README.md")
+	if !strings.Contains(readme, "# A3 (Agent Abstraction API)") {
+		t.Fatalf("README should use expanded project title with parenthesized abbreviation")
+	}
+	if strings.Contains(readme, "A3 Agent Abstraction API") {
+		t.Fatalf("README should not use old all-caps expanded project title")
+	}
+
+	config := readFile(t, "docs/_config.yml")
+	if !strings.Contains(config, "title: a3\n") {
+		t.Fatalf("docs config should use short lowercase site title")
+	}
+	if strings.Contains(config, "title: A3") {
+		t.Fatalf("docs config should not use all-caps site title")
+	}
+
+	index := readFile(t, "docs/index.md")
+	title, ok := frontMatterTitle(index)
+	if !ok {
+		t.Fatalf("docs index missing front matter title")
+	}
+	if title != "a3" {
+		t.Fatalf("docs index title = %q, want %q", title, "a3")
+	}
+}
+
 func TestDocsReferencePrivateGitHubPagesURL(t *testing.T) {
 	files := []string{
 		"README.md",

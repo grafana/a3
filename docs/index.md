@@ -1,8 +1,8 @@
 ---
-title: A3 Agent Abstraction API
+title: a3
 ---
 
-A3 is an experimental Go module and CLI for coordinating coding agent CLIs
+a3 is an experimental Go module and CLI for coordinating coding agent CLIs
 through one Go interface. It starts provider processes, streams output as
 events, accepts input for long-running sessions, waits for results, records run
 state, and terminates process groups when a run needs to stop.
@@ -60,7 +60,7 @@ state, start with [API and lifecycle](api-lifecycle.md).
 
 ## Current Status
 
-A3 is a greenfield experiment. APIs, CLI flags, and provider behavior are
+a3 is a greenfield experiment. APIs, CLI flags, and provider behavior are
 expected to change while the implementation follows the project plan. The docs
 describe the current repository behavior and call out planned behavior where it
 is not yet stable.

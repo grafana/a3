@@ -31,7 +31,7 @@ agent used for integration coverage.
 ## Documentation
 
 The full project documentation is published with GitHub Pages at
-https://fuzzy-carnival-p3vw26j.pages.github.io/.
+https://grafana.github.io/a3/.
 
 The source lives in [docs/](docs/). Start at [docs/index.md](docs/index.md)
 for the compact project guide, then use the API lifecycle and development pages

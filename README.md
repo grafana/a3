@@ -8,8 +8,22 @@ starting runs, sending input, observing output, waiting for results, and
 terminating long-running sessions.
 
 The module path is `github.com/grafana/a3`, with public package
-`github.com/grafana/a3/pkg/a3`, a `cmd/a3` CLI, and a test-only echo agent
+`github.com/grafana/a3/pkg/a3`, reusable subprocess support in
+`github.com/grafana/a3/pkg/cess`, a `cmd/a3` CLI, and a test-only echo agent
 used for integration coverage.
+
+## What It Provides
+
+- Provider command construction for Claude, Codex, opencode, and the local
+  test echo helper.
+- Async run lifecycle APIs with events, final results, graceful termination, and
+  process-state commands for `ps` and `kill`.
+- Background task tracking through `Client.StartTask` for named long-running
+  agent work.
+- Optional stdout/stderr output logs through CLI flags or `Request.OutputLogDir`,
+  reported back as `Result.OutputLogPaths`.
+- A small `pkg/cess` subprocess package for starting, streaming, waiting for,
+  and terminating child processes from Go code.
 
 ## Documentation
 
@@ -54,6 +68,8 @@ go install github.com/grafana/a3/cmd/a3@latest
 
 ```sh
 a3 ask --provider codex "Summarize this repository."
+a3 ask --provider codex --log-output "Summarize this repository."
+a3 ask --provider codex --output-log-dir /tmp/a3-logs "Capture provider logs."
 a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
 a3 run --provider claude --claude-model sonnet --claude-fast "Help me refactor this package."
 a3 run --provider testecho "hello"
@@ -65,6 +81,8 @@ a3 --version
 `ask` runs non-interactive mode and prints the final output. `run` starts an
 interactive provider session. `ps` lists known runs from the A3 state directory,
 and `kill` sends a graceful or hard termination signal to a recorded run.
+`--log-output` writes provider stdout and stderr under the default temp
+directory; `--output-log-dir` chooses the directory explicitly.
 
 ## Go API Quick Start
 
@@ -84,9 +102,10 @@ func main() {
 	client := a3.NewClient()
 
 	run, err := client.Start(ctx, a3.Request{
-		Provider: a3.ProviderCodex,
-		Prompt:   "Summarize this repository.",
-		Workdir:  ".",
+		Provider:     a3.ProviderCodex,
+		Prompt:       "Summarize this repository.",
+		Workdir:      ".",
+		OutputLogDir: "/tmp/a3-logs",
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -102,8 +121,13 @@ func main() {
 	}
 
 	fmt.Print(result.Output)
+	fmt.Println(result.OutputLogPaths)
 }
 ```
+
+Use `client.Ask` for one-shot prompts, `client.Start` when you need the event
+stream and lifecycle control, and `Client.StartTask` when the run should be
+tracked as named background work.
 
 ## Development
 

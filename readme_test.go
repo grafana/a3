@@ -24,6 +24,23 @@ func TestReadmeShowsCLIUsageBeforeGoAPIExamples(t *testing.T) {
 	}
 }
 
+func TestReadmeCoversCurrentPublicCapabilities(t *testing.T) {
+	content := readFile(t, "README.md")
+	required := []string{
+		"--log-output",
+		"--output-log-dir",
+		"Result.OutputLogPaths",
+		"Client.StartTask",
+		"github.com/grafana/a3/pkg/cess",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("README missing current capability %q", want)
+		}
+	}
+}
+
 func TestDocsReferencePrivateGitHubPagesURL(t *testing.T) {
 	files := []string{
 		"README.md",

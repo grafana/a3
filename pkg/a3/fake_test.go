@@ -13,6 +13,7 @@ import (
 )
 
 func TestClientLifecycleWithFakeRunner(t *testing.T) {
+	t.Parallel()
 	fake := newFakeRunner()
 	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
 	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
@@ -41,14 +42,13 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 }
 
 func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
+	t.Parallel()
 	fake := newFakeRunner()
 	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
 	go func() {
-		for fake.last == nil {
-			time.Sleep(time.Millisecond)
-		}
-		fake.last.stdout.WriteString("answer\n")
-		fake.last.finish(nil)
+		p := fake.waitForProcess(t)
+		p.stdout.WriteString("answer\n")
+		p.finish(nil)
 	}()
 	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, Prompt: "question"})
 	if err != nil {
@@ -63,6 +63,7 @@ func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
 }
 
 func TestRunCancellationAndSignals(t *testing.T) {
+	t.Parallel()
 	fake := newFakeRunner()
 	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
 	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
@@ -87,6 +88,7 @@ func TestRunCancellationAndSignals(t *testing.T) {
 }
 
 func TestConcurrentRunsAreIndependent(t *testing.T) {
+	t.Parallel()
 	fake := newFakeRunner()
 	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
 	run1, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
@@ -117,13 +119,14 @@ func TestConcurrentRunsAreIndependent(t *testing.T) {
 }
 
 type fakeRunner struct {
-	mu   sync.Mutex
-	last *fakeProcess
-	next int
+	mu      sync.Mutex
+	last    *fakeProcess
+	next    int
+	started chan *fakeProcess
 }
 
 func newFakeRunner() *fakeRunner {
-	return &fakeRunner{}
+	return &fakeRunner{started: make(chan *fakeProcess, 16)}
 }
 
 func (r *fakeRunner) StartProcess(context.Context, CommandSpec) (process, error) {
@@ -139,7 +142,19 @@ func (r *fakeRunner) StartProcess(context.Context, CommandSpec) (process, error)
 		done:   make(chan error, 1),
 	}
 	r.last = p
+	r.started <- p
 	return p, nil
+}
+
+func (r *fakeRunner) waitForProcess(t *testing.T) *fakeProcess {
+	t.Helper()
+	select {
+	case p := <-r.started:
+		return p
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for process")
+	}
+	return nil
 }
 
 type fakeProcess struct {

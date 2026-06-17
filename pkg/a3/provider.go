@@ -43,7 +43,7 @@ func buildClaudeCommand(req Request) (CommandSpec, error) {
 		args = append(args, "--resume", conv)
 	}
 	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: envOrDefault("A3_CLAUDE_BIN", "claude"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
+	return CommandSpec{Path: commandPath(req, "A3_CLAUDE_BIN", "claude"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
 }
 
 func buildCodexCommand(req Request) (CommandSpec, error) {
@@ -57,7 +57,7 @@ func buildCodexCommand(req Request) (CommandSpec, error) {
 	if req.Prompt != "" {
 		args = append(args, req.Prompt)
 	}
-	return CommandSpec{Path: envOrDefault("A3_CODEX_BIN", "codex"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
+	return CommandSpec{Path: commandPath(req, "A3_CODEX_BIN", "codex"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
 }
 
 func buildOpencodeCommand(req Request) (CommandSpec, error) {
@@ -71,7 +71,7 @@ func buildOpencodeCommand(req Request) (CommandSpec, error) {
 	if req.Prompt != "" {
 		args = append(args, req.Prompt)
 	}
-	return CommandSpec{Path: envOrDefault("A3_OPENCODE_BIN", "opencode"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
+	return CommandSpec{Path: commandPath(req, "A3_OPENCODE_BIN", "opencode"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
 }
 
 func buildTestEchoCommand(req Request) (CommandSpec, error) {
@@ -81,7 +81,14 @@ func buildTestEchoCommand(req Request) (CommandSpec, error) {
 	}
 	args := []string{mode}
 	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: envOrDefault("A3_TESTECHO_BIN", "a3-testecho"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
+	return CommandSpec{Path: commandPath(req, "A3_TESTECHO_BIN", "a3-testecho"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
+}
+
+func commandPath(req Request, envKey, fallback string) string {
+	if req.CommandPath != "" {
+		return req.CommandPath
+	}
+	return envOrDefault(envKey, fallback)
 }
 
 func envOrDefault(key, fallback string) string {

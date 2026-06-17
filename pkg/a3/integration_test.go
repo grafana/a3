@@ -15,10 +15,10 @@ import (
 )
 
 func TestRealProcessEchoAsk(t *testing.T) {
+	t.Parallel()
 	bin := buildTestEcho(t)
-	t.Setenv("A3_TESTECHO_BIN", bin)
 	c := NewClient(WithStateDir(t.TempDir()))
-	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, Prompt: "hello"})
+	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,10 +28,10 @@ func TestRealProcessEchoAsk(t *testing.T) {
 }
 
 func TestRealProcessErrorExit(t *testing.T) {
+	t.Parallel()
 	bin := buildTestEcho(t)
-	t.Setenv("A3_TESTECHO_BIN", bin)
 	c := NewClient(WithStateDir(t.TempDir()))
-	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, TestEchoMode: "error"})
+	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "error"})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -41,10 +41,10 @@ func TestRealProcessErrorExit(t *testing.T) {
 }
 
 func TestRealProcessStreamingOrder(t *testing.T) {
+	t.Parallel()
 	bin := buildTestEcho(t)
-	t.Setenv("A3_TESTECHO_BIN", bin)
 	c := NewClient(WithStateDir(t.TempDir()))
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, TestEchoMode: "slow"})
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "slow"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,10 +64,10 @@ func TestRealProcessStreamingOrder(t *testing.T) {
 }
 
 func TestRealProcessShutdownHang(t *testing.T) {
+	t.Parallel()
 	bin := buildTestEcho(t)
-	t.Setenv("A3_TESTECHO_BIN", bin)
 	c := NewClient(WithStateDir(t.TempDir()))
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, TestEchoMode: "hang"})
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,13 +87,13 @@ func TestRealProcessShutdownHang(t *testing.T) {
 }
 
 func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("process-group cleanup test is unix-specific")
 	}
 	bin := buildTestEcho(t)
-	t.Setenv("A3_TESTECHO_BIN", bin)
 	c := NewClient(WithStateDir(t.TempDir()))
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, TestEchoMode: "spawn"})
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
 	if err != nil {
 		t.Fatal(err)
 	}

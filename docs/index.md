@@ -26,6 +26,28 @@ checks without a real agent CLI:
 go install ./cmd/a3-testecho
 ```
 
+## Docker Runtime
+
+The Docker runtime image is a convenience image for local or CI use when `a3`
+and all supported coding-agent CLIs should be available in one environment. It
+is not required by the composite GitHub Action.
+
+```sh
+docker build -t a3-agents .
+docker run --rm a3-agents a3 --version
+docker run --rm a3-agents claude --version
+docker run --rm a3-agents codex --version
+docker run --rm a3-agents gemini --version
+docker run --rm a3-agents qwen --version
+docker run --rm a3-agents opencode --version
+```
+
+Provider CLIs are installed with npm packages, including `@openai/codex`, so
+Codex follows the same Node package-manager path as Claude Code, Gemini CLI,
+Qwen Code, and opencode in this image. Provide provider credentials at runtime
+with environment variables, mounted config directories, or the provider's
+normal login flow; do not bake secrets into the image.
+
 ## CLI Usage
 
 Run a one-shot prompt:

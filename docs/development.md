@@ -22,6 +22,28 @@ With mise:
 mise run install
 ```
 
+## Docker Runtime
+
+The Docker runtime image is a convenience environment for local and CI
+experiments that need `a3`, `a3-testecho`, and the supported coding-agent CLIs
+preinstalled. Build it from the repository root:
+
+```sh
+docker build -t a3-agents .
+docker run --rm a3-agents a3 --version
+docker run --rm a3-agents claude --version
+docker run --rm a3-agents codex --version
+docker run --rm a3-agents gemini --version
+docker run --rm a3-agents qwen --version
+docker run --rm a3-agents opencode --version
+```
+
+The runtime installs provider CLIs with npm packages, including
+`@openai/codex`, to keep one package-manager path for Node-based CLIs. Provide
+provider credentials at runtime through environment variables, mounted config
+directories, or each provider's normal login flow; do not bake secrets into the
+image.
+
 ## Test Suite
 
 Run all tests:

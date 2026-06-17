@@ -28,6 +28,10 @@ func TestAutodevSkillSleepsAndChecksAgainWhenFinished(t *testing.T) {
 		"gh issue list --state open --label AGENT",
 		"Use open issues with the `AGENT` label",
 		"Ignore open issues without the `AGENT`",
+		"Post progress comments at meaningful milestones",
+		"worktree created",
+		"tests pass",
+		"PR is open",
 	}
 
 	for _, want := range required {

@@ -174,6 +174,23 @@ Before coding:
 Keep the comment short. If you are continuing or restarting stalled work, say so
 explicitly and link the stale PR/branch/worktree if useful.
 
+## Report Progress
+
+Post progress comments at meaningful milestones so humans and other agents can
+see that work is moving and what changed since the claim comment.
+
+Use short issue comments when:
+
+- the task branch is pushed or the worktree created
+- implementation has moved from investigation into code changes
+- tests pass locally
+- the PR is open
+- a failure or blocker changes the plan
+
+Do not post noisy status updates for every command. Prefer one concise update
+when a milestone is reached, and include branch names, relevant test commands,
+or PR links when they help another contributor understand the state.
+
 ## Implement
 
 - Create one branch per cluster, for example

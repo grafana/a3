@@ -48,6 +48,77 @@ func TestCLIRunForwardsStdinAndStreamsStdout(t *testing.T) {
 	}
 }
 
+func TestCLIRequestWorkdir(t *testing.T) {
+	bin := buildTestEcho(t)
+
+	tests := []struct {
+		name    string
+		args    []string
+		stdin   string
+		wantDir func(t *testing.T, cwd string) string
+	}{
+		{
+			name: "ask defaults to cwd",
+			args: []string{"ask", "--provider", "testecho", "hello"},
+			wantDir: func(t *testing.T, cwd string) string {
+				return cwd
+			},
+		},
+		{
+			name:  "run defaults to cwd",
+			args:  []string{"run", "--provider", "testecho"},
+			stdin: "hello\n",
+			wantDir: func(t *testing.T, cwd string) string {
+				return cwd
+			},
+		},
+		{
+			name: "ask preserves explicit workdir",
+			args: []string{"ask", "--provider", "testecho", "--workdir", "WORKDIR", "hello"},
+			wantDir: func(t *testing.T, cwd string) string {
+				return t.TempDir()
+			},
+		},
+		{
+			name:  "run preserves explicit workdir",
+			args:  []string{"run", "--provider", "testecho", "--workdir", "WORKDIR"},
+			stdin: "hello\n",
+			wantDir: func(t *testing.T, cwd string) string {
+				return t.TempDir()
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stateDir := t.TempDir()
+			cwd := t.TempDir()
+			t.Setenv("A3_TESTECHO_BIN", bin)
+			t.Setenv("A3_STATE_DIR", stateDir)
+			t.Chdir(cwd)
+
+			wantDir := tt.wantDir(t, cwd)
+			args := replaceArg(tt.args, "WORKDIR", wantDir)
+
+			var stdout, stderr bytes.Buffer
+			code := run(args, &stdout, &stderr, strings.NewReader(tt.stdin))
+			if code != 0 {
+				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+			}
+
+			runs, err := a3.ListRuns(stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(runs) != 1 {
+				t.Fatalf("len(runs) = %d, want 1", len(runs))
+			}
+			if runs[0].Workdir != wantDir {
+				t.Fatalf("Workdir = %q, want %q", runs[0].Workdir, wantDir)
+			}
+		})
+	}
+}
+
 func TestCLIAskErrorExit(t *testing.T) {
 	bin := buildTestEcho(t)
 	t.Setenv("A3_TESTECHO_BIN", bin)
@@ -264,6 +335,17 @@ func parseRequestForTest(args []string) (a3.Request, error) {
 
 func runCLI(args []string, stdout, stderr *bytes.Buffer) int {
 	return run(args, stdout, stderr, strings.NewReader(""))
+}
+
+func replaceArg(args []string, old, new string) []string {
+	out := make([]string, len(args))
+	copy(out, args)
+	for i := range out {
+		if out[i] == old {
+			out[i] = new
+		}
+	}
+	return out
 }
 
 func waitForCLIOutput(t *testing.T, events <-chan a3.Event, line string) {

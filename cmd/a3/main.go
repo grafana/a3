@@ -220,10 +220,14 @@ type requestFlagValues struct {
 }
 
 func requestFlags(fs *flag.FlagSet) *requestFlagValues {
-	values := &requestFlagValues{}
+	workdir, err := os.Getwd()
+	if err != nil {
+		workdir = ""
+	}
+	values := &requestFlagValues{workdir: workdir}
 	fs.StringVar(&values.provider, "provider", "", "provider")
 	fs.StringVar(&values.conversation, "conversation", "", "conversation id")
-	fs.StringVar(&values.workdir, "workdir", "", "working directory")
+	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
 	return values
 }

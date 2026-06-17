@@ -29,7 +29,6 @@ Tests can inject a process runner with `a3.WithProcessRunner`.
 req := a3.Request{
 	Provider:     a3.ProviderCodex,
 	Prompt:       "Summarize this repository.",
-	Workdir:      ".",
 	Conversation: conversationID,
 	ExtraArgs:    []string{"--model", "gpt-5.5"},
 	Env:          []string{"EXAMPLE=1"},
@@ -58,7 +57,6 @@ Use `Start` when you need streaming events or interactive input:
 run, err := client.Start(ctx, a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   "Summarize this repository.",
-	Workdir:  ".",
 })
 if err != nil {
 	return err
@@ -99,7 +97,6 @@ Use `Ask` for a one-shot request:
 result, err := client.Ask(ctx, a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   "Summarize this repository.",
-	Workdir:  ".",
 })
 if err != nil {
 	return err

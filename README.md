@@ -1,8 +1,8 @@
-# A3 Agent Abstraction API
+# A3 (Agent Abstraction API)
 
 Agent Abstraction API for running agent CLIs through one Go interface.
 
-A3 is an experimental Go module for coordinating coding agents such as Claude,
+a3 is an experimental Go module for coordinating coding agents such as Claude,
 Codex, and opencode. It wraps provider processes behind one async-first API for
 starting runs, sending input, observing output, waiting for results, and
 terminating long-running sessions.
@@ -82,7 +82,7 @@ a3 --version
 ```
 
 `ask` runs non-interactive mode and prints the final output. `run` starts an
-interactive provider session. `ps` lists known runs from the A3 state directory,
+interactive provider session. `ps` lists known runs from the a3 state directory,
 and `kill` sends a graceful or hard termination signal to a recorded run.
 `--log-output` writes provider stdout and stderr under the default temp
 directory; `--output-log-dir` chooses the directory explicitly.

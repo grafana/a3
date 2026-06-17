@@ -15,9 +15,11 @@ const (
 )
 
 type Request struct {
-	Provider     Provider
-	Prompt       string
-	Workdir      string
+	Provider Provider
+	Prompt   string
+	Workdir  string
+	// CommandPath overrides the provider executable path.
+	CommandPath  string
 	Conversation ConversationID
 	ExtraArgs    []string
 	Env          []string

@@ -17,11 +17,11 @@ import (
 )
 
 func TestCLIAskTestEcho(t *testing.T) {
+	t.Parallel()
 	bin := buildTestEcho(t)
-	t.Setenv("A3_TESTECHO_BIN", bin)
-	t.Setenv("A3_STATE_DIR", t.TempDir())
+	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"ask", "--provider", "testecho", "hello"}, &stdout, &stderr, strings.NewReader(""))
+	code := runWithConfig([]string{"ask", "--provider", "testecho", "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -31,6 +31,7 @@ func TestCLIAskTestEcho(t *testing.T) {
 }
 
 func TestCLIVersion(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		args []string
@@ -40,10 +41,10 @@ func TestCLIVersion(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("A3_STATE_DIR", filepath.Join(t.TempDir(), "missing", "state"))
+			t.Parallel()
 
 			var stdout, stderr bytes.Buffer
-			code := run(tt.args, &stdout, &stderr, strings.NewReader(""))
+			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: filepath.Join(t.TempDir(), "missing", "state")})
 			if code != 0 {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
@@ -78,12 +79,12 @@ func TestCLIVersionUsesPackageVariable(t *testing.T) {
 }
 
 func TestCLIRunForwardsStdinAndStreamsStdout(t *testing.T) {
+	t.Parallel()
 	bin := buildTestEcho(t)
-	t.Setenv("A3_TESTECHO_BIN", bin)
-	t.Setenv("A3_STATE_DIR", t.TempDir())
+	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"run", "--provider", "testecho"}, &stdout, &stderr, strings.NewReader("hello\nbye\n"))
+	code := runWithConfig([]string{"run", "--provider", "testecho"}, &stdout, &stderr, strings.NewReader("hello\nbye\n"), cfg)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -138,16 +139,15 @@ func TestCLIRequestWorkdir(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stateDir := t.TempDir()
+			cfg := runConfig{stateDir: stateDir, testEchoBin: bin}
 			cwd := t.TempDir()
-			t.Setenv("A3_TESTECHO_BIN", bin)
-			t.Setenv("A3_STATE_DIR", stateDir)
 			t.Chdir(cwd)
 
 			wantDir := tt.wantDir(t, cwd)
 			args := replaceArg(tt.args, "WORKDIR", wantDir)
 
 			var stdout, stderr bytes.Buffer
-			code := run(args, &stdout, &stderr, strings.NewReader(tt.stdin))
+			code := runWithConfig(args, &stdout, &stderr, strings.NewReader(tt.stdin), cfg)
 			if code != 0 {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
@@ -167,11 +167,11 @@ func TestCLIRequestWorkdir(t *testing.T) {
 }
 
 func TestCLIAskErrorExit(t *testing.T) {
+	t.Parallel()
 	bin := buildTestEcho(t)
-	t.Setenv("A3_TESTECHO_BIN", bin)
-	t.Setenv("A3_STATE_DIR", t.TempDir())
+	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"ask", "--provider", "testecho", "--testecho-mode", "error", "hello"}, &stdout, &stderr, strings.NewReader(""))
+	code := runWithConfig([]string{"ask", "--provider", "testecho", "--testecho-mode", "error", "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 7 {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
 	}
@@ -181,17 +181,17 @@ func TestCLIAskErrorExit(t *testing.T) {
 }
 
 func TestCLIPSListsState(t *testing.T) {
+	t.Parallel()
 	bin := buildTestEcho(t)
-	t.Setenv("A3_TESTECHO_BIN", bin)
-	t.Setenv("A3_STATE_DIR", t.TempDir())
+	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"ask", "--provider", "testecho", "hello"}, &stdout, &stderr, strings.NewReader(""))
+	code := runWithConfig([]string{"ask", "--provider", "testecho", "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 0 {
 		t.Fatalf("ask code = %d, stderr = %q", code, stderr.String())
 	}
 	stdout.Reset()
 	stderr.Reset()
-	code = run([]string{"ps"}, &stdout, &stderr, strings.NewReader(""))
+	code = runWithConfig([]string{"ps"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 0 {
 		t.Fatalf("ps code = %d, stderr = %q", code, stderr.String())
 	}
@@ -201,20 +201,20 @@ func TestCLIPSListsState(t *testing.T) {
 }
 
 func TestCLIKillKnownRun(t *testing.T) {
+	t.Parallel()
 	bin := buildTestEcho(t)
 	stateDir := t.TempDir()
-	t.Setenv("A3_TESTECHO_BIN", bin)
-	t.Setenv("A3_STATE_DIR", stateDir)
+	cfg := runConfig{stateDir: stateDir, testEchoBin: bin}
 
 	client := a3.NewClient(a3.WithStateDir(stateDir))
-	run, err := client.Start(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, TestEchoMode: "hang"})
+	run, err := client.Start(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForCLIOutput(t, run.Events(), "ready")
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"kill", run.ID()}, &stdout, &stderr)
+	code := runCLI([]string{"kill", run.ID()}, &stdout, &stderr, cfg)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -226,8 +226,9 @@ func TestCLIKillKnownRun(t *testing.T) {
 }
 
 func TestCLIFlagParsing(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"ask", "--provider", "testecho"}, &stdout, &stderr, strings.NewReader(""))
+	code := runWithConfig([]string{"ask", "--provider", "testecho"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
 	if code != 2 {
 		t.Fatalf("code = %d, want 2", code)
 	}
@@ -237,6 +238,7 @@ func TestCLIFlagParsing(t *testing.T) {
 }
 
 func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		args []string
@@ -275,6 +277,7 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			req, err := parseRequestForTest(tt.args)
 			if err != nil {
 				t.Fatal(err)
@@ -287,6 +290,7 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 }
 
 func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
+	t.Parallel()
 	req, err := parseRequestForTest([]string{
 		"--provider", "codex",
 		"--conversation", "abc",
@@ -306,6 +310,7 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 }
 
 func TestRequestFlagsRejectProviderMismatchedNativeFlags(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		args []string
@@ -324,6 +329,7 @@ func TestRequestFlagsRejectProviderMismatchedNativeFlags(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := parseRequestForTest(tt.args)
 			if err == nil {
 				t.Fatal("err = nil, want mismatch error")
@@ -336,6 +342,7 @@ func TestRequestFlagsRejectProviderMismatchedNativeFlags(t *testing.T) {
 }
 
 func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		args []string
@@ -351,9 +358,9 @@ func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("A3_STATE_DIR", t.TempDir())
+			t.Parallel()
 			var stdout, stderr bytes.Buffer
-			code := run(tt.args, &stdout, &stderr, strings.NewReader(""))
+			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
 			if code != 2 {
 				t.Fatalf("code = %d, want 2", code)
 			}
@@ -369,7 +376,7 @@ func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
 
 func parseRequestForTest(args []string) (a3.Request, error) {
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
-	flags := requestFlags(fs)
+	flags := requestFlags(fs, runConfig{})
 	parseArgs, err := flags.prepareArgs(args)
 	if err != nil {
 		return a3.Request{}, err
@@ -380,8 +387,8 @@ func parseRequestForTest(args []string) (a3.Request, error) {
 	return flags.request(), nil
 }
 
-func runCLI(args []string, stdout, stderr *bytes.Buffer) int {
-	return run(args, stdout, stderr, strings.NewReader(""))
+func runCLI(args []string, stdout, stderr *bytes.Buffer, cfg runConfig) int {
+	return runWithConfig(args, stdout, stderr, strings.NewReader(""), cfg)
 }
 
 func replaceArg(args []string, old, new string) []string {

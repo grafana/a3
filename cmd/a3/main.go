@@ -24,6 +24,22 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
+	return runWithConfig(args, stdout, stderr, stdin, runConfigFromEnv())
+}
+
+type runConfig struct {
+	stateDir    string
+	testEchoBin string
+}
+
+func runConfigFromEnv() runConfig {
+	return runConfig{
+		stateDir:    os.Getenv("A3_STATE_DIR"),
+		testEchoBin: os.Getenv("A3_TESTECHO_BIN"),
+	}
+}
+
+func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
 	if len(args) == 0 {
 		usage(stderr)
 		return 2
@@ -34,17 +50,17 @@ func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
 		return runVersion(args[1:], stdout, stderr)
 	}
 
-	stateDir := os.Getenv("A3_STATE_DIR")
+	stateDir := cfg.stateDir
 	client := a3.NewClient(a3.WithStateDir(stateDir))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	switch args[0] {
 	case "ask":
-		return runAsk(ctx, client, args[1:], stdout, stderr)
+		return runAsk(ctx, client, args[1:], stdout, stderr, cfg)
 	case "run":
 		stop()
-		return runInteractive(context.Background(), client, args[1:], stdout, stderr, stdin)
+		return runInteractive(context.Background(), client, args[1:], stdout, stderr, stdin, cfg)
 	case "ps":
 		return runPS(stateDir, stdout, stderr)
 	case "kill":
@@ -65,10 +81,10 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer) int {
+func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, cfg runConfig) int {
 	fs := flag.NewFlagSet("ask", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	flags := requestFlags(fs)
+	flags := requestFlags(fs, cfg)
 	parseArgs, err := flags.prepareArgs(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -97,10 +113,10 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 	return result.ExitCode
 }
 
-func runInteractive(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, stdin io.Reader) int {
+func runInteractive(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	flags := requestFlags(fs)
+	flags := requestFlags(fs, cfg)
 	parseArgs, err := flags.prepareArgs(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -233,14 +249,15 @@ type requestFlagValues struct {
 	workdir      string
 	mode         string
 	extraArgs    []string
+	testEchoBin  string
 }
 
-func requestFlags(fs *flag.FlagSet) *requestFlagValues {
+func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	workdir, err := os.Getwd()
 	if err != nil {
 		workdir = ""
 	}
-	values := &requestFlagValues{workdir: workdir}
+	values := &requestFlagValues{workdir: workdir, testEchoBin: cfg.testEchoBin}
 	fs.StringVar(&values.provider, "provider", "", "provider")
 	fs.StringVar(&values.conversation, "conversation", "", "conversation id")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
@@ -258,13 +275,17 @@ func (v *requestFlagValues) prepareArgs(args []string) ([]string, error) {
 }
 
 func (v *requestFlagValues) request() a3.Request {
-	return a3.Request{
+	req := a3.Request{
 		Provider:     a3.Provider(v.provider),
 		Conversation: a3.ConversationID(v.conversation),
 		Workdir:      v.workdir,
 		ExtraArgs:    v.extraArgs,
 		TestEchoMode: v.mode,
 	}
+	if req.Provider == a3.ProviderTestEcho {
+		req.CommandPath = v.testEchoBin
+	}
+	return req
 }
 
 func providerValue(args []string) a3.Provider {

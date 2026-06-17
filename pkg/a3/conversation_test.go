@@ -7,6 +7,7 @@ import (
 )
 
 func TestConversationIDRoundTripRawURLBase64(t *testing.T) {
+	t.Parallel()
 	id := EncodeConversation(map[string]string{
 		"claude":   "abc",
 		"codex":    "def",
@@ -25,6 +26,7 @@ func TestConversationIDRoundTripRawURLBase64(t *testing.T) {
 }
 
 func TestConversationIDUpdatePreservesUnknownProviders(t *testing.T) {
+	t.Parallel()
 	id := EncodeConversation(map[string]string{"claude": "abc", "future": "zzz"})
 	next, err := id.WithProvider(ProviderCodex, "def")
 	if err != nil {
@@ -40,6 +42,7 @@ func TestConversationIDUpdatePreservesUnknownProviders(t *testing.T) {
 }
 
 func TestConversationIDInvalidInput(t *testing.T) {
+	t.Parallel()
 	_, err := ParseConversationID("%not-base64")
 	if !errors.Is(err, ErrInvalidConversationID) {
 		t.Fatalf("got %v, want ErrInvalidConversationID", err)

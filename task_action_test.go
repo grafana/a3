@@ -39,7 +39,7 @@ func TestActionMetadataRunsTaskFile(t *testing.T) {
 		"output-log-dir:",
 		"using: composite",
 		"actions/setup-go",
-		"go install github.com/grafana/a3/cmd/a3@",
+		"go install \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
 		"task-file input is required",
 		"a3 task run",
 	}

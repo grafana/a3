@@ -20,13 +20,15 @@ runs:
   using: composite
   steps:
     - name: Set up Go
-      uses: actions/setup-go@v6
+      uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6
       with:
         go-version: ${{ inputs.go-version }}
 
     - name: Install A3
       shell: bash
-      run: go install github.com/grafana/a3/cmd/a3@${{ inputs.a3-version }}
+      env:
+        A3_VERSION: ${{ inputs.a3-version }}
+      run: go install "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
 
     - name: Run A3 task
       shell: bash

@@ -118,6 +118,39 @@ func TestConcurrentRunsAreIndependent(t *testing.T) {
 	}
 }
 
+func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
+	stateDir := t.TempDir()
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+
+	fake := newFakeRunner()
+	c := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
+
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fake.last.spec.Workdir != cwd {
+		t.Fatalf("Workdir = %q, want %q", fake.last.spec.Workdir, cwd)
+	}
+
+	runs, err := ListRuns(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 {
+		t.Fatalf("runs = %d, want 1", len(runs))
+	}
+	if runs[0].Workdir != cwd {
+		t.Fatalf("state Workdir = %q, want %q", runs[0].Workdir, cwd)
+	}
+
+	fake.last.finish(nil)
+	if _, err := run.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type fakeRunner struct {
 	mu      sync.Mutex
 	last    *fakeProcess
@@ -129,7 +162,7 @@ func newFakeRunner() *fakeRunner {
 	return &fakeRunner{started: make(chan *fakeProcess, 16)}
 }
 
-func (r *fakeRunner) StartProcess(context.Context, CommandSpec) (process, error) {
+func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (process, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.next++
@@ -140,6 +173,7 @@ func (r *fakeRunner) StartProcess(context.Context, CommandSpec) (process, error)
 		stdout: newBlockingBuffer(),
 		stderr: newBlockingBuffer(),
 		done:   make(chan error, 1),
+		spec:   spec,
 	}
 	r.last = p
 	r.started <- p
@@ -164,6 +198,7 @@ type fakeProcess struct {
 	stdout *blockingBuffer
 	stderr *blockingBuffer
 	done   chan error
+	spec   CommandSpec
 	signal syscall.Signal
 	killed bool
 }

@@ -16,6 +16,13 @@ type CommandSpec struct {
 var ErrUnknownProvider = errors.New("unknown provider")
 
 func BuildCommand(req Request) (CommandSpec, error) {
+	if req.Workdir == "" {
+		workdir, err := os.Getwd()
+		if err != nil {
+			return CommandSpec{}, fmt.Errorf("get current workdir: %w", err)
+		}
+		req.Workdir = workdir
+	}
 	switch req.Provider {
 	case ProviderClaude:
 		return buildClaudeCommand(req)

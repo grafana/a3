@@ -1,5 +1,5 @@
-name: A3 Task
-description: Run an A3 YAML task file with a configured provider CLI.
+name: Agentic task (via grafana/a3)
+description: Run a grafana/a3 YAML task file with a configured provider CLI.
 inputs:
   task-file:
     description: Path to the task YAML file in the checked-out repository.
@@ -16,6 +16,10 @@ inputs:
     description: Fallback directory for provider stdout and stderr logs when the task omits output_log_dir.
     required: false
     default: ""
+  install-provider-tools:
+    description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, qwen, opencode, or all.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -24,13 +28,93 @@ runs:
       with:
         go-version: ${{ inputs.go-version }}
 
-    - name: Install A3
+    - name: Install grafana/a3
       shell: bash
       env:
         A3_VERSION: ${{ inputs.a3-version }}
       run: go install "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
 
-    - name: Run A3 task
+    - name: Set up Node
+      if: ${{ inputs.install-provider-tools != '' && inputs.install-provider-tools != 'false' }}
+      uses: actions/setup-node@v6
+      with:
+        node-version: "22"
+
+    - name: Install provider CLI tools
+      shell: bash
+      env:
+        A3_INSTALL_PROVIDER_TOOLS: ${{ inputs.install-provider-tools }}
+      run: |
+        set -euo pipefail
+
+        requested="${A3_INSTALL_PROVIDER_TOOLS//,/ }"
+        declare -A tools=()
+
+        for provider in $requested; do
+          provider="$(printf '%s' "$provider" | tr '[:upper:]' '[:lower:]')"
+          case "$provider" in
+            ""|false|none|no|off)
+              ;;
+            true|all)
+              tools[claude]=1
+              tools[codex]=1
+              tools[gemini]=1
+              tools[qwen]=1
+              tools[opencode]=1
+              ;;
+            claude|claude-code)
+              tools[claude]=1
+              ;;
+            codex|codex-cli)
+              tools[codex]=1
+              ;;
+            gemini|gemini-cli)
+              tools[gemini]=1
+              ;;
+            qwen|qwen-code)
+              tools[qwen]=1
+              ;;
+            opencode|open-code)
+              tools[opencode]=1
+              ;;
+            *)
+              echo "unsupported provider CLI tool: $provider" >&2
+              echo "supported values: claude, codex, gemini, qwen, opencode, all" >&2
+              exit 2
+              ;;
+          esac
+        done
+
+        if [ "${#tools[@]}" -eq 0 ]; then
+          echo "no provider CLI tools requested"
+          exit 0
+        fi
+
+        for tool in claude codex gemini qwen opencode; do
+          if [ -z "${tools[$tool]+x}" ]; then
+            continue
+          fi
+
+          case "$tool" in
+            claude)
+              npm install --global @anthropic-ai/claude-code
+              ;;
+            codex)
+              npm install --global @openai/codex
+              ;;
+            gemini)
+              npm install --global @google/gemini-cli
+              ;;
+            qwen)
+              npm install --global @qwen-code/qwen-code
+              ;;
+            opencode)
+              npm install --global opencode-ai
+              ;;
+          esac
+        done
+
+    - name: Run grafana/a3 task
       shell: bash
       env:
         A3_TASK_FILE: ${{ inputs.task-file }}

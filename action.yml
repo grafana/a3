@@ -1,0 +1,47 @@
+name: A3 Task
+description: Run an A3 YAML task file with a configured provider CLI.
+inputs:
+  task-file:
+    description: Path to the task YAML file in the checked-out repository.
+    required: true
+  a3-version:
+    description: Version of github.com/grafana/a3/cmd/a3 to install.
+    required: false
+    default: latest
+  go-version:
+    description: Go version used to install a3.
+    required: false
+    default: stable
+  output-log-dir:
+    description: Fallback directory for provider stdout and stderr logs when the task omits output_log_dir.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version: ${{ inputs.go-version }}
+
+    - name: Install A3
+      shell: bash
+      run: go install github.com/grafana/a3/cmd/a3@${{ inputs.a3-version }}
+
+    - name: Run A3 task
+      shell: bash
+      env:
+        A3_TASK_FILE: ${{ inputs.task-file }}
+        A3_OUTPUT_LOG_DIR: ${{ inputs.output-log-dir }}
+      run: |
+        set -euo pipefail
+        if [ -z "$A3_TASK_FILE" ]; then
+          echo "task-file input is required" >&2
+          exit 2
+        fi
+        output_log_dir="$A3_OUTPUT_LOG_DIR"
+        if [ -z "$output_log_dir" ]; then
+          output_log_dir="${RUNNER_TEMP:-/tmp}/a3-logs"
+        fi
+        mkdir -p "$output_log_dir"
+        a3 task run --output-log-dir "$output_log_dir" "$A3_TASK_FILE"

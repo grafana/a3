@@ -1,0 +1,125 @@
+package a3
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestLoadTaskFileBuildsRequest(t *testing.T) {
+	t.Parallel()
+
+	taskFile := writeTaskFile(t, `
+provider: codex
+prompt: |
+  Review this repository.
+workdir: /tmp/repo
+conversation: codex=session-123
+output_log_dir: /tmp/a3-task-logs
+args:
+  - --model
+  - gpt-5.5
+env:
+  ZED: last
+  ALPHA: one
+`)
+
+	req, err := LoadTaskFileWithDefaults(taskFile, TaskFileDefaults{
+		OutputLogDir: "/tmp/fallback-logs",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if req.Provider != ProviderCodex {
+		t.Fatalf("Provider = %q, want codex", req.Provider)
+	}
+	if req.Prompt != "Review this repository.\n" {
+		t.Fatalf("Prompt = %q", req.Prompt)
+	}
+	if req.Workdir != "/tmp/repo" {
+		t.Fatalf("Workdir = %q", req.Workdir)
+	}
+	if req.Conversation != "codex=session-123" {
+		t.Fatalf("Conversation = %q", req.Conversation)
+	}
+	if req.OutputLogDir != "/tmp/a3-task-logs" {
+		t.Fatalf("OutputLogDir = %q", req.OutputLogDir)
+	}
+	if want := []string{"--model", "gpt-5.5"}; !reflect.DeepEqual(req.ExtraArgs, want) {
+		t.Fatalf("ExtraArgs = %#v, want %#v", req.ExtraArgs, want)
+	}
+	if want := []string{"ALPHA=one", "ZED=last"}; !reflect.DeepEqual(req.Env, want) {
+		t.Fatalf("Env = %#v, want %#v", req.Env, want)
+	}
+}
+
+func TestLoadTaskFileUsesDefaultOutputLogDir(t *testing.T) {
+	t.Parallel()
+
+	taskFile := writeTaskFile(t, `
+provider: testecho
+prompt: hello
+`)
+
+	req, err := LoadTaskFileWithDefaults(taskFile, TaskFileDefaults{
+		OutputLogDir: "/tmp/a3-default-logs",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.OutputLogDir != "/tmp/a3-default-logs" {
+		t.Fatalf("OutputLogDir = %q, want default", req.OutputLogDir)
+	}
+}
+
+func TestLoadTaskFileRequiresProviderAndPrompt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "provider", body: "prompt: hello\n", want: "provider is required"},
+		{name: "prompt", body: "provider: codex\n", want: "prompt is required"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := LoadTaskFile(writeTaskFile(t, tt.body))
+			if err == nil {
+				t.Fatal("err = nil, want validation error")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %q, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadTaskFileReportsInvalidYAML(t *testing.T) {
+	t.Parallel()
+
+	_, err := LoadTaskFile(writeTaskFile(t, "provider: [\n"))
+	if err == nil {
+		t.Fatal("err = nil, want invalid YAML error")
+	}
+	if !strings.Contains(err.Error(), "parse task file") {
+		t.Fatalf("err = %q, want parse task file", err)
+	}
+}
+
+func writeTaskFile(t *testing.T, body string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "task.yaml")
+	if err := os.WriteFile(path, []byte(strings.TrimPrefix(body, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}

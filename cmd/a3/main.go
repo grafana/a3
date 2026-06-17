@@ -63,6 +63,8 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	case "run":
 		stop()
 		return runInteractive(context.Background(), client, args[1:], stdout, stderr, stdin, cfg)
+	case "task":
+		return runTask(ctx, client, args[1:], stdout, stderr, cfg)
 	case "ps":
 		return runPS(stateDir, stdout, stderr)
 	case "kill":
@@ -102,6 +104,59 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 
 	req := flags.request()
 	req.Prompt = fs.Arg(0)
+	result, err := client.Ask(ctx, req)
+	if err != nil {
+		fmt.Fprint(stderr, result.Stderr)
+		fmt.Fprintln(stderr, err)
+		printOutputLogPaths(stderr, result)
+		if result.ExitCode > 0 {
+			return result.ExitCode
+		}
+		return 1
+	}
+	fmt.Fprint(stdout, result.Output)
+	printOutputLogPaths(stderr, result)
+	return result.ExitCode
+}
+
+func runTask(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, cfg runConfig) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "task requires subcommand run")
+		return 2
+	}
+	switch args[0] {
+	case "run":
+		return runTaskRun(ctx, client, args[1:], stdout, stderr, cfg)
+	default:
+		fmt.Fprintf(stderr, "unknown task command %q\n", args[0])
+		return 2
+	}
+}
+
+func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, cfg runConfig) int {
+	fs := flag.NewFlagSet("task run", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var outputLogDir string
+	fs.StringVar(&outputLogDir, "output-log-dir", "", "fallback output log directory when the task file omits output_log_dir")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(stderr, "task run requires exactly one task file")
+		return 2
+	}
+
+	req, err := a3.LoadTaskFileWithDefaults(fs.Arg(0), a3.TaskFileDefaults{
+		OutputLogDir: outputLogDir,
+	})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if req.Provider == a3.ProviderTestEcho {
+		req.CommandPath = cfg.testEchoBin
+	}
+
 	result, err := client.Ask(ctx, req)
 	if err != nil {
 		fmt.Fprint(stderr, result.Stderr)
@@ -390,6 +445,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
   a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] "prompt"
   a3 run --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] ["prompt"]
+  a3 task run [--output-log-dir dir] <task-file>
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"

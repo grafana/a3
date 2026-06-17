@@ -5,4 +5,5 @@ baseurl: /a3
 theme: minima
 header_pages:
   - api-lifecycle.md
+  - task-actions.md
   - development.md

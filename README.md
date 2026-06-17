@@ -27,6 +27,8 @@ agent used for integration coverage.
   and terminating child processes from Go code.
 - A `pkg/mockproc` test helper for creating fake commands such as `gh` with
   argument and flag matchers.
+- YAML task files that can be run locally with `a3 task run` or from GitHub
+  Actions with `uses: grafana/a3@v1`.
 
 ## Documentation
 
@@ -78,6 +80,7 @@ a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
 a3 ask --provider gemini --gemini-model gemini-2.5-pro "Use Gemini for this prompt."
 a3 ask --provider qwen --qwen-model qwen3-coder-plus "Use Qwen for this prompt."
 a3 run --provider claude --claude-model sonnet --claude-fast "Help me refactor this package."
+a3 task run .a3/tasks/autodev.yaml
 a3 run --provider testecho "hello"
 a3 ps
 a3 kill <run-id> --hard
@@ -93,6 +96,38 @@ directory; `--output-log-dir` chooses the directory explicitly.
 Set `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on the
 default path.
+
+## Task Files And GitHub Actions
+
+Consuming repositories can put task files under `.a3/tasks/` and run them with
+the CLI or the GitHub Action:
+
+```yaml
+provider: codex
+prompt: |
+  Use gh issue list and gh pr list to inspect open work.
+  Cluster related issues, use sub-agents for independent clusters,
+  open PRs, merge clean PRs, and babysit checks throughout.
+workdir: .
+```
+
+Local run:
+
+```sh
+a3 task run .a3/tasks/autodev.yaml
+```
+
+Workflow step:
+
+```yaml
+- uses: grafana/a3@v1
+  with:
+    task-file: .a3/tasks/autodev.yaml
+```
+
+Provider CLIs, `gh` authentication, secrets, and workflow permissions are owned
+by the consuming repository. See [docs/task-actions.md](docs/task-actions.md)
+for the full autodev example.
 
 ## Go API Quick Start
 

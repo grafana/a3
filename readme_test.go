@@ -172,6 +172,7 @@ func TestDocsSiteKeepsOnlyFocusedMarkdownPages(t *testing.T) {
 		"docs/api-lifecycle.md",
 		"docs/development.md",
 		"docs/index.md",
+		"docs/task-actions.md",
 	}
 
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {

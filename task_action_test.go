@@ -1,0 +1,126 @@
+package a3_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/grafana/a3/pkg/a3"
+	"gopkg.in/yaml.v3"
+)
+
+func TestActionMetadataRunsTaskFile(t *testing.T) {
+	content := readFile(t, "action.yml")
+	var metadata map[string]any
+	if err := yaml.Unmarshal([]byte(content), &metadata); err != nil {
+		t.Fatalf("parse action.yml: %v", err)
+	}
+	inputs, ok := metadata["inputs"].(map[string]any)
+	if !ok {
+		t.Fatalf("action.yml missing inputs map")
+	}
+	for _, input := range []string{"task-file", "a3-version", "output-log-dir"} {
+		if _, ok := inputs[input]; !ok {
+			t.Fatalf("action.yml missing input %q", input)
+		}
+	}
+	runs, ok := metadata["runs"].(map[string]any)
+	if !ok {
+		t.Fatalf("action.yml missing runs map")
+	}
+	if runs["using"] != "composite" {
+		t.Fatalf("runs.using = %v, want composite", runs["using"])
+	}
+
+	required := []string{
+		"name: A3 Task",
+		"task-file:",
+		"a3-version:",
+		"output-log-dir:",
+		"using: composite",
+		"actions/setup-go",
+		"go install github.com/grafana/a3/cmd/a3@",
+		"task-file input is required",
+		"a3 task run",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("action.yml missing %q", want)
+		}
+	}
+}
+
+func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
+	files := []string{
+		"README.md",
+		"docs/index.md",
+		"docs/task-actions.md",
+	}
+	required := []string{
+		"a3 task run .a3/tasks/autodev.yaml",
+		".a3/tasks/autodev.yaml",
+		"uses: grafana/a3@v1",
+		"gh issue list",
+		"gh pr list",
+		"sub-agents",
+		"babysit",
+	}
+
+	for _, file := range files {
+		content := readFile(t, file)
+		for _, want := range required {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s missing %q", file, want)
+			}
+		}
+	}
+}
+
+func TestAutodevExampleTaskDocumentsGitHubIssueWorkflow(t *testing.T) {
+	content := readFile(t, ".a3/tasks/autodev.yaml")
+	req, err := a3.LoadTaskFile(".a3/tasks/autodev.yaml")
+	if err != nil {
+		t.Fatalf("load autodev example task: %v", err)
+	}
+	if req.Provider != a3.ProviderCodex {
+		t.Fatalf("Provider = %q, want codex", req.Provider)
+	}
+
+	required := []string{
+		"provider: codex",
+		"gh issue list",
+		"gh pr list",
+		"cluster",
+		"sub-agents",
+		"worktree",
+		"merge",
+		"babysit",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("autodev example task missing %q", want)
+		}
+	}
+}
+
+func TestTaskRunnerDocsStayFocused(t *testing.T) {
+	files, err := os.ReadDir("docs")
+	if err != nil {
+		t.Fatalf("read docs: %v", err)
+	}
+
+	found := map[string]bool{}
+	for _, file := range files {
+		if strings.HasSuffix(file.Name(), ".md") {
+			found[file.Name()] = true
+		}
+	}
+
+	for _, want := range []string{"index.md", "api-lifecycle.md", "development.md", "task-actions.md"} {
+		if !found[want] {
+			t.Fatalf("docs missing %s", want)
+		}
+	}
+}

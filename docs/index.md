@@ -55,6 +55,28 @@ a3 ps
 a3 kill <run-id> --hard
 ```
 
+## Task Files And GitHub Actions
+
+Task files are a convention for consuming repositories. Put YAML under
+`.a3/tasks/` and run it locally:
+
+```sh
+a3 task run .a3/tasks/autodev.yaml
+```
+
+The same task file can run from a workflow:
+
+```yaml
+- uses: grafana/a3@v1
+  with:
+    task-file: .a3/tasks/autodev.yaml
+```
+
+An autodev task can tell the agent to run `gh issue list` and `gh pr list`,
+cluster related issues, use sub-agents for independent clusters, open and merge
+PRs when allowed, and babysit checks throughout the run. See
+[Task files and GitHub Actions](task-actions.md).
+
 ## Providers And State
 
 Set `A3_STATE_DIR` when multiple shells or test processes should share the
@@ -96,6 +118,8 @@ state, start with [API and lifecycle](api-lifecycle.md).
 
 - [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Run`, events,
   messages, results, conversations, and cancellation behavior.
+- [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
+  `a3 task run`, action installation, and the autodev example.
 - [Development and testing](development.md): test-first workflow, local commands,
   integration helpers, and documentation conventions.
 

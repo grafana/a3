@@ -360,7 +360,7 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 
 func providerNativeArg(arg string) (a3.Provider, string, string, bool) {
 	flagPart, value, hasValue := strings.Cut(arg, "=")
-	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderOpencode} {
+	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderGemini, a3.ProviderQwen, a3.ProviderOpencode} {
 		prefix := "--" + string(provider) + "-"
 		if name, ok := strings.CutPrefix(flagPart, prefix); ok && name != "" {
 			nativeArg := "--" + name
@@ -388,10 +388,12 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] "prompt"
-  a3 run --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] ["prompt"]
+  a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] "prompt"
+  a3 run --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] ["prompt"]
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
+  a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
+  a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
   a3 ps
   a3 kill <run-id> [--hard]
   a3 version

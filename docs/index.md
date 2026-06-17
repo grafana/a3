@@ -7,8 +7,8 @@ through one Go interface. It starts provider processes, streams output as
 events, accepts input for long-running sessions, waits for results, records run
 state, and terminates process groups when a run needs to stop.
 
-The project currently targets Claude, Codex, opencode, and a test-only
-`testecho` provider. The public Go package is
+The project currently targets Claude, Codex, Gemini, Qwen, opencode, and a
+test-only `testecho` provider. The public Go package is
 `github.com/grafana/a3/pkg/a3`; the command-line entry point is `cmd/a3`.
 
 ## Quick Start
@@ -44,6 +44,8 @@ Use provider-native flags with the provider prefix:
 
 ```sh
 a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
+a3 ask --provider gemini --gemini-model gemini-2.5-pro "Use Gemini for this prompt."
+a3 ask --provider qwen --qwen-model qwen3-coder-plus "Use Qwen for this prompt."
 ```
 
 List and stop recorded runs:
@@ -56,8 +58,9 @@ a3 kill <run-id> --hard
 ## Providers And State
 
 Set `A3_STATE_DIR` when multiple shells or test processes should share the
-same run metadata. Set `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_OPENCODE_BIN`, or
-`A3_TESTECHO_BIN` when a provider binary is not on the default path.
+same run metadata. Set `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`,
+`A3_QWEN_BIN`, `A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary
+is not on the default path.
 
 ## Package API
 

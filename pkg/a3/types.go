@@ -10,6 +10,8 @@ type Provider string
 const (
 	ProviderClaude   Provider = "claude"
 	ProviderCodex    Provider = "codex"
+	ProviderGemini   Provider = "gemini"
+	ProviderQwen     Provider = "qwen"
 	ProviderOpencode Provider = "opencode"
 	ProviderTestEcho Provider = "testecho"
 )

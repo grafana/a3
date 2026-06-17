@@ -28,6 +28,10 @@ func BuildCommand(req Request) (CommandSpec, error) {
 		return buildClaudeCommand(req)
 	case ProviderCodex:
 		return buildCodexCommand(req)
+	case ProviderGemini:
+		return buildGeminiCommand(req)
+	case ProviderQwen:
+		return buildQwenCommand(req)
 	case ProviderOpencode:
 		return buildOpencodeCommand(req)
 	case ProviderTestEcho:
@@ -79,6 +83,29 @@ func buildOpencodeCommand(req Request) (CommandSpec, error) {
 		args = append(args, req.Prompt)
 	}
 	return CommandSpec{Path: commandPath(req, "A3_OPENCODE_BIN", "opencode"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
+}
+
+func buildGeminiCommand(req Request) (CommandSpec, error) {
+	args := []string{}
+	if req.Prompt != "" {
+		args = append(args, "--prompt", req.Prompt)
+	}
+	args = append(args, req.ExtraArgs...)
+	return CommandSpec{Path: commandPath(req, "A3_GEMINI_BIN", "gemini"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
+}
+
+func buildQwenCommand(req Request) (CommandSpec, error) {
+	args := []string{}
+	if conv, err := req.Conversation.Get(ProviderQwen); err != nil {
+		return CommandSpec{}, err
+	} else if conv != "" {
+		args = append(args, "--resume", conv)
+	}
+	if req.Prompt != "" {
+		args = append(args, "--prompt", req.Prompt)
+	}
+	args = append(args, req.ExtraArgs...)
+	return CommandSpec{Path: commandPath(req, "A3_QWEN_BIN", "qwen"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
 }
 
 func buildTestEchoCommand(req Request) (CommandSpec, error) {

@@ -33,8 +33,9 @@ agent used for integration coverage.
 The full project documentation is published with GitHub Pages at
 https://fuzzy-carnival-p3vw26j.pages.github.io/.
 
-The source lives in [docs/](docs/), including guides for install, CLI usage,
-providers, the Go API lifecycle, state and process management, and development.
+The source lives in [docs/](docs/). Start at [docs/index.md](docs/index.md)
+for the compact project guide, then use the API lifecycle and development pages
+for deeper reference material.
 
 ## Status
 

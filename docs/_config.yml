@@ -4,8 +4,4 @@ url: https://fuzzy-carnival-p3vw26j.pages.github.io
 theme: minima
 header_pages:
   - api-lifecycle.md
-  - install.md
-  - cli.md
-  - providers.md
-  - state-processes.md
   - development.md

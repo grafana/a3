@@ -11,6 +11,54 @@ The project currently targets Claude, Codex, opencode, and a test-only
 `testecho` provider. The public Go package is
 `github.com/grafana/a3/pkg/a3`; the command-line entry point is `cmd/a3`.
 
+## Quick Start
+
+Install the CLI from a checkout:
+
+```sh
+go install ./cmd/a3
+```
+
+Install the optional deterministic test helper when you want local lifecycle
+checks without a real agent CLI:
+
+```sh
+go install ./cmd/a3-testecho
+```
+
+## CLI Usage
+
+Run a one-shot prompt:
+
+```sh
+a3 ask --provider codex "Summarize this repository."
+```
+
+Start an interactive provider session:
+
+```sh
+a3 run --provider claude "Help me refactor this package."
+```
+
+Use provider-native flags with the provider prefix:
+
+```sh
+a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
+```
+
+List and stop recorded runs:
+
+```sh
+a3 ps
+a3 kill <run-id> --hard
+```
+
+## Providers And State
+
+Set `A3_STATE_DIR` when multiple shells or test processes should share the
+same run metadata. Set `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_OPENCODE_BIN`, or
+`A3_TESTECHO_BIN` when a provider binary is not on the default path.
+
 ## Package API
 
 Install the package from the renamed module path:
@@ -41,22 +89,12 @@ fmt.Print(result.Output)
 For lifecycle details, including events, conversations, shutdown, and process
 state, start with [API and lifecycle](api-lifecycle.md).
 
-## Guides
+## Focused References
 
 - [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Run`, events,
   messages, results, conversations, and cancellation behavior.
-- [Install](install.md): local and module installation for the CLI and test
-  helper.
-- [CLI usage](cli.md): `ask`, `run`, `ps`, `kill`, version commands,
-  provider-prefixed native flags, workdirs, and conversations.
-- [Providers](providers.md): provider binaries, command construction,
-  environment overrides, passthrough arguments, and `testecho`.
-- [State and process management](state-processes.md): state files, `A3_STATE_DIR`,
-  process groups, graceful shutdown, hard kill, and signal handling.
 - [Development and testing](development.md): test-first workflow, local commands,
   integration helpers, and documentation conventions.
-- [Branch protection](branch-protection.md): current GitHub branch protection
-  settings for `main`.
 
 ## Current Status
 
@@ -65,34 +103,4 @@ expected to change while the implementation follows the project plan. The docs
 describe the current repository behavior and call out planned behavior where it
 is not yet stable.
 
-## Quick Start
-
-Install the CLI from a checkout:
-
-```sh
-go install ./cmd/a3
-```
-
-Run a one-shot prompt:
-
-```sh
-a3 ask --provider codex "Summarize this repository."
-```
-
-Start an interactive provider session:
-
-```sh
-a3 run --provider claude "Help me refactor this package."
-```
-
-Use the Go package:
-
-```go
-import "github.com/grafana/a3/pkg/a3"
-```
-
-Run the test suite:
-
-```sh
-go test ./...
-```
+Run the test suite with `go test ./...`.

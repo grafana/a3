@@ -116,7 +116,6 @@ func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
 		"README.md",
 		"docs/api-lifecycle.md",
 		"docs/index.md",
-		"docs/install.md",
 		"cmd/a3/main.go",
 		"cmd/a3/main_test.go",
 	}
@@ -139,7 +138,24 @@ func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
 	}
 }
 
-func TestDocsIndexCoversProjectGuide(t *testing.T) {
+func TestDocsSiteKeepsOnlyFocusedMarkdownPages(t *testing.T) {
+	files, err := filepath.Glob("docs/*.md")
+	if err != nil {
+		t.Fatalf("glob docs markdown: %v", err)
+	}
+
+	want := []string{
+		"docs/api-lifecycle.md",
+		"docs/development.md",
+		"docs/index.md",
+	}
+
+	if strings.Join(files, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("docs markdown pages = %v, want %v", files, want)
+	}
+}
+
+func TestDocsIndexCoversFocusedProjectGuide(t *testing.T) {
 	doc, err := os.ReadFile("docs/index.md")
 	if err != nil {
 		t.Fatalf("read docs index: %v", err)
@@ -147,11 +163,9 @@ func TestDocsIndexCoversProjectGuide(t *testing.T) {
 
 	content := string(doc)
 	required := []string{
-		"Install",
-		"CLI usage",
+		"CLI Usage",
 		"Providers",
 		"API and lifecycle",
-		"State and process management",
 		"Development and testing",
 	}
 
@@ -160,16 +174,29 @@ func TestDocsIndexCoversProjectGuide(t *testing.T) {
 			t.Fatalf("docs index missing %q", want)
 		}
 	}
+
+	removedGuideLinks := []string{
+		"install.md",
+		"cli.md",
+		"providers.md",
+		"state-processes.md",
+		"branch-protection.md",
+	}
+	for _, removed := range removedGuideLinks {
+		if strings.Contains(content, removed) {
+			t.Fatalf("docs index still links removed guide %q", removed)
+		}
+	}
 }
 
 func TestDocsIndexPutsPackageAPIBeforeGuideList(t *testing.T) {
 	content := readFile(t, "docs/index.md")
 
 	api := indexOrFatal(t, content, "## Package API")
-	guides := indexOrFatal(t, content, "## Guides")
+	guides := indexOrFatal(t, content, "## Focused References")
 
 	if api > guides {
-		t.Fatalf("docs index should put package API content before guide links")
+		t.Fatalf("docs index should put package API content before focused reference links")
 	}
 }
 

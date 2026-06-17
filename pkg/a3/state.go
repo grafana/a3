@@ -10,6 +10,7 @@ import (
 
 type RunInfo struct {
 	ID           string         `json:"id"`
+	Name         string         `json:"name,omitempty"`
 	Provider     Provider       `json:"provider"`
 	Workdir      string         `json:"workdir"`
 	StartedAt    time.Time      `json:"started_at"`
@@ -87,6 +88,7 @@ func writeRunState(stateDir string, r *Run, status string) error {
 	}
 	info := RunInfo{
 		ID:           r.id,
+		Name:         r.taskName,
 		Provider:     r.req.Provider,
 		Workdir:      r.spec.Workdir,
 		StartedAt:    started,

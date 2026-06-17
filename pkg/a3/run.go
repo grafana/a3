@@ -16,6 +16,7 @@ type Run struct {
 	spec     CommandSpec
 	proc     process
 	stateDir string
+	taskName string
 
 	events chan Event
 	done   chan struct{}
@@ -30,6 +31,10 @@ type Run struct {
 }
 
 func (c *Client) Start(ctx context.Context, req Request) (*Run, error) {
+	return c.start(ctx, req, "")
+}
+
+func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run, error) {
 	spec, err := BuildCommand(req)
 	if err != nil {
 		return nil, err
@@ -44,6 +49,7 @@ func (c *Client) Start(ctx context.Context, req Request) (*Run, error) {
 		spec:     spec,
 		proc:     proc,
 		stateDir: c.StateDir,
+		taskName: taskName,
 		events:   make(chan Event, 64),
 		done:     make(chan struct{}),
 		result: Result{

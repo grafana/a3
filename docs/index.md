@@ -102,7 +102,6 @@ client := a3.NewClient()
 result, err := client.Ask(context.Background(), a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   "Summarize this repository.",
-	Workdir:  ".",
 })
 if err != nil {
 	log.Fatal(err)

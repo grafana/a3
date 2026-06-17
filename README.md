@@ -33,7 +33,7 @@ agent used for integration coverage.
 ## Documentation
 
 The full project documentation is published with GitHub Pages at
-https://grafana.github.io/a3/.
+https://fuzzy-carnival-p3vw26j.pages.github.io/.
 
 The source lives in [docs/](docs/). Start at [docs/index.md](docs/index.md)
 for the compact project guide, then use the API lifecycle and development pages
@@ -149,7 +149,6 @@ func main() {
 	run, err := client.Start(ctx, a3.Request{
 		Provider:     a3.ProviderCodex,
 		Prompt:       "Summarize this repository.",
-		Workdir:      ".",
 		OutputLogDir: "/tmp/a3-logs",
 	})
 	if err != nil {

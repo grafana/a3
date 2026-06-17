@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const pagesURL = "https://grafana.github.io/a3/"
+const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
 
 func TestReadmeShowsCLIUsageBeforeGoAPIExamples(t *testing.T) {
 	readme, err := os.ReadFile("README.md")
@@ -94,7 +94,7 @@ func TestDocsUsePreferredProjectTitle(t *testing.T) {
 	}
 }
 
-func TestDocsReferencePublicGitHubPagesURL(t *testing.T) {
+func TestDocsReferenceGeneratedGitHubPagesURL(t *testing.T) {
 	files := []string{
 		"README.md",
 		"docs/development.md",
@@ -113,23 +113,38 @@ func TestDocsReferencePublicGitHubPagesURL(t *testing.T) {
 			}
 		}
 
-		if strings.Contains(content, "https://fuzzy-carnival-p3vw26j.pages.github.io") {
-			t.Fatalf("%s still references the generated private Pages URL", file)
+		if strings.Contains(content, "https://grafana.github.io/a3/") {
+			t.Fatalf("%s still assumes the public /a3 GitHub Pages URL", file)
 		}
 	}
 }
 
-func TestPagesConfigUsesPublicGitHubPagesProjectURL(t *testing.T) {
+func TestPagesConfigUsesGeneratedGitHubPagesRootURL(t *testing.T) {
 	config := readFile(t, "docs/_config.yml")
 
-	if !strings.Contains(config, "url: https://grafana.github.io\n") {
-		t.Fatalf("docs config missing public Pages host")
+	if !strings.Contains(config, "url: https://fuzzy-carnival-p3vw26j.pages.github.io\n") {
+		t.Fatalf("docs config missing generated Pages host")
 	}
-	if !strings.Contains(config, "baseurl: /a3\n") {
-		t.Fatalf("docs config missing project Pages baseurl")
+	if strings.Contains(config, "baseurl: /a3") {
+		t.Fatalf("docs config should not assume a project Pages /a3 baseurl")
 	}
-	if strings.Contains(config, "https://fuzzy-carnival-p3vw26j.pages.github.io") {
-		t.Fatalf("docs config still references the generated private Pages host")
+	if strings.Contains(config, "https://grafana.github.io") {
+		t.Fatalf("docs config still references the public GitHub Pages host")
+	}
+}
+
+func TestDocsExamplesOmitDefaultWorkdir(t *testing.T) {
+	files := []string{
+		"README.md",
+		"docs/api-lifecycle.md",
+		"docs/index.md",
+	}
+
+	for _, file := range files {
+		content := readFile(t, file)
+		if strings.Contains(content, `Workdir:  "."`) || strings.Contains(content, `Workdir:      "."`) {
+			t.Fatalf("%s should omit Workdir when it only restates the default", file)
+		}
 	}
 }
 

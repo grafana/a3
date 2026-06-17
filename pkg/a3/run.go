@@ -8,6 +8,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/grafana/a3/pkg/cess"
+	"github.com/grafana/a3/pkg/cesslog"
 )
 
 type Run struct {
@@ -43,8 +46,20 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 	if err != nil {
 		return nil, err
 	}
+	runID := newRunID()
+	if req.OutputLogDir != "" {
+		proc = cesslog.WrapProcess(ctx, cess.Command{
+			Path:    spec.Path,
+			Args:    spec.Args,
+			Env:     spec.Env,
+			Workdir: spec.Workdir,
+		}, proc, cesslog.Recorder{Dir: req.OutputLogDir}, cesslog.Metadata{
+			Provider: string(req.Provider),
+			RunID:    runID,
+		})
+	}
 	run := &Run{
-		id:       newRunID(),
+		id:       runID,
 		req:      req,
 		spec:     spec,
 		proc:     proc,
@@ -147,10 +162,15 @@ func (r *Run) wait() {
 	err := r.proc.Wait()
 	r.capWG.Wait()
 	code := exitCodeFromError(err)
+	var outputLogPaths map[string]string
+	if logged, ok := r.proc.(interface{ OutputLogPaths() map[string]string }); ok {
+		outputLogPaths = logged.OutputLogPaths()
+	}
 	r.mu.Lock()
 	r.result.Output = r.stdout.String()
 	r.result.Stderr = r.stderr.String()
 	r.result.ExitCode = code
+	r.result.OutputLogPaths = outputLogPaths
 	r.waitErr = err
 	r.finished = true
 	r.mu.Unlock()

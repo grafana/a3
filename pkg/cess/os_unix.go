@@ -8,11 +8,18 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 )
 
 func start(ctx context.Context, spec Command) (Process, error) {
-	cmd := exec.CommandContext(ctx, spec.Path, spec.Args...)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	default:
+	}
+
+	cmd := exec.Command(spec.Path, spec.Args...)
 	cmd.Dir = spec.Workdir
 	if len(spec.Env) > 0 {
 		cmd.Env = append(os.Environ(), spec.Env...)
@@ -39,13 +46,16 @@ func start(ctx context.Context, spec Command) (Process, error) {
 	if err != nil {
 		pgid = cmd.Process.Pid
 	}
-	return &osProcess{
+	proc := &osProcess{
 		cmd:    cmd,
 		stdin:  stdin,
 		stdout: stdout,
 		stderr: stderr,
 		pgid:   pgid,
-	}, nil
+		done:   make(chan struct{}),
+	}
+	go proc.watchContext(ctx)
+	return proc, nil
 }
 
 type osProcess struct {
@@ -54,6 +64,8 @@ type osProcess struct {
 	stdout io.Reader
 	stderr io.Reader
 	pgid   int
+	done   chan struct{}
+	once   sync.Once
 }
 
 func (p *osProcess) PID() int              { return p.cmd.Process.Pid }
@@ -61,7 +73,19 @@ func (p *osProcess) PGID() int             { return p.pgid }
 func (p *osProcess) Stdin() io.WriteCloser { return p.stdin }
 func (p *osProcess) Stdout() io.Reader     { return p.stdout }
 func (p *osProcess) Stderr() io.Reader     { return p.stderr }
-func (p *osProcess) Wait() error           { return p.cmd.Wait() }
+func (p *osProcess) Wait() error {
+	err := p.cmd.Wait()
+	p.once.Do(func() { close(p.done) })
+	return err
+}
+
+func (p *osProcess) watchContext(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		_ = p.Kill()
+	case <-p.done:
+	}
+}
 
 func (p *osProcess) Signal(sig os.Signal) error {
 	sysSig, ok := sig.(syscall.Signal)

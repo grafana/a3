@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -104,12 +106,14 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 	if err != nil {
 		fmt.Fprint(stderr, result.Stderr)
 		fmt.Fprintln(stderr, err)
+		printOutputLogPaths(stderr, result)
 		if result.ExitCode > 0 {
 			return result.ExitCode
 		}
 		return 1
 	}
 	fmt.Fprint(stdout, result.Output)
+	printOutputLogPaths(stderr, result)
 	return result.ExitCode
 }
 
@@ -166,11 +170,13 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 	<-eventsDone
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		printOutputLogPaths(stderr, result)
 		if result.ExitCode > 0 {
 			return result.ExitCode
 		}
 		return 1
 	}
+	printOutputLogPaths(stderr, result)
 	return result.ExitCode
 }
 
@@ -248,6 +254,8 @@ type requestFlagValues struct {
 	conversation string
 	workdir      string
 	mode         string
+	logOutput    bool
+	outputLogDir string
 	extraArgs    []string
 	testEchoBin  string
 }
@@ -262,6 +270,8 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.conversation, "conversation", "", "conversation id")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
+	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
+	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
 	return values
 }
 
@@ -282,10 +292,33 @@ func (v *requestFlagValues) request() a3.Request {
 		ExtraArgs:    v.extraArgs,
 		TestEchoMode: v.mode,
 	}
+	if v.outputLogDir != "" {
+		req.OutputLogDir = v.outputLogDir
+	} else if v.logOutput {
+		req.OutputLogDir = defaultOutputLogDir()
+	}
 	if req.Provider == a3.ProviderTestEcho {
 		req.CommandPath = v.testEchoBin
 	}
 	return req
+}
+
+func defaultOutputLogDir() string {
+	return filepath.Join(os.TempDir(), "a3-output-logs")
+}
+
+func printOutputLogPaths(w io.Writer, result a3.Result) {
+	if len(result.OutputLogPaths) == 0 {
+		return
+	}
+	streams := make([]string, 0, len(result.OutputLogPaths))
+	for stream := range result.OutputLogPaths {
+		streams = append(streams, stream)
+	}
+	sort.Strings(streams)
+	for _, stream := range streams {
+		fmt.Fprintf(w, "output log %s: %s\n", stream, result.OutputLogPaths[stream])
+	}
 }
 
 func providerValue(args []string) a3.Provider {
@@ -355,8 +388,8 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] "prompt"
-  a3 run --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] ["prompt"]
+  a3 ask --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] "prompt"
+  a3 run --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] ["prompt"]
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ps

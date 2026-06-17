@@ -1,0 +1,3 @@
+title: A3 Agent Abstraction API
+description: Documentation for running agent CLIs through one Go interface.
+theme: minima

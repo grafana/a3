@@ -30,6 +30,53 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 }
 
+func TestCLIVersion(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "flag", args: []string{"--version"}},
+		{name: "command", args: []string{"version"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("A3_STATE_DIR", filepath.Join(t.TempDir(), "missing", "state"))
+
+			var stdout, stderr bytes.Buffer
+			code := run(tt.args, &stdout, &stderr, strings.NewReader(""))
+			if code != 0 {
+				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+			}
+			if stdout.String() != "a3 version 0.1.0\n" {
+				t.Fatalf("stdout = %q", stdout.String())
+			}
+			if stderr.String() != "" {
+				t.Fatalf("stderr = %q", stderr.String())
+			}
+		})
+	}
+}
+
+func TestCLIVersionUsesPackageVariable(t *testing.T) {
+	oldVersion := version
+	version = "9.8.7-test"
+	t.Cleanup(func() {
+		version = oldVersion
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--version"}, &stdout, &stderr, strings.NewReader(""))
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "a3 version 9.8.7-test\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if stderr.String() != "" {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
 func TestCLIRunForwardsStdinAndStreamsStdout(t *testing.T) {
 	bin := buildTestEcho(t)
 	t.Setenv("A3_TESTECHO_BIN", bin)

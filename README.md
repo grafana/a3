@@ -70,6 +70,28 @@ Install the CLI directly from the module:
 go install github.com/grafana/a3/cmd/a3@latest
 ```
 
+## Docker Runtime
+
+The Docker runtime image is a convenience environment for local or CI runs
+where `a3` and the supported coding-agent CLIs should already be installed. It
+does not change the composite GitHub Action contract.
+
+```sh
+docker build -t a3-agents .
+docker run --rm a3-agents a3 --version
+docker run --rm a3-agents claude --version
+docker run --rm a3-agents codex --version
+docker run --rm a3-agents gemini --version
+docker run --rm a3-agents qwen --version
+docker run --rm a3-agents opencode --version
+```
+
+The image installs Claude Code, Codex, Gemini CLI, Qwen Code, and opencode with
+npm packages, including `@openai/codex`, so the runtime uses one Node package
+manager path for provider CLIs. Provide provider credentials at runtime with
+environment variables, mounted config directories, or the provider's normal
+login flow; do not bake secrets into the image.
+
 ## CLI Quick Start
 
 ```sh

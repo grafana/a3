@@ -36,8 +36,9 @@ and indirection that makes call flow harder to follow.
 
 # 004 GitHub Issues
 
-When creating GitHub issues for project work, add the `AGENT` label by default
-so autonomous agents can discover and pick them up, unless the user explicitly asks not to.
+When creating GitHub issues for project work, do not add a discovery label by default.
+Only add labels when the user asks for them or when they are useful as ordinary
+triage metadata.
 
 ## Skills
 

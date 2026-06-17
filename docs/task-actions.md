@@ -2,9 +2,12 @@
 title: Task files and GitHub Actions
 ---
 
-A3 task files are a convention for consuming repositories. Put YAML files under
-`.a3/tasks/` in the repository where the agent should work, then run them
-locally with the CLI or remotely with the GitHub Action.
+grafana/a3 task files are a convention for consuming repositories. Put YAML
+files under `.a3/tasks/` in the repository where the agent should work, then
+run them locally with the CLI or remotely with the GitHub Action.
+
+Learn more in the [grafana/a3 docs](https://fuzzy-carnival-p3vw26j.pages.github.io/) and the
+[grafana/a3 repository](https://github.com/grafana/a3).
 
 ## Local task runs
 
@@ -43,7 +46,7 @@ task files must set exactly one of `prompt` or `prompt_file`. Relative
 `.a3/tasks/autodev.yaml` can reference `.a3/tasks/prompts/autodev.md` as
 `prompts/autodev.md`.
 
-Prompts are raw text; A3 does not template them. `prompt_file: -` is not
+Prompts are raw text; grafana/a3 does not template them. `prompt_file: -` is not
 supported in task files because `a3 task run` does not reserve stdin for the
 initial prompt. For a one-shot CLI prompt from stdin, use
 `a3 ask --prompt-file -` with the usual provider flag, such as
@@ -78,9 +81,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Set up provider and gh auth
+      - name: Check gh auth
         run: |
-          echo "install and authenticate codex or claude here"
           gh auth status
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,17 +90,47 @@ jobs:
       - uses: grafana/a3@v1
         with:
           task-file: .a3/tasks/autodev.yaml
+          install-provider-tools: codex
 ```
 
-The action installs `a3` and runs:
+The action is named `Agentic task (via grafana/a3)`. It installs `a3` and
+runs:
 
 ```sh
 a3 task run .a3/tasks/autodev.yaml
 ```
 
-Provider CLIs, `gh` authentication, secrets, and workflow permissions belong to
-the consuming repository. A3 does not sandbox the agent; the prompt, provider
-CLI, installed tools, and workflow token determine what the run can do.
+By default, grafana/a3 does not install provider CLIs. Set
+`install-provider-tools` to a comma- or space-separated list when the workflow
+should install them before `a3 task run`:
+
+```yaml
+- uses: grafana/a3@v1
+  with:
+    task-file: .a3/tasks/autodev.yaml
+    install-provider-tools: claude,codex
+```
+
+Use `install-provider-tools: all` to install every supported provider CLI. The
+supported values are:
+
+| Value | CLI | Install command | Docs |
+| --- | --- | --- | --- |
+| `claude` | Claude Code | `npm install --global @anthropic-ai/claude-code` | [Claude Code docs](https://docs.anthropic.com/en/docs/claude-code) |
+| `codex` | Codex CLI | `npm install --global @openai/codex` | [Codex CLI docs](https://developers.openai.com/codex/cli) |
+| `gemini` | Gemini CLI | `npm install --global @google/gemini-cli` | [Gemini CLI docs](https://developers.google.com/gemini-code-assist/docs/gemini-cli) |
+| `qwen` | Qwen Code | `npm install --global @qwen-code/qwen-code` | [Qwen Code docs](https://github.com/QwenLM/qwen-code) |
+| `opencode` | opencode | `npm install --global opencode-ai` | [opencode docs](https://opencode.ai/docs) |
+
+grafana/a3 uses npm for the optional Codex CLI install because the provider
+tool step already sets up Node/npm for the other supported provider CLIs. The
+upstream Codex CLI docs also document a standalone installer, which remains a
+good option when installing Codex outside this action.
+
+Provider authentication, API keys, secrets, and workflow permissions still
+belong to the consuming repository. grafana/a3 does not sandbox the agent; the
+prompt, provider CLI, installed tools, and workflow token determine what the run
+can do.
 
 ## Autodev example
 

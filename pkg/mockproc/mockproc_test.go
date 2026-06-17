@@ -60,6 +60,23 @@ func TestCommandExitsWithStatusAndStderr(t *testing.T) {
 	}
 }
 
+func TestIncompleteStubDoesNotMatch(t *testing.T) {
+	t.Parallel()
+
+	mockGH, cleanup := New("gh")
+	defer cleanup()
+
+	mockGH.On(Args("issue", "list"))
+
+	out, err := exec.Command(mockGH.Command, "issue", "list").CombinedOutput()
+	if err == nil {
+		t.Fatal("expected incomplete stub to fail")
+	}
+	if !strings.Contains(string(out), "mockproc: unexpected args: issue list") {
+		t.Fatalf("combined output = %q", out)
+	}
+}
+
 func TestPrependPathMakesNamedCommandDiscoverable(t *testing.T) {
 	mockGH, cleanup := New("gh")
 	defer cleanup()

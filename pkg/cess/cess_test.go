@@ -79,6 +79,30 @@ func TestStartAppliesWorkdirAndEnvironment(t *testing.T) {
 	}
 }
 
+func TestWaitLeavesUnreadOutputAvailable(t *testing.T) {
+	t.Parallel()
+
+	proc, err := Start(context.Background(), helperCommand("output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proc.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, err := io.ReadAll(proc.Stdout())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := io.ReadAll(proc.Stderr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(stdout) != "helper stdout\n" || string(stderr) != "helper stderr\n" {
+		t.Fatalf("stdout=%q stderr=%q", stdout, stderr)
+	}
+}
+
 func TestExitCode(t *testing.T) {
 	t.Parallel()
 
@@ -208,6 +232,9 @@ func TestHelperProcess(t *testing.T) {
 		}
 		fmt.Println(wd)
 		fmt.Println(os.Getenv("CESS_TEST_VALUE"))
+	case "output":
+		fmt.Fprintln(os.Stdout, "helper stdout")
+		fmt.Fprintln(os.Stderr, "helper stderr")
 	case "error":
 		fmt.Fprintln(os.Stderr, "helper error")
 		os.Exit(7)

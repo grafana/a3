@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3/pkg/mockproc"
 )
 
 func TestCLIAskTestEcho(t *testing.T) {
@@ -217,6 +218,126 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	}
 	if !foundStdout {
 		t.Fatalf("stdout log not found in %v", entries)
+	}
+}
+
+func TestCLITaskRunTestEcho(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	taskFile := writeCLITaskFile(t, `
+provider: testecho
+prompt: hello
+`)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"task", "run", taskFile}, &stdout, &stderr, strings.NewReader(""), runConfig{
+		stateDir:    t.TempDir(),
+		testEchoBin: bin,
+	})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "echo: hello\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if stderr.String() != "" {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestCLITaskRunUsesOutputLogFallback(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	logDir := t.TempDir()
+	taskFile := writeCLITaskFile(t, `
+provider: testecho
+prompt: hello
+`)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"task", "run", "--output-log-dir", logDir, taskFile}, &stdout, &stderr, strings.NewReader(""), runConfig{
+		stateDir:    t.TempDir(),
+		testEchoBin: bin,
+	})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "output log stdout: ") || !strings.Contains(stderr.String(), "output log stderr: ") {
+		t.Fatalf("stderr = %q, want output log paths", stderr.String())
+	}
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	}
+}
+
+func TestCLITaskRunPropagatesProviderExit(t *testing.T) {
+	mockCodex, cleanup := mockproc.New("codex")
+	defer cleanup()
+	t.Setenv("A3_CODEX_BIN", mockCodex.Command)
+
+	mockCodex.On(
+		mockproc.Args("exec", "Review this repository."),
+		mockproc.Flags("--model", "gpt-5.5"),
+	).Exit(5, "codex failed\n")
+
+	taskFile := writeCLITaskFile(t, `
+provider: codex
+prompt: Review this repository.
+args:
+  - --model
+  - gpt-5.5
+`)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"task", "run", taskFile}, &stdout, &stderr, strings.NewReader(""), runConfig{
+		stateDir: t.TempDir(),
+	})
+	if code != 5 {
+		t.Fatalf("code = %d, want 5; stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "codex failed") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestCLITaskUsageErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "missing subcommand", args: []string{"task"}, want: "task requires subcommand run"},
+		{name: "unknown subcommand", args: []string{"task", "show", "task.yaml"}, want: `unknown task command "show"`},
+		{name: "missing file", args: []string{"task", "run"}, want: "task run requires exactly one task file"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var stdout, stderr bytes.Buffer
+			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+			if code != 2 {
+				t.Fatalf("code = %d, want 2", code)
+			}
+			if !strings.Contains(stderr.String(), tt.want) {
+				t.Fatalf("stderr = %q, want %q", stderr.String(), tt.want)
+			}
+			if stdout.String() != "" {
+				t.Fatalf("stdout = %q", stdout.String())
+			}
+		})
 	}
 }
 
@@ -533,4 +654,14 @@ func buildTestEcho(t *testing.T) string {
 		t.Fatalf("build testecho: %v\n%s", err, out)
 	}
 	return bin
+}
+
+func writeCLITaskFile(t *testing.T, body string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "task.yaml")
+	if err := os.WriteFile(path, []byte(strings.TrimPrefix(body, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

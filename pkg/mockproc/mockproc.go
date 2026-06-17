@@ -61,6 +61,7 @@ type ruleConfig struct {
 	Stdout   string          `json:"stdout"`
 	Stderr   string          `json:"stderr"`
 	ExitCode int             `json:"exit_code"`
+	Ready    bool            `json:"ready"`
 }
 
 type matcherConfig struct {
@@ -139,9 +140,6 @@ func (m *Mock) On(matchers ...Matcher) *Stub {
 	}
 	m.rules = append(m.rules, rule)
 
-	if err := m.saveLocked(); err != nil {
-		panic(err)
-	}
 	return &Stub{mock: m, index: len(m.rules) - 1}
 }
 
@@ -197,6 +195,7 @@ func (s *Stub) Reply(stdout string) *Stub {
 		rule.Stdout = stdout
 		rule.Stderr = ""
 		rule.ExitCode = 0
+		rule.Ready = true
 	})
 	return s
 }
@@ -207,6 +206,7 @@ func (s *Stub) Exit(code int, stderr string) *Stub {
 		rule.Stdout = ""
 		rule.Stderr = stderr
 		rule.ExitCode = code
+		rule.Ready = true
 	})
 	return s
 }
@@ -300,6 +300,7 @@ type ruleConfig struct {
 	Stdout   string          ` + "`json:\"stdout\"`" + `
 	Stderr   string          ` + "`json:\"stderr\"`" + `
 	ExitCode int             ` + "`json:\"exit_code\"`" + `
+	Ready    bool            ` + "`json:\"ready\"`" + `
 }
 
 type matcherConfig struct {
@@ -386,6 +387,9 @@ func readConfig(path string) (configFile, error) {
 }
 
 func (r ruleConfig) matches(args []string) bool {
+	if !r.Ready {
+		return false
+	}
 	for _, matcher := range r.Matchers {
 		switch matcher.Type {
 		case "args":

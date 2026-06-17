@@ -73,18 +73,17 @@ coordination breadcrumbs.
 
    ```sh
    gh repo view --json nameWithOwner,url
-   gh issue list --state open --limit 100 --json number,title,body,labels,assignees,updatedAt,url
+   gh issue list --state open --label AGENT --limit 100 --json number,title,body,labels,assignees,updatedAt,url
    gh pr list --state open --limit 100 --json number,title,headRefName,author,assignees,updatedAt,url,closingIssuesReferences
    git worktree list --porcelain
    git branch --all --format='%(refname:short) %(committerdate:iso8601) %(subject)'
    ```
 
-2. If the project uses GitHub Projects, inspect likely project boards with
-   `gh project list --owner <owner>` and `gh project item-list` when project
-   access is available. If the project API is unavailable, continue from issues
-   and PRs.
-3. Build a candidate list from open issues that are unassigned, assigned to you,
-   or appear stalled.
+2. Use open issues with the `AGENT` label as the authoritative work queue for
+   this repository.
+3. Build a candidate list from `AGENT`-labeled open issues that are unassigned,
+   assigned to you, or appear stalled. Ignore open issues without the `AGENT`
+   label unless the user explicitly mentions them.
 
 ## Cluster Issues
 
@@ -247,8 +246,8 @@ GitHub renders them correctly.
 - Report the PR URL, check status, branch name, and any issues that were
   intentionally left out of the cluster.
 - After reporting a ready PR, sleep before checking for new work again and
-  repeat the discovery flow from the top, including issues, PRs, worktrees,
-  branches, and project boards when available.
+  repeat the discovery flow from the top, including issues, PRs, worktrees, and
+  branches.
 - Do not exit simply because the current PR is ready. Stay in the idle loop
   until the user explicitly stops or redirects you, and start a new cluster when
   actionable unowned or stalled work appears.

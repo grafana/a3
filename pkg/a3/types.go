@@ -23,6 +23,7 @@ type Request struct {
 	Conversation ConversationID
 	ExtraArgs    []string
 	Env          []string
+	OutputLogDir string
 
 	// TestEchoMode selects the internal test echo behavior. It is ignored by
 	// production providers.
@@ -49,12 +50,13 @@ type Event struct {
 }
 
 type Result struct {
-	RunID        string
-	Provider     Provider
-	Output       string
-	Stderr       string
-	ExitCode     int
-	Conversation ConversationID
+	RunID          string
+	Provider       Provider
+	Output         string
+	Stderr         string
+	ExitCode       int
+	Conversation   ConversationID
+	OutputLogPaths map[string]string
 }
 
 type Client struct {

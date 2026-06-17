@@ -8,8 +8,8 @@ process termination, and version reporting.
 ## Commands
 
 ```text
-a3 ask --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] "prompt"
-a3 run --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] ["prompt"]
+a3 ask --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] "prompt"
+a3 run --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] ["prompt"]
 a3 ask --provider codex --codex-<native-flag> [value] "prompt"
 a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
 a3 ps
@@ -50,6 +50,24 @@ a3 ask --provider opencode --workdir /path/to/repo "Inspect this checkout."
 ```
 
 The workdir is passed to the provider process and recorded in run state.
+
+## Output Logs
+
+Use `--log-output` to tee provider stdout and stderr into timestamped files
+under the system temp directory:
+
+```sh
+a3 ask --provider codex --log-output "Summarize this repository."
+```
+
+Use `--output-log-dir` to choose an explicit directory:
+
+```sh
+a3 run --provider claude --output-log-dir /tmp/a3-agent-logs
+```
+
+The CLI still prints provider stdout normally. Log file paths are reported on
+stderr after the run exits.
 
 ## Conversations
 

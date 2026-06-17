@@ -33,6 +33,7 @@ req := a3.Request{
 	Conversation: conversationID,
 	ExtraArgs:    []string{"--model", "gpt-5.5"},
 	Env:          []string{"EXAMPLE=1"},
+	OutputLogDir: "/tmp/a3-agent-logs",
 }
 ```
 
@@ -46,6 +47,7 @@ Important fields:
 | `Conversation` | Encoded provider session values. |
 | `ExtraArgs` | Native provider arguments after A3 command construction. |
 | `Env` | Extra environment entries appended to the process environment. |
+| `OutputLogDir` | Optional directory for timestamped stdout and stderr log files. |
 | `TestEchoMode` | Test-only mode for the `testecho` provider. |
 
 ## Start, Events, Send, Wait
@@ -122,6 +124,7 @@ behavior.
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
 | `Conversation` | Conversation ID associated with the request. |
+| `OutputLogPaths` | Paths to output log files by stream when output logging is enabled. |
 
 ## Shutdown And Kill
 

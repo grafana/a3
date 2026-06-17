@@ -42,6 +42,31 @@ func TestReadmeCoversCurrentPublicCapabilities(t *testing.T) {
 	}
 }
 
+func TestDocsCoverSupportedCLIProviders(t *testing.T) {
+	files := []string{
+		"README.md",
+		"docs/index.md",
+	}
+	required := []string{
+		"Claude",
+		"Codex",
+		"Gemini",
+		"Qwen",
+		"opencode",
+		"A3_GEMINI_BIN",
+		"A3_QWEN_BIN",
+	}
+
+	for _, file := range files {
+		content := readFile(t, file)
+		for _, want := range required {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s missing supported provider detail %q", file, want)
+			}
+		}
+	}
+}
+
 func TestDocsUsePreferredProjectTitle(t *testing.T) {
 	readme := readFile(t, "README.md")
 	if !strings.Contains(readme, "# A3 (Agent Abstraction API)") {

@@ -44,6 +44,56 @@ func TestBuildOpencodeCommand(t *testing.T) {
 	}
 }
 
+func TestBuildGeminiCommand(t *testing.T) {
+	t.Parallel()
+	spec, err := BuildCommand(Request{Provider: ProviderGemini, CommandPath: "gemini", Prompt: "hello", ExtraArgs: []string{"--model", "gemini-2.5-pro", "--yolo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--prompt", "hello", "--model", "gemini-2.5-pro", "--yolo"}
+	if spec.Path != "gemini" || !reflect.DeepEqual(spec.Args, want) {
+		t.Fatalf("got %q %#v, want gemini %#v", spec.Path, spec.Args, want)
+	}
+}
+
+func TestBuildQwenCommand(t *testing.T) {
+	t.Parallel()
+	conv := EncodeConversation(map[string]string{"qwen": "jkl"})
+	spec, err := BuildCommand(Request{Provider: ProviderQwen, CommandPath: "qwen", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "qwen3-coder-plus"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--resume", "jkl", "--prompt", "hello", "--model", "qwen3-coder-plus"}
+	if spec.Path != "qwen" || !reflect.DeepEqual(spec.Args, want) {
+		t.Fatalf("got %q %#v, want qwen %#v", spec.Path, spec.Args, want)
+	}
+}
+
+func TestBuildGeminiAndQwenCommandsUseEnvOverrides(t *testing.T) {
+	t.Setenv("A3_GEMINI_BIN", "/opt/bin/gemini")
+	t.Setenv("A3_QWEN_BIN", "/opt/bin/qwen")
+
+	tests := []struct {
+		name     string
+		provider Provider
+		wantPath string
+	}{
+		{name: "gemini", provider: ProviderGemini, wantPath: "/opt/bin/gemini"},
+		{name: "qwen", provider: ProviderQwen, wantPath: "/opt/bin/qwen"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec, err := BuildCommand(Request{Provider: tt.provider})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.Path != tt.wantPath {
+				t.Fatalf("Path = %q, want %q", spec.Path, tt.wantPath)
+			}
+		})
+	}
+}
+
 func TestBuildTestEchoCommand(t *testing.T) {
 	t.Parallel()
 	spec, err := BuildCommand(Request{Provider: ProviderTestEcho, CommandPath: "a3-testecho", TestEchoMode: "slow", ExtraArgs: []string{"x"}})

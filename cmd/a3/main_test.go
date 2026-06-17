@@ -314,6 +314,16 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 			args: []string{"--provider", "opencode", "--opencode-session-mode", "continue", "prompt"},
 			want: a3.Request{Provider: a3.ProviderOpencode, ExtraArgs: []string{"--session-mode", "continue"}},
 		},
+		{
+			name: "gemini model",
+			args: []string{"--provider", "gemini", "--gemini-model", "gemini-2.5-pro", "prompt"},
+			want: a3.Request{Provider: a3.ProviderGemini, ExtraArgs: []string{"--model", "gemini-2.5-pro"}},
+		},
+		{
+			name: "qwen equals form",
+			args: []string{"--provider", "qwen", "--qwen-model=qwen3-coder-plus"},
+			want: a3.Request{Provider: a3.ProviderQwen, ExtraArgs: []string{"--model=qwen3-coder-plus"}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -386,6 +396,16 @@ func TestRequestFlagsRejectProviderMismatchedNativeFlags(t *testing.T) {
 			args: []string{"--provider", "codex", "--claude-fast"},
 			want: "--claude-fast requires --provider claude",
 		},
+		{
+			name: "gemini flag with qwen",
+			args: []string{"--provider", "qwen", "--gemini-model", "gemini-2.5-pro"},
+			want: "--gemini-model requires --provider gemini",
+		},
+		{
+			name: "qwen flag with gemini",
+			args: []string{"--provider", "gemini", "--qwen-model", "qwen3-coder-plus"},
+			want: "--qwen-model requires --provider qwen",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -431,6 +451,23 @@ func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
 				t.Fatalf("stdout = %q", stdout.String())
 			}
 		})
+	}
+}
+
+func TestCLIUsageListsSupportedProviders(t *testing.T) {
+	t.Parallel()
+	var stderr bytes.Buffer
+
+	usage(&stderr)
+
+	for _, want := range []string{
+		"claude|codex|gemini|qwen|opencode|testecho",
+		"--gemini-<native-flag>",
+		"--qwen-<native-flag>",
+	} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Fatalf("usage missing %q:\n%s", want, stderr.String())
+		}
 	}
 }
 

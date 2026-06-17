@@ -3,9 +3,9 @@
 Agent Abstraction API for running agent CLIs through one Go interface.
 
 a3 is an experimental Go module for coordinating coding agents such as Claude,
-Codex, and opencode. It wraps provider processes behind one async-first API for
-starting runs, sending input, observing output, waiting for results, and
-terminating long-running sessions.
+Codex, Gemini, Qwen, and opencode. It wraps provider processes behind one
+async-first API for starting runs, sending input, observing output, waiting for
+results, and terminating long-running sessions.
 
 The module path is `github.com/grafana/a3`, with public package
 `github.com/grafana/a3/pkg/a3`, reusable subprocess support in
@@ -15,8 +15,8 @@ agent used for integration coverage.
 
 ## What It Provides
 
-- Provider command construction for Claude, Codex, opencode, and the local
-  test echo helper.
+- Provider command construction for Claude, Codex, Gemini, Qwen, opencode, and
+  the local test echo helper.
 - Async run lifecycle APIs with events, final results, graceful termination, and
   process-state commands for `ps` and `kill`.
 - Background task tracking through `Client.StartTask` for named long-running
@@ -75,6 +75,8 @@ a3 ask --provider codex "Summarize this repository."
 a3 ask --provider codex --log-output "Summarize this repository."
 a3 ask --provider codex --output-log-dir /tmp/a3-logs "Capture provider logs."
 a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
+a3 ask --provider gemini --gemini-model gemini-2.5-pro "Use Gemini for this prompt."
+a3 ask --provider qwen --qwen-model qwen3-coder-plus "Use Qwen for this prompt."
 a3 run --provider claude --claude-model sonnet --claude-fast "Help me refactor this package."
 a3 run --provider testecho "hello"
 a3 ps
@@ -87,6 +89,10 @@ interactive provider session. `ps` lists known runs from the a3 state directory,
 and `kill` sends a graceful or hard termination signal to a recorded run.
 `--log-output` writes provider stdout and stderr under the default temp
 directory; `--output-log-dir` chooses the directory explicitly.
+
+Set `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
+`A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on the
+default path.
 
 ## Go API Quick Start
 

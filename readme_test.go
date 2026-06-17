@@ -1,7 +1,8 @@
-package exp_a3_test
+package a3_test
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -29,7 +30,7 @@ func TestReadmeLinksToGitHubPagesDocumentation(t *testing.T) {
 
 	content := string(readme)
 	required := []string{
-		"https://fuzzy-carnival-p3vw26j.pages.github.io/",
+		"https://grafana.github.io/a3/",
 		"docs/",
 		"GitHub Pages",
 	}
@@ -38,6 +39,36 @@ func TestReadmeLinksToGitHubPagesDocumentation(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatalf("README missing documentation link %q", want)
 		}
+	}
+}
+
+func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
+	oldModulePath := "github.com/grafana/" + "exp-" + "a3"
+	files := []string{
+		"go.mod",
+		"README.md",
+		"docs/api-lifecycle.md",
+		"docs/index.md",
+		"docs/install.md",
+		"cmd/a3/main.go",
+		"cmd/a3/main_test.go",
+	}
+
+	for _, file := range files {
+		content := readFile(t, file)
+		if strings.Contains(content, oldModulePath) {
+			t.Fatalf("%s still references old module path", file)
+		}
+	}
+
+	goMod := readFile(t, "go.mod")
+	if !strings.Contains(goMod, "module github.com/grafana/a3\n") {
+		t.Fatalf("go.mod missing renamed module path")
+	}
+
+	readme := readFile(t, "README.md")
+	if !strings.Contains(readme, "github.com/grafana/a3/pkg/a3") {
+		t.Fatalf("README missing renamed package path")
 	}
 }
 
@@ -64,12 +95,104 @@ func TestDocsIndexCoversProjectGuide(t *testing.T) {
 	}
 }
 
+func TestDocsIndexPutsPackageAPIBeforeGuideList(t *testing.T) {
+	content := readFile(t, "docs/index.md")
+
+	api := indexOrFatal(t, content, "## Package API")
+	guides := indexOrFatal(t, content, "## Guides")
+
+	if api > guides {
+		t.Fatalf("docs index should put package API content before guide links")
+	}
+}
+
+func TestPagesDocsUseCustomGrafanaLabsLikeTheme(t *testing.T) {
+	config := readFile(t, "docs/_config.yml")
+	if !strings.Contains(config, "theme: minima") {
+		t.Fatalf("docs config should keep GitHub Pages-compatible minima theme")
+	}
+
+	stylesheet := readFile(t, "docs/assets/main.scss")
+	required := []string{
+		"@import \"minima\"",
+		"#f05a28",
+		"--grafana-orange",
+		"font-family: Inter",
+	}
+	for _, want := range required {
+		if !strings.Contains(stylesheet, want) {
+			t.Fatalf("docs stylesheet missing %q", want)
+		}
+	}
+}
+
+func TestPagesDocsDoNotDuplicateFrontMatterTitles(t *testing.T) {
+	files, err := filepath.Glob("docs/*.md")
+	if err != nil {
+		t.Fatalf("glob docs markdown: %v", err)
+	}
+
+	for _, file := range files {
+		content := readFile(t, file)
+		title, ok := frontMatterTitle(content)
+		if !ok {
+			continue
+		}
+
+		heading, ok := firstMarkdownHeading(content)
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(title, heading) {
+			t.Fatalf("%s duplicates front matter title as first markdown heading %q", file, heading)
+		}
+	}
+}
+
 func indexOrFatal(t *testing.T, content, want string) int {
 	t.Helper()
 
 	index := strings.Index(content, want)
 	if index < 0 {
-		t.Fatalf("README missing %q", want)
+		t.Fatalf("content missing %q", want)
 	}
 	return index
+}
+
+func readFile(t *testing.T, name string) string {
+	t.Helper()
+
+	content, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return string(content)
+}
+
+func frontMatterTitle(content string) (string, bool) {
+	if !strings.HasPrefix(content, "---\n") {
+		return "", false
+	}
+
+	lines := strings.Split(content, "\n")
+	for _, line := range lines[1:] {
+		if line == "---" {
+			return "", false
+		}
+		title, ok := strings.CutPrefix(line, "title: ")
+		if ok {
+			return strings.TrimSpace(title), true
+		}
+	}
+	return "", false
+}
+
+func firstMarkdownHeading(content string) (string, bool) {
+	for _, line := range strings.Split(content, "\n") {
+		heading, ok := strings.CutPrefix(line, "# ")
+		if ok {
+			return strings.TrimSpace(heading), true
+		}
+	}
+	return "", false
 }

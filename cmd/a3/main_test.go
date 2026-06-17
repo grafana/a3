@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grafana/exp-a3/pkg/a3"
+	"github.com/grafana/a3/pkg/a3"
 )
 
 func TestCLIAskTestEcho(t *testing.T) {

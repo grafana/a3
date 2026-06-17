@@ -7,14 +7,14 @@ Codex, and opencode. It wraps provider processes behind one async-first API for
 starting runs, sending input, observing output, waiting for results, and
 terminating long-running sessions.
 
-The module path is `github.com/grafana/exp-a3`, with public package
-`github.com/grafana/exp-a3/pkg/a3`, a `cmd/a3` CLI, and a test-only echo agent
+The module path is `github.com/grafana/a3`, with public package
+`github.com/grafana/a3/pkg/a3`, a `cmd/a3` CLI, and a test-only echo agent
 used for integration coverage.
 
 ## Documentation
 
 The full project documentation is published with GitHub Pages at
-https://fuzzy-carnival-p3vw26j.pages.github.io/.
+https://grafana.github.io/a3/.
 
 The source lives in [docs/](docs/), including guides for install, CLI usage,
 providers, the Go API lifecycle, state and process management, and development.
@@ -47,7 +47,7 @@ mise run install
 Install the CLI directly from the module:
 
 ```sh
-go install github.com/grafana/exp-a3/cmd/a3@latest
+go install github.com/grafana/a3/cmd/a3@latest
 ```
 
 ## CLI Quick Start
@@ -76,7 +76,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/grafana/exp-a3/pkg/a3"
+	"github.com/grafana/a3/pkg/a3"
 )
 
 func main() {

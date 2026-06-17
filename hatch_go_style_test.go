@@ -1,4 +1,4 @@
-package exp_a3_test
+package a3_test
 
 import (
 	"os"

@@ -2,8 +2,6 @@
 title: Install
 ---
 
-# Install
-
 A3 is a Go module. The CLI lives at `cmd/a3`, the public package lives at
 `pkg/a3`, and `cmd/a3-testecho` provides a deterministic local agent used by
 tests and diagnostics.
@@ -52,7 +50,7 @@ mise run install
 Install the latest published module version:
 
 ```sh
-go install github.com/grafana/exp-a3/cmd/a3@latest
+go install github.com/grafana/a3/cmd/a3@latest
 ```
 
 ## Version

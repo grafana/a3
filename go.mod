@@ -1,4 +1,4 @@
-module github.com/grafana/exp-a3
+module github.com/grafana/a3
 
 go 1.24
 

@@ -1,0 +1,168 @@
+package cesslog
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/grafana/a3/pkg/cess"
+)
+
+func TestCaptureWritesReaderToTimestampedLog(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	rec := Recorder{
+		Dir: dir,
+		Now: func() time.Time {
+			return time.Date(2026, 6, 17, 20, 30, 40, 0, time.UTC)
+		},
+	}
+
+	path, done, err := rec.Capture(context.Background(), Metadata{
+		Provider: "claude",
+		PID:      1234,
+		Stream:   "stdout",
+	}, strings.NewReader("hello\nworld\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	if filepath.Dir(path) != dir {
+		t.Fatalf("dir = %q, want %q", filepath.Dir(path), dir)
+	}
+	if got, want := filepath.Base(path), "20260617T203040Z-claude-pid1234-stdout.log"; got != want {
+		t.Fatalf("base = %q, want %q", got, want)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "hello\nworld\n" {
+		t.Fatalf("data = %q", data)
+	}
+}
+
+func TestCaptureStopsWhenContextIsCanceled(t *testing.T) {
+	t.Parallel()
+
+	pr, pw := io.Pipe()
+	rec := Recorder{Dir: t.TempDir()}
+	ctx, cancel := context.WithCancel(context.Background())
+	path, done, err := rec.Capture(ctx, Metadata{Provider: "codex", PID: 42, Stream: "stderr"}, pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := pw.Write([]byte("before\n")); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+
+	err = <-done
+	if err == nil {
+		t.Fatal("err = nil, want cancellation")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context canceled", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "before\n" {
+		t.Fatalf("data = %q", data)
+	}
+}
+
+func TestRunnerMiddlewarePassesThroughStreamsAndLogsThem(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	proc := &fakeProcess{
+		stdout: io.NopCloser(strings.NewReader("out\n")),
+		stderr: io.NopCloser(strings.NewReader("err\n")),
+	}
+	runner := Wrap(cess.RunnerFunc(func(context.Context, cess.Command) (cess.Process, error) {
+		return proc, nil
+	}), Recorder{Dir: dir})
+
+	got, err := runner.Start(context.Background(), cess.Command{Path: "testecho"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := io.ReadAll(got.Stdout())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := io.ReadAll(got.Stderr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(stdout) != "out\n" || string(stderr) != "err\n" {
+		t.Fatalf("stdout=%q stderr=%q", stdout, stderr)
+	}
+	if err := got.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	}
+	contents := map[string]string{}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[entry.Name()] = string(data)
+	}
+	if !hasLog(contents, "stdout", "out\n") || !hasLog(contents, "stderr", "err\n") {
+		t.Fatalf("logs = %#v", contents)
+	}
+}
+
+func hasLog(logs map[string]string, stream, data string) bool {
+	for name, got := range logs {
+		if strings.Contains(name, stream) && got == data {
+			return true
+		}
+	}
+	return false
+}
+
+type fakeProcess struct {
+	stdout io.Reader
+	stderr io.Reader
+}
+
+func (p *fakeProcess) PID() int                    { return 42 }
+func (p *fakeProcess) PGID() int                   { return 43 }
+func (p *fakeProcess) Stdin() io.WriteCloser       { return nopWriteCloser{} }
+func (p *fakeProcess) Stdout() io.Reader           { return p.stdout }
+func (p *fakeProcess) Stderr() io.Reader           { return p.stderr }
+func (p *fakeProcess) Wait() error                 { return nil }
+func (p *fakeProcess) Signal(os.Signal) error      { return nil }
+func (p *fakeProcess) Kill() error                 { return nil }
+func (p *fakeProcess) setStdout(r io.Reader)       { p.stdout = r }
+func (p *fakeProcess) setStderr(r io.Reader)       { p.stderr = r }
+func (p *fakeProcess) stdoutReader() io.ReadCloser { return p.stdout.(io.ReadCloser) }
+func (p *fakeProcess) stderrReader() io.ReadCloser { return p.stderr.(io.ReadCloser) }
+
+type nopWriteCloser struct{}
+
+func (nopWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
+func (nopWriteCloser) Close() error                { return nil }

@@ -8,6 +8,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/grafana/a3/pkg/cess"
+	"github.com/grafana/a3/pkg/cesslog"
 )
 
 type Run struct {
@@ -43,6 +46,14 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 	if err != nil {
 		return nil, err
 	}
+	if req.OutputLogDir != "" {
+		proc = cesslog.WrapProcess(ctx, cess.Command{
+			Path:    spec.Path,
+			Args:    spec.Args,
+			Env:     spec.Env,
+			Workdir: spec.Workdir,
+		}, proc, cesslog.Recorder{Dir: req.OutputLogDir})
+	}
 	run := &Run{
 		id:       newRunID(),
 		req:      req,
@@ -59,7 +70,9 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 	}
 	run.result.RunID = run.id
 	run.emit(Event{Type: EventStarted, Time: time.Now(), Data: fmt.Sprintf("pid=%d pgid=%d", proc.PID(), proc.PGID())})
-	_ = writeRunState(c.StateDir, run, "running")
+	if err := writeRunState(c.StateDir, run, "running"); err != nil {
+		return nil, errors.Join(fmt.Errorf("write run state: %w", err), proc.Kill(), proc.Wait())
+	}
 	run.capWG.Add(2)
 	go run.capture(proc.Stdout(), EventStdout)
 	go run.capture(proc.Stderr(), EventStderr)
@@ -147,11 +160,15 @@ func (r *Run) wait() {
 	err := r.proc.Wait()
 	r.capWG.Wait()
 	code := exitCodeFromError(err)
+	stateErr := writeRunState(r.stateDir, r, "exited")
+	if stateErr != nil {
+		stateErr = fmt.Errorf("write run state: %w", stateErr)
+	}
 	r.mu.Lock()
 	r.result.Output = r.stdout.String()
 	r.result.Stderr = r.stderr.String()
 	r.result.ExitCode = code
-	r.waitErr = err
+	r.waitErr = errors.Join(err, stateErr)
 	r.finished = true
 	r.mu.Unlock()
 	if err != nil {
@@ -159,7 +176,6 @@ func (r *Run) wait() {
 	} else {
 		r.emit(Event{Type: EventExit, Time: time.Now(), Data: "exit=0"})
 	}
-	_ = writeRunState(r.stateDir, r, "exited")
 	close(r.done)
 	close(r.events)
 }

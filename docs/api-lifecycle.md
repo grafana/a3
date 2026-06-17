@@ -132,7 +132,9 @@ ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 defer cancel()
 
 if err := run.Shutdown(ctx); err != nil {
-	_ = run.Kill(context.Background())
+	if killErr := run.Kill(context.Background()); killErr != nil {
+		log.Fatal(killErr)
+	}
 }
 ```
 

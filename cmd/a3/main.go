@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -155,15 +156,21 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 
 	inputCtx, cancelInput := context.WithCancel(ctx)
 	defer cancelInput()
-	go forwardInput(inputCtx, stdin, run)
+	inputErrs := make(chan error, 1)
+	go func() {
+		if err := forwardInput(inputCtx, stdin, run); err != nil {
+			inputErrs <- err
+		}
+	}()
 
 	waitDone := make(chan struct{})
-	handleInteractiveSignals(run, waitDone, cancelInput)
+	signalErrs := handleInteractiveSignals(run, waitDone, cancelInput)
 
 	result, err := run.Wait(context.Background())
 	close(waitDone)
 	cancelInput()
 	<-eventsDone
+	reportAsyncErrors(stderr, inputErrs, signalErrs)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		if result.ExitCode > 0 {
@@ -174,7 +181,8 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 	return result.ExitCode
 }
 
-func handleInteractiveSignals(run *a3.Run, waitDone <-chan struct{}, cancelInput context.CancelFunc) {
+func handleInteractiveSignals(run *a3.Run, waitDone <-chan struct{}, cancelInput context.CancelFunc) <-chan error {
+	errs := make(chan error, 4)
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 
@@ -188,24 +196,60 @@ func handleInteractiveSignals(run *a3.Run, waitDone <-chan struct{}, cancelInput
 				return
 			case <-sigCh:
 				if gracefulStarted {
-					_ = run.Kill(context.Background())
+					if err := run.Kill(context.Background()); err != nil {
+						sendAsyncError(errs, fmt.Errorf("kill run: %w", err))
+					}
 					return
 				}
 				gracefulStarted = true
 				cancelInput()
 				once.Do(func() {
-					go gracefulThenKill(run)
+					go gracefulThenKill(run, errs)
 				})
 			}
 		}
 	}()
+	return errs
 }
 
-func gracefulThenKill(run *a3.Run) {
+func gracefulThenKill(run *a3.Run, errs chan<- error) {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := run.Shutdown(shutdownCtx); errors.Is(err, context.DeadlineExceeded) {
-		_ = run.Kill(context.Background())
+	err := run.Shutdown(shutdownCtx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		if err := run.Kill(context.Background()); err != nil {
+			sendAsyncError(errs, fmt.Errorf("kill run after shutdown timeout: %w", err))
+		}
+		return
+	}
+	if err != nil {
+		sendAsyncError(errs, fmt.Errorf("shutdown run: %w", err))
+	}
+}
+
+func sendAsyncError(errs chan<- error, err error) {
+	select {
+	case errs <- err:
+	default:
+	}
+}
+
+func reportAsyncErrors(stderr io.Writer, chans ...<-chan error) {
+	for _, ch := range chans {
+		for {
+			select {
+			case err := <-ch:
+				if err == nil {
+					continue
+				}
+				if _, writeErr := fmt.Fprintln(stderr, err); writeErr != nil {
+					return
+				}
+			default:
+				goto next
+			}
+		}
+	next:
 	}
 }
 
@@ -248,6 +292,8 @@ type requestFlagValues struct {
 	conversation string
 	workdir      string
 	mode         string
+	logOutput    bool
+	outputLogDir string
 	extraArgs    []string
 	testEchoBin  string
 }
@@ -262,6 +308,8 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.conversation, "conversation", "", "conversation id")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
+	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
+	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
 	return values
 }
 
@@ -282,10 +330,19 @@ func (v *requestFlagValues) request() a3.Request {
 		ExtraArgs:    v.extraArgs,
 		TestEchoMode: v.mode,
 	}
+	if v.outputLogDir != "" {
+		req.OutputLogDir = v.outputLogDir
+	} else if v.logOutput {
+		req.OutputLogDir = defaultOutputLogDir()
+	}
 	if req.Provider == a3.ProviderTestEcho {
 		req.CommandPath = v.testEchoBin
 	}
 	return req
+}
+
+func defaultOutputLogDir() string {
+	return filepath.Join(os.TempDir(), "a3-output-logs")
 }
 
 func providerValue(args []string) a3.Provider {
@@ -340,23 +397,31 @@ func providerNativeArg(arg string) (a3.Provider, string, string, bool) {
 	return "", "", "", false
 }
 
-func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
+func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) error {
 	sc := bufio.NewScanner(stdin)
 	for sc.Scan() {
 		select {
 		case <-ctx.Done():
-			return
+			return ctx.Err()
 		default:
 		}
-		_ = run.Send(ctx, a3.Message{Text: sc.Text()})
+		if err := run.Send(ctx, a3.Message{Text: sc.Text()}); err != nil {
+			return fmt.Errorf("send input: %w", err)
+		}
 	}
-	_ = run.CloseInput()
+	if err := sc.Err(); err != nil {
+		return fmt.Errorf("read input: %w", err)
+	}
+	if err := run.CloseInput(); err != nil {
+		return fmt.Errorf("close input: %w", err)
+	}
+	return nil
 }
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] "prompt"
-  a3 run --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] ["prompt"]
+  a3 ask --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] "prompt"
+  a3 run --provider claude|codex|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] ["prompt"]
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ps

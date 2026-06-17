@@ -148,7 +148,9 @@ func TestStartContextCancellationKillsProcessGroup(t *testing.T) {
 
 	childPID := waitForChildPID(t, proc.Stdout())
 	cancel()
-	_ = proc.Wait()
+	if err := proc.Wait(); err == nil {
+		t.Fatal("Wait error = nil, want cancellation")
+	}
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {

@@ -180,6 +180,43 @@ func TestCLIAskErrorExit(t *testing.T) {
 	}
 }
 
+func TestCLIAskWritesOutputLogs(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	logDir := t.TempDir()
+	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"ask", "--provider", "testecho", "--output-log-dir", logDir, "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "echo: hello\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	}
+	var foundStdout bool
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(logDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(entry.Name(), "stdout") && string(data) == "echo: hello\n" {
+			foundStdout = true
+		}
+	}
+	if !foundStdout {
+		t.Fatalf("stdout log not found in %v", entries)
+	}
+}
+
 func TestCLIPSListsState(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
@@ -295,17 +332,37 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 		"--provider", "codex",
 		"--conversation", "abc",
 		"--workdir", "/tmp/work",
+		"--output-log-dir", "/tmp/a3-test-logs",
 		"--codex-model", "gpt-5.5",
 		"prompt",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Provider != a3.ProviderCodex || req.Conversation != "abc" || req.Workdir != "/tmp/work" {
+	if req.Provider != a3.ProviderCodex || req.Conversation != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
 		t.Fatalf("request = %#v", req)
 	}
 	if want := []string{"--model", "gpt-5.5"}; !reflect.DeepEqual(req.ExtraArgs, want) {
 		t.Fatalf("ExtraArgs = %#v, want %#v", req.ExtraArgs, want)
+	}
+}
+
+func TestRequestFlagsEnableDefaultOutputLogs(t *testing.T) {
+	t.Parallel()
+
+	req, err := parseRequestForTest([]string{
+		"--provider", "testecho",
+		"--log-output",
+		"prompt",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.OutputLogDir == "" {
+		t.Fatal("OutputLogDir is empty")
+	}
+	if !strings.HasPrefix(req.OutputLogDir, os.TempDir()) {
+		t.Fatalf("OutputLogDir = %q, want under %q", req.OutputLogDir, os.TempDir())
 	}
 }
 

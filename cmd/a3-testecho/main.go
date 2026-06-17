@@ -61,6 +61,10 @@ func spawn() {
 	}
 	fmt.Printf("child-pid: %d\n", cmd.Process.Pid)
 	hang()
-	_ = cmd.Process.Kill()
-	_, _ = cmd.Process.Wait()
+	if err := cmd.Process.Kill(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
+	if _, err := cmd.Process.Wait(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
 }

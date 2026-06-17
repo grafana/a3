@@ -2,6 +2,7 @@ package a3
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -23,6 +24,7 @@ type Request struct {
 	Conversation ConversationID
 	ExtraArgs    []string
 	Env          []string
+	OutputLogDir string
 
 	// TestEchoMode selects the internal test echo behavior. It is ignored by
 	// production providers.
@@ -90,10 +92,11 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 	}
 	if askUsesStdin(req) {
 		if err := run.Send(ctx, Message{Text: req.Prompt}); err != nil {
-			_ = run.Kill(context.Background())
-			return Result{}, err
+			return Result{}, errors.Join(err, run.Kill(context.Background()))
 		}
-		_ = run.closeInput()
+		if err := run.closeInput(); err != nil {
+			return Result{}, errors.Join(err, run.Kill(context.Background()))
+		}
 	}
 	return run.Wait(ctx)
 }

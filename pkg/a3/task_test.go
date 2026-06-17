@@ -110,8 +110,12 @@ func TestClientStartTaskAllowsManyAgents(t *testing.T) {
 
 	fake.waitForProcess(t).finish(nil)
 	fake.waitForProcess(t).finish(nil)
-	_, _ = task1.Wait(context.Background())
-	_, _ = task2.Wait(context.Background())
+	if _, err := task1.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := task2.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func waitForTaskStatus(t *testing.T, stateDir, id, status string) {

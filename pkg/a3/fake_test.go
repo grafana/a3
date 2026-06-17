@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -151,6 +153,60 @@ func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
 	}
 }
 
+func TestClientStartWritesOutputLogs(t *testing.T) {
+	t.Parallel()
+
+	logDir := t.TempDir()
+	fake := newFakeRunner()
+	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	run, err := c.Start(context.Background(), Request{
+		Provider:     ProviderTestEcho,
+		OutputLogDir: logDir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fake.last.stdout.WriteString("out\n")
+	fake.last.stderr.WriteString("err\n")
+	fake.last.finish(nil)
+	result, err := run.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "out\n" || result.Stderr != "err\n" {
+		t.Fatalf("result = %#v", result)
+	}
+
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	}
+	logs := map[string]string{}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(logDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		logs[entry.Name()] = string(data)
+	}
+	if !hasLog(logs, "stdout", "out\n") || !hasLog(logs, "stderr", "err\n") {
+		t.Fatalf("logs = %#v", logs)
+	}
+}
+
+func hasLog(logs map[string]string, stream, data string) bool {
+	for name, got := range logs {
+		if strings.Contains(name, stream) && got == data {
+			return true
+		}
+	}
+	return false
+}
+
 type fakeRunner struct {
 	mu      sync.Mutex
 	last    *fakeProcess
@@ -242,9 +298,11 @@ func newBlockingBuffer() *blockingBuffer {
 
 func (b *blockingBuffer) WriteString(s string) {
 	b.mu.Lock()
-	_, _ = b.buf.WriteString(s)
+	defer b.mu.Unlock()
+	if _, err := b.buf.WriteString(s); err != nil {
+		panic(err)
+	}
 	b.cond.Broadcast()
-	b.mu.Unlock()
 }
 
 func (b *blockingBuffer) Read(p []byte) (int, error) {

@@ -20,17 +20,26 @@ func start(ctx context.Context, spec Command) (Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	stdout, closeStdout, closeStdoutPipe, err := outputPipe(func(w *os.File) {
+		cmd.Stdout = w
+	})
 	if err != nil {
 		return nil, err
 	}
-	stderr, err := cmd.StderrPipe()
+	stderr, closeStderr, closeStderrPipe, err := outputPipe(func(w *os.File) {
+		cmd.Stderr = w
+	})
 	if err != nil {
+		closeStdoutPipe()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		closeStdoutPipe()
+		closeStderrPipe()
 		return nil, err
 	}
+	closeStdout()
+	closeStderr()
 
 	return &osProcess{
 		cmd:    cmd,

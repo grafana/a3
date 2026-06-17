@@ -14,7 +14,7 @@ used for integration coverage.
 ## Documentation
 
 The full project documentation is published with GitHub Pages at
-https://grafana.github.io/a3/.
+https://fuzzy-carnival-p3vw26j.pages.github.io/.
 
 The source lives in [docs/](docs/), including guides for install, CLI usage,
 providers, the Go API lifecycle, state and process management, and development.

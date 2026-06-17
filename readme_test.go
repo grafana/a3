@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
+
 func TestReadmeShowsCLIUsageBeforeGoAPIExamples(t *testing.T) {
 	readme, err := os.ReadFile("README.md")
 	if err != nil {
@@ -22,23 +24,43 @@ func TestReadmeShowsCLIUsageBeforeGoAPIExamples(t *testing.T) {
 	}
 }
 
-func TestReadmeLinksToGitHubPagesDocumentation(t *testing.T) {
-	readme, err := os.ReadFile("README.md")
-	if err != nil {
-		t.Fatalf("read README: %v", err)
+func TestDocsReferencePrivateGitHubPagesURL(t *testing.T) {
+	files := []string{
+		"README.md",
+		"docs/development.md",
 	}
 
-	content := string(readme)
-	required := []string{
-		"https://grafana.github.io/a3/",
-		"docs/",
-		"GitHub Pages",
-	}
-
-	for _, want := range required {
-		if !strings.Contains(content, want) {
-			t.Fatalf("README missing documentation link %q", want)
+	for _, file := range files {
+		content := readFile(t, file)
+		required := []string{
+			pagesURL,
+			"GitHub Pages",
 		}
+
+		for _, want := range required {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s missing documentation reference %q", file, want)
+			}
+		}
+
+		if strings.Contains(content, "https://grafana.github.io/a3/") {
+			t.Fatalf("%s still references the redirected public Pages URL", file)
+		}
+	}
+}
+
+func TestPagesConfigUsesPrivateGitHubPagesRootURL(t *testing.T) {
+	config := readFile(t, "docs/_config.yml")
+	pagesHost := strings.TrimSuffix(pagesURL, "/")
+
+	if !strings.Contains(config, "url: "+pagesHost) {
+		t.Fatalf("docs config missing private Pages host %q", pagesHost)
+	}
+	if strings.Contains(config, "baseurl:") {
+		t.Fatalf("docs config should not set baseurl for the private Pages root host")
+	}
+	if strings.Contains(config, "https://grafana.github.io") {
+		t.Fatalf("docs config still references the redirected public Pages host")
 	}
 }
 

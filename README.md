@@ -48,6 +48,8 @@ The CLI sits on top of the package:
 
 ```sh
 a3 ask --provider codex --workdir . "Summarize this repository."
+a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
+a3 run --provider claude --claude-model sonnet --claude-fast "Help me refactor this package."
 a3 run --provider testecho --workdir . "hello"
 a3 ps
 a3 kill <run-id> --hard
@@ -58,6 +60,8 @@ Full command forms:
 ```text
 a3 ask --provider claude|codex|opencode|testecho [--conversation <id>] [--workdir <dir>] "<prompt>"
 a3 run --provider claude|codex|opencode|testecho [--conversation <id>] [--workdir <dir>] ["prompt"]
+a3 ask --provider codex --codex-<native-flag> [value] "<prompt>"
+a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
 a3 ps
 a3 kill <run-id> [--hard]
 ```
@@ -67,6 +71,14 @@ interactive PTY-backed provider session. `ps` lists known runs with run ID,
 provider, workdir, started/updated time, PID, process group, status, and
 conversation ID. `kill` terminates by run ID, gracefully by default and hard
 with `--hard`.
+
+Provider-prefixed CLI flags pass through to matching provider-native options,
+including options A3 does not know about. The provider prefix is stripped before
+the native command is started: `--codex-model gpt-5.5` becomes
+`--model gpt-5.5`, `--codex-sandbox read-only` becomes
+`--sandbox read-only`, `--codex-fast` becomes `--fast`, and
+`--codex-model=gpt-5.5` becomes `--model=gpt-5.5`. Passing a prefixed flag with
+a different `--provider` is a usage error.
 
 ## Plan
 
@@ -169,7 +181,9 @@ environment variables.
 | opencode | `opencode` | `A3_OPENCODE_BIN` |
 | Test echo | `a3-testecho` | `A3_TESTECHO_BIN` |
 
-Advanced provider-specific flags pass through via `Request.ExtraArgs`.
+Advanced provider-specific flags pass through the CLI with provider-prefixed
+flags. In the Go API, `Request.ExtraArgs` remains the low-level escape hatch for
+native provider arguments.
 
 ## Conversation IDs
 
@@ -260,12 +274,14 @@ Provider command-builder tests:
 
 - Claude ask/resume command args
 - Codex exec/resume command args
+- provider-prefixed native passthrough args
 - opencode run/session command args
 - testecho mode command args
 
 CLI tests:
 
 - flag parsing
+- provider-prefixed native flag validation
 - output and exit codes
 - `ps` and `kill`
 - cleanup on command exit
@@ -276,4 +292,5 @@ CLI tests:
 - Package name is exactly `a3`.
 - First-class production providers are Claude, Codex, and opencode.
 - A3 normalizes lifecycle, streaming, and conversation identity.
-- Advanced provider-specific flags pass through via structured `ExtraArgs`.
+- Advanced provider-specific flags pass through via CLI prefixes and structured
+  `ExtraArgs`.

@@ -7,11 +7,11 @@ import (
 
 func TestBuildClaudeCommand(t *testing.T) {
 	conv := EncodeConversation(map[string]string{"claude": "abc", "codex": "keep"})
-	spec, err := BuildCommand(Request{Provider: ProviderClaude, Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--json"}})
+	spec, err := BuildCommand(Request{Provider: ProviderClaude, Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "sonnet", "--json"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-p", "hello", "--resume", "abc", "--json"}
+	want := []string{"-p", "hello", "--resume", "abc", "--model", "sonnet", "--json"}
 	if spec.Path != "claude" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want claude %#v", spec.Path, spec.Args, want)
 	}
@@ -19,11 +19,11 @@ func TestBuildClaudeCommand(t *testing.T) {
 
 func TestBuildCodexCommand(t *testing.T) {
 	conv := EncodeConversation(map[string]string{"codex": "def"})
-	spec, err := BuildCommand(Request{Provider: ProviderCodex, Prompt: "hello", Conversation: conv})
+	spec, err := BuildCommand(Request{Provider: ProviderCodex, Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "gpt-5.5", "--json"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"exec", "--resume", "def", "hello"}
+	want := []string{"exec", "--resume", "def", "--model", "gpt-5.5", "--json", "hello"}
 	if spec.Path != "codex" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want codex %#v", spec.Path, spec.Args, want)
 	}

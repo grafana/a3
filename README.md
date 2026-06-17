@@ -1,11 +1,13 @@
-# A3 (Agent Abstraction API)
+# a3
 
-Agent Abstraction API for running agent CLIs through one Go interface.
+a3 helps teams execute agent work across CLI coding agents through one CLI and
+Go API.
 
-a3 is an experimental Go module for coordinating coding agents such as Claude,
-Codex, Gemini, Qwen, and opencode. It wraps provider processes behind one
-async-first API for starting runs, sending input, observing output, waiting for
-results, and terminating long-running sessions.
+Use the local CLI to run prompts, automate task files from GitHub Actions, and
+use a Docker runtime where the supported provider CLIs are already installed.
+It starts Claude, Codex, Gemini, Qwen, opencode, and local testecho runs;
+streams output; records run state; and gives callers lifecycle controls for
+waiting, input, cancellation, and shutdown.
 
 The module path is `github.com/grafana/a3`, with public package
 `github.com/grafana/a3/pkg/a3`, reusable subprocess support in
@@ -15,8 +17,8 @@ agent used for integration coverage.
 
 ## What It Provides
 
-- Provider command construction for Claude, Codex, Gemini, Qwen, opencode, and
-  the local test echo helper.
+- One CLI and Go API for executing work locally with Claude, Codex, Gemini,
+  Qwen, opencode, and the local testecho helper.
 - Async run lifecycle APIs with events, final results, graceful termination, and
   process-state commands for `ps` and `kill`.
 - Background task tracking through `Client.StartTask` for named long-running
@@ -29,6 +31,8 @@ agent used for integration coverage.
   argument and flag matchers.
 - YAML task files that can be run locally with `a3 task run` or from GitHub
   Actions with `uses: grafana/a3@v1`.
+- A Docker runtime for local and CI environments that need `a3` plus supported
+  provider CLIs on the same PATH.
 
 ## Documentation
 

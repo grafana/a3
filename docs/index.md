@@ -2,10 +2,14 @@
 title: a3
 ---
 
-a3 is an experimental Go module and CLI for coordinating coding agent CLIs
-through one Go interface. It starts provider processes, streams output as
-events, accepts input for long-running sessions, waits for results, records run
-state, and terminates process groups when a run needs to stop.
+a3 is an experimental tool for teams that need to execute agent work across CLI
+coding agents through one CLI and Go API. It can run prompts from the local CLI,
+execute task files from GitHub Actions, and use a Docker runtime where the
+supported provider CLIs are already installed.
+
+The runtime starts provider processes, streams output as events, accepts input
+for long-running sessions, waits for results, records run state, and terminates
+process groups when a run needs to stop.
 
 The project currently targets Claude, Codex, Gemini, Qwen, opencode, and a
 test-only `testecho` provider. The public Go package is

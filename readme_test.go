@@ -67,13 +67,35 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	}
 }
 
-func TestDocsUsePreferredProjectTitle(t *testing.T) {
+func TestDocsUseAgentWorkExecutionPositioning(t *testing.T) {
 	readme := readFile(t, "README.md")
-	if !strings.Contains(readme, "# A3 (Agent Abstraction API)") {
-		t.Fatalf("README should use expanded project title with parenthesized abbreviation")
+	if !strings.Contains(readme, "# a3") {
+		t.Fatalf("README should use short lowercase project title")
 	}
-	if strings.Contains(readme, "A3 Agent Abstraction API") {
-		t.Fatalf("README should not use old all-caps expanded project title")
+
+	files := []string{
+		"README.md",
+		"docs/index.md",
+	}
+	required := []string{
+		"execute agent work",
+		"one CLI and Go API",
+		"local CLI",
+		"task files",
+		"GitHub Actions",
+		"Docker runtime",
+	}
+
+	for _, file := range files {
+		content := readFile(t, file)
+		for _, want := range required {
+			if !containsWords(content, want) {
+				t.Fatalf("%s missing agent work positioning %q", file, want)
+			}
+		}
+		if strings.Contains(content, "Agent Abstraction API") {
+			t.Fatalf("%s should not lead with old generic abstraction positioning", file)
+		}
 	}
 
 	config := readFile(t, "docs/_config.yml")
@@ -315,6 +337,10 @@ func readFile(t *testing.T, name string) string {
 		t.Fatalf("read %s: %v", name, err)
 	}
 	return string(content)
+}
+
+func containsWords(content, want string) bool {
+	return strings.Contains(strings.Join(strings.Fields(content), " "), want)
 }
 
 func stylesheetRule(t *testing.T, stylesheet, selector string) string {

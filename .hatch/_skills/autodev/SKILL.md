@@ -33,17 +33,16 @@ coordination breadcrumbs.
 
    ```sh
    gh repo view --json nameWithOwner,url
-   gh issue list --state open --label AGENT --limit 100 --json number,title,body,labels,assignees,updatedAt,url
+   gh issue list --state open --limit 100 --json number,title,body,labels,assignees,updatedAt,url
    gh pr list --state open --limit 100 --json number,title,headRefName,author,assignees,updatedAt,url,closingIssuesReferences
    git worktree list --porcelain
    git branch --all --format='%(refname:short) %(committerdate:iso8601) %(subject)'
    ```
 
-2. Use open issues with the `AGENT` label as the authoritative work queue for
-   this repository.
-3. Build a candidate list from `AGENT`-labeled open issues that are unassigned,
-   assigned to you, or appear stalled. Ignore open issues without the `AGENT`
-   label unless the user explicitly mentions them.
+2. Use all open issues as the authoritative work queue for this repository.
+3. Build a candidate list from open issues that are unassigned, assigned to you,
+   or appear stalled. Do not require a discovery label; labels are only
+   clustering and prioritization hints unless the user says otherwise.
 
 ## Cluster Issues
 

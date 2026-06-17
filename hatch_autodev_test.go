@@ -25,9 +25,9 @@ func TestAutodevSkillSleepsAndChecksAgainWhenFinished(t *testing.T) {
 		"check for new items between working on others",
 		"Keep work in subagents",
 		"Do not exit simply because the current PR is ready",
-		"gh issue list --state open --label AGENT",
-		"Use open issues with the `AGENT` label",
-		"Ignore open issues without the `AGENT`",
+		"gh issue list --state open --limit 100",
+		"Use all open issues as the authoritative work queue",
+		"Do not require a discovery label",
 		"Post progress comments at meaningful milestones",
 		"worktree created",
 		"tests pass",
@@ -41,6 +41,9 @@ func TestAutodevSkillSleepsAndChecksAgainWhenFinished(t *testing.T) {
 	}
 
 	forbidden := []string{
+		"gh issue list --state open --label AGENT",
+		"Use open issues with the `AGENT` label",
+		"Ignore open issues without the `AGENT`",
 		"gh project",
 		"GitHub Projects",
 		"project board",

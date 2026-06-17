@@ -124,6 +124,7 @@ func buildTestEcho(t *testing.T) string {
 	bin := filepath.Join(t.TempDir(), "a3-testecho")
 	cmd := exec.Command("go", "build", "-o", bin, "./cmd/a3-testecho")
 	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOFLAGS=-buildvcs=false")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("build testecho: %v\n%s", err, out)

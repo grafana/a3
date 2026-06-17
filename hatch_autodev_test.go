@@ -25,11 +25,26 @@ func TestAutodevSkillSleepsAndChecksAgainWhenFinished(t *testing.T) {
 		"check for new items between working on others",
 		"Keep work in subagents",
 		"Do not exit simply because the current PR is ready",
+		"gh issue list --state open --label AGENT",
+		"Use open issues with the `AGENT` label",
+		"Ignore open issues without the `AGENT`",
 	}
 
 	for _, want := range required {
 		if !strings.Contains(content, want) {
 			t.Fatalf("autodev skill missing %q", want)
+		}
+	}
+
+	forbidden := []string{
+		"gh project",
+		"GitHub Projects",
+		"project board",
+		"project boards",
+	}
+	for _, unwanted := range forbidden {
+		if strings.Contains(content, unwanted) {
+			t.Fatalf("autodev skill still mentions %q", unwanted)
 		}
 	}
 }

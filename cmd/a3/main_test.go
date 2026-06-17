@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"flag"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -26,6 +27,24 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 	if stdout.String() != "echo: hello\n" {
 		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
+func TestCLIRunForwardsStdinAndStreamsStdout(t *testing.T) {
+	bin := buildTestEcho(t)
+	t.Setenv("A3_TESTECHO_BIN", bin)
+	t.Setenv("A3_STATE_DIR", t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"run", "--provider", "testecho"}, &stdout, &stderr, strings.NewReader("hello\nbye\n"))
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "echo: hello\necho: bye\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if stderr.String() != "" {
+		t.Fatalf("stderr = %q", stderr.String())
 	}
 }
 
@@ -275,6 +294,7 @@ func buildTestEcho(t *testing.T) string {
 	bin := filepath.Join(t.TempDir(), "a3-testecho")
 	cmd := exec.Command("go", "build", "-o", bin, "./cmd/a3-testecho")
 	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOFLAGS=-buildvcs=false")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("build testecho: %v\n%s", err, out)

@@ -19,6 +19,12 @@ type Runner interface {
 	Start(context.Context, Command) (Process, error)
 }
 
+type RunnerFunc func(context.Context, Command) (Process, error)
+
+func (f RunnerFunc) Start(ctx context.Context, spec Command) (Process, error) {
+	return f(ctx, spec)
+}
+
 type Process interface {
 	PID() int
 	PGID() int
@@ -30,7 +36,9 @@ type Process interface {
 	Kill() error
 }
 
-type OSRunner struct{}
+func Start(ctx context.Context, spec Command) (Process, error) {
+	return start(ctx, spec)
+}
 
 func ExitCode(err error) int {
 	if err == nil {

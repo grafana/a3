@@ -18,10 +18,10 @@ import (
 	"time"
 )
 
-func TestOSRunnerStartsProcessWithPipes(t *testing.T) {
+func TestStartProcessWithPipes(t *testing.T) {
 	t.Parallel()
 
-	proc, err := OSRunner{}.Start(context.Background(), helperCommand("echo"))
+	proc, err := Start(context.Background(), helperCommand("echo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,11 +45,11 @@ func TestOSRunnerStartsProcessWithPipes(t *testing.T) {
 	}
 }
 
-func TestOSRunnerAppliesWorkdirAndEnvironment(t *testing.T) {
+func TestStartAppliesWorkdirAndEnvironment(t *testing.T) {
 	t.Parallel()
 
 	workdir := t.TempDir()
-	proc, err := OSRunner{}.Start(context.Background(), Command{
+	proc, err := Start(context.Background(), Command{
 		Path:    os.Args[0],
 		Args:    helperArgs("envwd"),
 		Env:     []string{"CESS_HELPER_PROCESS=1", "CESS_TEST_VALUE=from-env"},
@@ -82,7 +82,7 @@ func TestOSRunnerAppliesWorkdirAndEnvironment(t *testing.T) {
 func TestExitCode(t *testing.T) {
 	t.Parallel()
 
-	proc, err := OSRunner{}.Start(context.Background(), helperCommand("error"))
+	proc, err := Start(context.Background(), helperCommand("error"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,13 +101,13 @@ func TestExitCode(t *testing.T) {
 	}
 }
 
-func TestOSRunnerSignalsProcessGroup(t *testing.T) {
+func TestStartSignalsProcessGroup(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("process groups are not supported on windows")
 	}
 
-	proc, err := OSRunner{}.Start(context.Background(), helperCommand("spawn"))
+	proc, err := Start(context.Background(), helperCommand("spawn"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,14 +134,14 @@ func TestOSRunnerSignalsProcessGroup(t *testing.T) {
 	t.Fatalf("child process %d still exists", childPID)
 }
 
-func TestOSRunnerContextCancellationKillsProcessGroup(t *testing.T) {
+func TestStartContextCancellationKillsProcessGroup(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("process groups are not supported on windows")
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	proc, err := OSRunner{}.Start(ctx, helperCommand("spawn"))
+	proc, err := Start(ctx, helperCommand("spawn"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +158,22 @@ func TestOSRunnerContextCancellationKillsProcessGroup(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("child process %d still exists", childPID)
+}
+
+func TestRunnerFunc(t *testing.T) {
+	t.Parallel()
+
+	var runner Runner = RunnerFunc(func(_ context.Context, spec Command) (Process, error) {
+		if spec.Path != "gh" {
+			t.Fatalf("Path = %q, want gh", spec.Path)
+		}
+		return nil, errors.New("stop")
+	})
+
+	_, err := runner.Start(context.Background(), Command{Path: "gh"})
+	if err == nil || err.Error() != "stop" {
+		t.Fatalf("error = %v, want stop", err)
+	}
 }
 
 func helperCommand(mode string) Command {

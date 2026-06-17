@@ -21,7 +21,7 @@ type processRunner interface {
 type osProcessRunner struct{}
 
 func (osProcessRunner) StartProcess(ctx context.Context, spec CommandSpec) (process, error) {
-	return cess.OSRunner{}.Start(ctx, cess.Command{
+	return cess.Start(ctx, cess.Command{
 		Path:    spec.Path,
 		Args:    spec.Args,
 		Env:     spec.Env,

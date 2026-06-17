@@ -9,7 +9,7 @@ import (
 	"os/exec"
 )
 
-func (OSRunner) Start(ctx context.Context, spec Command) (Process, error) {
+func start(ctx context.Context, spec Command) (Process, error) {
 	cmd := exec.CommandContext(ctx, spec.Path, spec.Args...)
 	cmd.Dir = spec.Workdir
 	if len(spec.Env) > 0 {

@@ -77,6 +77,22 @@ func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
 	}
 }
 
+func TestTaskRunnerDocsDocumentPromptFiles(t *testing.T) {
+	content := readFile(t, "docs/task-actions.md")
+	required := []string{
+		"prompt_file: prompts/autodev.md",
+		"relative to the task file",
+		"`prompt_file: -` is not",
+		"`a3 ask --prompt-file -`",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("docs/task-actions.md missing %q", want)
+		}
+	}
+}
+
 func TestAutodevExampleTaskDocumentsGitHubIssueWorkflow(t *testing.T) {
 	content := readFile(t, ".a3/tasks/autodev.yaml")
 	req, err := a3.LoadTaskFile(".a3/tasks/autodev.yaml")

@@ -75,6 +75,32 @@ prompt: hello
 	}
 }
 
+func TestLoadTaskFileReadsPromptFileRelativeToTaskFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	promptPath := filepath.Join(dir, "prompts", "review.txt")
+	if err := os.MkdirAll(filepath.Dir(promptPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(promptPath, []byte("Review from a prompt file.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	taskFile := filepath.Join(dir, "task.yaml")
+	if err := os.WriteFile(taskFile, []byte("provider: codex\nprompt_file: prompts/review.txt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	req, err := LoadTaskFile(taskFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Prompt != "Review from a prompt file.\n" {
+		t.Fatalf("Prompt = %q", req.Prompt)
+	}
+}
+
 func TestLoadTaskFileRequiresProviderAndPrompt(t *testing.T) {
 	t.Parallel()
 
@@ -84,7 +110,9 @@ func TestLoadTaskFileRequiresProviderAndPrompt(t *testing.T) {
 		want string
 	}{
 		{name: "provider", body: "prompt: hello\n", want: "provider is required"},
-		{name: "prompt", body: "provider: codex\n", want: "prompt is required"},
+		{name: "prompt", body: "provider: codex\n", want: "prompt or prompt_file is required"},
+		{name: "both prompt sources", body: "provider: codex\nprompt: hello\nprompt_file: prompt.txt\n", want: "prompt and prompt_file are mutually exclusive"},
+		{name: "stdin prompt file", body: "provider: codex\nprompt_file: \"-\"\n", want: "prompt_file - is not supported in task files"},
 	}
 
 	for _, tt := range tests {

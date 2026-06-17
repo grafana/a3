@@ -1,9 +1,22 @@
-name: Agentic task (via grafana/a3)
-description: Run a grafana/a3 YAML task file with a configured provider CLI.
+name: Agentic prompt/task (via grafana/a3)
+description: Run a grafana/a3 agentic prompt or YAML task with a configured provider CLI.
 inputs:
   task-file:
-    description: Path to the task YAML file in the checked-out repository.
-    required: true
+    description: Optional path to a structured task YAML file in the checked-out repository.
+    required: false
+    default: ""
+  provider:
+    description: Provider to use when running a prompt directly, such as codex.
+    required: false
+    default: ""
+  prompt:
+    description: Inline prompt text to run directly with a3 ask.
+    required: false
+    default: ""
+  prompt-file:
+    description: Path to a prompt file in the checked-out repository to run directly with a3 ask.
+    required: false
+    default: ""
   a3-version:
     description: Version of github.com/grafana/a3/cmd/a3 to install.
     required: false
@@ -114,20 +127,53 @@ runs:
           esac
         done
 
-    - name: Run grafana/a3 task
+    - name: Run grafana/a3 prompt or task
       shell: bash
       env:
         A3_TASK_FILE: ${{ inputs.task-file }}
+        A3_PROVIDER: ${{ inputs.provider }}
+        A3_PROMPT: ${{ inputs.prompt }}
+        A3_PROMPT_FILE: ${{ inputs.prompt-file }}
         A3_OUTPUT_LOG_DIR: ${{ inputs.output-log-dir }}
       run: |
         set -euo pipefail
-        if [ -z "$A3_TASK_FILE" ]; then
-          echo "task-file input is required" >&2
-          exit 2
-        fi
+
         output_log_dir="$A3_OUTPUT_LOG_DIR"
         if [ -z "$output_log_dir" ]; then
           output_log_dir="${RUNNER_TEMP:-/tmp}/a3-logs"
         fi
         mkdir -p "$output_log_dir"
-        a3 task run --output-log-dir "$output_log_dir" "$A3_TASK_FILE"
+
+        task_file="$A3_TASK_FILE"
+        provider="$A3_PROVIDER"
+        prompt="$A3_PROMPT"
+        prompt_file="$A3_PROMPT_FILE"
+
+        if [ -n "$task_file" ]; then
+          if [ -n "$provider" ] || [ -n "$prompt" ] || [ -n "$prompt_file" ]; then
+            echo "task-file cannot be combined with provider, prompt, or prompt-file" >&2
+            exit 2
+          fi
+          a3 task run --output-log-dir "$output_log_dir" "$task_file"
+          exit 0
+        fi
+
+        if [ -n "$prompt" ] && [ -n "$prompt_file" ]; then
+          echo "prompt and prompt-file inputs are mutually exclusive" >&2
+          exit 2
+        fi
+        if [ -z "$prompt" ] && [ -z "$prompt_file" ]; then
+          echo "direct prompt mode requires exactly one of prompt or prompt-file" >&2
+          exit 2
+        fi
+        if [ -z "$provider" ]; then
+          echo "provider input is required when using prompt or prompt-file" >&2
+          exit 2
+        fi
+
+        if [ -n "$prompt_file" ]; then
+          a3 ask --provider "$provider" --output-log-dir "$output_log_dir" --prompt-file "$prompt_file"
+          exit 0
+        fi
+
+        a3 ask --provider "$provider" --output-log-dir "$output_log_dir" "$prompt"

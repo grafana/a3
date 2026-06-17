@@ -1,17 +1,38 @@
 ---
-title: Task files and GitHub Actions
+title: Prompt files, task files, and GitHub Actions
 ---
 
-grafana/a3 task files are a convention for consuming repositories. Put YAML
-files under `.a3/tasks/` in the repository where the agent should work, then
-run them locally with the CLI or remotely with the GitHub Action.
+grafana/a3 prompts and task files are conventions for consuming repositories.
+Put prompt files under `.a3/prompts/` when the workflow only needs agent
+instructions, or put YAML task files under `.a3/tasks/` when it needs structured
+provider configuration.
 
 Learn more in the [grafana/a3 docs](https://fuzzy-carnival-p3vw26j.pages.github.io/) and the
 [grafana/a3 repository](https://github.com/grafana/a3).
 
-## Local task runs
+## Local prompt runs
 
-Run a task file explicitly:
+Run a prompt file directly:
+
+```sh
+a3 ask --provider codex --prompt-file .a3/prompts/autodev.md
+```
+
+Or pass a short prompt inline:
+
+```sh
+a3 ask --provider codex "Use gh issue list and gh pr list to inspect open work."
+```
+
+Prompts are raw text; grafana/a3 does not template them. For a one-shot CLI
+prompt from stdin, use `a3 ask --prompt-file -` with the usual provider flag,
+such as `--provider codex`.
+
+## Structured task runs
+
+Task YAML is the structured option when the consuming repository wants to
+commit provider settings, arguments, environment, or a conversation id next to
+the prompt. Run a task file explicitly:
 
 ```sh
 a3 task run .a3/tasks/autodev.yaml
@@ -46,15 +67,75 @@ task files must set exactly one of `prompt` or `prompt_file`. Relative
 `.a3/tasks/autodev.yaml` can reference `.a3/tasks/prompts/autodev.md` as
 `prompts/autodev.md`.
 
-Prompts are raw text; grafana/a3 does not template them. `prompt_file: -` is not
-supported in task files because `a3 task run` does not reserve stdin for the
-initial prompt. For a one-shot CLI prompt from stdin, use
-`a3 ask --prompt-file -` with the usual provider flag, such as
-`--provider codex`.
+`prompt_file: -` is not supported in task files because `a3 task run` does not
+reserve stdin for the initial prompt.
 
 ## GitHub Action
 
-In another repository, use this layout:
+In another repository, a prompt-first layout looks like this:
+
+```text
+consuming-repo/
+  .github/workflows/autodev.yml
+  .a3/prompts/autodev.md
+```
+
+Example workflow with a prompt file:
+
+```yaml
+name: Autodev
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  autodev:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check gh auth
+        run: |
+          gh auth status
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: grafana/a3@v1
+        with:
+          provider: codex
+          prompt-file: .a3/prompts/autodev.md
+          install-provider-tools: codex
+```
+
+Example workflow with an inline prompt:
+
+```yaml
+- uses: grafana/a3@v1
+  with:
+    provider: codex
+    prompt: |
+      Use gh issue list and gh pr list to inspect open work.
+      Cluster related issues, use sub-agents for independent clusters,
+      open PRs, merge clean PRs, and babysit checks throughout.
+    install-provider-tools: codex
+```
+
+The action is named `Agentic prompt/task (via grafana/a3)`. In prompt-file
+mode it installs `a3` and runs:
+
+```sh
+a3 ask --provider codex --prompt-file .a3/prompts/autodev.md
+```
+
+For inline prompts, the action passes `prompt` as the positional prompt to
+`a3 ask`.
+
+Task YAML remains supported for compatibility and for structured runs:
 
 ```text
 consuming-repo/
@@ -93,21 +174,24 @@ jobs:
           install-provider-tools: codex
 ```
 
-The action is named `Agentic task (via grafana/a3)`. It installs `a3` and
-runs:
+In task-file mode the action runs:
 
 ```sh
 a3 task run .a3/tasks/autodev.yaml
 ```
 
+Do not combine `task-file` with `provider`, `prompt`, or `prompt-file`. Direct
+prompt mode requires `provider` and exactly one of `prompt` or `prompt-file`.
+
 By default, grafana/a3 does not install provider CLIs. Set
 `install-provider-tools` to a comma- or space-separated list when the workflow
-should install them before `a3 task run`:
+should install them before the prompt or task runs:
 
 ```yaml
 - uses: grafana/a3@v1
   with:
-    task-file: .a3/tasks/autodev.yaml
+    provider: codex
+    prompt-file: .a3/prompts/autodev.md
     install-provider-tools: claude,codex
 ```
 

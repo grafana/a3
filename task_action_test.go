@@ -9,7 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestActionMetadataRunsTaskFile(t *testing.T) {
+func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 	content := readFile(t, "action.yml")
 	var metadata map[string]any
 	if err := yaml.Unmarshal([]byte(content), &metadata); err != nil {
@@ -19,10 +19,17 @@ func TestActionMetadataRunsTaskFile(t *testing.T) {
 	if !ok {
 		t.Fatalf("action.yml missing inputs map")
 	}
-	for _, input := range []string{"task-file", "a3-version", "output-log-dir"} {
+	for _, input := range []string{"task-file", "provider", "prompt", "prompt-file", "a3-version", "output-log-dir"} {
 		if _, ok := inputs[input]; !ok {
 			t.Fatalf("action.yml missing input %q", input)
 		}
+	}
+	taskFile, ok := inputs["task-file"].(map[string]any)
+	if !ok {
+		t.Fatalf("action.yml missing input %q", "task-file")
+	}
+	if taskFile["required"] == true {
+		t.Fatalf("task-file required = true, want optional")
 	}
 	installProviderTools, ok := inputs["install-provider-tools"].(map[string]any)
 	if !ok {
@@ -40,9 +47,12 @@ func TestActionMetadataRunsTaskFile(t *testing.T) {
 	}
 
 	required := []string{
-		"name: Agentic task (via grafana/a3)",
-		"description: Run a grafana/a3 YAML task file",
+		"name: Agentic prompt/task (via grafana/a3)",
+		"description: Run a grafana/a3 agentic prompt or YAML task",
 		"task-file:",
+		"provider:",
+		"prompt:",
+		"prompt-file:",
 		"a3-version:",
 		"output-log-dir:",
 		"install-provider-tools:",
@@ -56,8 +66,13 @@ func TestActionMetadataRunsTaskFile(t *testing.T) {
 		"npm install --global @google/gemini-cli",
 		"npm install --global @qwen-code/qwen-code",
 		"npm install --global opencode-ai",
-		"task-file input is required",
+		"task-file cannot be combined with provider, prompt, or prompt-file",
+		"prompt and prompt-file inputs are mutually exclusive",
+		"provider input is required when using prompt or prompt-file",
+		"direct prompt mode requires exactly one of prompt or prompt-file",
 		"a3 task run",
+		"a3 ask --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"$prompt\"",
+		"a3 ask --provider \"$provider\" --output-log-dir \"$output_log_dir\" --prompt-file \"$prompt_file\"",
 	}
 
 	for _, want := range required {
@@ -93,6 +108,24 @@ func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
 	}
 }
 
+func TestTaskRunnerDocsLeadWithPromptActionExamples(t *testing.T) {
+	content := readFile(t, "docs/task-actions.md")
+	required := []string{
+		"prompt-file: .a3/prompts/autodev.md",
+		"provider: codex",
+		"prompt: |",
+		"a3 ask --provider codex --prompt-file .a3/prompts/autodev.md",
+		"task-file: .a3/tasks/autodev.yaml",
+		"structured option",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("docs/task-actions.md missing %q", want)
+		}
+	}
+}
+
 func TestTaskRunnerDocsDocumentPromptFiles(t *testing.T) {
 	content := readFile(t, "docs/task-actions.md")
 	required := []string{
@@ -112,7 +145,7 @@ func TestTaskRunnerDocsDocumentPromptFiles(t *testing.T) {
 func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 	content := readFile(t, "docs/task-actions.md")
 	required := []string{
-		"Agentic task (via grafana/a3)",
+		"Agentic prompt/task (via grafana/a3)",
 		"grafana/a3",
 		"install-provider-tools: codex",
 		"install-provider-tools: all",

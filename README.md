@@ -51,6 +51,8 @@ a3 ask --provider codex "Summarize this repository."
 a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
 a3 run --provider claude --claude-model sonnet --claude-fast "Help me refactor this package."
 a3 run --provider testecho "hello"
+a3 --version
+a3 version
 a3 ps
 a3 kill <run-id> --hard
 ```
@@ -62,15 +64,25 @@ a3 ask --provider claude|codex|opencode|testecho [--conversation <id>] [--workdi
 a3 run --provider claude|codex|opencode|testecho [--conversation <id>] [--workdir <dir>] ["prompt"]
 a3 ask --provider codex --codex-<native-flag> [value] "<prompt>"
 a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
+a3 --version
+a3 version
 a3 ps
 a3 kill <run-id> [--hard]
 ```
 
 `ask` runs non-interactive mode and prints the final output. `run` starts an
-interactive PTY-backed provider session. `ps` lists known runs with run ID,
-provider, workdir, started/updated time, PID, process group, status, and
-conversation ID. `kill` terminates by run ID, gracefully by default and hard
-with `--hard`.
+interactive PTY-backed provider session. `--version` and `version` print the
+installed CLI version without reading provider configuration or run state. `ps`
+lists known runs with run ID, provider, workdir, started/updated time, PID,
+process group, status, and conversation ID. `kill` terminates by run ID,
+gracefully by default and hard with `--hard`.
+
+The default development version is `0.1.0`. Release builds can override it with
+Go linker flags:
+
+```sh
+go build -ldflags "-X main.version=$VERSION" ./cmd/a3
+```
 
 When `--workdir` is omitted, `ask` and `run` use the current directory where
 the `a3` command is started.

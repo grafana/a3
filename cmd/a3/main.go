@@ -17,6 +17,8 @@ import (
 	"github.com/grafana/exp-a3/pkg/a3"
 )
 
+var version = "0.1.0"
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Stdin))
 }
@@ -25,6 +27,11 @@ func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
 	if len(args) == 0 {
 		usage(stderr)
 		return 2
+	}
+
+	switch args[0] {
+	case "--version", "version":
+		return runVersion(args[1:], stdout, stderr)
 	}
 
 	stateDir := os.Getenv("A3_STATE_DIR")
@@ -47,6 +54,15 @@ func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
 		usage(stderr)
 		return 2
 	}
+}
+
+func runVersion(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprintln(stderr, "version accepts no arguments")
+		return 2
+	}
+	fmt.Fprintf(stdout, "a3 version %s\n", version)
+	return 0
 }
 
 func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer) int {
@@ -323,5 +339,7 @@ func usage(w io.Writer) {
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ps
-  a3 kill <run-id> [--hard]`))
+  a3 kill <run-id> [--hard]
+  a3 version
+  a3 --version`))
 }

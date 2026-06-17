@@ -33,4 +33,9 @@ types until an abstraction has proved it is needed.
 
 When in doubt, prefer to avoid needless abstraction, package-level cleverness,
 and indirection that makes call flow harder to follow.
+
+# 004 GitHub Issues
+
+When creating GitHub issues for project work, add the `AGENT` label by default
+so autonomous agents can discover and pick them up, unless the user explicitly asks not to.
 <!-- hatch:end v1 -->

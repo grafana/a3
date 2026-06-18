@@ -60,12 +60,18 @@ prompt_file: prompts/autodev.md
 workdir: .
 ```
 
-Supported fields are `provider`, `prompt`, `prompt_file`, `workdir`,
-`conversation`, `output_log_dir`, `args`, and `env`. `provider` is required, and
-task files must set exactly one of `prompt` or `prompt_file`. Relative
-`prompt_file` paths are resolved relative to the task file, so
-`.a3/tasks/autodev.yaml` can reference `.a3/tasks/prompts/autodev.md` as
-`prompts/autodev.md`.
+Supported fields:
+
+* `provider` (string) - the agent provider to run. Required.
+* `prompt` or `prompt_file` (string) - the prompt text inline, or a path to a
+  file containing it. Set exactly one. Relative `prompt_file` paths are resolved
+  relative to the task file, so `.a3/tasks/autodev.yaml` can reference
+  `.a3/tasks/prompts/autodev.md` as `prompts/autodev.md`.
+* `workdir` (string) - the working directory the provider runs in.
+* `conversation` (string) - a conversation id to continue an existing session.
+* `output_log_dir` (string) - the directory to write provider output logs to.
+* `args` (list of strings) - extra arguments passed through to the provider.
+* `env` (map) - environment variables set for the provider process.
 
 `prompt_file: -` is not supported in task files because `a3 task run` does not
 reserve stdin for the initial prompt.

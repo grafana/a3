@@ -142,6 +142,25 @@ func TestTaskRunnerDocsDocumentPromptFiles(t *testing.T) {
 	}
 }
 
+func TestTaskRunnerDocsListTaskFileFields(t *testing.T) {
+	content := readFile(t, "docs/task-actions.md")
+	required := []string{
+		"* `provider` (string)",
+		"* `prompt` or `prompt_file` (string)",
+		"* `workdir` (string)",
+		"* `conversation` (string)",
+		"* `output_log_dir` (string)",
+		"* `args` (list of strings)",
+		"* `env` (map)",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("docs/task-actions.md missing %q", want)
+		}
+	}
+}
+
 func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 	content := readFile(t, "docs/task-actions.md")
 	required := []string{

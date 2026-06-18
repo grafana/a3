@@ -127,3 +127,169 @@ blockquote {
   border-left-color: var(--color-blockquote-border);
   color: var(--color-blockquote-text);
 }
+
+@media (prefers-color-scheme: dark) {
+  // Minima ships a Rouge syntax-highlighting skin tuned for a light page:
+  // its `.highlight` container paints a near-white background and its token
+  // colours are dark and saturated. Because the maintainer intentionally
+  // removed code backgrounds (#56/#86), syntax-highlighted code renders those
+  // dark tokens directly on the dark surface (--color-surface-bg: #16181d) and
+  // becomes unreadable. We neutralise the inherited background on the
+  // `.highlight` containers (never on `code`/`pre`) and recolour the Rouge
+  // token classes to a cohesive light/pastel palette with roughly 4.5:1
+  // contrast against #16181d.
+  .highlight,
+  .highlighter-rouge .highlight,
+  pre.highlight {
+    background: transparent;
+  }
+
+  // Default token text (anything not matched below). #e6e9ef on #16181d ~ 13:1.
+  .highlight,
+  .highlight pre,
+  .highlight code {
+    color: #e6e9ef;
+  }
+
+  .highlight {
+    // Comments: muted grey #8b98a5 on #16181d ~ 6.4:1.
+    .c,
+    .ch,
+    .cd,
+    .cm,
+    .cp,
+    .cpf,
+    .c1,
+    .cs {
+      color: #8b98a5;
+      font-style: italic;
+    }
+
+    // Keywords and keyword variants: soft purple #c792ea ~ 7:1.
+    .k,
+    .kc,
+    .kd,
+    .kn,
+    .kp,
+    .kr,
+    .kv {
+      color: #c792ea;
+    }
+
+    // Keyword types / declared types: warm orange #ffcb8b ~ 11:1.
+    .kt {
+      color: #ffcb8b;
+    }
+
+    // Strings of every flavour: green #c3e88d ~ 12:1.
+    .s,
+    .sa,
+    .sb,
+    .sc,
+    .dl,
+    .sd,
+    .s2,
+    .se,
+    .sh,
+    .si,
+    .sx,
+    .sr,
+    .s1,
+    .ss {
+      color: #c3e88d;
+    }
+
+    // Numbers: warm orange #f78c6c ~ 7.4:1.
+    .m,
+    .mb,
+    .mf,
+    .mh,
+    .mi,
+    .il,
+    .mo,
+    .mx {
+      color: #f78c6c;
+    }
+
+    // Function, class, namespace and builtin names: blue #82aaff ~ 7.4:1.
+    .nf,
+    .fm,
+    .nc,
+    .nn,
+    .nb,
+    .bp,
+    .ne,
+    .nl,
+    .py,
+    .nd,
+    .ni {
+      color: #82aaff;
+    }
+
+    // Other names (variables, tags, attributes, constants): default text tone.
+    .n,
+    .na,
+    .nt,
+    .nv,
+    .vc,
+    .vg,
+    .vi,
+    .no,
+    .nx {
+      color: #e6e9ef;
+    }
+
+    // Operators and punctuation: light slate #c7ccd6 ~ 10:1.
+    .o,
+    .ow,
+    .p,
+    .pi {
+      color: #c7ccd6;
+    }
+
+    // Generic prompt (shell `$`) and generic output: muted grey #8b98a5.
+    .gp,
+    .go {
+      color: #8b98a5;
+    }
+
+    // Generic emphasis / headings / inserted-deleted markers stay readable.
+    .gh,
+    .gu {
+      color: #82aaff;
+      font-weight: bold;
+    }
+
+    .ge {
+      font-style: italic;
+    }
+
+    .gs {
+      font-weight: bold;
+    }
+
+    .gi {
+      color: #c3e88d;
+    }
+
+    .gd {
+      color: #ff8a80;
+    }
+
+    // Errors: red text #ff8a80 ~ 6.3:1, no light error background.
+    .err {
+      color: #ff8a80;
+      background: transparent;
+    }
+
+    // Whitespace / line-number gutter stays subdued without a light wash.
+    .w {
+      color: #4b515c;
+    }
+
+    .gl,
+    .gt {
+      color: #8b98a5;
+    }
+  }
+}

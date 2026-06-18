@@ -82,6 +82,50 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 	}
 }
 
+func TestActionInstallsFromLocalSource(t *testing.T) {
+	content := readFile(t, "action.yml")
+	var metadata map[string]any
+	if err := yaml.Unmarshal([]byte(content), &metadata); err != nil {
+		t.Fatalf("parse action.yml: %v", err)
+	}
+	inputs, ok := metadata["inputs"].(map[string]any)
+	if !ok {
+		t.Fatalf("action.yml missing inputs map")
+	}
+	sourceDir, ok := inputs["source-dir"].(map[string]any)
+	if !ok {
+		t.Fatalf("action.yml missing input %q", "source-dir")
+	}
+	description, ok := sourceDir["description"].(string)
+	if !ok {
+		t.Fatalf("source-dir missing description")
+	}
+	for _, want := range []string{"local checkout", "instead of downloading"} {
+		if !strings.Contains(description, want) {
+			t.Fatalf("source-dir description %q missing %q", description, want)
+		}
+	}
+	if sourceDir["required"] != false {
+		t.Fatalf("source-dir required = %v, want false", sourceDir["required"])
+	}
+	if sourceDir["default"] != "" {
+		t.Fatalf("source-dir default = %v, want empty string", sourceDir["default"])
+	}
+
+	required := []string{
+		"source-dir:",
+		"A3_SOURCE_DIR: ${{ inputs.source-dir }}",
+		"go install ./cmd/a3",
+		// The network install remains the fallback for external consumers.
+		"go install \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("action.yml missing %q", want)
+		}
+	}
+}
+
 func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
 	files := []string{
 		"README.md",

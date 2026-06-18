@@ -43,6 +43,9 @@ jobs:
         # Local reference: dogfood the composite action at the repo root.
         uses: ./
         with:
+          # Install a3 from the checked-out source so CI never fetches the
+          # private grafana/a3 module over the network.
+          source-dir: ${{ github.workspace }}
           provider: codex
           install-provider-tools: codex
           output-log-dir: ./.a3-logs

@@ -3,8 +3,8 @@ title: Prompt files, task files, and GitHub Actions
 ---
 
 grafana/a3 prompts and task files are conventions for consuming repositories.
-Put prompt files under `.a3/prompts/` when the workflow only needs agent
-instructions, or put YAML task files under `.a3/tasks/` when it needs structured
+Use prompt files under `.a3/prompts/` when the workflow only needs agent
+instructions, or YAML task files under `.a3/tasks/` when it needs structured
 provider configuration.
 
 Learn more in the [grafana/a3 docs](https://fuzzy-carnival-p3vw26j.pages.github.io/) and the
@@ -24,15 +24,15 @@ Or pass a short prompt inline:
 a3 ask --provider codex "Use gh issue list and gh pr list to inspect open work."
 ```
 
-Prompts are raw text; grafana/a3 does not template them. For a one-shot CLI
-prompt from stdin, use `a3 ask --prompt-file -` with the usual provider flag,
-such as `--provider codex`.
+Prompts are raw text; grafana/a3 does not template them. To read a one-shot
+prompt from stdin, use `a3 ask --prompt-file -` with the provider flag, such as
+`--provider codex`.
 
 ## Structured task runs
 
-Task YAML is the structured option when the consuming repository wants to
-commit provider settings, arguments, environment, or a conversation id next to
-the prompt. Run a task file explicitly:
+Task YAML is the structured option when the consuming repository wants to commit
+provider settings, arguments, environment, or a conversation id next to the
+prompt. Run a task file:
 
 ```sh
 a3 task run .a3/tasks/autodev.yaml
@@ -64,7 +64,7 @@ Supported fields:
 
 * `provider` (string) - the agent provider to run. Required.
 * `prompt` or `prompt_file` (string) - the prompt text inline, or a path to a
-  file containing it. Set exactly one. Relative `prompt_file` paths are resolved
+  file containing it. Set exactly one. Relative `prompt_file` paths resolve
   relative to the task file, so `.a3/tasks/autodev.yaml` can reference
   `.a3/tasks/prompts/autodev.md` as `prompts/autodev.md`.
 * `workdir` (string) - the working directory the provider runs in.
@@ -131,8 +131,8 @@ Example workflow with an inline prompt:
     install-provider-tools: codex
 ```
 
-The action is named `Agentic prompt/task (via grafana/a3)`. In prompt-file
-mode it installs `a3` and runs:
+The action is named `Agentic prompt/task (via grafana/a3)`. In prompt-file mode
+it installs `a3` and runs:
 
 ```sh
 a3 ask --provider codex --prompt-file .a3/prompts/autodev.md
@@ -141,7 +141,7 @@ a3 ask --provider codex --prompt-file .a3/prompts/autodev.md
 For inline prompts, the action passes `prompt` as the positional prompt to
 `a3 ask`.
 
-Task YAML remains supported for compatibility and for structured runs:
+Task YAML stays supported for compatibility and structured runs:
 
 ```text
 consuming-repo/
@@ -190,8 +190,8 @@ Do not combine `task-file` with `provider`, `prompt`, or `prompt-file`. Direct
 prompt mode requires `provider` and exactly one of `prompt` or `prompt-file`.
 
 By default, grafana/a3 does not install provider CLIs. Set
-`install-provider-tools` to a comma- or space-separated list when the workflow
-should install them before the prompt or task runs:
+`install-provider-tools` to a comma- or space-separated list to install them
+before the prompt or task runs:
 
 ```yaml
 - uses: grafana/a3@v1
@@ -212,15 +212,14 @@ supported values are:
 | `qwen` | Qwen Code | `npm install --global @qwen-code/qwen-code` | [Qwen Code docs](https://github.com/QwenLM/qwen-code) |
 | `opencode` | opencode | `npm install --global opencode-ai` | [opencode docs](https://opencode.ai/docs) |
 
-grafana/a3 uses npm for the optional Codex CLI install because the provider
-tool step already sets up Node/npm for the other supported provider CLIs. The
-upstream Codex CLI docs also document a standalone installer, which remains a
-good option when installing Codex outside this action.
+grafana/a3 installs the optional Codex CLI with npm because the provider tool
+step already sets up Node/npm for the other CLIs. The upstream Codex CLI docs
+also document a standalone installer, which is a good option when installing
+Codex outside this action.
 
-Provider authentication, API keys, secrets, and workflow permissions still
-belong to the consuming repository. grafana/a3 does not sandbox the agent; the
-prompt, provider CLI, installed tools, and workflow token determine what the run
-can do.
+Provider authentication, API keys, secrets, and workflow permissions belong to
+the consuming repository. grafana/a3 does not sandbox the agent; the prompt,
+provider CLI, installed tools, and workflow token determine what the run can do.
 
 ## Autodev example
 
@@ -228,3 +227,4 @@ The example task in this repository is `.a3/tasks/autodev.yaml`. It asks the
 agent to run `gh issue list` and `gh pr list`, cluster related issues, work on
 independent clusters in sub-agents, open PRs, merge clean PRs when allowed, and
 babysit checks throughout the run.
+</content>

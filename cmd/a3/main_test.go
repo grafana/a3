@@ -436,7 +436,8 @@ func TestCLIKillKnownRun(t *testing.T) {
 	stateDir := t.TempDir()
 	cfg := runConfig{stateDir: stateDir, testEchoBin: bin}
 
-	client := a3.NewClient(a3.WithStateDir(stateDir))
+	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir))
+	defer cleanup()
 	run, err := client.Start(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
 	if err != nil {
 		t.Fatal(err)

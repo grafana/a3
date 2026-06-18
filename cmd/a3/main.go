@@ -53,7 +53,8 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	}
 
 	stateDir := cfg.stateDir
-	client := a3.NewClient(a3.WithStateDir(stateDir))
+	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir))
+	defer func() { _ = cleanup() }()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

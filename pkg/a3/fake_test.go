@@ -17,7 +17,8 @@ import (
 func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
 	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +47,8 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
 	go func() {
 		p := fake.waitForProcess(t)
 		p.stdout.WriteString("answer\n")
@@ -67,7 +69,8 @@ func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
 func TestRunCancellationAndSignals(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
 	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +95,8 @@ func TestRunCancellationAndSignals(t *testing.T) {
 func TestConcurrentRunsAreIndependent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
 	run1, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +130,8 @@ func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
 	t.Chdir(cwd)
 
 	fake := newFakeRunner()
-	c := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
+	defer cleanup()
 
 	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
@@ -158,7 +163,8 @@ func TestClientStartWritesOutputLogs(t *testing.T) {
 
 	logDir := t.TempDir()
 	fake := newFakeRunner()
-	c := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
 	run, err := c.Start(context.Background(), Request{
 		Provider:     ProviderTestEcho,
 		OutputLogDir: logDir,
@@ -238,6 +244,7 @@ func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (process,
 		stdout: newBlockingBuffer(),
 		stderr: newBlockingBuffer(),
 		done:   make(chan error, 1),
+		killCh: make(chan struct{}, 1),
 		spec:   spec,
 	}
 	r.last = p
@@ -263,6 +270,7 @@ type fakeProcess struct {
 	stdout *blockingBuffer
 	stderr *blockingBuffer
 	done   chan error
+	killCh chan struct{}
 	spec   CommandSpec
 	signal syscall.Signal
 	killed bool
@@ -280,6 +288,10 @@ func (p *fakeProcess) Signal(sig os.Signal) error {
 }
 func (p *fakeProcess) Kill() error {
 	p.killed = true
+	select {
+	case p.killCh <- struct{}{}:
+	default:
+	}
 	return nil
 }
 func (p *fakeProcess) finish(err error) {

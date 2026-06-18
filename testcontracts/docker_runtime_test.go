@@ -1,8 +1,10 @@
 package a3_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -11,23 +13,176 @@ import (
 func TestDockerRuntimeBuildsA3BinariesIntoNodeRuntime(t *testing.T) {
 	dockerfile := readFile(t, "Dockerfile")
 
+	if err := dockerRuntimeBuildContract(dockerfile); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDockerRuntimeBuildContractAllowsBaseImageVersionUpdates(t *testing.T) {
+	tests := []struct {
+		name       string
+		dockerfile string
+		wantErr    string
+	}{
+		{
+			name: "current base images",
+			dockerfile: `FROM golang:1.24-bookworm AS build
+RUN go build -o /out/a3 ./cmd/a3
+RUN go build -o /out/a3-testecho ./cmd/a3-testecho
+FROM node:20-bookworm-slim AS runtime
+COPY --from=build /out/a3 /usr/local/bin/a3
+COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho
+WORKDIR /workspace
+CMD ["a3", "--help"]`,
+		},
+		{
+			name: "renovate go base image",
+			dockerfile: `FROM golang:1.26-bookworm AS build
+RUN go build -o /out/a3 ./cmd/a3
+RUN go build -o /out/a3-testecho ./cmd/a3-testecho
+FROM node:20-bookworm-slim AS runtime
+COPY --from=build /out/a3 /usr/local/bin/a3
+COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho
+WORKDIR /workspace
+CMD ["a3", "--help"]`,
+		},
+		{
+			name: "renovate node base image",
+			dockerfile: `FROM golang:1.24-bookworm AS build
+RUN go build -o /out/a3 ./cmd/a3
+RUN go build -o /out/a3-testecho ./cmd/a3-testecho
+FROM node:24-bookworm-slim AS runtime
+COPY --from=build /out/a3 /usr/local/bin/a3
+COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho
+WORKDIR /workspace
+CMD ["a3", "--help"]`,
+		},
+		{
+			name: "missing go image",
+			dockerfile: `FROM alpine:3 AS build
+RUN go build -o /out/a3 ./cmd/a3
+RUN go build -o /out/a3-testecho ./cmd/a3-testecho
+FROM node:20-bookworm-slim AS runtime
+COPY --from=build /out/a3 /usr/local/bin/a3
+COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho
+WORKDIR /workspace
+CMD ["a3", "--help"]`,
+			wantErr: `Dockerfile missing FROM golang:<tag> AS build`,
+		},
+		{
+			name: "missing build alias",
+			dockerfile: `FROM golang:1.24-bookworm
+RUN go build -o /out/a3 ./cmd/a3
+RUN go build -o /out/a3-testecho ./cmd/a3-testecho
+FROM node:20-bookworm-slim AS runtime
+COPY --from=build /out/a3 /usr/local/bin/a3
+COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho
+WORKDIR /workspace
+CMD ["a3", "--help"]`,
+			wantErr: `Dockerfile missing FROM golang:<tag> AS build`,
+		},
+		{
+			name: "missing node image",
+			dockerfile: `FROM golang:1.24-bookworm AS build
+RUN go build -o /out/a3 ./cmd/a3
+RUN go build -o /out/a3-testecho ./cmd/a3-testecho
+FROM alpine:3 AS runtime
+COPY --from=build /out/a3 /usr/local/bin/a3
+COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho
+WORKDIR /workspace
+CMD ["a3", "--help"]`,
+			wantErr: `Dockerfile missing FROM node:<tag> AS runtime`,
+		},
+		{
+			name: "missing runtime alias",
+			dockerfile: `FROM golang:1.24-bookworm AS build
+RUN go build -o /out/a3 ./cmd/a3
+RUN go build -o /out/a3-testecho ./cmd/a3-testecho
+FROM node:20-bookworm-slim
+COPY --from=build /out/a3 /usr/local/bin/a3
+COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho
+WORKDIR /workspace
+CMD ["a3", "--help"]`,
+			wantErr: `Dockerfile missing FROM node:<tag> AS runtime`,
+		},
+		{
+			name: "missing runtime copy",
+			dockerfile: `FROM golang:1.24-bookworm AS build
+RUN go build -o /out/a3 ./cmd/a3
+RUN go build -o /out/a3-testecho ./cmd/a3-testecho
+FROM node:20-bookworm-slim AS runtime
+COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho
+WORKDIR /workspace
+CMD ["a3", "--help"]`,
+			wantErr: `Dockerfile missing runtime build detail "COPY --from=build /out/a3 /usr/local/bin/a3"`,
+		},
+		{
+			name: "missing runtime command",
+			dockerfile: `FROM golang:1.24-bookworm AS build
+RUN go build -o /out/a3 ./cmd/a3
+RUN go build -o /out/a3-testecho ./cmd/a3-testecho
+FROM node:20-bookworm-slim AS runtime
+COPY --from=build /out/a3 /usr/local/bin/a3
+COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho
+WORKDIR /workspace`,
+			wantErr: `Dockerfile missing runtime build detail "CMD [\"a3\", \"--help\"]"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := dockerRuntimeBuildContract(tt.dockerfile)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("dockerRuntimeBuildContract returned error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("dockerRuntimeBuildContract returned nil error, want %q", tt.wantErr)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("dockerRuntimeBuildContract error %q, want containing %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func dockerRuntimeBuildContract(dockerfile string) error {
+	requiredStages := []struct {
+		image string
+		alias string
+	}{
+		{image: "golang", alias: "build"},
+		{image: "node", alias: "runtime"},
+	}
+	for _, stage := range requiredStages {
+		if !hasDockerStage(dockerfile, stage.image, stage.alias) {
+			return fmt.Errorf("Dockerfile missing FROM %s:<tag> AS %s", stage.image, stage.alias)
+		}
+	}
+
 	required := []string{
-		"FROM golang:1.24",
-		"AS build",
 		"go build -o /out/a3 ./cmd/a3",
 		"go build -o /out/a3-testecho ./cmd/a3-testecho",
-		"FROM node:20",
-		"AS runtime",
 		"COPY --from=build /out/a3 /usr/local/bin/a3",
 		"COPY --from=build /out/a3-testecho /usr/local/bin/a3-testecho",
 		"WORKDIR /workspace",
+		`CMD ["a3", "--help"]`,
 	}
 
 	for _, want := range required {
 		if !strings.Contains(dockerfile, want) {
-			t.Fatalf("Dockerfile missing runtime build detail %q", want)
+			return fmt.Errorf("Dockerfile missing runtime build detail %q", want)
 		}
 	}
+
+	return nil
+}
+
+func hasDockerStage(dockerfile, image, alias string) bool {
+	pattern := fmt.Sprintf(`(?im)^\s*FROM\s+%s:[^\s]+\s+AS\s+%s\s*$`, regexp.QuoteMeta(image), regexp.QuoteMeta(alias))
+	return regexp.MustCompile(pattern).MatchString(dockerfile)
 }
 
 func TestDockerRuntimeInstallsExpectedToolsAndProviderCLIs(t *testing.T) {

@@ -291,8 +291,8 @@ func TestPagesDocsInlineCodeDoesNotUseSpecialBackground(t *testing.T) {
 	}
 
 	preBlock := stylesheetRule(t, stylesheet, "pre,\npre code")
-	if !strings.Contains(preBlock, "background: #151820;") {
-		t.Fatalf("preformatted code blocks should keep their dark background")
+	if strings.Contains(preBlock, "background:") {
+		t.Fatalf("preformatted code blocks should not set a special background color")
 	}
 }
 

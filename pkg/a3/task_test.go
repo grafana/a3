@@ -10,7 +10,8 @@ func TestClientStartTaskRecordsLifecycle(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	fake := newFakeRunner()
-	c := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
+	defer cleanup()
 
 	task, err := c.StartTask(context.Background(), TaskRequest{
 		Name: "repo-summary",
@@ -59,7 +60,8 @@ func TestClientStartTaskRecordsLifecycle(t *testing.T) {
 
 func TestStartTaskRequiresName(t *testing.T) {
 	t.Parallel()
-	c := NewClient(WithProcessRunner(newFakeRunner()), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithProcessRunner(newFakeRunner()), WithStateDir(t.TempDir()))
+	defer cleanup()
 
 	_, err := c.StartTask(context.Background(), TaskRequest{
 		Request: Request{Provider: ProviderTestEcho},
@@ -73,7 +75,8 @@ func TestClientStartTaskAllowsManyAgents(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	fake := newFakeRunner()
-	c := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
+	defer cleanup()
 
 	task1, err := c.StartTask(context.Background(), TaskRequest{
 		Name:    "planner",

@@ -20,6 +20,7 @@ type Run struct {
 	proc     process
 	stateDir string
 	taskName string
+	client   *Client
 
 	events chan Event
 	done   chan struct{}
@@ -65,6 +66,7 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 		proc:     proc,
 		stateDir: c.StateDir,
 		taskName: taskName,
+		client:   c,
 		events:   make(chan Event, 64),
 		done:     make(chan struct{}),
 		result: Result{
@@ -73,6 +75,7 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 		},
 	}
 	run.result.RunID = run.id
+	c.track(run)
 	run.emit(Event{Type: EventStarted, Time: time.Now(), Data: fmt.Sprintf("pid=%d pgid=%d", proc.PID(), proc.PGID())})
 	_ = writeRunState(c.StateDir, run, "running")
 	run.capWG.Add(2)
@@ -180,6 +183,9 @@ func (r *Run) wait() {
 		r.emit(Event{Type: EventExit, Time: time.Now(), Data: "exit=0"})
 	}
 	_ = writeRunState(r.stateDir, r, "exited")
+	if r.client != nil {
+		r.client.untrack(r)
+	}
 	close(r.done)
 	close(r.events)
 }

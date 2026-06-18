@@ -20,7 +20,8 @@ import (
 func TestRealProcessEchoAsk(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	c := NewClient(WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithStateDir(t.TempDir()))
+	defer cleanup()
 	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +34,8 @@ func TestRealProcessEchoAsk(t *testing.T) {
 func TestRealProcessErrorExit(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	c := NewClient(WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithStateDir(t.TempDir()))
+	defer cleanup()
 	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "error"})
 	if err == nil {
 		t.Fatal("expected error")
@@ -54,7 +56,8 @@ func TestClientAskUsesMockProviderCommand(t *testing.T) {
 		mockproc.Flags("--model", "gpt-5.5"),
 	).Reply("mocked codex\n")
 
-	c := NewClient(WithStateDir(t.TempDir()))
+	c, clientCleanup := NewClient(WithStateDir(t.TempDir()))
+	defer clientCleanup()
 	result, err := c.Ask(context.Background(), Request{
 		Provider:    ProviderCodex,
 		CommandPath: mockCodex.Command,
@@ -81,7 +84,8 @@ func TestClientAskUsesMockProviderCommand(t *testing.T) {
 func TestRealProcessStreamingOrder(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	c := NewClient(WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithStateDir(t.TempDir()))
+	defer cleanup()
 	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "slow"})
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +108,8 @@ func TestRealProcessStreamingOrder(t *testing.T) {
 func TestRealProcessShutdownHang(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	c := NewClient(WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithStateDir(t.TempDir()))
+	defer cleanup()
 	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +135,8 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 		t.Skip("process-group cleanup test is unix-specific")
 	}
 	bin := buildTestEcho(t)
-	c := NewClient(WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(WithStateDir(t.TempDir()))
+	defer cleanup()
 	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +156,34 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("child process %d still exists", childPID)
+}
+
+func TestClientCleanupKillsSpawnedChild(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("process-group cleanup test is unix-specific")
+	}
+	bin := buildTestEcho(t)
+	c, cleanup := NewClient(WithStateDir(t.TempDir()))
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	childPID := waitForChildPID(t, run.Events())
+	waitForLine(t, run.Events(), "ready")
+
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if !processExists(childPID) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("child process %d still exists after cleanup", childPID)
 }
 
 func buildTestEcho(t *testing.T) string {

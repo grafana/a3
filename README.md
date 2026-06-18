@@ -168,7 +168,8 @@ import (
 
 func main() {
 	ctx := context.Background()
-	client := a3.NewClient()
+	client, cleanup := a3.NewClient()
+	defer cleanup()
 
 	run, err := client.Start(ctx, a3.Request{
 		Provider:     a3.ProviderCodex,

@@ -2,6 +2,7 @@ package a3
 
 import (
 	"context"
+	"sync"
 	"time"
 )
 
@@ -64,17 +65,71 @@ type Result struct {
 type Client struct {
 	StateDir string
 	runner   processRunner
+
+	mu      sync.Mutex
+	tracked map[*Run]struct{}
+	cleaned bool
 }
 
-func NewClient(opts ...Option) *Client {
-	c := &Client{}
+// NewClient builds a Client and returns it alongside a cleanup function that
+// tears down every subprocess the client started and is still tracking. The
+// cleanup function is safe to call exactly once and is an idempotent no-op on
+// any subsequent call.
+func NewClient(opts ...Option) (*Client, func() error) {
+	c := &Client{tracked: make(map[*Run]struct{})}
 	for _, opt := range opts {
 		opt(c)
 	}
 	if c.runner == nil {
 		c.runner = osProcessRunner{}
 	}
-	return c
+	return c, c.cleanup
+}
+
+// track registers a Run so the client owns its lifecycle until the Run
+// finishes naturally or cleanup tears it down.
+func (c *Client) track(run *Run) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.tracked[run] = struct{}{}
+}
+
+// untrack removes a Run once it has finished on its own.
+func (c *Client) untrack(run *Run) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.tracked, run)
+}
+
+// trackedCount reports how many Runs the client is still tracking.
+func (c *Client) trackedCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.tracked)
+}
+
+// cleanup kills every still-tracked Run and stops tracking it. It is safe to
+// call more than once; calls after the first are no-ops.
+func (c *Client) cleanup() error {
+	c.mu.Lock()
+	if c.cleaned {
+		c.mu.Unlock()
+		return nil
+	}
+	c.cleaned = true
+	runs := make([]*Run, 0, len(c.tracked))
+	for run := range c.tracked {
+		runs = append(runs, run)
+	}
+	c.tracked = make(map[*Run]struct{})
+	c.mu.Unlock()
+
+	for _, run := range runs {
+		if err := run.Kill(context.Background()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type Option func(*Client)

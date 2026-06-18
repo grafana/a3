@@ -122,7 +122,8 @@ The main types are `Client`, `Request`, `Run`, `Message`, and `Result`. Use
 interactive input, cancellation, or explicit process control.
 
 ```go
-client := a3.NewClient()
+client, cleanup := a3.NewClient()
+defer cleanup()
 
 result, err := client.Ask(context.Background(), a3.Request{
 	Provider: a3.ProviderCodex,

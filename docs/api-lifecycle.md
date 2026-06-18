@@ -7,16 +7,23 @@ independent `Run` started by a `Client`.
 
 ## Client
 
+`a3.NewClient` returns the client and a cleanup function. The client owns the
+lifecycle of every subprocess it starts; calling cleanup tears down any runs it
+is still tracking. The cleanup function is safe to call once and is an
+idempotent no-op afterwards, so `defer cleanup()` is the usual pattern.
+
 Create a client with defaults:
 
 ```go
-client := a3.NewClient()
+client, cleanup := a3.NewClient()
+defer cleanup()
 ```
 
 Set an explicit state directory:
 
 ```go
-client := a3.NewClient(a3.WithStateDir("/tmp/a3-state"))
+client, cleanup := a3.NewClient(a3.WithStateDir("/tmp/a3-state"))
+defer cleanup()
 ```
 
 Tests can inject a process runner with `a3.WithProcessRunner`.

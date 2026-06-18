@@ -2,8 +2,8 @@
 title: API And Lifecycle
 ---
 
-The public package is `github.com/grafana/a3/pkg/a3`. Its central model is
-an independent `Run` started by a `Client`.
+The public package is `github.com/grafana/a3/pkg/a3`. Its central model is an
+independent `Run` started by a `Client`.
 
 ## Client
 
@@ -36,22 +36,22 @@ req := a3.Request{
 }
 ```
 
-Important fields:
+Key fields:
 
 | Field | Purpose |
 | --- | --- |
-| `Provider` | One of `claude`, `codex`, `opencode`, or `testecho`. |
+| `Provider` | One of `claude`, `codex`, `gemini`, `qwen`, `opencode`, or `testecho`. |
 | `Prompt` | Initial prompt or one-shot input. |
 | `Workdir` | Provider process working directory. |
 | `Conversation` | Encoded provider session values. |
-| `ExtraArgs` | Native provider arguments after A3 command construction. |
+| `ExtraArgs` | Native provider arguments appended after A3 command construction. |
 | `Env` | Extra environment entries appended to the process environment. |
-| `OutputLogDir` | Optional directory for timestamped stdout and stderr log files. |
+| `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
 | `TestEchoMode` | Test-only mode for the `testecho` provider. |
 
 ## Start, Events, Send, Wait
 
-Use `Start` when you need streaming events or interactive input:
+Use `Start` for streaming events or interactive input:
 
 ```go
 run, err := client.Start(ctx, a3.Request{
@@ -85,9 +85,8 @@ result, err := run.Wait(ctx)
 | `exit` | Process exited; data includes exit details. |
 
 `Send` writes normalized line input to the provider stdin. `Wait` blocks until
-the process exits or the context is canceled. A canceled wait does not
-automatically kill the underlying process; call `Shutdown` or `Kill` when the
-run should stop.
+the process exits or the context is canceled. A canceled wait does not kill the
+process; call `Shutdown` or `Kill` to stop the run.
 
 ## Ask
 
@@ -105,8 +104,8 @@ if err != nil {
 fmt.Print(result.Output)
 ```
 
-`Ask` is layered on `Start` and `Wait`. For `testecho` echo mode, it sends the
-prompt through stdin because that helper is designed to exercise stdin/stdout
+`Ask` is layered on `Start` and `Wait`. For `testecho` echo mode it sends the
+prompt through stdin, since that helper is designed to exercise stdin/stdout
 behavior.
 
 ## Result
@@ -120,12 +119,12 @@ behavior.
 | `Output` | Captured stdout with line endings. |
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
-| `Conversation` | Conversation ID associated with the request. |
-| `OutputLogPaths` | Paths to output log files by stream when output logging is enabled. |
+| `Conversation` | Conversation ID for the request. |
+| `OutputLogPaths` | Output log file paths by stream when output logging is enabled. |
 
 ## Shutdown And Kill
 
-Use graceful shutdown first:
+Try graceful shutdown first:
 
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -136,13 +135,13 @@ if err := run.Shutdown(ctx); err != nil {
 }
 ```
 
-`Shutdown` sends `SIGTERM` to the process group and waits for exit. `Kill`
-sends `SIGKILL` to the process group and waits for exit.
+`Shutdown` sends `SIGTERM` to the process group and waits for exit. `Kill` sends
+`SIGKILL` and waits for exit.
 
 ## Conversations
 
-Conversation IDs encode provider-specific session identifiers as base64url
-query strings:
+Conversation IDs encode provider-specific session identifiers as base64url query
+strings:
 
 ```go
 id := a3.EncodeConversation(map[string]string{
@@ -157,3 +156,4 @@ codexID, err := id.Get(a3.ProviderCodex)
 ```go
 next, err := id.WithProvider(a3.ProviderClaude, "claude-session-id")
 ```
+</content>

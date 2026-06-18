@@ -2,6 +2,10 @@
 title: a3
 ---
 
+> **Experimental.** a3 is an early greenfield experiment, not production-ready.
+> APIs, CLI flags, and provider behavior will change as the implementation
+> evolves.
+
 a3 is an experimental tool for teams that need to execute agent work across CLI
 coding agents through one CLI and Go API. Use the local CLI to run prompts,
 execute task files from GitHub Actions, or use a Docker runtime with the
@@ -15,26 +19,70 @@ Supported providers: Claude, Codex, Gemini, Qwen, opencode, and a test-only
 `testecho` provider. The public Go package is `github.com/grafana/a3/pkg/a3`;
 the CLI entry point is `cmd/a3`.
 
-## Quick Start
+## Quick Examples
 
-Install the CLI from a checkout:
+Simple but powerful. Each links to the deeper guide.
+
+Run an agent from a GitHub Actions workflow:
+
+```yaml
+- uses: grafana/a3@v1
+  with:
+    provider: codex
+    prompt: |
+      Use gh issue list and gh pr list to inspect open work.
+      Cluster related issues, use sub-agents for independent clusters,
+      open PRs, merge clean PRs, and babysit checks throughout.
+    install-provider-tools: codex
+```
+
+Run a prompt locally, or a structured task file locally or from the action:
+
+```sh
+a3 ask --provider codex "Summarize this repository."
+a3 task run .a3/tasks/autodev.yaml
+```
+
+See [Task files and GitHub Actions](task-actions.md) for prompt files, the input
+reference, and the autodev example.
+
+## Install
 
 ```sh
 go install ./cmd/a3
-```
-
-Install the deterministic test helper for local lifecycle checks without a real
-agent CLI:
-
-```sh
 go install ./cmd/a3-testecho
 ```
 
+`a3-testecho` is a deterministic test helper for local lifecycle checks without
+a real agent CLI.
+
+## CLI Usage
+
+```sh
+a3 ask --provider codex "Summarize this repository."
+a3 run --provider claude "Help me refactor this package."
+a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
+a3 ask --provider gemini --gemini-model gemini-2.5-pro "Use Gemini for this prompt."
+a3 ask --provider qwen --qwen-model qwen3-coder-plus "Use Qwen for this prompt."
+a3 ps
+a3 kill <run-id> --hard
+```
+
+`ask` runs non-interactive; `run` starts an interactive session; `ps` lists
+recorded runs and `kill` stops one.
+
+## Providers And State
+
+Set `A3_STATE_DIR` to share run metadata across shells or test processes. Set
+`A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
+`A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on the
+default path.
+
 ## Docker Runtime
 
-The Docker runtime image bundles `a3` and every supported coding-agent CLI in
-one environment for local or CI use. The composite GitHub Action does not
-require it.
+The Docker runtime image bundles `a3` and every supported coding-agent CLI
+(installed as npm packages, including `@openai/codex`) in one environment for
+local or CI use:
 
 ```sh
 docker build -t a3-agents .
@@ -46,72 +94,11 @@ docker run --rm a3-agents qwen --version
 docker run --rm a3-agents opencode --version
 ```
 
-Provider CLIs install as npm packages, including `@openai/codex`, so Codex uses
-the same Node path as Claude Code, Gemini CLI, Qwen Code, and opencode. Provide
-provider credentials at runtime via environment variables, mounted config
-directories, or the provider's login flow; never bake secrets into the image.
-
-## CLI Usage
-
-Run a one-shot prompt:
-
-```sh
-a3 ask --provider codex "Summarize this repository."
-```
-
-Start an interactive session:
-
-```sh
-a3 run --provider claude "Help me refactor this package."
-```
-
-Pass provider-native flags with the provider prefix:
-
-```sh
-a3 ask --provider codex --codex-model gpt-5.5 "Use the latest project context."
-a3 ask --provider gemini --gemini-model gemini-2.5-pro "Use Gemini for this prompt."
-a3 ask --provider qwen --qwen-model qwen3-coder-plus "Use Qwen for this prompt."
-```
-
-List and stop recorded runs:
-
-```sh
-a3 ps
-a3 kill <run-id> --hard
-```
-
-## Task Files And GitHub Actions
-
-Task files are a convention for consuming repositories. Put YAML under
-`.a3/tasks/` and run it locally:
-
-```sh
-a3 task run .a3/tasks/autodev.yaml
-```
-
-The same file runs from a workflow:
-
-```yaml
-- uses: grafana/a3@v1
-  with:
-    task-file: .a3/tasks/autodev.yaml
-```
-
-An autodev task can have the agent run `gh issue list` and `gh pr list`, cluster
-related issues, use sub-agents for independent clusters, open and merge PRs when
-allowed, and babysit checks throughout the run. See
-[Task files and GitHub Actions](task-actions.md).
-
-## Providers And State
-
-Set `A3_STATE_DIR` to share run metadata across shells or test processes. Set
-`A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
-`A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on the
-default path.
+Provide provider credentials at runtime via environment variables, mounted
+config directories, or the provider's login flow; never bake secrets into the
+image. See [Development and testing](development.md) for more.
 
 ## Package API
-
-Install the package:
 
 ```sh
 go get github.com/grafana/a3/pkg/a3
@@ -148,12 +135,4 @@ For events, conversations, shutdown, and process state, see
 - [Development and testing](development.md): test-first workflow, local commands,
   integration helpers, and doc conventions.
 
-## Current Status
-
-a3 is a greenfield experiment. APIs, CLI flags, and provider behavior will
-change as the implementation follows the project plan. The docs describe current
-behavior and call out planned behavior that is not yet stable.
-
 Run the test suite with `go test ./...`.
-</content>
-</invoke>

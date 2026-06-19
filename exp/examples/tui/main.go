@@ -22,8 +22,8 @@ import (
 	"os"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/grafana/a3/exp/termview"
 )
 
@@ -42,7 +42,7 @@ func main() {
 	}
 	defer cleanup()
 
-	p := tea.NewProgram(newModel(view), tea.WithAltScreen())
+	p := tea.NewProgram(newModel(view))
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "tui: %v\n", err)
 		os.Exit(1)
@@ -110,12 +110,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case tea.KeyMsg:
-		if msg.Type == tea.KeyCtrlBackslash {
+	case tea.KeyPressMsg:
+		key := msg.Key()
+		if key.Mod == tea.ModCtrl && key.Code == '\\' {
 			m.unsub()
 			return m, tea.Quit
 		}
-		if b := keyToBytes(msg); len(b) > 0 {
+		if b := keyToBytes(key); len(b) > 0 {
 			if _, err := m.view.Write(b); err != nil {
 				m.unsub()
 				return m, tea.Quit
@@ -126,7 +127,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) View() string {
+func (m model) View() tea.View {
 	var b strings.Builder
 	for y := range m.snap.Rows {
 		for _, c := range m.snap.Rows[y].Cells {
@@ -136,7 +137,10 @@ func (m model) View() string {
 	}
 	help := lipgloss.NewStyle().Faint(true).Render("ctrl+\\ to quit")
 	b.WriteString(help)
-	return b.String()
+
+	v := tea.NewView(b.String())
+	v.AltScreen = true
+	return v
 }
 
 // renderCell styles a single cell with lipgloss based on its attributes.
@@ -161,10 +165,14 @@ func renderCell(c termview.Cell) string {
 
 // keyToBytes converts a Bubble Tea key into the byte sequence a terminal would
 // send to the child, so input is forwarded faithfully.
-func keyToBytes(k tea.KeyMsg) []byte {
-	switch k.Type {
-	case tea.KeyRunes:
-		return []byte(string(k.Runes))
+func keyToBytes(k tea.Key) []byte {
+	// Control combinations with a letter map to the C0 control byte, e.g.
+	// ctrl+c -> 0x03, ctrl+d -> 0x04.
+	if k.Mod == tea.ModCtrl && k.Code >= 'a' && k.Code <= 'z' {
+		return []byte{byte(k.Code - 'a' + 1)}
+	}
+
+	switch k.Code {
 	case tea.KeySpace:
 		return []byte(" ")
 	case tea.KeyEnter:
@@ -183,14 +191,11 @@ func keyToBytes(k tea.KeyMsg) []byte {
 		return []byte("\x1b[C")
 	case tea.KeyLeft:
 		return []byte("\x1b[D")
-	case tea.KeyCtrlC:
-		return []byte{0x03}
-	case tea.KeyCtrlD:
-		return []byte{0x04}
 	}
-	// Fall back to the string form for anything else (covers many ctrl keys).
-	if s := k.String(); len(s) == 1 {
-		return []byte(s)
+
+	// Printable characters arrive as Text (e.g. "a", "A", "!").
+	if k.Text != "" {
+		return []byte(k.Text)
 	}
 	return nil
 }

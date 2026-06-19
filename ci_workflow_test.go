@@ -28,6 +28,29 @@ func TestGitHubActionsWorkflowRunsGoTestsOnPullRequests(t *testing.T) {
 	}
 }
 
+func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
+	workflow, err := os.ReadFile(".github/workflows/agent.yml")
+	if err != nil {
+		t.Fatalf("read agent workflow: %v", err)
+	}
+
+	content := string(workflow)
+	required := []string{
+		"name: grafana/a3 agent",
+		"timeout-minutes: 20",
+		"provider: claude",
+		"install-provider-tools: claude",
+		"ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}",
+		"output-log-dir: ./.a3-logs",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing %q", want)
+		}
+	}
+}
+
 func TestRootTestsStayFocused(t *testing.T) {
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {

@@ -107,7 +107,7 @@ a3 kill <run-id> --hard
 a3 --version
 ```
 
-`ask` runs non-interactive and prints the final output. `run` starts an
+`ask` runs non-interactive and streams provider output by default. `run` starts an
 interactive session. `ps` lists known runs, and `kill` terminates a recorded
 run. `--log-output` writes provider stdout and stderr under the default temp
 directory; `--output-log-dir` sets the directory explicitly.

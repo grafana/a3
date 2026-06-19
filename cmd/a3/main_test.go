@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -287,6 +288,78 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	}
 	if !foundStdout {
 		t.Fatalf("stdout log not found in %v", entries)
+	}
+}
+
+func TestCLIAskStreamsOutputByDefault(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
+	stdout := newStreamCapture()
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runWithConfig([]string{"ask", "--provider", "testecho", "--testecho-mode", "slow", "hello"}, stdout, &stderr, strings.NewReader(""), cfg)
+	}()
+
+	select {
+	case line := <-stdout.lines:
+		if line != "slow-1" {
+			t.Fatalf("first streamed line = %q, want slow-1", line)
+		}
+		select {
+		case code := <-done:
+			t.Fatalf("command completed before output could be observed as a stream; code = %d", code)
+		default:
+		}
+	case code := <-done:
+		t.Fatalf("command completed before streaming output; code = %d stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for streamed stdout; stderr = %q", stderr.String())
+	}
+
+	if code := <-done; code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "slow-3\n") {
+		t.Fatalf("stdout = %q, want complete output", stdout.String())
+	}
+}
+
+func TestCLIAskCanDisableStreaming(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
+	stdout := newStreamCapture()
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runWithConfig([]string{"ask", "--no-stream-output", "--provider", "testecho", "--testecho-mode", "slow", "hello"}, stdout, &stderr, strings.NewReader(""), cfg)
+	}()
+
+	var completed bool
+	var code int
+	select {
+	case line := <-stdout.lines:
+		t.Fatalf("unexpected streamed line before completion: %q", line)
+	case code = <-done:
+		completed = true
+		if code != 0 {
+			t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+		}
+	case <-time.After(25 * time.Millisecond):
+	}
+
+	if !completed {
+		code = <-done
+	}
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+	if stdout.String() != "slow-1\nslow-2\nslow-3\n" {
+		t.Fatalf("stdout = %q", stdout.String())
 	}
 }
 
@@ -783,4 +856,36 @@ func writeCLITaskFile(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+type streamCapture struct {
+	mu    sync.Mutex
+	buf   bytes.Buffer
+	lines chan string
+}
+
+func newStreamCapture() *streamCapture {
+	return &streamCapture{lines: make(chan string, 16)}
+}
+
+func (w *streamCapture) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf.Write(p)
+	for _, line := range strings.Split(string(p), "\n") {
+		if line == "" {
+			continue
+		}
+		select {
+		case w.lines <- line:
+		default:
+		}
+	}
+	return len(p), nil
+}
+
+func (w *streamCapture) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
 }

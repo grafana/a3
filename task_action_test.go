@@ -70,9 +70,15 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"prompt and prompt-file inputs are mutually exclusive",
 		"provider input is required when using prompt or prompt-file",
 		"direct prompt mode requires exactly one of prompt or prompt-file",
-		"a3 task run",
-		"a3 ask --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"$prompt\"",
-		"a3 ask --provider \"$provider\" --output-log-dir \"$output_log_dir\" --prompt-file \"$prompt_file\"",
+		"::group::a3 request",
+		"::stop-commands::$stop_token",
+		"::group::a3 provider execution",
+		"heartbeat_interval: 60s",
+		"a3 provider still running after %ss",
+		"exit_status: %s",
+		"a3 task run --stream-output --output-log-dir \"$output_log_dir\" \"$task_file\"",
+		"a3 ask --stream-output --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"$prompt\"",
+		"a3 ask --stream-output --provider \"$provider\" --output-log-dir \"$output_log_dir\" --prompt-file \"$prompt_file\"",
 	}
 
 	for _, want := range required {

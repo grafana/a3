@@ -59,6 +59,42 @@ func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 	}
 }
 
+func TestAgentWorkflowExcludesScratchWorktreesFromCommits(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	// The agent follows the repo convention of creating scratch git
+	// worktrees under .claude/worktrees. git add --all records those nested
+	// worktrees as gitlinks (mode 160000) instead of the real file edits,
+	// which produced the broken PR #115. Both the change-detection step and
+	// the staging step must pathspec-exclude .claude (and keep excluding the
+	// agent log directory .a3-logs).
+	var statusLine, addLine string
+	for _, line := range strings.Split(content, "\n") {
+		if strings.Contains(line, "git status --porcelain") {
+			statusLine = line
+		}
+		if strings.Contains(line, "git add --all") {
+			addLine = line
+		}
+	}
+
+	if statusLine == "" {
+		t.Fatalf("agent workflow missing git status --porcelain change-detection line")
+	}
+	if addLine == "" {
+		t.Fatalf("agent workflow missing git add --all staging line")
+	}
+
+	for _, exclude := range []string{"':!.a3-logs'", "':!.claude'"} {
+		if !strings.Contains(statusLine, exclude) {
+			t.Fatalf("git status line %q missing exclusion %q", statusLine, exclude)
+		}
+		if !strings.Contains(addLine, exclude) {
+			t.Fatalf("git add line %q missing exclusion %q", addLine, exclude)
+		}
+	}
+}
+
 func TestRootTestsStayFocused(t *testing.T) {
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {

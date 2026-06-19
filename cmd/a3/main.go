@@ -108,7 +108,7 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 
 	req := flags.request()
 	req.Prompt = prompt
-	result, err := clientAsk(ctx, client, req, stdout, stderr, flags.streamOutput)
+	result, err := clientAsk(ctx, client, req, stdout, stderr, flags.streamOutput, flags.rawOutput)
 	if err != nil {
 		if !flags.streamOutput {
 			fmt.Fprint(stderr, result.Stderr)
@@ -146,8 +146,9 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 	fs.SetOutput(stderr)
 	var outputLogDir string
 	var streamOutput bool
+	var rawOutput bool
 	fs.StringVar(&outputLogDir, "output-log-dir", "", "fallback output log directory when the task file omits output_log_dir")
-	registerStreamOutputFlags(fs, &streamOutput)
+	registerStreamOutputFlags(fs, &streamOutput, &rawOutput)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -167,7 +168,7 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 		req.CommandPath = cfg.testEchoBin
 	}
 
-	result, err := clientAsk(ctx, client, req, stdout, stderr, streamOutput)
+	result, err := clientAsk(ctx, client, req, stdout, stderr, streamOutput, rawOutput)
 	if err != nil {
 		if !streamOutput {
 			fmt.Fprint(stderr, result.Stderr)
@@ -186,7 +187,7 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 	return result.ExitCode
 }
 
-func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, stderr io.Writer, streamOutput bool) (a3.Result, error) {
+func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, stderr io.Writer, streamOutput, rawOutput bool) (a3.Result, error) {
 	req = requestWithCLIStreamingDefaults(req, streamOutput)
 	if !streamOutput {
 		return client.Ask(ctx, req)
@@ -197,17 +198,21 @@ func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, s
 		return a3.Result{}, err
 	}
 
+	renderer := newStreamRenderer(stdout, rawOutput)
+	renderer.Prompt(req.Prompt)
+
 	eventsDone := make(chan struct{})
 	go func() {
 		defer close(eventsDone)
 		for ev := range run.Events() {
 			switch ev.Type {
 			case a3.EventStdout:
-				fmt.Fprintln(stdout, ev.Data)
+				renderer.Line(ev)
 			case a3.EventStderr:
 				fmt.Fprintln(stderr, ev.Data)
 			}
 		}
+		_ = renderer.Close()
 	}()
 
 	if cliAskUsesStdin(req) {
@@ -420,6 +425,7 @@ type requestFlagValues struct {
 	mode         string
 	logOutput    bool
 	streamOutput bool
+	rawOutput    bool
 	outputLogDir string
 	promptFile   string
 	extraArgs    []string
@@ -437,15 +443,16 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
 	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
-	registerStreamOutputFlags(fs, &values.streamOutput)
+	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
 	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
 	fs.StringVar(&values.promptFile, "prompt-file", "", "read the initial prompt from this file, or - for stdin with ask")
 	return values
 }
 
-func registerStreamOutputFlags(fs *flag.FlagSet, target *bool) {
-	fs.BoolVar(target, "stream-output", true, "stream provider stdout and stderr while the run is active")
-	fs.Var(inverseBoolFlag{target: target}, "no-stream-output", "buffer provider stdout and stderr until the run exits")
+func registerStreamOutputFlags(fs *flag.FlagSet, stream, raw *bool) {
+	fs.BoolVar(stream, "stream-output", true, "stream provider stdout and stderr while the run is active")
+	fs.Var(inverseBoolFlag{target: stream}, "no-stream-output", "buffer provider stdout and stderr until the run exits")
+	fs.BoolVar(raw, "raw", false, "emit the raw provider stdout stream instead of the compact conversation view")
 }
 
 func (v *requestFlagValues) prepareArgs(args []string) ([]string, error) {
@@ -604,9 +611,9 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--prompt-file path|-] "prompt"
+  a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
   a3 run --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
-  a3 task run [--output-log-dir dir] [--no-stream-output] <task-file>
+  a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"

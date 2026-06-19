@@ -66,6 +66,12 @@ type Client struct {
 	StateDir string
 	runner   processRunner
 
+	// maxConcurrent caps how many provider subprocesses may run at once.
+	// A value <= 0 means unlimited. sem is the counting semaphore enforcing
+	// that cap; it is nil when the limit is unlimited.
+	maxConcurrent int
+	sem           chan struct{}
+
 	mu      sync.Mutex
 	tracked map[*Run]struct{}
 	cleaned bool
@@ -76,12 +82,15 @@ type Client struct {
 // cleanup function is safe to call exactly once and is an idempotent no-op on
 // any subsequent call.
 func NewClient(opts ...Option) (*Client, func() error) {
-	c := &Client{tracked: make(map[*Run]struct{})}
+	c := &Client{maxConcurrent: 3, tracked: make(map[*Run]struct{})}
 	for _, opt := range opts {
 		opt(c)
 	}
 	if c.runner == nil {
 		c.runner = osProcessRunner{}
+	}
+	if c.maxConcurrent > 0 {
+		c.sem = make(chan struct{}, c.maxConcurrent)
 	}
 	return c, c.cleanup
 }
@@ -99,6 +108,14 @@ func (c *Client) untrack(run *Run) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.tracked, run)
+}
+
+// release frees one concurrency slot. It is paired 1:1 with the acquire in
+// start and is a no-op when the limit is unlimited.
+func (c *Client) release() {
+	if c.sem != nil {
+		<-c.sem
+	}
 }
 
 // trackedCount reports how many Runs the client is still tracking.
@@ -140,6 +157,13 @@ func WithStateDir(dir string) Option {
 
 func WithProcessRunner(r processRunner) Option {
 	return func(c *Client) { c.runner = r }
+}
+
+// WithMaxConcurrent limits how many provider subprocesses the client runs at
+// once. Additional starts block until a slot frees. A value <= 0 disables the
+// limit (unlimited). The default is 3.
+func WithMaxConcurrent(n int) Option {
+	return func(c *Client) { c.maxConcurrent = n }
 }
 
 func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {

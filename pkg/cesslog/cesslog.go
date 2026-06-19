@@ -132,25 +132,10 @@ func (r Recorder) captureToWriter(ctx context.Context, meta Metadata, reader io.
 		return "", nil, err
 	}
 
-	// The raw .log always receives the full output. For stdout we additionally
-	// produce a concise .summary.log that records only high-level activity
-	// (chat in/out and tool use). stderr is diagnostics and gets no summary.
+	// The raw .log receives the full output verbatim, and the passthrough
+	// stream carries it on to the caller.
 	writers := []io.Writer{file, passthrough}
 	logClosers := closers(file, passthrough)
-	if meta.Stream == "stdout" {
-		summaryFile, sumErr := os.OpenFile(summaryPath(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if sumErr != nil {
-			if closeErr := file.Close(); closeErr != nil {
-				sumErr = errors.Join(sumErr, closeErr)
-			}
-			return "", nil, fmt.Errorf("create summary log file: %w", sumErr)
-		}
-		summary := newSummaryWriter(summaryFile)
-		writers = append(writers, summary)
-		// Close the summaryWriter first so it flushes its final buffered line,
-		// then close the underlying file.
-		logClosers = append(logClosers, summary, summaryFile)
-	}
 
 	done := make(chan error, 1)
 	go func() {

@@ -193,7 +193,8 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 // GitHub Actions renders ANSI in its log viewer, so colour is on by default; the
 // conventional NO_COLOR environment variable turns it off.
 func colorEnabled() bool {
-	return os.Getenv("NO_COLOR") == ""
+	_, disabled := os.LookupEnv("NO_COLOR")
+	return !disabled
 }
 
 func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, stderr io.Writer, streamOutput, rawOutput, color bool) (a3.Result, error) {

@@ -88,6 +88,35 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
 	}
 }
 
+func TestAgentWorkflowLabelsOpenedPullRequest(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	// PRs opened by the agent should carry the same AGENT label as the
+	// originating issue, so the approval-driven merge workflow can recognise
+	// them. The label already exists in the repo, so attaching it on create
+	// is safe.
+	if !strings.Contains(content, "--label AGENT") {
+		t.Fatalf("agent workflow must attach the AGENT label when opening the PR (--label AGENT)")
+	}
+
+	// The label must be applied as part of the gh pr create invocation.
+	var sawCreate, sawLabel bool
+	for _, line := range strings.Split(content, "\n") {
+		if strings.Contains(line, "gh pr create") {
+			sawCreate = true
+		}
+		if strings.Contains(line, "--label AGENT") {
+			sawLabel = true
+		}
+	}
+	if !sawCreate {
+		t.Fatalf("agent workflow missing gh pr create invocation")
+	}
+	if !sawLabel {
+		t.Fatalf("agent workflow missing --label AGENT")
+	}
+}
+
 func TestAgentWorkflowExcludesScratchWorktreesFromCommits(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
@@ -131,6 +160,7 @@ func TestRootTestsStayFocused(t *testing.T) {
 	}
 
 	want := []string{
+		"agent_pr_merge_workflow_test.go",
 		"ci_workflow_test.go",
 		"readme_test.go",
 		"task_action_test.go",

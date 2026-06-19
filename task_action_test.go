@@ -19,7 +19,7 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 	if !ok {
 		t.Fatalf("action.yml missing inputs map")
 	}
-	for _, input := range []string{"task-file", "provider", "prompt", "prompt-file", "a3-version", "output-log-dir"} {
+	for _, input := range []string{"task-file", "provider", "prompt", "prompt-file", "provider-args", "a3-version", "output-log-dir"} {
 		if _, ok := inputs[input]; !ok {
 			t.Fatalf("action.yml missing input %q", input)
 		}
@@ -53,6 +53,7 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"provider:",
 		"prompt:",
 		"prompt-file:",
+		"provider-args:",
 		"a3-version:",
 		"output-log-dir:",
 		"install-provider-tools:",
@@ -66,10 +67,11 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"npm install --global @google/gemini-cli",
 		"npm install --global @qwen-code/qwen-code",
 		"npm install --global opencode-ai",
-		"task-file cannot be combined with provider, prompt, or prompt-file",
+		"task-file cannot be combined with provider, prompt, prompt-file, or provider-args",
 		"prompt and prompt-file inputs are mutually exclusive",
 		"provider input is required when using prompt or prompt-file",
 		"direct prompt mode requires exactly one of prompt or prompt-file",
+		"provider_args_count: %s",
 		"::group::a3 request",
 		"::stop-commands::$stop_token",
 		"::group::a3 provider execution",
@@ -77,8 +79,8 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"a3 provider still running after %ss",
 		"exit_status: %s",
 		"a3 task run --stream-output --output-log-dir \"$output_log_dir\" \"$task_file\"",
-		"a3 ask --stream-output --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"$prompt\"",
-		"a3 ask --stream-output --provider \"$provider\" --output-log-dir \"$output_log_dir\" --prompt-file \"$prompt_file\"",
+		"a3 ask --stream-output --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" \"$prompt\"",
+		"a3 ask --stream-output --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" --prompt-file \"$prompt_file\"",
 	}
 
 	for _, want := range required {
@@ -163,6 +165,8 @@ func TestTaskRunnerDocsLeadWithPromptActionExamples(t *testing.T) {
 	required := []string{
 		"prompt-file: .a3/prompts/autodev.md",
 		"provider: codex",
+		"provider-args: |",
+		"--claude-permission-mode",
 		"prompt: |",
 		"a3 ask --provider codex --prompt-file .a3/prompts/autodev.md",
 		"task-file: .a3/tasks/autodev.yaml",
@@ -224,6 +228,8 @@ func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 		"Qwen Code",
 		"opencode",
 		"Provider authentication, API keys, secrets, and workflow permissions",
+		"stream-json",
+		"verbose partial messages",
 		"https://fuzzy-carnival-p3vw26j.pages.github.io/",
 		"https://github.com/grafana/a3",
 		"https://developers.openai.com/codex/cli",

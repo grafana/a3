@@ -17,6 +17,10 @@ inputs:
     description: Path to a prompt file in the checked-out repository to run directly with a3 ask.
     required: false
     default: ""
+  provider-args:
+    description: Optional provider-native CLI arguments to pass to a3 ask, one argument per line. Use a3 provider-prefixed flags such as --claude-permission-mode. Do not pass secrets here; use environment variables or GitHub secrets instead.
+    required: false
+    default: ""
   a3-version:
     description: Version of github.com/grafana/a3/cmd/a3 to install.
     required: false
@@ -146,6 +150,7 @@ runs:
         A3_PROVIDER: ${{ inputs.provider }}
         A3_PROMPT: ${{ inputs.prompt }}
         A3_PROMPT_FILE: ${{ inputs.prompt-file }}
+        A3_PROVIDER_ARGS: ${{ inputs.provider-args }}
         A3_OUTPUT_LOG_DIR: ${{ inputs.output-log-dir }}
       run: |
         set -euo pipefail
@@ -160,6 +165,14 @@ runs:
         provider="$A3_PROVIDER"
         prompt="$A3_PROMPT"
         prompt_file="$A3_PROMPT_FILE"
+        provider_args=()
+        if [ -n "$A3_PROVIDER_ARGS" ]; then
+          while IFS= read -r arg || [ -n "$arg" ]; do
+            if [ -n "$arg" ]; then
+              provider_args+=("$arg")
+            fi
+          done <<< "$A3_PROVIDER_ARGS"
+        fi
 
         log_request() {
           mode="$1"
@@ -170,6 +183,11 @@ runs:
           printf 'provider: %s\n' "${provider:-}"
           printf 'task_file: %s\n' "${task_file:-}"
           printf 'prompt_file: %s\n' "${prompt_file:-}"
+          printf 'provider_args_count: %s\n' "${#provider_args[@]}"
+          if [ "${#provider_args[@]}" -gt 0 ]; then
+            printf 'provider args:\n'
+            printf '%s\n' "${provider_args[@]}"
+          fi
           printf 'output_log_dir: %s\n' "$output_log_dir"
           printf '\n'
 
@@ -232,8 +250,8 @@ runs:
         }
 
         if [ -n "$task_file" ]; then
-          if [ -n "$provider" ] || [ -n "$prompt" ] || [ -n "$prompt_file" ]; then
-            echo "task-file cannot be combined with provider, prompt, or prompt-file" >&2
+          if [ -n "$provider" ] || [ -n "$prompt" ] || [ -n "$prompt_file" ] || [ "${#provider_args[@]}" -gt 0 ]; then
+            echo "task-file cannot be combined with provider, prompt, prompt-file, or provider-args" >&2
             exit 2
           fi
           log_request "task"
@@ -256,8 +274,8 @@ runs:
 
         log_request "prompt"
         if [ -n "$prompt_file" ]; then
-          run_a3 a3 ask --stream-output --provider "$provider" --output-log-dir "$output_log_dir" --prompt-file "$prompt_file"
+          run_a3 a3 ask --stream-output --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" --prompt-file "$prompt_file"
           exit 0
         fi
 
-        run_a3 a3 ask --stream-output --provider "$provider" --output-log-dir "$output_log_dir" "$prompt"
+        run_a3 a3 ask --stream-output --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" "$prompt"

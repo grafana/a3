@@ -131,6 +131,23 @@ Example workflow with an inline prompt:
     install-provider-tools: codex
 ```
 
+Provider-native CLI arguments can be passed in direct prompt mode with
+`provider-args`, one argument per line. Use a3 provider-prefixed flags such as
+`--claude-permission-mode`; do not pass secrets this way.
+
+```yaml
+- uses: grafana/a3@v1
+  with:
+    provider: claude
+    prompt-file: .a3/prompts/autodev.md
+    install-provider-tools: claude
+    provider-args: |
+      --claude-permission-mode
+      acceptEdits
+      --claude-allowedTools
+      Bash(go test *),Bash(git status *),Bash(git diff *),Read,Edit,Write,Glob,Grep
+```
+
 The action is named `Agentic prompt/task (via grafana/a3)`. In prompt-file mode
 it installs `a3` and runs:
 
@@ -186,8 +203,9 @@ In task-file mode the action runs:
 a3 task run .a3/tasks/autodev.yaml
 ```
 
-Do not combine `task-file` with `provider`, `prompt`, or `prompt-file`. Direct
-prompt mode requires `provider` and exactly one of `prompt` or `prompt-file`.
+Do not combine `task-file` with `provider`, `prompt`, `prompt-file`, or
+`provider-args`. Direct prompt mode requires `provider` and exactly one of
+`prompt` or `prompt-file`.
 
 By default, grafana/a3 does not install provider CLIs. Set
 `install-provider-tools` to a comma- or space-separated list to install them
@@ -224,7 +242,9 @@ The action prints a grouped request summary and streams provider stdout/stderr
 into the GitHub Actions log while still writing the same streams to
 `output-log-dir` for post-run inspection. While the provider is running, the
 action also emits a periodic heartbeat so a silent provider process is visible
-in the job log.
+in the job log. For Claude Code, `a3 ask --stream-output` requests
+`stream-json` output with verbose partial messages by default so long-running
+Claude runs expose turn and token events as they happen.
 
 ## Autodev example
 

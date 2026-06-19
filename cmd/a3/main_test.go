@@ -327,6 +327,64 @@ func TestCLIAskStreamsOutputByDefault(t *testing.T) {
 	}
 }
 
+func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
+	mockClaude, cleanup := mockproc.New("claude")
+	defer cleanup()
+	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
+	mockClaude.On(
+		mockproc.Flags("-p", "hello"),
+		mockproc.Flags("--output-format", "stream-json"),
+		mockproc.Flags("--verbose"),
+		mockproc.Flags("--include-partial-messages"),
+	).Reply("{\"type\":\"system\",\"subtype\":\"init\"}\n")
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"ask", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+	if stdout.String() != "{\"type\":\"system\",\"subtype\":\"init\"}\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+
+	calls, err := mockClaude.Calls()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("len(calls) = %d, want 1", len(calls))
+	}
+	want := []string{"-p", "hello", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
+	if !reflect.DeepEqual(calls[0].Args, want) {
+		t.Fatalf("claude args = %#v, want %#v", calls[0].Args, want)
+	}
+}
+
+func TestCLIAskClaudeHonorsExplicitOutputFormat(t *testing.T) {
+	mockClaude, cleanup := mockproc.New("claude")
+	defer cleanup()
+	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
+	mockClaude.On(
+		mockproc.Flags("-p", "hello"),
+		mockproc.Flags("--output-format", "text"),
+	).Reply("done\n")
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"ask", "--provider", "claude", "--claude-output-format", "text", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+
+	calls, err := mockClaude.Calls()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-p", "hello", "--output-format", "text"}
+	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, want) {
+		t.Fatalf("claude calls = %#v, want one call with %#v", calls, want)
+	}
+}
+
 func TestCLIAskCanDisableStreaming(t *testing.T) {
 	t.Parallel()
 

@@ -187,6 +187,7 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 }
 
 func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, stderr io.Writer, streamOutput bool) (a3.Result, error) {
+	req = requestWithCLIStreamingDefaults(req, streamOutput)
 	if !streamOutput {
 		return client.Ask(ctx, req)
 	}
@@ -230,6 +231,26 @@ func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, s
 	}
 	<-eventsDone
 	return result, err
+}
+
+func requestWithCLIStreamingDefaults(req a3.Request, streamOutput bool) a3.Request {
+	if !streamOutput || req.Provider != a3.ProviderClaude || hasLongFlag(req.ExtraArgs, "--output-format") {
+		return req
+	}
+	next := req
+	next.ExtraArgs = make([]string, 0, len(req.ExtraArgs)+4)
+	next.ExtraArgs = append(next.ExtraArgs, "--output-format", "stream-json", "--verbose", "--include-partial-messages")
+	next.ExtraArgs = append(next.ExtraArgs, req.ExtraArgs...)
+	return next
+}
+
+func hasLongFlag(args []string, name string) bool {
+	for _, arg := range args {
+		if arg == name || strings.HasPrefix(arg, name+"=") {
+			return true
+		}
+	}
+	return false
 }
 
 func cliAskUsesStdin(req a3.Request) bool {

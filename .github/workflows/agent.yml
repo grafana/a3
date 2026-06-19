@@ -134,10 +134,14 @@ jobs:
             "Closes #${ISSUE_NUMBER}" \
             "Please review carefully before merging.")"
 
+          # Carry the same AGENT label onto the PR (the label already exists in
+          # the repo) so the approval-driven merge workflow can recognise PRs
+          # opened by the agent and babysit them to merge.
           pr_url="$(gh pr create \
             --base main \
             --head "$BRANCH_NAME" \
             --title "feat: ${ISSUE_TITLE}" \
+            --label AGENT \
             --body "$pr_body")"
 
           echo "Opened PR: ${pr_url}"

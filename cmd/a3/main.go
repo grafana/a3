@@ -215,8 +215,8 @@ func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, s
 			<-eventsDone
 			return a3.Result{}, err
 		}
-		_ = run.CloseInput()
 	}
+	_ = run.CloseInput()
 
 	result, err := run.Wait(ctx)
 	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {

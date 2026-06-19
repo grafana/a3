@@ -64,6 +64,34 @@ func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
 	if got := fake.last.stdin.String(); got != "question\n" {
 		t.Fatalf("stdin = %q", got)
 	}
+	if !fake.last.stdinClosed {
+		t.Fatal("stdin was not closed")
+	}
+}
+
+func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	go func() {
+		p := fake.waitForProcess(t)
+		p.stdout.WriteString("answer\n")
+		p.finish(nil)
+	}()
+	result, err := c.Ask(context.Background(), Request{Provider: ProviderClaude, Prompt: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "answer\n" {
+		t.Fatalf("output = %q", result.Output)
+	}
+	if got := fake.last.stdin.String(); got != "" {
+		t.Fatalf("stdin = %q, want empty because prompt is passed as args", got)
+	}
+	if !fake.last.stdinClosed {
+		t.Fatal("stdin was not closed")
+	}
 }
 
 func TestRunCancellationAndSignals(t *testing.T) {
@@ -264,24 +292,27 @@ func (r *fakeRunner) waitForProcess(t *testing.T) *fakeProcess {
 }
 
 type fakeProcess struct {
-	pid    int
-	pgid   int
-	stdin  *bytes.Buffer
-	stdout *blockingBuffer
-	stderr *blockingBuffer
-	done   chan error
-	killCh chan struct{}
-	spec   CommandSpec
-	signal syscall.Signal
-	killed bool
+	pid         int
+	pgid        int
+	stdin       *bytes.Buffer
+	stdinClosed bool
+	stdout      *blockingBuffer
+	stderr      *blockingBuffer
+	done        chan error
+	killCh      chan struct{}
+	spec        CommandSpec
+	signal      syscall.Signal
+	killed      bool
 }
 
-func (p *fakeProcess) PID() int              { return p.pid }
-func (p *fakeProcess) PGID() int             { return p.pgid }
-func (p *fakeProcess) Stdin() io.WriteCloser { return nopWriteCloser{p.stdin} }
-func (p *fakeProcess) Stdout() io.Reader     { return p.stdout }
-func (p *fakeProcess) Stderr() io.Reader     { return p.stderr }
-func (p *fakeProcess) Wait() error           { return <-p.done }
+func (p *fakeProcess) PID() int  { return p.pid }
+func (p *fakeProcess) PGID() int { return p.pgid }
+func (p *fakeProcess) Stdin() io.WriteCloser {
+	return trackedWriteCloser{Buffer: p.stdin, closed: &p.stdinClosed}
+}
+func (p *fakeProcess) Stdout() io.Reader { return p.stdout }
+func (p *fakeProcess) Stderr() io.Reader { return p.stderr }
+func (p *fakeProcess) Wait() error       { return <-p.done }
 func (p *fakeProcess) Signal(sig os.Signal) error {
 	p.signal = sig.(syscall.Signal)
 	return nil
@@ -300,9 +331,15 @@ func (p *fakeProcess) finish(err error) {
 	p.done <- err
 }
 
-type nopWriteCloser struct{ *bytes.Buffer }
+type trackedWriteCloser struct {
+	*bytes.Buffer
+	closed *bool
+}
 
-func (nopWriteCloser) Close() error { return nil }
+func (w trackedWriteCloser) Close() error {
+	*w.closed = true
+	return nil
+}
 
 type blockingBuffer struct {
 	mu     sync.Mutex

@@ -152,8 +152,8 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 			_ = run.Kill(context.Background())
 			return Result{}, err
 		}
-		_ = run.closeInput()
 	}
+	_ = run.closeInput()
 	return run.Wait(ctx)
 }
 

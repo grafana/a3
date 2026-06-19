@@ -68,7 +68,7 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
 	// output rather than a non-existent GitHub secret.
 	required := []string{
 		// SHA-pinned shared workflow action.
-		"grafana/shared-workflows/actions/get-vault-secrets@f1614b210386ac420af6807a997ac7f6d96e477a",
+		"grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d",
 		// Vault reference: path "claude", key "ANTHROPIC_API_KEY".
 		"ANTHROPIC_API_KEY=claude:ANTHROPIC_API_KEY",
 		// OIDC token permission required for Vault auth.

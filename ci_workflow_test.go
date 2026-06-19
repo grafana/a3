@@ -46,7 +46,10 @@ func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 		"--claude-permission-mode",
 		"acceptEdits",
 		"--claude-allowedTools",
+		"Bash(gh issue view *)",
+		"Bash(gh pr list *)",
 		"Bash(go test *)",
+		"Bash(tail *)",
 	}
 
 	for _, want := range required {

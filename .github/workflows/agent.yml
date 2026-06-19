@@ -54,7 +54,7 @@ jobs:
             --claude-permission-mode
             acceptEdits
             --claude-allowedTools
-            Bash(go test *),Bash(git status *),Bash(git diff *),Bash(rg *),Bash(gofmt *),Read,Edit,Write,Glob,Grep
+            Bash(gh issue view *),Bash(gh issue list *),Bash(gh pr view *),Bash(gh pr list *),Bash(go test *),Bash(git status *),Bash(git diff *),Bash(rg *),Bash(gofmt *),Bash(head *),Bash(tail *),Read,Edit,Write,Glob,Grep
           # The issue title/body arrive through env vars (ISSUE_TITLE/ISSUE_BODY),
           # which GitHub expands here before the agent runs. The agent edits files
           # in the working tree; this workflow commits and opens the PR afterwards.

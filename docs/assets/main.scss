@@ -111,6 +111,11 @@ a:hover {
 }
 
 code {
+  // Minima's base stylesheet paints code with a light (#eef) background. The
+  // dark theme recolours code text to a near-white tone, so that light box
+  // hides the text. Clear the inherited background and lean on the border for
+  // a subtle outline that reads in both colour schemes.
+  background: transparent;
   border: 1px solid var(--color-code-inline-border);
   border-radius: 4px;
   color: var(--color-code-inline-text);
@@ -119,6 +124,7 @@ code {
 
 pre,
 pre code {
+  background: transparent;
   border: 0;
   color: var(--color-code-block-text);
 }

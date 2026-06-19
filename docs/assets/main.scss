@@ -4,114 +4,170 @@
 @import "minima";
 
 :root {
-  // Grafana brand palette (mode-independent accents).
-  --grafana-orange: #f05a28;
-  --grafana-ink: #111217;
-  --grafana-slate: #2f3440;
-  --grafana-cloud: #f6f8fb;
-  --grafana-line: #dfe3eb;
+  // Apple-inspired palette. Apple's marketing site leans on a near-white page
+  // (#fbfbfd), crisp near-black text (#1d1d1f), and a single confident accent
+  // blue (#0071e3) for links and call-to-action chrome.
+  --apple-blue: #0071e3;
+  --apple-blue-hover: #0077ed;
+  --apple-ink: #1d1d1f;
+  --apple-page: #fbfbfd;
+  --apple-line: #d2d2d7;
 
   // Semantic theme tokens (light theme defaults).
-  --color-page-bg: var(--grafana-cloud);
+  --color-page-bg: var(--apple-page);
   --color-surface-bg: #fff;
-  --color-body-text: var(--grafana-ink);
-  --color-border: var(--grafana-line);
-  --color-link: #c8441e;
-  --color-link-hover: var(--grafana-orange);
-  --color-header-bg: var(--grafana-ink);
-  --color-header-text: #fff;
-  --color-header-link-hover: #ffb199;
-  --color-code-inline-text: #27303f;
-  --color-code-inline-border: #e5e9f0;
-  --color-code-block-text: #27303f;
-  --color-blockquote-text: var(--grafana-slate);
-  --color-blockquote-border: var(--grafana-orange);
-  --color-surface-shadow: rgba(17, 18, 23, 0.08);
-  --color-table-header-bg: #eef1f6;
-  --color-table-zebra-bg: #f2f4f8;
+  --color-body-text: var(--apple-ink);
+  --color-muted-text: #6e6e73;
+  --color-border: var(--apple-line);
+  --color-link: var(--apple-blue);
+  --color-link-hover: var(--apple-blue-hover);
+  // Frosted-glass navigation: a translucent light surface that blurs the page
+  // behind it, the way the apple.com global nav floats over content.
+  --color-header-bg: rgba(251, 251, 253, 0.72);
+  --color-header-text: var(--apple-ink);
+  --color-header-link-hover: var(--apple-blue);
+  --color-code-inline-text: #1d1d1f;
+  --color-code-inline-border: #d2d2d7;
+  --color-code-block-text: #1d1d1f;
+  --color-blockquote-text: #6e6e73;
+  --color-blockquote-border: var(--apple-blue);
+  --color-surface-shadow: rgba(0, 0, 0, 0.04);
+  --color-table-header-bg: #f5f5f7;
+  --color-table-zebra-bg: #fafafc;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    // Dark theme token overrides. Grafana orange accent is preserved.
-    --color-page-bg: #0b0c0e;
-    --color-surface-bg: #16181d;
-    --color-body-text: #e6e9ef;
-    --color-border: #2a2f3a;
-    --color-link: #ff8a6a;
-    --color-link-hover: #ffb199;
-    --color-header-bg: #0b0c0e;
-    --color-header-text: #fff;
-    --color-header-link-hover: #ffb199;
-    --color-code-inline-text: #e5e9f0;
-    --color-code-inline-border: #2a2f3a;
-    --color-code-block-text: #e5e9f0;
-    --color-blockquote-text: #aab1bf;
-    --color-blockquote-border: var(--grafana-orange);
-    --color-surface-shadow: rgba(0, 0, 0, 0.45);
-    --color-table-header-bg: #1c1f26;
-    --color-table-zebra-bg: #1a1d23;
+    // Dark theme token overrides. Apple's dark mode uses true black behind
+    // slightly raised charcoal surfaces, with the accent blue lifted for
+    // contrast.
+    --apple-blue: #2997ff;
+    --apple-blue-hover: #5aadff;
+    --color-page-bg: #000;
+    --color-surface-bg: #1d1d1f;
+    --color-body-text: #f5f5f7;
+    --color-muted-text: #a1a1a6;
+    --color-border: #424245;
+    --color-link: var(--apple-blue);
+    --color-link-hover: var(--apple-blue-hover);
+    --color-header-bg: rgba(0, 0, 0, 0.72);
+    --color-header-text: #f5f5f7;
+    --color-header-link-hover: var(--apple-blue);
+    --color-code-inline-text: #f5f5f7;
+    --color-code-inline-border: #424245;
+    --color-code-block-text: #f5f5f7;
+    --color-blockquote-text: #a1a1a6;
+    --color-blockquote-border: var(--apple-blue);
+    --color-surface-shadow: rgba(0, 0, 0, 0.6);
+    --color-table-header-bg: #2a2a2c;
+    --color-table-zebra-bg: #242426;
   }
 }
 
 body {
   background: var(--color-page-bg);
   color: var(--color-body-text);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  // San Francisco, Apple's system typeface, is exposed to the browser through
+  // the -apple-system / BlinkMacSystemFont keywords. The named "SF Pro Display"
+  // / "SF Pro Text" faces pick it up on non-Apple browsers that ship the font,
+  // with a clean sans-serif fallback everywhere else.
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Helvetica, Arial, ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.01em;
 }
 
 a,
 a:visited {
   color: var(--color-link);
+  text-decoration: none;
 }
 
 a:hover {
   color: var(--color-link-hover);
+  text-decoration: underline;
 }
 
+// The apple.com global navigation is a thin, translucent bar that blurs the
+// content scrolling beneath it and sticks to the top of the viewport.
 .site-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
   background: var(--color-header-bg);
-  border-top: 4px solid var(--grafana-orange);
-  border-bottom: 0;
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-top: 0;
+  border-bottom: 1px solid var(--color-border);
+  min-height: 48px;
 }
 
 .site-title,
-.site-title:visited,
-.site-nav .page-link {
+.site-title:visited {
   color: var(--color-header-text);
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
+.site-nav .page-link {
+  color: var(--color-header-text);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.site-title:hover,
 .site-nav .page-link:hover {
   color: var(--color-header-link-hover);
   text-decoration: none;
 }
 
 .page-content {
-  padding-top: 34px;
+  padding-top: 48px;
 }
 
+// Apple frames content in soft, generously rounded cards that float on the
+// off-white page with only the faintest shadow.
 .post-content,
 .home {
   background: var(--color-surface-bg);
   border: 1px solid var(--color-border);
-  border-radius: 6px;
-  box-shadow: 0 8px 26px var(--color-surface-shadow);
-  padding: 28px;
+  border-radius: 18px;
+  box-shadow: 0 4px 30px var(--color-surface-shadow);
+  padding: 48px;
 }
 
+// Apple's display typography: large, semibold, and tightly tracked. The home
+// and post titles carry the strongest negative letter-spacing.
 .post-title,
-.post-content h2 {
+.home > h1:first-child {
   color: var(--color-body-text);
+  font-size: 48px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.post-content h1,
+.post-content h2,
+.post-content h3 {
+  color: var(--color-body-text);
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .post-content h2 {
   border-bottom: 1px solid var(--color-border);
-  margin-top: 36px;
-  padding-bottom: 8px;
+  margin-top: 48px;
+  padding-bottom: 10px;
 }
 
 .post-content h2:first-child {
   margin-top: 0;
+}
+
+.post-content p {
+  color: var(--color-body-text);
+  line-height: 1.5;
 }
 
 code {
@@ -121,7 +177,7 @@ code {
   // a subtle outline that reads in both colour schemes.
   background: transparent;
   border: 1px solid var(--color-code-inline-border);
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--color-code-inline-text);
   padding: 0.1em 0.3em;
 }
@@ -131,6 +187,12 @@ pre code {
   background: transparent;
   border: 0;
   color: var(--color-code-block-text);
+}
+
+pre {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 16px 20px;
 }
 
 blockquote {
@@ -146,6 +208,8 @@ blockquote {
 table {
   color: var(--color-body-text);
   border-color: var(--color-border);
+  border-radius: 12px;
+  overflow: hidden;
 }
 
 table th {
@@ -166,27 +230,27 @@ table tr:nth-child(even) {
   // Minima ships a Rouge syntax-highlighting skin tuned for a light page:
   // its `.highlight` container paints a near-white background and its token
   // colours are dark and saturated. Because the maintainer intentionally
-  // removed code backgrounds (#56/#86), syntax-highlighted code renders those
-  // dark tokens directly on the dark surface (--color-surface-bg: #16181d) and
+  // removed code backgrounds, syntax-highlighted code renders those dark
+  // tokens directly on the dark surface (--color-surface-bg: #1d1d1f) and
   // becomes unreadable. We neutralise the inherited background on the
   // `.highlight` containers (never on `code`/`pre`) and recolour the Rouge
   // token classes to a cohesive light/pastel palette with roughly 4.5:1
-  // contrast against #16181d.
+  // contrast against #1d1d1f.
   .highlight,
   .highlighter-rouge .highlight,
   pre.highlight {
     background: transparent;
   }
 
-  // Default token text (anything not matched below). #e6e9ef on #16181d ~ 13:1.
+  // Default token text (anything not matched below).
   .highlight,
   .highlight pre,
   .highlight code {
-    color: #e6e9ef;
+    color: #f5f5f7;
   }
 
   .highlight {
-    // Comments: muted grey #8b98a5 on #16181d ~ 6.4:1.
+    // Comments: muted grey.
     .c,
     .ch,
     .cd,
@@ -195,11 +259,11 @@ table tr:nth-child(even) {
     .cpf,
     .c1,
     .cs {
-      color: #8b98a5;
+      color: #a1a1a6;
       font-style: italic;
     }
 
-    // Keywords and keyword variants: soft purple #c792ea ~ 7:1.
+    // Keywords and keyword variants: soft purple.
     .k,
     .kc,
     .kd,
@@ -210,12 +274,12 @@ table tr:nth-child(even) {
       color: #c792ea;
     }
 
-    // Keyword types / declared types: warm orange #ffcb8b ~ 11:1.
+    // Keyword types / declared types: warm orange.
     .kt {
       color: #ffcb8b;
     }
 
-    // Strings of every flavour: green #c3e88d ~ 12:1.
+    // Strings of every flavour: green.
     .s,
     .sa,
     .sb,
@@ -233,7 +297,7 @@ table tr:nth-child(even) {
       color: #c3e88d;
     }
 
-    // Numbers: warm orange #f78c6c ~ 7.4:1.
+    // Numbers: warm orange.
     .m,
     .mb,
     .mf,
@@ -245,7 +309,7 @@ table tr:nth-child(even) {
       color: #f78c6c;
     }
 
-    // Function, class, namespace and builtin names: blue #82aaff ~ 7.4:1.
+    // Function, class, namespace and builtin names: Apple accent blue.
     .nf,
     .fm,
     .nc,
@@ -257,7 +321,7 @@ table tr:nth-child(even) {
     .py,
     .nd,
     .ni {
-      color: #82aaff;
+      color: #2997ff;
     }
 
     // Other names (variables, tags, attributes, constants): default text tone.
@@ -270,10 +334,10 @@ table tr:nth-child(even) {
     .vi,
     .no,
     .nx {
-      color: #e6e9ef;
+      color: #f5f5f7;
     }
 
-    // Operators and punctuation: light slate #c7ccd6 ~ 10:1.
+    // Operators and punctuation: light slate.
     .o,
     .ow,
     .p,
@@ -281,16 +345,16 @@ table tr:nth-child(even) {
       color: #c7ccd6;
     }
 
-    // Generic prompt (shell `$`) and generic output: muted grey #8b98a5.
+    // Generic prompt (shell `$`) and generic output: muted grey.
     .gp,
     .go {
-      color: #8b98a5;
+      color: #a1a1a6;
     }
 
     // Generic emphasis / headings / inserted-deleted markers stay readable.
     .gh,
     .gu {
-      color: #82aaff;
+      color: #2997ff;
       font-weight: bold;
     }
 
@@ -310,7 +374,7 @@ table tr:nth-child(even) {
       color: #ff8a80;
     }
 
-    // Errors: red text #ff8a80 ~ 6.3:1, no light error background.
+    // Errors: red text, no light error background.
     .err {
       color: #ff8a80;
       background: transparent;
@@ -323,7 +387,7 @@ table tr:nth-child(even) {
 
     .gl,
     .gt {
-      color: #8b98a5;
+      color: #a1a1a6;
     }
   }
 }

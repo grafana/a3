@@ -27,6 +27,8 @@
   --color-blockquote-text: var(--grafana-slate);
   --color-blockquote-border: var(--grafana-orange);
   --color-surface-shadow: rgba(17, 18, 23, 0.08);
+  --color-table-header-bg: #eef1f6;
+  --color-table-zebra-bg: #f2f4f8;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -47,6 +49,8 @@
     --color-blockquote-text: #aab1bf;
     --color-blockquote-border: var(--grafana-orange);
     --color-surface-shadow: rgba(0, 0, 0, 0.45);
+    --color-table-header-bg: #1c1f26;
+    --color-table-zebra-bg: #1a1d23;
   }
 }
 
@@ -132,6 +136,30 @@ pre code {
 blockquote {
   border-left-color: var(--color-blockquote-border);
   color: var(--color-blockquote-text);
+}
+
+// Minima styles tables for a light page: it paints zebra-striped even rows and
+// header cells with fixed light-grey backgrounds and sets a fixed dark-grey
+// body text colour. On the dark surface those light boxes show up as strange
+// bright blocks and the dark text becomes unreadable. Drive every table colour
+// from the semantic theme tokens so the table adapts to both colour schemes.
+table {
+  color: var(--color-body-text);
+  border-color: var(--color-border);
+}
+
+table th {
+  background: var(--color-table-header-bg);
+  border-color: var(--color-border);
+  color: var(--color-body-text);
+}
+
+table td {
+  border-color: var(--color-border);
+}
+
+table tr:nth-child(even) {
+  background: var(--color-table-zebra-bg);
 }
 
 @media (prefers-color-scheme: dark) {

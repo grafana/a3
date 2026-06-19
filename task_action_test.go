@@ -47,7 +47,7 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 	}
 
 	required := []string{
-		"name: Agentic prompt/task (via grafana/a3)",
+		"name: grafana/a3 agent",
 		"description: Run a grafana/a3 agentic prompt or YAML task",
 		"task-file:",
 		"provider:",
@@ -218,7 +218,7 @@ func TestTaskRunnerDocsListTaskFileFields(t *testing.T) {
 func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 	content := readFile(t, "docs/task-actions.md")
 	required := []string{
-		"Agentic prompt/task (via grafana/a3)",
+		"The action is named `grafana/a3 agent`",
 		"grafana/a3",
 		"install-provider-tools: codex",
 		"install-provider-tools: all",

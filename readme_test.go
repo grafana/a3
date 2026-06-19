@@ -282,17 +282,31 @@ func TestPagesDocsUseCustomGrafanaLabsLikeTheme(t *testing.T) {
 	}
 }
 
-func TestPagesDocsInlineCodeDoesNotUseSpecialBackground(t *testing.T) {
+func TestPagesDocsCodeClearsInheritedThemeBackground(t *testing.T) {
 	stylesheet := readFile(t, "docs/assets/main.scss")
-	codeBlock := stylesheetRule(t, stylesheet, "code")
 
-	if strings.Contains(codeBlock, "background:") {
-		t.Fatalf("inline code should not set a special background color")
-	}
+	// Minima's base stylesheet paints inline code and pre blocks with a light
+	// (#eef) background. The dark theme recolours code text to a near-white
+	// tone, so leaving that light box in place hides the text entirely. Both
+	// rules must explicitly clear the inherited background to transparent
+	// (never repaint it with a colour) so code stays readable and subtle in
+	// both colour schemes.
+	for _, selector := range []string{"code", "pre,\npre code"} {
+		rule := stylesheetRule(t, stylesheet, selector)
 
-	preBlock := stylesheetRule(t, stylesheet, "pre,\npre code")
-	if strings.Contains(preBlock, "background:") {
-		t.Fatalf("preformatted code blocks should not set a special background color")
+		if !strings.Contains(rule, "background: transparent;") {
+			t.Fatalf("%q rule should clear the inherited theme background to transparent", selector)
+		}
+
+		for _, line := range strings.Split(rule, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if !strings.HasPrefix(trimmed, "background") {
+				continue
+			}
+			if !strings.Contains(trimmed, "transparent") && !strings.Contains(trimmed, "none") {
+				t.Fatalf("%q rule should stay backgroundless, found %q", selector, trimmed)
+			}
+		}
 	}
 }
 

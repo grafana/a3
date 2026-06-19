@@ -59,6 +59,44 @@ func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 	}
 }
 
+func TestAutodevSkillOnlyPicksUpAgentLabelledIssues(t *testing.T) {
+	// The autodev skill is authored once under .hatch and generated into each
+	// agent target. Every copy must steer the agent to only pick up issues that
+	// carry the AGENT label, matching the agent.yml workflow trigger, instead of
+	// treating every open issue as actionable work. The .claude copy is omitted
+	// because the agent.yml workflow excludes .claude from commits, so it is
+	// regenerated out-of-band rather than as part of this change.
+	files := []string{
+		".hatch/_skills/autodev/SKILL.md",
+		".agents/skills/autodev/SKILL.md",
+		".opencode/skills/autodev/SKILL.md",
+		".cursor/rules/skill-autodev.mdc",
+		".github/copilot-instructions.md",
+	}
+
+	required := []string{
+		"--label AGENT",
+		"`AGENT` label",
+	}
+
+	for _, file := range files {
+		content := readFile(t, file)
+
+		for _, want := range required {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s should require the AGENT label, missing %q", file, want)
+			}
+		}
+
+		if strings.Contains(content, "Do not require a discovery label") {
+			t.Fatalf("%s still tells the agent not to require a discovery label", file)
+		}
+		if strings.Contains(content, "Use all open issues as the authoritative work queue") {
+			t.Fatalf("%s still treats every open issue as the work queue", file)
+		}
+	}
+}
+
 func TestAgentWorkflowExcludesScratchWorktreesFromCommits(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 

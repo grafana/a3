@@ -219,9 +219,9 @@ func TestClientStartWritesOutputLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Raw stdout + raw stderr + the stdout summary log.
-	if len(entries) != 3 {
-		t.Fatalf("len(entries) = %d, want 3", len(entries))
+	// Raw stdout + raw stderr logs only.
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
 	}
 	logs := map[string]string{}
 	for _, entry := range entries {

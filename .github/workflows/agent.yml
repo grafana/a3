@@ -47,9 +47,8 @@ jobs:
       # "ANTHROPIC_API_KEY") so the claude provider can authenticate.
       - name: Get secrets from Vault
         id: get-secrets
-        uses: grafana/shared-workflows/actions/get-vault-secrets@f1614b210386ac420af6807a997ac7f6d96e477a # get-vault-secrets/v1.3.1
+        uses: grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d # get-vault-secrets/v2.0.0
         with:
-          export_env: false
           # Keep Vault as the preferred secret store, matching the
           # grafana-assistant-app Claude workflow. This repo's Vault path may
           # not exist yet, so allow a temporary GitHub Actions secret fallback.

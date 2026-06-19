@@ -67,10 +67,10 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVaultWithGitHubSecretFallback(t *te
 	// Vault OIDC auth needs. Until the grafana/a3 Vault path exists, it falls
 	// back to the repository Actions secret so the issue agent can still run.
 	required := []string{
-		// SHA-pinned shared workflow action.
-		"grafana/shared-workflows/actions/get-vault-secrets@f1614b210386ac420af6807a997ac7f6d96e477a",
-		// Do not export Vault secrets globally; pass them only to the agent step.
-		"export_env: false",
+		// SHA-pinned shared workflow action (get-vault-secrets v2.0.0).
+		// v2.0.0 is JSON-output-only and dropped the export_env input, so
+		// secrets are never exported to the global env regardless.
+		"grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d",
 		// Let the GitHub Actions secret keep the workflow running while the
 		// repository Vault path is being provisioned.
 		"ignore_missing: true",

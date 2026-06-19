@@ -110,6 +110,14 @@ func (c *Client) untrack(run *Run) {
 	delete(c.tracked, run)
 }
 
+// release frees one concurrency slot. It is paired 1:1 with the acquire in
+// start and is a no-op when the limit is unlimited.
+func (c *Client) release() {
+	if c.sem != nil {
+		<-c.sem
+	}
+}
+
 // trackedCount reports how many Runs the client is still tracking.
 func (c *Client) trackedCount() int {
 	c.mu.Lock()

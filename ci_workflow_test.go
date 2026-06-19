@@ -58,33 +58,33 @@ func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 	}
 }
 
-func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
+func TestAgentWorkflowFetchesAnthropicKeyFromVaultWithGitHubSecretFallback(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
 	// Grafana org policy is to source secrets from Vault, not GitHub
-	// secrets. The agent workflow must fetch the Anthropic key via the
-	// shared get-vault-secrets action (SHA-pinned), grant the id-token
-	// permission Vault OIDC auth needs, and consume the key from the step
-	// output rather than a non-existent GitHub secret.
+	// secrets. The agent workflow fetches the Anthropic key via the shared
+	// get-vault-secrets action (SHA-pinned) and grants the id-token permission
+	// Vault OIDC auth needs. Until the grafana/a3 Vault path exists, it falls
+	// back to the repository Actions secret so the issue agent can still run.
 	required := []string{
-		// SHA-pinned shared workflow action.
+		// SHA-pinned shared workflow action (get-vault-secrets v2.0.0).
+		// v2.0.0 is JSON-output-only and dropped the export_env input, so
+		// secrets are never exported to the global env regardless.
 		"grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d",
+		// Let the GitHub Actions secret keep the workflow running while the
+		// repository Vault path is being provisioned.
+		"ignore_missing: true",
 		// Vault reference: path "claude", key "ANTHROPIC_API_KEY".
 		"ANTHROPIC_API_KEY=claude:ANTHROPIC_API_KEY",
 		// OIDC token permission required for Vault auth.
 		"id-token: write",
-		// Key consumed from the Vault step output.
-		"ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}",
+		// Prefer Vault output, fall back to the repo Actions secret.
+		"ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY || secrets.ANTHROPIC_API_KEY }}",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
 			t.Fatalf("agent workflow missing %q", want)
 		}
-	}
-
-	// The workflow must no longer reference the empty GitHub secret.
-	if strings.Contains(content, "secrets.ANTHROPIC_API_KEY") {
-		t.Fatalf("agent workflow still references secrets.ANTHROPIC_API_KEY; should use the Vault step output")
 	}
 }
 

@@ -49,6 +49,10 @@ jobs:
         id: get-secrets
         uses: grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d # get-vault-secrets/v2.0.0
         with:
+          # Keep Vault as the preferred secret store, matching the
+          # grafana-assistant-app Claude workflow. This repo's Vault path may
+          # not exist yet, so allow a temporary GitHub Actions secret fallback.
+          ignore_missing: true
           repo_secrets: |
             ANTHROPIC_API_KEY=claude:ANTHROPIC_API_KEY
 
@@ -84,7 +88,7 @@ jobs:
             tree. Do NOT commit, push, or open a pull request yourself; the
             surrounding workflow will commit your changes and open the PR.
         env:
-          ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY || secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ github.token }}
 
       - name: Detect changes

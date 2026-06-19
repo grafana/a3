@@ -252,10 +252,11 @@ func hasLog(logs map[string]string, stream, data string) bool {
 }
 
 type fakeRunner struct {
-	mu      sync.Mutex
-	last    *fakeProcess
-	next    int
-	started chan *fakeProcess
+	mu       sync.Mutex
+	last     *fakeProcess
+	next     int
+	failNext int
+	started  chan *fakeProcess
 }
 
 func newFakeRunner() *fakeRunner {
@@ -265,6 +266,10 @@ func newFakeRunner() *fakeRunner {
 func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (process, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.failNext > 0 {
+		r.failNext--
+		return nil, errors.New("fake start failure")
+	}
 	r.next++
 	p := &fakeProcess{
 		pid:    1000 + r.next,

@@ -43,8 +43,16 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 	if err != nil {
 		return nil, err
 	}
+	if c.sem != nil {
+		select {
+		case c.sem <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	proc, err := c.runner.StartProcess(ctx, spec)
 	if err != nil {
+		c.release()
 		return nil, err
 	}
 	runID := newRunID()
@@ -185,6 +193,7 @@ func (r *Run) wait() {
 	_ = writeRunState(r.stateDir, r, "exited")
 	if r.client != nil {
 		r.client.untrack(r)
+		r.client.release()
 	}
 	close(r.done)
 	close(r.events)

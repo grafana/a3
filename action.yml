@@ -1,4 +1,4 @@
-name: Agentic prompt/task (via grafana/a3)
+name: grafana/a3 agent
 description: Run a grafana/a3 agentic prompt or YAML task with a configured provider CLI.
 inputs:
   task-file:

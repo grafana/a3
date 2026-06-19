@@ -27,7 +27,7 @@ func TestCLIAskTestEcho(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if stdout.String() != "echo: hello\n" {
+	if stdout.String() != "> hello\necho: hello\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }
@@ -52,7 +52,7 @@ func TestCLIAskReadsPromptFile(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if stdout.String() != "echo: hello from file\necho: second line\n" {
+	if stdout.String() != "> hello from file second line\necho: hello from file\necho: second line\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }
@@ -72,7 +72,7 @@ func TestCLIAskReadsPromptFileFromStdin(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if stdout.String() != "echo: hello from stdin\n" {
+	if stdout.String() != "> hello from stdin\necho: hello from stdin\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }
@@ -262,7 +262,7 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if stdout.String() != "echo: hello\n" {
+	if stdout.String() != "> hello\necho: hello\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "output log stdout: ") || !strings.Contains(stderr.String(), "output log stderr: ") {
@@ -273,9 +273,9 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Raw stdout + raw stderr + the stdout summary log.
-	if len(entries) != 3 {
-		t.Fatalf("len(entries) = %d, want 3", len(entries))
+	// Raw stdout + raw stderr logs only (no summary file).
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
 	}
 	var foundStdout bool
 	for _, entry := range entries {
@@ -304,10 +304,15 @@ func TestCLIAskStreamsOutputByDefault(t *testing.T) {
 		done <- runWithConfig([]string{"ask", "--provider", "testecho", "--testecho-mode", "slow", "hello"}, stdout, &stderr, strings.NewReader(""), cfg)
 	}()
 
+	// The first streamed line is the compact "> prompt" line; the provider's
+	// plain-text output (slow-1) follows and confirms incremental streaming.
 	select {
 	case line := <-stdout.lines:
+		if line == "> hello" {
+			line = <-stdout.lines
+		}
 		if line != "slow-1" {
-			t.Fatalf("first streamed line = %q, want slow-1", line)
+			t.Fatalf("first streamed provider line = %q, want slow-1", line)
 		}
 		select {
 		case code := <-done:
@@ -344,7 +349,9 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
 	}
-	if stdout.String() != "{\"type\":\"system\",\"subtype\":\"init\"}\n" {
+	// By default the compact renderer prints the prompt and drops the
+	// system/init line, leaving just the "> prompt" line on stdout.
+	if stdout.String() != "> hello\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 
@@ -358,6 +365,33 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	want := []string{"-p", "hello", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
 	if !reflect.DeepEqual(calls[0].Args, want) {
 		t.Fatalf("claude args = %#v, want %#v", calls[0].Args, want)
+	}
+}
+
+func TestCLIAskRawEmitsRawJSONStream(t *testing.T) {
+	mockClaude, cleanup := mockproc.New("claude")
+	defer cleanup()
+	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
+
+	reply := `{"type":"system","subtype":"init"}` + "\n" +
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello back"}]}}` + "\n"
+	mockClaude.On(
+		mockproc.Flags("-p", "hello"),
+		mockproc.Flags("--output-format", "stream-json"),
+	).Reply(reply)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"ask", "--raw", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+	// With --raw, stdout is the verbatim provider JSON stream: no compact
+	// markers, no dropped lines, no prompt line.
+	if stdout.String() != reply {
+		t.Fatalf("stdout = %q, want raw stream %q", stdout.String(), reply)
+	}
+	if strings.Contains(stdout.String(), "> hello") || strings.Contains(stdout.String(), "< hello back") {
+		t.Fatalf("raw mode emitted compact markers: %q", stdout.String())
 	}
 }
 
@@ -439,7 +473,7 @@ prompt: hello
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if stdout.String() != "echo: hello\n" {
+	if stdout.String() != "> hello\necho: hello\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 	if stderr.String() != "" {
@@ -472,9 +506,9 @@ prompt: hello
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Raw stdout + raw stderr + the stdout summary log.
-	if len(entries) != 3 {
-		t.Fatalf("len(entries) = %d, want 3", len(entries))
+	// Raw stdout + raw stderr logs only (no summary file).
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
 	}
 }
 
@@ -503,7 +537,9 @@ args:
 	if code != 5 {
 		t.Fatalf("code = %d, want 5; stderr = %q", code, stderr.String())
 	}
-	if stdout.String() != "" {
+	// The compact renderer prints the prompt; the provider's failure output
+	// goes to stderr, so stdout holds only the "> prompt" line.
+	if stdout.String() != "> Review this repository.\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "codex failed") {

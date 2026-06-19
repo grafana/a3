@@ -159,9 +159,9 @@ func TestRunnerMiddlewarePassesThroughStreamsAndLogsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Raw stdout + raw stderr + the stdout summary (empty for plain text).
-	if len(entries) != 3 {
-		t.Fatalf("len(entries) = %d, want 3", len(entries))
+	// Raw stdout + raw stderr logs only.
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
 	}
 	contents := map[string]string{}
 	for _, entry := range entries {
@@ -174,13 +174,9 @@ func TestRunnerMiddlewarePassesThroughStreamsAndLogsThem(t *testing.T) {
 	if !hasLog(contents, "stdout.log", "out\n") || !hasLog(contents, "stderr.log", "err\n") {
 		t.Fatalf("logs = %#v", contents)
 	}
-	// The plain-text stdout produces an empty summary file.
-	if !hasLog(contents, "stdout.summary.log", "") {
-		t.Fatalf("missing empty stdout summary: %#v", contents)
-	}
 }
 
-func TestCaptureStdoutAlsoWritesSummary(t *testing.T) {
+func TestCaptureWritesRawLogOnlyNoSummary(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -218,49 +214,19 @@ func TestCaptureStdoutAlsoWritesSummary(t *testing.T) {
 		t.Fatalf("raw log changed: %q", raw)
 	}
 
-	summaryPath := strings.TrimSuffix(path, ".log") + ".summary.log"
-	summary, err := os.ReadFile(summaryPath)
-	if err != nil {
-		t.Fatalf("summary file not created: %v", err)
-	}
-	if !strings.Contains(string(summary), "assistant: hi there") {
-		t.Fatalf("summary missing assistant line: %q", summary)
-	}
-	if strings.Contains(string(summary), "stream_event") {
-		t.Fatalf("summary contains noise: %q", summary)
-	}
-}
-
-func TestCaptureStderrHasNoSummary(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	rec := Recorder{
-		Dir: dir,
-		Now: func() time.Time {
-			return time.Date(2026, 6, 17, 20, 30, 40, 0, time.UTC)
-		},
-	}
-
-	pr, pw := io.Pipe()
-	path, done, err := rec.captureToWriter(context.Background(), Metadata{
-		Provider: "claude",
-		RunID:    "run_1",
-		PID:      1,
-		PGID:     2,
-		Stream:   "stderr",
-	}, strings.NewReader("some diagnostics\n"), pw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _, _ = io.Copy(io.Discard, pr) }()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-
+	// No separate summary file is created (removed; the compact view is now
+	// rendered on stdout by the CLI instead).
 	summaryPath := strings.TrimSuffix(path, ".log") + ".summary.log"
 	if _, err := os.Stat(summaryPath); !os.IsNotExist(err) {
-		t.Fatalf("stderr should not have a summary file, stat err = %v", err)
+		t.Fatalf("summary file should not exist, stat err = %v", err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("len(entries) = %d, want 1 (raw log only)", len(entries))
 	}
 }
 

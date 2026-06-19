@@ -310,6 +310,45 @@ func TestPagesDocsCodeClearsInheritedThemeBackground(t *testing.T) {
 	}
 }
 
+func TestPagesDocsTablesUseThemeAwareBackgrounds(t *testing.T) {
+	stylesheet := readFile(t, "docs/assets/main.scss")
+
+	// Minima's base stylesheet paints tables for a light page: zebra-striped
+	// even rows and the header cells get fixed light-grey backgrounds and the
+	// body text is a fixed dark grey. On the dark surface those light boxes
+	// read as strange bright blocks and the dark text is unreadable. The table
+	// rules must drive their colours from the semantic theme tokens so they
+	// adapt to both colour schemes instead of repainting a fixed light tone.
+	tableRules := map[string]string{
+		"table th":                 "var(--color-table-header-bg)",
+		"table tr:nth-child(even)": "var(--color-table-zebra-bg)",
+	}
+	for selector, wantBackground := range tableRules {
+		rule := stylesheetRule(t, stylesheet, selector)
+		if !strings.Contains(rule, wantBackground) {
+			t.Fatalf("%q rule should paint its background with %s, got %q", selector, wantBackground, rule)
+		}
+		for _, line := range strings.Split(rule, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if !strings.HasPrefix(trimmed, "background") {
+				continue
+			}
+			if strings.Contains(trimmed, "#") {
+				t.Fatalf("%q rule should not hardcode a colour, found %q", selector, trimmed)
+			}
+		}
+	}
+
+	// Each table token must be defined for both colour schemes: once in the
+	// light-theme :root defaults and again inside the prefers-color-scheme:
+	// dark override. Otherwise the token resolves to a single fixed tone.
+	for _, token := range []string{"--color-table-header-bg", "--color-table-zebra-bg"} {
+		if got := strings.Count(stylesheet, token+":"); got < 2 {
+			t.Fatalf("token %s should be defined for both light and dark schemes, found %d definitions", token, got)
+		}
+	}
+}
+
 func TestPagesDocsDoNotDuplicateFrontMatterTitles(t *testing.T) {
 	files, err := filepath.Glob("docs/*.md")
 	if err != nil {

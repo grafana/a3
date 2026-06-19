@@ -40,7 +40,6 @@ func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 		"timeout-minutes: 20",
 		"provider: claude",
 		"install-provider-tools: claude",
-		"ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}",
 		"output-log-dir: ./.a3-logs",
 		"provider-args: |",
 		"--claude-permission-mode",
@@ -56,6 +55,36 @@ func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatalf("agent workflow missing %q", want)
 		}
+	}
+}
+
+func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	// Grafana org policy is to source secrets from Vault, not GitHub
+	// secrets. The agent workflow must fetch the Anthropic key via the
+	// shared get-vault-secrets action (SHA-pinned), grant the id-token
+	// permission Vault OIDC auth needs, and consume the key from the step
+	// output rather than a non-existent GitHub secret.
+	required := []string{
+		// SHA-pinned shared workflow action.
+		"grafana/shared-workflows/actions/get-vault-secrets@f1614b210386ac420af6807a997ac7f6d96e477a",
+		// Vault reference: path "claude", key "ANTHROPIC_API_KEY".
+		"ANTHROPIC_API_KEY=claude:ANTHROPIC_API_KEY",
+		// OIDC token permission required for Vault auth.
+		"id-token: write",
+		// Key consumed from the Vault step output.
+		"ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing %q", want)
+		}
+	}
+
+	// The workflow must no longer reference the empty GitHub secret.
+	if strings.Contains(content, "secrets.ANTHROPIC_API_KEY") {
+		t.Fatalf("agent workflow still references secrets.ANTHROPIC_API_KEY; should use the Vault step output")
 	}
 }
 

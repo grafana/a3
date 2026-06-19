@@ -50,6 +50,11 @@ jobs:
           provider: claude
           install-provider-tools: claude
           output-log-dir: ./.a3-logs
+          provider-args: |
+            --claude-permission-mode
+            acceptEdits
+            --claude-allowedTools
+            Bash(go test *),Bash(git status *),Bash(git diff *),Bash(rg *),Bash(gofmt *),Read,Edit,Write,Glob,Grep
           # The issue title/body arrive through env vars (ISSUE_TITLE/ISSUE_BODY),
           # which GitHub expands here before the agent runs. The agent edits files
           # in the working tree; this workflow commits and opens the PR afterwards.

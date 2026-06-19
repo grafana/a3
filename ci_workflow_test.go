@@ -42,6 +42,11 @@ func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 		"install-provider-tools: claude",
 		"ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}",
 		"output-log-dir: ./.a3-logs",
+		"provider-args: |",
+		"--claude-permission-mode",
+		"acceptEdits",
+		"--claude-allowedTools",
+		"Bash(go test *)",
 	}
 
 	for _, want := range required {

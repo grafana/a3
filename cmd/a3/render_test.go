@@ -26,7 +26,7 @@ func TestRendererCompactView(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	r := newStreamRenderer(&buf, false)
+	r := newStreamRenderer(&buf, false, false)
 	r.Prompt("user prompt to do something")
 
 	base := time.Date(2026, 6, 18, 12, 0, 0, 0, time.UTC)
@@ -71,7 +71,7 @@ func TestRendererRawPassesJSONThrough(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	r := newStreamRenderer(&buf, true)
+	r := newStreamRenderer(&buf, true, false)
 	r.Prompt("ignored in raw mode")
 
 	lines := strings.Split(strings.TrimRight(claudeStreamSample, "\n"), "\n")
@@ -101,7 +101,7 @@ func TestRendererPlainTextPassthrough(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	r := newStreamRenderer(&buf, false)
+	r := newStreamRenderer(&buf, false, false)
 
 	for _, line := range []string{"hello from a plain provider", "second line", "{not valid json"} {
 		r.Line(a3.Event{Type: a3.EventStdout, Data: line})
@@ -116,16 +116,17 @@ func TestRendererPlainTextPassthrough(t *testing.T) {
 	}
 }
 
-func TestRendererDurationPrefix(t *testing.T) {
+// The duration prefix was removed: in the GitHub Action log the next event
+// always arrived within a second, so every step was labelled "1s". Steps now
+// render without any leading time, regardless of the wall-clock gap.
+func TestRendererOmitsDurationPrefix(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	r := newStreamRenderer(&buf, false)
+	r := newStreamRenderer(&buf, false, false)
 
 	base := time.Date(2026, 6, 18, 12, 0, 0, 0, time.UTC)
-	// Thinking starts at t=0; the tool_use arrives at t=5s, closing thinking.
 	r.Line(a3.Event{Type: a3.EventStdout, Time: base, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"}]}}`})
-	// Tool use begins at t=5s; the next event (result) arrives at t=7s.
 	r.Line(a3.Event{Type: a3.EventStdout, Time: base.Add(5 * time.Second), Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}`})
 	r.Line(a3.Event{Type: a3.EventStdout, Time: base.Add(7 * time.Second), Data: `{"type":"result","subtype":"success"}`})
 	if err := r.Close(); err != nil {
@@ -133,28 +134,62 @@ func TestRendererDurationPrefix(t *testing.T) {
 	}
 
 	got := buf.String()
-	if !strings.Contains(got, "5s thinking") {
-		t.Errorf("expected '5s thinking' duration prefix\n--- render ---\n%s", got)
-	}
-	if !strings.Contains(got, "2s Bash(") {
-		t.Errorf("expected '2s Bash(' duration prefix\n--- render ---\n%s", got)
+	want := "thinking\nBash({\"command\":\"ls\"})\n"
+	if got != want {
+		t.Fatalf("render = %q, want %q", got, want)
 	}
 }
 
-func TestRendererOmitsDurationWhenUnknown(t *testing.T) {
+// Without colour enabled the renderer never emits ANSI escape sequences, so the
+// compact view stays plain text for terminals and logs that do not render them.
+func TestRendererNoColorByDefault(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	r := newStreamRenderer(&buf, false)
-
-	// No timestamps: a tool use with no following event to measure against.
-	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file":"x"}}]}}`})
+	r := newStreamRenderer(&buf, false, false)
+	r.Prompt("do a thing")
+	for _, line := range strings.Split(strings.TrimRight(claudeStreamSample, "\n"), "\n") {
+		r.Line(a3.Event{Type: a3.EventStdout, Data: line})
+	}
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	got := strings.TrimRight(buf.String(), "\n")
-	if got != "Read({\"file\":\"x\"})" {
-		t.Fatalf("expected no duration prefix, got %q", got)
+	if strings.Contains(buf.String(), "\x1b[") {
+		t.Fatalf("expected no ANSI escapes when colour is disabled:\n%q", buf.String())
+	}
+}
+
+// With colour enabled the renderer mutes background detail (the prompt marker,
+// thinking, tool arguments) and highlights what a reader scans for (the
+// assistant reply marker and tool names).
+func TestRendererColorMutesAndHighlights(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	r := newStreamRenderer(&buf, false, true)
+	r.Prompt("do a thing")
+	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"}]}}`})
+	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"the answer"}]}}`})
+	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}`})
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	got := buf.String()
+	cases := []struct {
+		desc string
+		want string
+	}{
+		{"prompt marker muted", ansiDim + "> " + ansiReset},
+		{"thinking muted", ansiDim + "thinking" + ansiReset},
+		{"assistant marker highlighted", ansiCyan + "< " + ansiReset},
+		{"tool name highlighted", ansiCyan + "Bash" + ansiReset},
+		{"tool arguments muted", ansiDim + `({"command":"ls"})` + ansiReset},
+	}
+	for _, tc := range cases {
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("%s: render missing %q\n--- render ---\n%q", tc.desc, tc.want, got)
+		}
 	}
 }

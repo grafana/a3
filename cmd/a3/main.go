@@ -33,12 +33,14 @@ func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
 type runConfig struct {
 	stateDir    string
 	testEchoBin string
+	color       bool
 }
 
 func runConfigFromEnv() runConfig {
 	return runConfig{
 		stateDir:    os.Getenv("A3_STATE_DIR"),
 		testEchoBin: os.Getenv("A3_TESTECHO_BIN"),
+		color:       colorEnabled(),
 	}
 }
 
@@ -108,7 +110,7 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 
 	req := flags.request()
 	req.Prompt = prompt
-	result, err := clientAsk(ctx, client, req, stdout, stderr, flags.streamOutput, flags.rawOutput)
+	result, err := clientAsk(ctx, client, req, stdout, stderr, flags.streamOutput, flags.rawOutput, cfg.color)
 	if err != nil {
 		if !flags.streamOutput {
 			fmt.Fprint(stderr, result.Stderr)
@@ -168,7 +170,7 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 		req.CommandPath = cfg.testEchoBin
 	}
 
-	result, err := clientAsk(ctx, client, req, stdout, stderr, streamOutput, rawOutput)
+	result, err := clientAsk(ctx, client, req, stdout, stderr, streamOutput, rawOutput, cfg.color)
 	if err != nil {
 		if !streamOutput {
 			fmt.Fprint(stderr, result.Stderr)
@@ -187,7 +189,15 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 	return result.ExitCode
 }
 
-func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, stderr io.Writer, streamOutput, rawOutput bool) (a3.Result, error) {
+// colorEnabled reports whether the compact stream view should emit ANSI colour.
+// GitHub Actions renders ANSI in its log viewer, so colour is on by default; the
+// conventional NO_COLOR environment variable turns it off.
+func colorEnabled() bool {
+	_, disabled := os.LookupEnv("NO_COLOR")
+	return !disabled
+}
+
+func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, stderr io.Writer, streamOutput, rawOutput, color bool) (a3.Result, error) {
 	req = requestWithCLIStreamingDefaults(req, streamOutput)
 	if !streamOutput {
 		return client.Ask(ctx, req)
@@ -198,7 +208,7 @@ func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, s
 		return a3.Result{}, err
 	}
 
-	renderer := newStreamRenderer(stdout, rawOutput)
+	renderer := newStreamRenderer(stdout, rawOutput, !rawOutput && color)
 	renderer.Prompt(req.Prompt)
 
 	eventsDone := make(chan struct{})

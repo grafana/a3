@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -107,9 +108,11 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 
 	req := flags.request()
 	req.Prompt = prompt
-	result, err := client.Ask(ctx, req)
+	result, err := clientAsk(ctx, client, req, stdout, stderr, flags.streamOutput)
 	if err != nil {
-		fmt.Fprint(stderr, result.Stderr)
+		if !flags.streamOutput {
+			fmt.Fprint(stderr, result.Stderr)
+		}
 		fmt.Fprintln(stderr, err)
 		printOutputLogPaths(stderr, result)
 		if result.ExitCode > 0 {
@@ -117,7 +120,9 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 		}
 		return 1
 	}
-	fmt.Fprint(stdout, result.Output)
+	if !flags.streamOutput {
+		fmt.Fprint(stdout, result.Output)
+	}
 	printOutputLogPaths(stderr, result)
 	return result.ExitCode
 }
@@ -140,7 +145,9 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 	fs := flag.NewFlagSet("task run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var outputLogDir string
+	var streamOutput bool
 	fs.StringVar(&outputLogDir, "output-log-dir", "", "fallback output log directory when the task file omits output_log_dir")
+	registerStreamOutputFlags(fs, &streamOutput)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -160,9 +167,11 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 		req.CommandPath = cfg.testEchoBin
 	}
 
-	result, err := client.Ask(ctx, req)
+	result, err := clientAsk(ctx, client, req, stdout, stderr, streamOutput)
 	if err != nil {
-		fmt.Fprint(stderr, result.Stderr)
+		if !streamOutput {
+			fmt.Fprint(stderr, result.Stderr)
+		}
 		fmt.Fprintln(stderr, err)
 		printOutputLogPaths(stderr, result)
 		if result.ExitCode > 0 {
@@ -170,9 +179,85 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 		}
 		return 1
 	}
-	fmt.Fprint(stdout, result.Output)
+	if !streamOutput {
+		fmt.Fprint(stdout, result.Output)
+	}
 	printOutputLogPaths(stderr, result)
 	return result.ExitCode
+}
+
+func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, stderr io.Writer, streamOutput bool) (a3.Result, error) {
+	if !streamOutput {
+		return client.Ask(ctx, req)
+	}
+
+	run, err := client.Start(ctx, req)
+	if err != nil {
+		return a3.Result{}, err
+	}
+
+	eventsDone := make(chan struct{})
+	go func() {
+		defer close(eventsDone)
+		for ev := range run.Events() {
+			switch ev.Type {
+			case a3.EventStdout:
+				fmt.Fprintln(stdout, ev.Data)
+			case a3.EventStderr:
+				fmt.Fprintln(stderr, ev.Data)
+			}
+		}
+	}()
+
+	if cliAskUsesStdin(req) {
+		if err := run.Send(ctx, a3.Message{Text: req.Prompt}); err != nil {
+			_ = run.Kill(context.Background())
+			<-eventsDone
+			return a3.Result{}, err
+		}
+		_ = run.CloseInput()
+	}
+
+	result, err := run.Wait(ctx)
+	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		killCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		killErr := run.Kill(killCtx)
+		cancel()
+		if killErr != nil {
+			return result, err
+		}
+		result, _ = run.Wait(context.Background())
+	}
+	<-eventsDone
+	return result, err
+}
+
+func cliAskUsesStdin(req a3.Request) bool {
+	return req.Provider == a3.ProviderTestEcho && req.Prompt != "" && (req.TestEchoMode == "" || req.TestEchoMode == "echo")
+}
+
+type inverseBoolFlag struct {
+	target *bool
+}
+
+func (f inverseBoolFlag) IsBoolFlag() bool {
+	return true
+}
+
+func (f inverseBoolFlag) Set(value string) error {
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return err
+	}
+	*f.target = !parsed
+	return nil
+}
+
+func (f inverseBoolFlag) String() string {
+	if f.target == nil {
+		return "false"
+	}
+	return strconv.FormatBool(!*f.target)
 }
 
 func runInteractive(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
@@ -313,6 +398,7 @@ type requestFlagValues struct {
 	workdir      string
 	mode         string
 	logOutput    bool
+	streamOutput bool
 	outputLogDir string
 	promptFile   string
 	extraArgs    []string
@@ -330,9 +416,15 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
 	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
+	registerStreamOutputFlags(fs, &values.streamOutput)
 	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
 	fs.StringVar(&values.promptFile, "prompt-file", "", "read the initial prompt from this file, or - for stdin with ask")
 	return values
+}
+
+func registerStreamOutputFlags(fs *flag.FlagSet, target *bool) {
+	fs.BoolVar(target, "stream-output", true, "stream provider stdout and stderr while the run is active")
+	fs.Var(inverseBoolFlag{target: target}, "no-stream-output", "buffer provider stdout and stderr until the run exits")
 }
 
 func (v *requestFlagValues) prepareArgs(args []string) ([]string, error) {
@@ -491,9 +583,9 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path|-] "prompt"
+  a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--prompt-file path|-] "prompt"
   a3 run --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
-  a3 task run [--output-log-dir dir] <task-file>
+  a3 task run [--output-log-dir dir] [--no-stream-output] <task-file>
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"

@@ -161,12 +161,83 @@ runs:
         prompt="$A3_PROMPT"
         prompt_file="$A3_PROMPT_FILE"
 
+        log_request() {
+          mode="$1"
+          echo "::group::a3 request"
+          stop_token="a3-stop-commands-$(uuidgen 2>/dev/null || printf '%s-%s' "$RANDOM" "$(date +%s%N)")"
+          echo "::stop-commands::$stop_token"
+          printf 'mode: %s\n' "$mode"
+          printf 'provider: %s\n' "${provider:-}"
+          printf 'task_file: %s\n' "${task_file:-}"
+          printf 'prompt_file: %s\n' "${prompt_file:-}"
+          printf 'output_log_dir: %s\n' "$output_log_dir"
+          printf '\n'
+
+          if [ -n "$task_file" ]; then
+            printf 'task file input (%s):\n' "$task_file"
+            if [ -r "$task_file" ]; then
+              cat -- "$task_file"
+              printf '\n'
+            else
+              printf 'task file is not readable before running a3\n'
+            fi
+          elif [ -n "$prompt_file" ]; then
+            printf 'prompt file input (%s):\n' "$prompt_file"
+            if [ -r "$prompt_file" ]; then
+              cat -- "$prompt_file"
+              printf '\n'
+            else
+              printf 'prompt file is not readable before running a3\n'
+            fi
+          else
+            printf 'prompt input:\n%s\n' "$prompt"
+          fi
+
+          echo "::$stop_token::"
+          echo "::endgroup::"
+        }
+
+        run_a3() {
+          echo "::group::a3 provider execution"
+          printf 'provider: %s\n' "${provider:-task-file}"
+          printf 'output_log_dir: %s\n' "$output_log_dir"
+          printf 'heartbeat_interval: 60s\n'
+          printf 'started_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          start_seconds="$(date +%s)"
+          (
+            while sleep 60; do
+              now_seconds="$(date +%s)"
+              printf 'a3 provider still running after %ss at %s\n' \
+                "$((now_seconds - start_seconds))" \
+                "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            done
+          ) &
+          heartbeat_pid="$!"
+
+          set +e
+          "$@"
+          status="$?"
+          set -e
+
+          kill "$heartbeat_pid" 2>/dev/null || true
+          wait "$heartbeat_pid" 2>/dev/null || true
+
+          end_seconds="$(date +%s)"
+          printf 'finished_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          printf 'duration_seconds: %s\n' "$((end_seconds - start_seconds))"
+          printf 'exit_status: %s\n' "$status"
+          echo "::endgroup::"
+          return "$status"
+        }
+
         if [ -n "$task_file" ]; then
           if [ -n "$provider" ] || [ -n "$prompt" ] || [ -n "$prompt_file" ]; then
             echo "task-file cannot be combined with provider, prompt, or prompt-file" >&2
             exit 2
           fi
-          a3 task run --output-log-dir "$output_log_dir" "$task_file"
+          log_request "task"
+          run_a3 a3 task run --stream-output --output-log-dir "$output_log_dir" "$task_file"
           exit 0
         fi
 
@@ -183,9 +254,10 @@ runs:
           exit 2
         fi
 
+        log_request "prompt"
         if [ -n "$prompt_file" ]; then
-          a3 ask --provider "$provider" --output-log-dir "$output_log_dir" --prompt-file "$prompt_file"
+          run_a3 a3 ask --stream-output --provider "$provider" --output-log-dir "$output_log_dir" --prompt-file "$prompt_file"
           exit 0
         fi
 
-        a3 ask --provider "$provider" --output-log-dir "$output_log_dir" "$prompt"
+        run_a3 a3 ask --stream-output --provider "$provider" --output-log-dir "$output_log_dir" "$prompt"

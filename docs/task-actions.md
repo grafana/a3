@@ -220,6 +220,11 @@ Codex outside this action.
 Provider authentication, API keys, secrets, and workflow permissions belong to
 the consuming repository. grafana/a3 does not sandbox the agent; the prompt,
 provider CLI, installed tools, and workflow token determine what the run can do.
+The action prints a grouped request summary and streams provider stdout/stderr
+into the GitHub Actions log while still writing the same streams to
+`output-log-dir` for post-run inspection. While the provider is running, the
+action also emits a periodic heartbeat so a silent provider process is visible
+in the job log.
 
 ## Autodev example
 

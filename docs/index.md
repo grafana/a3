@@ -68,8 +68,8 @@ a3 ps
 a3 kill <run-id> --hard
 ```
 
-`ask` runs non-interactive; `run` starts an interactive session; `ps` lists
-recorded runs and `kill` stops one.
+`ask` runs non-interactive and streams provider output; `run` starts an
+interactive session; `ps` lists recorded runs and `kill` stops one.
 
 ## Providers And State
 

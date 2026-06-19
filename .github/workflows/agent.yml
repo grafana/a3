@@ -20,6 +20,7 @@ jobs:
     # Only act when the label that was just added is exactly AGENT.
     if: github.event.label.name == 'AGENT'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Least-privilege: push a branch (contents), open a PR (pull-requests),
     # and comment on the issue (issues).
     permissions:

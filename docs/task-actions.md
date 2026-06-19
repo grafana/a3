@@ -148,7 +148,7 @@ Provider-native CLI arguments can be passed in direct prompt mode with
       Bash(gh issue view *),Bash(gh issue list *),Bash(gh pr view *),Bash(gh pr list *),Bash(go test *),Bash(git status *),Bash(git diff *),Bash(head *),Bash(tail *),Read,Edit,Write,Glob,Grep
 ```
 
-The action is named `Agentic prompt/task (via grafana/a3)`. In prompt-file mode
+The action is named `grafana/a3 agent`. In prompt-file mode
 it installs `a3` and runs:
 
 ```sh

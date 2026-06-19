@@ -32,6 +32,21 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 }
 
+func TestCLIAskColorWiring(t *testing.T) {
+	t.Parallel()
+	bin := buildTestEcho(t)
+	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin, color: true}
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"ask", "--provider", "testecho", "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	// With colour enabled the prompt marker is muted with ANSI codes.
+	if want := "\x1b[2m> \x1b[0mhello\n"; !strings.HasPrefix(stdout.String(), want) {
+		t.Fatalf("stdout = %q, want prefix %q", stdout.String(), want)
+	}
+}
+
 func TestCLIAskReadsPromptFile(t *testing.T) {
 	t.Parallel()
 

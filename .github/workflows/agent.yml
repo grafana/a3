@@ -56,6 +56,36 @@ jobs:
           repo_secrets: |
             ANTHROPIC_API_KEY=claude:ANTHROPIC_API_KEY
 
+      - name: Resolve Anthropic API key
+        env:
+          VAULT_ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}
+          ACTIONS_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -euo pipefail
+
+          key_source=""
+          key_value=""
+          if [ -n "$VAULT_ANTHROPIC_API_KEY" ]; then
+            key_source="Vault"
+            key_value="$VAULT_ANTHROPIC_API_KEY"
+          elif [ -n "$ACTIONS_ANTHROPIC_API_KEY" ]; then
+            key_source="GitHub Actions secret"
+            key_value="$ACTIONS_ANTHROPIC_API_KEY"
+          else
+            cat >&2 <<'EOF'
+          No Anthropic API key available for the agent.
+
+          Expected one of:
+          - Vault path ci/data/repo/grafana/a3/claude with key ANTHROPIC_API_KEY
+          - GitHub Actions repository secret ANTHROPIC_API_KEY
+          EOF
+            exit 1
+          fi
+
+          echo "::add-mask::$key_value"
+          printf 'ANTHROPIC_API_KEY=%s\n' "$key_value" >> "$GITHUB_ENV"
+          printf 'Resolved Anthropic API key from %s.\n' "$key_source"
+
       - name: Run a3 coding agent
         # Local reference: dogfood the composite action at the repo root.
         uses: ./
@@ -88,7 +118,6 @@ jobs:
             tree. Do NOT commit, push, or open a pull request yourself; the
             surrounding workflow will commit your changes and open the PR.
         env:
-          ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY || secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ github.token }}
 
       - name: Detect changes

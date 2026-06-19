@@ -78,8 +78,12 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVaultWithGitHubSecretFallback(t *te
 		"ANTHROPIC_API_KEY=claude:ANTHROPIC_API_KEY",
 		// OIDC token permission required for Vault auth.
 		"id-token: write",
-		// Prefer Vault output, fall back to the repo Actions secret.
-		"ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY || secrets.ANTHROPIC_API_KEY }}",
+		// Resolve the key before invoking Claude so missing auth fails clearly.
+		"- name: Resolve Anthropic API key",
+		"VAULT_ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}",
+		"ACTIONS_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}",
+		"No Anthropic API key available for the agent.",
+		"printf 'ANTHROPIC_API_KEY=%s\\n' \"$key_value\" >> \"$GITHUB_ENV\"",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {

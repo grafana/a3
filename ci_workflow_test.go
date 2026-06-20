@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestGitHubActionsWorkflowRunsGoTestsOnPullRequests(t *testing.T) {
@@ -214,7 +216,12 @@ func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
 		"select(.title == $title)",
 		"gh issue reopen \"$progress_issue_number\"",
 		"--title \"$progress_title\"",
-		"printf '## Issue #%s: %s\\n\\n' \"${ISSUE_NUMBER}\" \"${ISSUE_TITLE}\"",
+		"WORK_ITEM_KEY",
+		"write_progress_item()",
+		"update_progress_issue()",
+		"gh issue view \"$PROGRESS_ISSUE_NUMBER\" --json body",
+		"a3-agent-item:${WORK_ITEM_KEY}:start",
+		"printf '### %s\\n\\n' \"$WORK_ITEM_TITLE\"",
 		"<details>",
 		"<summary>Issue description</summary>",
 		"ISSUE_BODY",
@@ -225,7 +232,6 @@ func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
 		"Stop periodic progress updates",
 		"Current: Agent implementation is running.",
 		"Current: Waiting for pull request checks.",
-		"gh issue close \"$PROGRESS_ISSUE_NUMBER\"",
 		"duration_seconds",
 		"RUN_STARTED_AT",
 		"RUN_STARTED_SECONDS",
@@ -239,10 +245,97 @@ func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
 	forbidden := []string{
 		"\"## Agent run\"",
 		"progress_title=\"a3 agent update ($(date",
+		"- [ ]",
+		"- [x]",
+		"- [X]",
+		"gh issue close \"$PROGRESS_ISSUE_NUMBER\"",
 	}
 	for _, banned := range forbidden {
 		if strings.Contains(content, banned) {
 			t.Fatalf("agent workflow still uses old progress issue wording %q", banned)
+		}
+	}
+}
+
+func TestAgentWorkflowParsesAsYAML(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	var workflow map[any]any
+	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
+		t.Fatalf("parse agent workflow: %v", err)
+	}
+}
+
+func TestAgentWorkflowHandlesAgentPullRequestComments(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"issue_comment:",
+		"types: [created]",
+		"Run agent on labelled issue or agent PR comment",
+		"PR_COMMENT_BODY: ${{ github.event.comment.body }}",
+		"PR_COMMENT_URL: ${{ github.event.comment.html_url }}",
+		"github.event.issue.pull_request",
+		"Comment is on pull request #${PR_NUMBER}; inspecting whether it is agent-created.",
+		"gh pr view \"$PR_NUMBER\" --json number,title,body,url,labels,headRefName,author",
+		"any(.name == $label)",
+		"Skipping PR comment because the PR is not labelled ${AGENT_ISSUE_LABEL}.",
+		"Checkout pull request branch for comment follow-up",
+		"git checkout -B \"$BRANCH_NAME\" \"origin/$BRANCH_NAME\"",
+		"Commit and push pull request follow-up",
+		"Respond to pull request comment",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing PR-comment detail %q", want)
+		}
+	}
+}
+
+func TestAgentWorkflowUsesDirectJobLogLinksInStatusAndFailureComments(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"actions: read",
+		"Resolve run log URL",
+		"RUN_LOG_URL",
+		"repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs",
+		"html_url",
+		"Run: [agent job](%s)",
+		"Logs: ${RUN_LOG_URL}",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing direct job log detail %q", want)
+		}
+	}
+}
+
+func TestAgentWorkflowFailureCommentsExplainOutcomeAndLogs(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"Workflow result:",
+		"AGENT_STEP_OUTCOME",
+		"CHANGES_STEP_OUTCOME",
+		"PULL_REQUEST_STEP_OUTCOME",
+		"Recent provider log excerpt:",
+		"find .a3-logs",
+		"tail -n 80",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing failure-comment detail %q", want)
+		}
+	}
+
+	forbidden := []string{
+		"The agent failed to complete work for this issue.\\n\\nSee the run logs for details:",
+		"If no code changes were produced, the agent may not have been able to implement the request automatically.",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("agent workflow still uses vague failure wording %q", banned)
 		}
 	}
 }
@@ -252,10 +345,10 @@ func TestAgentWorkflowPutsMarkerFirstInIssueComments(t *testing.T) {
 
 	required := []string{
 		"AGENT_MARKER: <a3:claude>",
-		"\"${AGENT_MARKER}\" \\",
+		"\"${AGENT_MARKER}\"",
 		"\"The agent opened a pull request for this issue: ${pr_url}\"",
-		"\"The agent failed to complete work for this issue.\"",
-		"--comment \"$(printf '%s\\n\\n%s\\n'",
+		"The agent workflow stopped before it could finish this request.",
+		"gh issue comment \"$TARGET_NUMBER\"",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {

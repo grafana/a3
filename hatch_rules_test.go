@@ -22,6 +22,15 @@ func TestHatchRuleSuffixesGeneratedIssuesAndPRs(t *testing.T) {
 		}
 	}
 
+	// In comments the marker must come first so the agent attribution is
+	// visible up front, rather than being appended at the end.
+	if !strings.Contains(source, "begin the\ncomment") {
+		t.Fatalf("hatch rule source must instruct beginning comments with the marker")
+	}
+	if strings.Contains(source, "end the\ncomment") {
+		t.Fatalf("hatch rule source must not instruct ending comments with the marker")
+	}
+
 	// hatch regenerates the native file for every coding agent from the
 	// .hatch/ source, so the rule must be present everywhere it lands.
 	generated := []string{

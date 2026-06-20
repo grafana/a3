@@ -261,7 +261,7 @@ func TestDocsIndexPutsPackageAPIBeforeGuideList(t *testing.T) {
 	}
 }
 
-func TestPagesDocsUseCustomGrafanaLabsLikeTheme(t *testing.T) {
+func TestPagesDocsUseAppleLikeTheme(t *testing.T) {
 	config := readFile(t, "docs/_config.yml")
 	if !strings.Contains(config, "theme: minima") {
 		t.Fatalf("docs config should keep GitHub Pages-compatible minima theme")
@@ -269,15 +269,30 @@ func TestPagesDocsUseCustomGrafanaLabsLikeTheme(t *testing.T) {
 
 	stylesheet := readFile(t, "docs/assets/main.scss")
 	required := []string{
+		// Keep building on the GitHub Pages-compatible minima base.
 		"@import \"minima\"",
-		"#f05a28",
-		"--grafana-orange",
-		"font-family: Inter",
+		// Apple leans on the San Francisco system font stack, so the body must
+		// open with -apple-system / BlinkMacSystemFont before any fallback.
+		"-apple-system",
+		"BlinkMacSystemFont",
+		"\"SF Pro Display\"",
+		// Apple's signature accent blue drives links and call-to-action chrome.
+		"#0071e3",
+		// The translucent, blurred "frosted glass" navigation bar is one of the
+		// most recognisable Apple website elements.
+		"backdrop-filter",
 	}
 	for _, want := range required {
 		if !strings.Contains(stylesheet, want) {
 			t.Fatalf("docs stylesheet missing %q", want)
 		}
+	}
+
+	// The Apple aesthetic is built on a large, tightly tracked headline. The
+	// home/site title must use a negative letter-spacing to read like Apple's
+	// display typography rather than the default minima heading.
+	if !strings.Contains(stylesheet, "letter-spacing: -") {
+		t.Fatalf("docs stylesheet should track headlines tightly with negative letter-spacing")
 	}
 }
 

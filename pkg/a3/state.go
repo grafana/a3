@@ -13,6 +13,7 @@ type RunInfo struct {
 	Name         string         `json:"name,omitempty"`
 	Provider     Provider       `json:"provider"`
 	Workdir      string         `json:"workdir"`
+	OutputLogDir string         `json:"-"`
 	StartedAt    time.Time      `json:"started_at"`
 	UpdatedAt    time.Time      `json:"updated_at"`
 	PID          int            `json:"pid"`

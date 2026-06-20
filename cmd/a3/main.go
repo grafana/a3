@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -18,9 +19,12 @@ import (
 	"time"
 
 	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3/pkg/a3log"
 )
 
 var version = "0.1.0"
+
+const runLifecycleLogFile = "a3-run-lifecycle.jsonl"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Stdin))
@@ -56,7 +60,10 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	}
 
 	stateDir := cfg.stateDir
-	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir))
+	client, cleanup := a3.NewClient(
+		a3.WithStateDir(stateDir),
+		a3.WithRunHandler(newCLIRunLifecycleLogHandler(stderr)),
+	)
 	defer func() { _ = cleanup() }()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -257,6 +264,82 @@ func requestWithCLIStreamingDefaults(req a3.Request, streamOutput bool) a3.Reque
 	next.ExtraArgs = append(next.ExtraArgs, "--output-format", "stream-json", "--verbose", "--include-partial-messages")
 	next.ExtraArgs = append(next.ExtraArgs, req.ExtraArgs...)
 	return next
+}
+
+type cliRunLifecycleLogHandler struct {
+	stderr io.Writer
+}
+
+type cliRunLifecycleLogKey struct{}
+
+type cliRunLifecycleLog struct {
+	handler a3.RunHandler
+	file    *os.File
+}
+
+func newCLIRunLifecycleLogHandler(stderr io.Writer) a3.RunHandler {
+	return cliRunLifecycleLogHandler{stderr: stderr}
+}
+
+func (h cliRunLifecycleLogHandler) RunStarted(ctx context.Context, info a3.RunInfo) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if info.OutputLogDir == "" {
+		return ctx
+	}
+	if err := os.MkdirAll(info.OutputLogDir, 0o700); err != nil {
+		h.warn("create lifecycle log dir: %v", err)
+		return ctx
+	}
+	path := filepath.Join(info.OutputLogDir, runLifecycleLogFile)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		h.warn("create lifecycle log: %v", err)
+		return ctx
+	}
+	log := &cliRunLifecycleLog{
+		handler: a3log.NewHandler(slog.New(slog.NewJSONHandler(file, nil))),
+		file:    file,
+	}
+	handlerCtx := log.handler.RunStarted(ctx, info)
+	return context.WithValue(handlerCtx, cliRunLifecycleLogKey{}, log)
+}
+
+func (h cliRunLifecycleLogHandler) RunEvent(ctx context.Context, event a3.RunEvent) {
+	log, ok := cliRunLifecycleLogFromContext(ctx)
+	if !ok {
+		return
+	}
+	log.handler.RunEvent(ctx, event)
+}
+
+func (h cliRunLifecycleLogHandler) RunFinished(ctx context.Context, result a3.RunResult) {
+	log, ok := cliRunLifecycleLogFromContext(ctx)
+	if !ok {
+		return
+	}
+	defer func() {
+		if err := log.file.Close(); err != nil {
+			h.warn("close lifecycle log: %v", err)
+		}
+	}()
+	log.handler.RunFinished(ctx, result)
+}
+
+func (h cliRunLifecycleLogHandler) warn(format string, args ...any) {
+	if h.stderr == nil {
+		return
+	}
+	fmt.Fprintf(h.stderr, format+"\n", args...)
+}
+
+func cliRunLifecycleLogFromContext(ctx context.Context) (*cliRunLifecycleLog, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	log, ok := ctx.Value(cliRunLifecycleLogKey{}).(*cliRunLifecycleLog)
+	return log, ok
 }
 
 func hasLongFlag(args []string, name string) bool {

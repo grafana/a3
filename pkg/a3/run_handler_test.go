@@ -78,6 +78,7 @@ func TestRunHandlerReceivesLifecycle(t *testing.T) {
 	if result.Output != "out\n" || result.Stderr != "err\n" || result.ExitCode != 0 {
 		t.Fatalf("result = %#v", result)
 	}
+	assertResultTiming(t, result)
 
 	events := handler.eventsSnapshot()
 	assertEvent(t, events, EventStarted, "pid=1001 pgid=2001")
@@ -96,6 +97,15 @@ func TestRunHandlerReceivesLifecycle(t *testing.T) {
 	}
 	if !reflect.DeepEqual(finishes[0], result) {
 		t.Fatalf("finish result = %#v, want %#v", finishes[0], result)
+	}
+	if finishes[0].StartedAt != result.StartedAt {
+		t.Fatalf("finish StartedAt = %v, want %v", finishes[0].StartedAt, result.StartedAt)
+	}
+	if finishes[0].FinishedAt != result.FinishedAt {
+		t.Fatalf("finish FinishedAt = %v, want %v", finishes[0].FinishedAt, result.FinishedAt)
+	}
+	if finishes[0].Duration != result.Duration {
+		t.Fatalf("finish Duration = %v, want %v", finishes[0].Duration, result.Duration)
 	}
 }
 
@@ -210,6 +220,23 @@ func assertEvent(t *testing.T, events []RunEvent, typ EventType, dataContains st
 		}
 	}
 	t.Fatalf("event %q containing %q not found in %#v", typ, dataContains, events)
+}
+
+func assertResultTiming(t *testing.T, result Result) {
+	t.Helper()
+
+	if result.StartedAt.IsZero() {
+		t.Fatal("StartedAt is zero")
+	}
+	if result.FinishedAt.IsZero() {
+		t.Fatal("FinishedAt is zero")
+	}
+	if result.FinishedAt.Before(result.StartedAt) {
+		t.Fatalf("FinishedAt = %v, want >= StartedAt %v", result.FinishedAt, result.StartedAt)
+	}
+	if result.Duration != result.FinishedAt.Sub(result.StartedAt) {
+		t.Fatalf("Duration = %v, want %v", result.Duration, result.FinishedAt.Sub(result.StartedAt))
+	}
 }
 
 type recordingRunHandler struct {

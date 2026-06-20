@@ -1,0 +1,99 @@
+// Package a3claude parses Claude stream-json output into small rendering events.
+package a3claude
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+)
+
+// Action describes how a Claude stream-json line should be handled by a caller.
+type Action int
+
+const (
+	Ignore Action = iota
+	Passthrough
+	Assistant
+)
+
+// BlockType is the Claude content block type.
+type BlockType string
+
+const (
+	TextBlock     BlockType = "text"
+	ThinkingBlock BlockType = "thinking"
+	ToolUseBlock  BlockType = "tool_use"
+)
+
+// Line is the parsed form of one provider stdout line.
+type Line struct {
+	Action Action
+	Blocks []Block
+}
+
+// Block is one Claude assistant content block.
+type Block struct {
+	Type  BlockType
+	Text  string
+	Name  string
+	Input string
+}
+
+// ParseLine parses one Claude stream-json line.
+func ParseLine(data string) Line {
+	trimmed := strings.TrimSpace(data)
+	if trimmed == "" {
+		return Line{Action: Ignore}
+	}
+	if trimmed[0] != '{' {
+		return Line{Action: Passthrough}
+	}
+
+	var sl streamLine
+	if err := json.Unmarshal([]byte(trimmed), &sl); err != nil {
+		return Line{Action: Passthrough}
+	}
+	if sl.Type != "assistant" {
+		return Line{Action: Ignore}
+	}
+
+	blocks := make([]Block, 0, len(sl.Message.Content))
+	for _, block := range sl.Message.Content {
+		blocks = append(blocks, Block{
+			Type:  BlockType(block.Type),
+			Text:  block.Text,
+			Name:  block.Name,
+			Input: compactJSON(block.Input),
+		})
+	}
+	return Line{Action: Assistant, Blocks: blocks}
+}
+
+// streamLine is the top-level shape of a Claude stream-json line.
+type streamLine struct {
+	Type    string `json:"type"`
+	Message struct {
+		Role    string         `json:"role"`
+		Content []contentBlock `json:"content"`
+	} `json:"message"`
+}
+
+// contentBlock is one block inside an assistant or user message.
+type contentBlock struct {
+	Type  string          `json:"type"`
+	Text  string          `json:"text"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input"`
+}
+
+// compactJSON returns a compact one-line rendering of a JSON value.
+func compactJSON(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var out bytes.Buffer
+	if err := json.Compact(&out, raw); err != nil {
+		return string(raw)
+	}
+	return out.String()
+}

@@ -62,6 +62,7 @@ jobs:
           provider: claude
           install-provider-tools: claude
           prompt: |
+            Follow .a3/prompts/issue-agent.md.
             Implement GitHub issue #${{ github.event.issue.number }}.
             Inspect the issue body and comments, make the requested change,
             update tests, and open a reviewable pull request.
@@ -71,7 +72,8 @@ The action installs `a3`, optionally installs the provider CLI, runs the prompt,
 and streams provider output into the workflow log. Your prompt decides how much
 autonomy the agent has. For a fuller dogfood workflow that commits changes,
 opens the PR, comments on progress, and babysits checks, see
-[.github/workflows/agent.yml](.github/workflows/agent.yml).
+[.github/workflows/agent.yml](.github/workflows/agent.yml) and the reusable
+issue-agent prompt in [.a3/prompts/issue-agent.md](.a3/prompts/issue-agent.md).
 
 ### 3/4: Add provider credentials
 
@@ -164,7 +166,10 @@ The action supports direct prompts, prompt files, and structured task files:
 
 Use `provider-args` for provider-native flags, one argument per line. Use
 `output-log-dir` to keep provider stdout and stderr as files after the run.
-Do not put secrets in `provider-args`; pass them through `env`.
+Do not put secrets in `provider-args`; pass them through `env`. This repository
+keeps reusable prompts in [.a3/prompts/](.a3/prompts/), including
+[.a3/prompts/autodev.md](.a3/prompts/autodev.md) and
+[.a3/prompts/issue-agent.md](.a3/prompts/issue-agent.md).
 
 ## Issue And PR Flow
 
@@ -190,12 +195,14 @@ Example comment signature:
 
 Opened PR #123 for this as part of the `agent-workflow-lifecycle` cluster.
 
-Change story:
+## Progress reporting workflow
+
 The workflow now marks issue pickup with a reaction, tracks progress in a
 temporary status issue, rebases before pushing, and waits for PR checks before
 closing the progress issue.
 
-Review links:
+## Files to review
+
 - [.github/workflows/agent.yml](https://github.com/grafana/a3/blob/agent/issue-122/.github/workflows/agent.yml):
   updates issue reactions, progress tracking, and PR check babysitting.
 - [ci_workflow_test.go](https://github.com/grafana/a3/blob/agent/issue-122/ci_workflow_test.go):

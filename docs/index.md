@@ -18,32 +18,86 @@ Supported providers: Claude, Codex, Gemini, Qwen, opencode, and a test-only
 `testecho` provider. The public Go package is `github.com/grafana/a3/pkg/a3`;
 the CLI entry point is `cmd/a3`.
 
-## Quick Examples
+## Install The GitHub Action
 
-Simple but powerful. Each links to the deeper guide.
+Use the action when a repository should pick up GitHub issues, run an agent, and
+open reviewable pull requests.
 
-Run an agent from a GitHub Actions workflow:
-
-```yaml
-- uses: grafana/a3@v1
-  with:
-    provider: codex
-    prompt: |
-      Use gh issue list and gh pr list to inspect open work.
-      Cluster related issues, use sub-agents for independent clusters,
-      open PRs, merge clean PRs, and babysit checks throughout.
-    install-provider-tools: codex
-```
-
-Run a prompt locally, or a structured task file locally or from the action:
+Create the `AGENT` label once:
 
 ```sh
+gh label create AGENT --description "Ask the agent to do this work." --color 8f2979
+```
+
+Then add a workflow that runs `grafana/a3` when that label is applied:
+
+```yaml
+name: a3 agent
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  agent:
+    if: github.event.label.name == 'AGENT'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: grafana/a3@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        with:
+          provider: claude
+          install-provider-tools: claude
+          prompt: |
+            Follow .a3/prompts/issue-agent.md.
+            Implement GitHub issue #${{ github.event.issue.number }}.
+```
+
+The repository dogfood workflow uses the same action with a fuller prompt:
+inspect issue comments and related PRs, commit the change, open a pull request,
+watch checks, and comment with the `<a3:claude>` marker. See
+[`README.md`](../README.md) for the copyable setup and
+[`task-actions.md`](task-actions.md) for action inputs.
+
+## Prompt Files And Tasks
+
+Reusable prompts belong under `.a3/prompts/`. This repository keeps the
+autodev queue prompt in `.a3/prompts/autodev.md`; it asks the agent to run
+`gh issue list` and `gh pr list`, cluster related issues, use sub-agents for
+independent clusters, open PRs, merge clean PRs when allowed, and babysit checks
+throughout.
+
+Run a prompt file directly, or run the structured task that points at it:
+
+```sh
+a3 ask --provider codex --prompt-file .a3/prompts/autodev.md
 a3 ask --provider codex "Summarize this repository."
 a3 task run .a3/tasks/autodev.yaml
 ```
 
-See [Task files and GitHub Actions](task-actions.md) for prompt files, the input
-reference, and the autodev example.
+The example task file is `.a3/tasks/autodev.yaml`:
+
+```yaml
+provider: codex
+prompt_file: ../prompts/autodev.md
+workdir: .
+```
+
+Issue-specific agent runs use `.a3/prompts/issue-agent.md` so each generated PR
+body can describe the exact change, link the files that matter, and avoid
+generic section titles.
+
+See [Prompt files, task files, and GitHub Actions](task-actions.md) for the full
+input reference.
 
 ## Install
 

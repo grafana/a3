@@ -122,9 +122,9 @@ func TestAgentWorkflowLabelsOpenedPullRequest(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
 	// PRs opened by the agent should carry the same AGENT label as the
-	// originating issue, so the approval-driven merge workflow can recognise
-	// them. The label already exists in the repo, so attaching it on create
-	// is safe.
+	// originating issue, so follow-up PR comments and status workflows can
+	// recognise them. The label already exists in the repo, so attaching it on
+	// create is safe.
 	if !strings.Contains(content, "--label AGENT") {
 		t.Fatalf("agent workflow must attach the AGENT label when opening the PR (--label AGENT)")
 	}
@@ -144,6 +144,28 @@ func TestAgentWorkflowLabelsOpenedPullRequest(t *testing.T) {
 	}
 	if !sawLabel {
 		t.Fatalf("agent workflow missing --label AGENT")
+	}
+}
+
+func TestAgentWorkflowsNeverMergePullRequests(t *testing.T) {
+	files := []string{
+		".github/workflows/agent.yml",
+		".github/workflows/agent-pr-merge.yml",
+	}
+	for _, file := range files {
+		content := readFile(t, file)
+		forbidden := []string{
+			"gh pr merge",
+			"--auto",
+			"--squash",
+			"auto-merge",
+			"Auto-merge",
+		}
+		for _, banned := range forbidden {
+			if strings.Contains(content, banned) {
+				t.Fatalf("%s must not contain merge behavior %q", file, banned)
+			}
+		}
 	}
 }
 
@@ -267,15 +289,15 @@ func TestAgentWorkflowParsesAsYAML(t *testing.T) {
 	}
 }
 
-func TestAgentWorkflowIssueFilterScriptIsValidBash(t *testing.T) {
+func TestAgentWorkflowIssueFilterScriptHasValidShellSyntax(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
-	script := workflowStepRun(t, content, "Decide whether issue should run agent")
+	script := workflowStepRunScript(t, content, "agent", "Decide whether issue should run agent")
 
 	cmd := exec.Command("bash", "-n")
 	cmd.Stdin = strings.NewReader(script)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("issue filter script failed bash -n: %v\n%s", err, output)
+		t.Fatalf("issue filter script has invalid shell syntax: %v\n%s", err, output)
 	}
 }
 
@@ -478,6 +500,65 @@ func TestAgentWorkflowExcludesScratchWorktreesFromCommits(t *testing.T) {
 	}
 }
 
+func workflowStepRunScript(t *testing.T, content, jobName, stepName string) string {
+	t.Helper()
+
+	var workflow map[any]any
+	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
+		t.Fatalf("parse workflow: %v", err)
+	}
+
+	jobs, ok := yamlMap(workflow["jobs"])
+	if !ok {
+		t.Fatalf("workflow missing jobs map")
+	}
+	job, ok := yamlMap(jobs[jobName])
+	if !ok {
+		t.Fatalf("workflow missing job %q", jobName)
+	}
+	steps, ok := job["steps"].([]any)
+	if !ok {
+		t.Fatalf("workflow job %q missing steps list", jobName)
+	}
+
+	for _, rawStep := range steps {
+		step, ok := yamlMap(rawStep)
+		if !ok {
+			t.Fatalf("workflow job %q has non-map step %T", jobName, rawStep)
+		}
+		if step["name"] != stepName {
+			continue
+		}
+		run, ok := step["run"].(string)
+		if !ok {
+			t.Fatalf("workflow step %q missing run script", stepName)
+		}
+		return run
+	}
+
+	t.Fatalf("workflow job %q missing step %q", jobName, stepName)
+	return ""
+}
+
+func yamlMap(value any) (map[string]any, bool) {
+	switch m := value.(type) {
+	case map[string]any:
+		return m, true
+	case map[any]any:
+		out := make(map[string]any, len(m))
+		for key, value := range m {
+			keyString, ok := key.(string)
+			if !ok {
+				return nil, false
+			}
+			out[keyString] = value
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
 func TestRootTestsStayFocused(t *testing.T) {
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {
@@ -498,44 +579,4 @@ func TestRootTestsStayFocused(t *testing.T) {
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("root tests = %v, want %v", files, want)
 	}
-}
-
-func workflowStepRun(t *testing.T, content, stepName string) string {
-	t.Helper()
-
-	var workflow map[string]any
-	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
-		t.Fatalf("parse workflow: %v", err)
-	}
-
-	jobs, ok := workflow["jobs"].(map[string]any)
-	if !ok {
-		t.Fatalf("workflow missing jobs map")
-	}
-	agent, ok := jobs["agent"].(map[string]any)
-	if !ok {
-		t.Fatalf("workflow missing agent job")
-	}
-	steps, ok := agent["steps"].([]any)
-	if !ok {
-		t.Fatalf("agent job missing steps")
-	}
-
-	for _, rawStep := range steps {
-		step, ok := rawStep.(map[string]any)
-		if !ok {
-			continue
-		}
-		if step["name"] != stepName {
-			continue
-		}
-		script, ok := step["run"].(string)
-		if !ok {
-			t.Fatalf("workflow step %q missing run script", stepName)
-		}
-		return script
-	}
-
-	t.Fatalf("workflow missing step %q", stepName)
-	return ""
 }

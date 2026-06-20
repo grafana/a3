@@ -1,30 +1,28 @@
-name: grafana/a3 agent PR merge
+name: grafana/a3 agent PR readiness
 
-# Babysits pull requests opened by the a3 coding agent. When such a PR (one
-# carrying the AGENT label) receives an approving review, this workflow enables
-# auto-merge so GitHub squash-merges it as soon as the required status checks
-# pass. PRs without the AGENT label are ignored.
+# Watches pull requests opened by the a3 coding agent. When such a PR receives
+# an approving review, this workflow leaves a marker-first note that the PR is
+# ready for human review. It intentionally cannot merge pull requests.
 
 on:
   pull_request_review:
     types: [submitted]
 
 # One run per PR at a time. Do not cancel an in-flight run, so a fresh approval
-# event waits rather than killing a run that may already be enabling merge.
+# event waits rather than killing a run that may already be posting readiness.
 concurrency:
-  group: agent-pr-merge-${{ github.event.pull_request.number }}
+  group: agent-pr-ready-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
-# Least-privilege: merge the PR (contents + pull-requests write) and read the
-# status of its required checks. Nothing else is needed.
+# Least-privilege: comment on the PR conversation and read PR metadata. There
+# is no repository contents write access and no pull request write access.
 permissions:
-  contents: write
-  pull-requests: write
-  checks: read
+  issues: write
+  pull-requests: read
 
 jobs:
-  merge:
-    name: Auto-merge approved AGENT pull request
+  ready:
+    name: Mark approved AGENT pull request ready
     # Only act on approving reviews of PRs that carry the AGENT label. The label
     # check uses contains() over the event payload's label list so non-AGENT
     # PRs are never touched.
@@ -34,17 +32,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
+      AGENT_MARKER: <a3:claude>
       # Untrusted PR text is passed via env vars, never interpolated into a
       # run: script, to avoid shell injection.
       PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Enable auto-merge once required checks pass
+      - name: Note approved pull request is ready
         run: |
           set -euo pipefail
-          # --auto enables GitHub auto-merge: the PR is squash-merged
-          # automatically as soon as all required status checks pass and the
-          # approval requirement is satisfied. GitHub waits on the checks, so
-          # this step does not block the runner waiting for them.
-          gh pr merge "$PR_NUMBER" --squash --auto
-          echo "Enabled auto-merge (squash) for agent PR #${PR_NUMBER}."
+          comment_body="$(printf '%s\n\n%s\n\n%s\n' \
+            "$AGENT_MARKER" \
+            "Approved AGENT pull request is ready for human review: ${PR_URL}" \
+            "This workflow never merges pull requests automatically.")"
+          gh issue comment "$PR_NUMBER" --body "$comment_body"

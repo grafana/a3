@@ -26,7 +26,9 @@ type testContextKey struct{}
 func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
 	t.Parallel()
 
+	startSeedAt := time.Date(2026, 6, 20, 15, 59, 59, 0, time.UTC)
 	startedAt := time.Date(2026, 6, 20, 16, 0, 0, 0, time.UTC)
+	finishedAt := time.Date(2026, 6, 20, 16, 2, 3, 0, time.UTC)
 	callCtx := context.WithValue(context.Background(), testContextKey{}, "sigil-call")
 	recorder := &fakeGenerationRecorder{}
 	client := &fakeGenerationClient{
@@ -44,7 +46,7 @@ func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
 		Provider:     a3.ProviderClaude,
 		Workdir:      "/workspace/a3",
 		OutputLogDir: "/tmp/a3-logs",
-		StartedAt:    startedAt,
+		StartedAt:    startSeedAt,
 		Conversation: a3.ConversationID("conversation_123"),
 	}
 	runCtx := handler.RunStarted(context.Background(), info)
@@ -69,8 +71,8 @@ func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
 	if start.Mode != sigil.GenerationModeSync {
 		t.Fatalf("start Mode = %q, want %q", start.Mode, sigil.GenerationModeSync)
 	}
-	if start.StartedAt != startedAt {
-		t.Fatalf("start StartedAt = %v, want %v", start.StartedAt, startedAt)
+	if start.StartedAt != startSeedAt {
+		t.Fatalf("start StartedAt = %v, want %v", start.StartedAt, startSeedAt)
 	}
 	if start.Model.Provider != string(info.Provider) {
 		t.Fatalf("start Model.Provider = %q, want %q", start.Model.Provider, info.Provider)
@@ -89,6 +91,9 @@ func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
 		Conversation: a3.ConversationID("conversation_123"),
 		Output:       "final answer\n",
 		ExitCode:     0,
+		StartedAt:    startedAt,
+		FinishedAt:   finishedAt,
+		Duration:     finishedAt.Sub(startedAt),
 		OutputLogPaths: map[string]string{
 			"stdout": "/tmp/a3-logs/stdout.log",
 			"stderr": "/tmp/a3-logs/stderr.log",
@@ -124,6 +129,12 @@ func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
 	}
 	if got.Model.Name != "" {
 		t.Fatalf("generation Model.Name = %q, want empty until a stable model name exists", got.Model.Name)
+	}
+	if got.StartedAt != startedAt {
+		t.Fatalf("generation StartedAt = %v, want %v", got.StartedAt, startedAt)
+	}
+	if got.CompletedAt != finishedAt {
+		t.Fatalf("generation CompletedAt = %v, want %v", got.CompletedAt, finishedAt)
 	}
 	if len(got.Input) != 0 {
 		t.Fatalf("generation Input = %#v, want none because RunInfo has no prompt", got.Input)

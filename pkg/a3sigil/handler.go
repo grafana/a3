@@ -155,6 +155,10 @@ func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult) s
 	if conversationID == "" {
 		conversationID = start.ConversationID
 	}
+	startedAt := result.StartedAt
+	if startedAt.IsZero() {
+		startedAt = start.StartedAt
+	}
 
 	metadata := cloneMetadata(start.Metadata)
 	if runID != "" {
@@ -174,7 +178,9 @@ func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult) s
 		Model: sigil.ModelRef{
 			Provider: provider,
 		},
-		Metadata: metadata,
+		StartedAt:   startedAt,
+		CompletedAt: result.FinishedAt,
+		Metadata:    metadata,
 	}
 	if result.Output != "" {
 		generation.Output = []sigil.Message{sigil.AssistantTextMessage(result.Output)}

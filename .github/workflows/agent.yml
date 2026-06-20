@@ -1,12 +1,12 @@
 name: grafana/a3 agent
 
-# Dogfoods this repo's own composite a3 action: when an issue is labelled
-# AGENT, run the a3 coding agent (claude provider) on that issue, open a PR with
-# the result, and comment on the issue with an error if anything goes wrong.
+# Dogfoods this repo's own composite a3 action: when a matching issue is opened
+# or labelled, run the a3 coding agent (claude provider) on that issue, open a PR
+# with the result, babysit checks, and comment on progress or errors.
 
 on:
   issues:
-    types: [labeled]
+    types: [opened, reopened, labeled]
 
 # One run per issue at a time. Do not cancel an in-flight run, so a fresh
 # label event waits rather than killing an attempt that may already be pushing.
@@ -17,30 +17,106 @@ concurrency:
 jobs:
   agent:
     name: Run agent on labelled issue
-    # Only act when the label that was just added is exactly AGENT.
-    if: github.event.label.name == 'AGENT'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Least-privilege: push a branch (contents), open a PR (pull-requests),
-    # and comment on the issue (issues).
+    # read PR checks (checks), and comment on the issue (issues).
     permissions:
       contents: write
       pull-requests: write
       issues: write
+      checks: read
       # Required for Vault OIDC auth in the get-vault-secrets step below.
       id-token: write
     env:
+      # Set AGENT_ISSUE_LABEL to an empty string to run for every non-progress
+      # issue instead of only issues carrying this label.
+      AGENT_ISSUE_LABEL: AGENT
+      AGENT_MARKER: <a3:claude>
       # Untrusted issue text is passed via env vars, never interpolated into a
       # run: script, to avoid shell injection.
       ISSUE_NUMBER: ${{ github.event.issue.number }}
       ISSUE_TITLE: ${{ github.event.issue.title }}
       ISSUE_BODY: ${{ github.event.issue.body }}
+      ISSUE_LABELS_JSON: ${{ toJSON(github.event.issue.labels.*.name) }}
+      EVENT_ACTION: ${{ github.event.action }}
+      EVENT_LABEL_NAME: ${{ github.event.label.name }}
       BRANCH_NAME: agent/issue-${{ github.event.issue.number }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - name: Decide whether issue should run agent
+        id: issue-filter
+        run: |
+          set -euo pipefail
+
+          should_run=false
+
+          case "$ISSUE_TITLE" in
+            "a3 agent update"*)
+              echo "Skipping progress issue ${ISSUE_NUMBER}."
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+
+          if [ -z "$AGENT_ISSUE_LABEL" ]; then
+            echo "AGENT_ISSUE_LABEL is empty; running for every issue."
+            should_run=true
+          elif [ "$EVENT_ACTION" = "labeled" ] && [ "$EVENT_LABEL_NAME" != "$AGENT_ISSUE_LABEL" ]; then
+            echo "Label ${EVENT_LABEL_NAME} does not match ${AGENT_ISSUE_LABEL}; skipping."
+          elif printf '%s' "$ISSUE_LABELS_JSON" | jq -e --arg label "$AGENT_ISSUE_LABEL" 'index($label)' >/dev/null; then
+            echo "Issue has label ${AGENT_ISSUE_LABEL}; running."
+            should_run=true
+          else
+            echo "Issue does not have label ${AGENT_ISSUE_LABEL}; skipping."
+          fi
+
+          echo "should_run=${should_run}" >> "$GITHUB_OUTPUT"
+
+      - name: Capture run timing
+        if: steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          run_started_seconds="$(date +%s)"
+          printf 'RUN_STARTED_SECONDS=%s\n' "$run_started_seconds" >> "$GITHUB_ENV"
+          printf 'RUN_STARTED_AT=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
+
+      - name: Add initial issue reaction
+        if: steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          gh api \
+            -X POST \
+            "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/reactions" \
+            -H "Accept: application/vnd.github+json" \
+            -f content=eyes >/dev/null
+
+      - name: Open progress issue
+        id: progress
+        if: steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          progress_title="a3 agent update ($(date -u '+%Y-%m-%d %H:%M:%SZ'))"
+          progress_body="$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n' \
+            "${AGENT_MARKER}" \
+            "## Agent run" \
+            "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
+            "- [ ] 🧠 Agent implementation finished" \
+            "- [ ] 🔁 Pull request opened" \
+            "- [ ] ✅ Checks passed" \
+            "Started: ${RUN_STARTED_AT}" \
+            "Run: ${RUN_URL}")"
+
+          progress_url="$(gh issue create \
+            --title "$progress_title" \
+            --body "$progress_body")"
+          progress_issue_number="${progress_url##*/}"
+          printf 'progress_issue_number=%s\n' "$progress_issue_number" >> "$GITHUB_OUTPUT"
+          printf 'PROGRESS_ISSUE_NUMBER=%s\n' "$progress_issue_number" >> "$GITHUB_ENV"
 
       # Grafana org policy: source secrets from Vault, not GitHub secrets.
       # Fetch the Anthropic API key so the claude provider can authenticate.
@@ -52,13 +128,15 @@ jobs:
       # rather than silently leaving the agent without credentials.
       - name: Get secrets from Vault
         id: get-secrets
-        uses: grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d # get-vault-secrets/v2.0.0
+        if: steps.issue-filter.outputs.should_run == 'true'
+        uses: grafana/shared-workflows/actions/get-vault-secrets@753db0190710a686e3e5cf11175c50b175fb8661 # includes hashicorp/vault-action v4.0.0
         with:
           vault_instance: dev
           repo_secrets: |
             ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
 
       - name: Run a3 coding agent
+        if: steps.issue-filter.outputs.should_run == 'true'
         # Local reference: dogfood the composite action at the repo root.
         uses: ./
         env:
@@ -88,6 +166,10 @@ jobs:
 
             ${{ env.ISSUE_BODY }}
 
+            First inspect the issue comments and any related pull requests so
+            existing bot comments, human comments, failed run logs, and previous
+            attempts are considered before editing.
+
             Implement the change described above, following the repository
             conventions in CLAUDE.md (TDD, Conventional Commits, Go style).
             Add or update tests that describe the intended behavior and keep the
@@ -96,16 +178,18 @@ jobs:
             surrounding workflow will commit your changes and open the PR.
 
             Before finishing, write a concise review-oriented pull request body
-            to .a3-logs/pr-body.md. Use these sections:
+            to .a3-logs/pr-body.md. Tell the story of the change and why it was
+            made instead of listing a generic code tour. Use these sections:
 
-            ## Summary
-            - Briefly explain what changed and why.
+            ## Change story
+            - Explain the problem, the approach, and the reviewer-relevant flow.
 
-            ## Review starting points
-            - Link to important changed files, types, commands, or workflows.
+            ## Review links
+            - Link to important changed files, types, commands, or workflows
+              with one sentence explaining why each link matters.
             - Use links like https://github.com/${{ github.repository }}/blob/${{ env.BRANCH_NAME }}/path/to/file.go#L42.
 
-            ## Double-check
+            ## Risk notes
             - List the highest-risk behavior or assumptions for reviewers to
               verify.
 
@@ -114,6 +198,7 @@ jobs:
 
       - name: Detect changes
         id: changes
+        if: steps.issue-filter.outputs.should_run == 'true'
         run: |
           set -euo pipefail
           # Ignore agent log output (.a3-logs) and the agent's own scratch
@@ -127,13 +212,31 @@ jobs:
           fi
 
       - name: Fail if the agent produced no changes
-        if: steps.changes.outputs.changed != 'true'
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.changes.outputs.changed != 'true'
         run: |
           echo "The agent did not produce any changes for issue #${ISSUE_NUMBER}." >&2
           exit 1
 
+      - name: Update progress issue after agent run
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.changes.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
+          gh issue edit "$PROGRESS_ISSUE_NUMBER" \
+            --body "$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n%s\n' \
+              "${AGENT_MARKER}" \
+              "## Agent run" \
+              "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
+              "- [x] 🧠 Agent implementation finished" \
+              "- [ ] 🔁 Pull request opened" \
+              "- [ ] ✅ Checks passed" \
+              "Started: ${RUN_STARTED_AT}" \
+              "Elapsed: ${duration_seconds}s" \
+              "Run: ${RUN_URL}")"
+
       - name: Commit, push branch, and open pull request
-        if: steps.changes.outputs.changed == 'true'
+        id: pull-request
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.changes.outputs.changed == 'true'
         run: |
           set -euo pipefail
 
@@ -151,6 +254,11 @@ jobs:
             -m "Generated by the a3 coding agent (claude) for issue #${ISSUE_NUMBER}." \
             -m "Closes #${ISSUE_NUMBER}"
 
+          # Refresh on current main before pushing so the PR opens from the
+          # latest base and conflicts fail visibly in this workflow.
+          git fetch origin main
+          git rebase origin/main
+
           git push -u origin "$BRANCH_NAME"
 
           # Prefer the review-oriented body generated by the agent while it had
@@ -158,24 +266,39 @@ jobs:
           # or incomplete agent runs that did not write the file.
           PR_BODY_FILE=".a3-logs/pr-body.md"
           if [ -s "$PR_BODY_FILE" ]; then
-            pr_body="$(printf '%s\n\n%s\n' \
+            pr_body="$(printf '%s\n\n%s\n%s\n%s\n\n%s\n' \
               "$(cat "$PR_BODY_FILE")" \
+              "## Agent timing" \
+              "- Started: ${RUN_STARTED_AT}" \
+              "- duration_seconds: $(($(date +%s) - RUN_STARTED_SECONDS))" \
               "Closes #${ISSUE_NUMBER}")"
           else
-            changed_files="$(git show --name-only --format= HEAD | sed '/^$/d; s/^/- `/; s/$/`/')"
+            changed_files="$(git show --name-only --format= HEAD | sed '/^$/d' | while IFS= read -r file; do
+              printf -- '- [%s](https://github.com/%s/blob/%s/%s): changed for issue #%s.\n' \
+                "$file" "$GITHUB_REPOSITORY" "$BRANCH_NAME" "$file" "$ISSUE_NUMBER"
+            done)"
             if [ -z "$changed_files" ]; then
               changed_files="- No changed files detected in the commit."
             fi
 
-            pr_body="$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n' \
-              "## Summary" \
-              "- Automated change generated by the a3 coding agent (claude provider) for issue #${ISSUE_NUMBER}." \
-              "## Review starting points" \
+            pr_body="$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n' \
+              "## Change story" \
+              "- Tell the story of the change and why it was made. Automated change generated by the a3 coding agent (claude provider) for issue #${ISSUE_NUMBER}." \
+              "## Review links" \
               "$changed_files" \
-              "## Double-check" \
-              "- Confirm the generated diff matches the issue request before merging." \
+              "## Risk notes" \
+              "- Confirm the generated diff matches the issue request and linked files before merging." \
+              "## Agent timing" \
+              "- Started: ${RUN_STARTED_AT}" \
+              "- duration_seconds: $(($(date +%s) - RUN_STARTED_SECONDS))" \
               "Closes #${ISSUE_NUMBER}")"
           fi
+
+          pr_title="feat: ${ISSUE_TITLE}"
+          case "$pr_title" in
+            *"$AGENT_MARKER") ;;
+            *) pr_title="${pr_title} ${AGENT_MARKER}" ;;
+          esac
 
           # Carry the same AGENT label onto the PR (the label already exists in
           # the repo) so the approval-driven merge workflow can recognise PRs
@@ -183,22 +306,118 @@ jobs:
           pr_url="$(gh pr create \
             --base main \
             --head "$BRANCH_NAME" \
-            --title "feat: ${ISSUE_TITLE}" \
+            --title "$pr_title" \
             --label AGENT \
             --body "$pr_body")"
 
+          printf 'pr_url=%s\n' "$pr_url" >> "$GITHUB_OUTPUT"
+
           echo "Opened PR: ${pr_url}"
           gh issue comment "$ISSUE_NUMBER" \
-            --body "The agent opened a pull request for this issue: ${pr_url}"
+            --body "$(printf '%s\n\n%s\n\n%s\n%s\n' \
+              "${AGENT_MARKER}" \
+              "The agent opened a pull request for this issue: ${pr_url}" \
+              "Started: ${RUN_STARTED_AT}" \
+              "duration_seconds: $(($(date +%s) - RUN_STARTED_SECONDS))")"
+
+      - name: Update progress issue after PR opens
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.pull-request.outputs.pr_url != ''
+        run: |
+          set -euo pipefail
+          duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
+          gh issue edit "$PROGRESS_ISSUE_NUMBER" \
+            --body "$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n%s\n%s\n' \
+              "${AGENT_MARKER}" \
+              "## Agent run" \
+              "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
+              "- [x] 🧠 Agent implementation finished" \
+              "- [x] 🔁 Pull request opened" \
+              "- [ ] ✅ Checks passed" \
+              "Pull request: ${PR_URL:-${{ steps.pull-request.outputs.pr_url }}}" \
+              "Started: ${RUN_STARTED_AT}" \
+              "Elapsed: ${duration_seconds}s" \
+              "Run: ${RUN_URL}")"
+
+      - name: Babysit pull request checks
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.pull-request.outputs.pr_url != ''
+        run: |
+          set -euo pipefail
+          pr_url="${{ steps.pull-request.outputs.pr_url }}"
+          gh pr checks "$pr_url" --watch --fail-fast
+
+      - name: Update progress issue after PR checks pass
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.pull-request.outputs.pr_url != ''
+        run: |
+          set -euo pipefail
+          duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
+          gh issue edit "$PROGRESS_ISSUE_NUMBER" \
+            --body "$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+              "${AGENT_MARKER}" \
+              "## Agent run" \
+              "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
+              "- [x] 🧠 Agent implementation finished" \
+              "- [x] 🔁 Pull request opened" \
+              "- [x] ✅ Checks passed" \
+              "Pull request: ${{ steps.pull-request.outputs.pr_url }}" \
+              "Started: ${RUN_STARTED_AT}" \
+              "Elapsed: ${duration_seconds}s" \
+              "Checks passed after ${duration_seconds}s." \
+              "Run: ${RUN_URL}")"
+          gh issue close "$PROGRESS_ISSUE_NUMBER" \
+            --comment "$(printf '%s\n\n%s\n' \
+              "${AGENT_MARKER}" \
+              "Checks passed after ${duration_seconds}s.")"
+
+      - name: Add success issue reaction
+        if: success() && steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          gh api \
+            -X POST \
+            "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/reactions" \
+            -H "Accept: application/vnd.github+json" \
+            -f content=+1 >/dev/null
 
       - name: Comment on issue if the run failed
         # Surface any failure (agent error, no changes, or PR creation failure)
         # back to the issue. The job still ends non-zero on real errors.
-        if: failure()
+        if: failure() && steps.issue-filter.outputs.should_run == 'true'
         run: |
           set -euo pipefail
-          fail_body="$(printf '%s\n\n%s\n\n%s\n' \
+          duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
+          fail_body="$(printf '%s\n\n%s\n\n%s\n%s\n%s\n\n%s\n' \
+            "${AGENT_MARKER}" \
             "The agent failed to complete work for this issue." \
             "See the run logs for details: ${RUN_URL}" \
+            "Started: ${RUN_STARTED_AT}" \
+            "duration_seconds: ${duration_seconds}" \
             "If no code changes were produced, the agent may not have been able to implement the request automatically. A maintainer may need to take a look.")"
           gh issue comment "$ISSUE_NUMBER" --body "$fail_body"
+
+          if [ -n "${PROGRESS_ISSUE_NUMBER:-}" ]; then
+            gh issue edit "$PROGRESS_ISSUE_NUMBER" \
+              --body "$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n%s\n' \
+                "${AGENT_MARKER}" \
+                "## Agent run" \
+                "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
+                "- [ ] 🧠 Agent implementation finished" \
+                "- [ ] 🔁 Pull request opened" \
+                "- [ ] ✅ Checks passed" \
+                "Started: ${RUN_STARTED_AT}" \
+                "Elapsed: ${duration_seconds}s" \
+                "Run: ${RUN_URL}")"
+            gh issue close "$PROGRESS_ISSUE_NUMBER" \
+              --comment "$(printf '%s\n\n%s\n' \
+                "${AGENT_MARKER}" \
+                "Agent run failed after ${duration_seconds}s.")"
+          fi
+
+      - name: Add failure issue reaction
+        if: failure() && steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          gh api \
+            -X POST \
+            "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/reactions" \
+            -H "Accept: application/vnd.github+json" \
+            -f content=-1 >/dev/null

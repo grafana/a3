@@ -181,6 +181,7 @@ func TestRootTestsStayFocused(t *testing.T) {
 	want := []string{
 		"agent_pr_merge_workflow_test.go",
 		"ci_workflow_test.go",
+		"groom_skill_test.go",
 		"readme_test.go",
 		"task_action_test.go",
 	}

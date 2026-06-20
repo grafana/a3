@@ -226,6 +226,50 @@ func TestHandlerPromptInputCaptureRequiresExplicitOption(t *testing.T) {
 	}
 }
 
+func TestHandlerMapsExplicitRunModelName(t *testing.T) {
+	t.Parallel()
+
+	recorder := &fakeGenerationRecorder{}
+	client := &fakeGenerationClient{recorder: recorder}
+	handler := newHandler(client, Options{AgentName: "a3"})
+	runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
+		ID:        "run_explicit_model",
+		Provider:  a3.ProviderCodex,
+		ModelName: "gpt-5.5",
+	})
+
+	starts := client.startsSnapshot()
+	if len(starts) != 1 {
+		t.Fatalf("starts = %d, want 1", len(starts))
+	}
+	start := starts[0]
+	if start.Model.Provider != string(a3.ProviderCodex) {
+		t.Fatalf("start Model.Provider = %q, want %q", start.Model.Provider, a3.ProviderCodex)
+	}
+	if start.Model.Name != "gpt-5.5" {
+		t.Fatalf("start Model.Name = %q, want explicit model name", start.Model.Name)
+	}
+
+	handler.RunFinished(runCtx, a3.RunResult{
+		RunID:    "run_explicit_model",
+		Provider: a3.ProviderCodex,
+		Output:   "done\n",
+		ExitCode: 0,
+	})
+
+	results := recorder.resultsSnapshot()
+	if len(results) != 1 {
+		t.Fatalf("results = %d, want 1", len(results))
+	}
+	got := results[0].generation.Model
+	if got.Provider != string(a3.ProviderCodex) {
+		t.Fatalf("generation Model.Provider = %q, want %q", got.Provider, a3.ProviderCodex)
+	}
+	if got.Name != "gpt-5.5" {
+		t.Fatalf("generation Model.Name = %q, want explicit model name", got.Name)
+	}
+}
+
 func TestHandlerMapsBoundedStderrSummaryMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -489,8 +533,9 @@ func TestHandlerMapsClaudeResultMetadataToSigilGeneration(t *testing.T) {
 	recorder := &fakeGenerationRecorder{}
 	handler := newHandler(&fakeGenerationClient{recorder: recorder}, Options{AgentName: "a3"})
 	runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
-		ID:       "run_claude_result_metadata",
-		Provider: a3.ProviderClaude,
+		ID:        "run_claude_result_metadata",
+		Provider:  a3.ProviderClaude,
+		ModelName: "claude-start-model",
 	})
 
 	handler.RunEvent(runCtx, a3.RunEvent{
@@ -514,7 +559,7 @@ func TestHandlerMapsClaudeResultMetadataToSigilGeneration(t *testing.T) {
 	}
 	got := results[0].generation
 	if got.Model.Name != "claude-sonnet-4-20250514" {
-		t.Fatalf("generation Model.Name = %q, want Claude model", got.Model.Name)
+		t.Fatalf("generation Model.Name = %q, want Claude result model", got.Model.Name)
 	}
 	if text := onlyMessageText(t, got.Output); text != "structured assistant output\n" {
 		t.Fatalf("generation Output text = %q, want structured assistant output", text)

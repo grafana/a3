@@ -100,6 +100,7 @@ func (h *Handler) RunStarted(ctx context.Context, info a3.RunInfo) context.Conte
 		Mode:           sigil.GenerationModeSync,
 		Model: sigil.ModelRef{
 			Provider: string(info.Provider),
+			Name:     modelName(info.ModelName),
 		},
 		Metadata:  startMetadata(info),
 		StartedAt: info.StartedAt,
@@ -212,6 +213,7 @@ func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, i
 
 	model := sigil.ModelRef{
 		Provider: provider,
+		Name:     start.Model.Name,
 	}
 	if claudeResult != nil && strings.TrimSpace(claudeResult.Model) != "" {
 		model.Name = claudeResult.Model
@@ -307,6 +309,13 @@ func inputMessages(info a3.RunInfo, opts Options) []sigil.Message {
 		return nil
 	}
 	return []sigil.Message{sigil.UserTextMessage(info.Prompt)}
+}
+
+func modelName(name string) string {
+	if strings.TrimSpace(name) == "" {
+		return ""
+	}
+	return name
 }
 
 func startMetadata(info a3.RunInfo) map[string]any {

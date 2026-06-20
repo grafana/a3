@@ -59,6 +59,9 @@ type Result struct {
 	Stderr         string
 	ExitCode       int
 	Conversation   ConversationID
+	StartedAt      time.Time
+	FinishedAt     time.Time
+	Duration       time.Duration
 	OutputLogPaths map[string]string
 }
 

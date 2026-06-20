@@ -14,14 +14,15 @@ import (
 )
 
 type Run struct {
-	id       string
-	req      Request
-	spec     CommandSpec
-	proc     process
-	stateDir string
-	taskName string
-	client   *Client
-	handler  RunHandler
+	id        string
+	req       Request
+	spec      CommandSpec
+	proc      process
+	stateDir  string
+	taskName  string
+	client    *Client
+	handler   RunHandler
+	startedAt time.Time
 
 	events chan Event
 	done   chan struct{}
@@ -71,16 +72,17 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 	}
 	startedAt := time.Now()
 	run := &Run{
-		id:       runID,
-		req:      req,
-		spec:     spec,
-		proc:     proc,
-		stateDir: c.StateDir,
-		taskName: taskName,
-		client:   c,
-		handler:  c.handler,
-		events:   make(chan Event, 64),
-		done:     make(chan struct{}),
+		id:        runID,
+		req:       req,
+		spec:      spec,
+		proc:      proc,
+		stateDir:  c.StateDir,
+		taskName:  taskName,
+		client:    c,
+		handler:   c.handler,
+		startedAt: startedAt,
+		events:    make(chan Event, 64),
+		done:      make(chan struct{}),
 		result: Result{
 			Provider:     req.Provider,
 			Conversation: req.Conversation,
@@ -177,6 +179,7 @@ func (r *Run) capture(reader interface{}, typ EventType) {
 func (r *Run) wait() {
 	err := r.proc.Wait()
 	r.capWG.Wait()
+	finishedAt := time.Now()
 	code := exitCodeFromError(err)
 	var outputLogPaths map[string]string
 	if logged, ok := r.proc.(interface{ OutputLogPaths() map[string]string }); ok {
@@ -186,15 +189,18 @@ func (r *Run) wait() {
 	r.result.Output = r.stdout.String()
 	r.result.Stderr = r.stderr.String()
 	r.result.ExitCode = code
+	r.result.StartedAt = r.startedAt
+	r.result.FinishedAt = finishedAt
+	r.result.Duration = runDuration(r.startedAt, finishedAt)
 	r.result.OutputLogPaths = outputLogPaths
 	r.waitErr = err
 	r.finished = true
 	result := r.result
 	r.mu.Unlock()
 	if err != nil {
-		r.emit(Event{Type: EventExit, Time: time.Now(), Data: fmt.Sprintf("exit=%d error=%v", code, err)})
+		r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=%d error=%v", code, err)})
 	} else {
-		r.emit(Event{Type: EventExit, Time: time.Now(), Data: "exit=0"})
+		r.emit(Event{Type: EventExit, Time: finishedAt, Data: "exit=0"})
 	}
 	r.finishHandler(result)
 	_ = writeRunState(r.stateDir, r, "exited")
@@ -204,6 +210,13 @@ func (r *Run) wait() {
 	}
 	close(r.done)
 	close(r.events)
+}
+
+func runDuration(startedAt, finishedAt time.Time) time.Duration {
+	if startedAt.IsZero() || finishedAt.IsZero() || finishedAt.Before(startedAt) {
+		return 0
+	}
+	return finishedAt.Sub(startedAt)
 }
 
 func (r *Run) emit(ev Event) {

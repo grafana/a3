@@ -324,6 +324,27 @@ func TestPagesConfigUsesGeneratedGitHubPagesRootURL(t *testing.T) {
 	}
 }
 
+func TestDevelopmentDocsExplainAgentPublishedGoTestsCheck(t *testing.T) {
+	content := readFile(t, "docs/development.md")
+
+	// Agent-created pull requests publish a required `Go tests` check from the
+	// agent workflow after running the same test commands a contributor runs
+	// locally. The development guide must explain that surface so reviewers know
+	// the check name, its required status, and that it mirrors `go test ./...`.
+	required := []string{
+		"`Go tests`",
+		"required",
+		"agent workflow",
+		"go test ./...",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("docs/development.md missing agent Go tests check note %q", want)
+		}
+	}
+}
+
 func TestDocsExamplesOmitDefaultWorkdir(t *testing.T) {
 	files := []string{
 		"README.md",

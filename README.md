@@ -194,6 +194,44 @@ get-vault-secrets v2 only emits JSON output, so read the key from
 variable. There is no GitHub-secret fallback: the fetch fails loudly when the
 key is missing rather than silently running the agent without credentials.
 
+### Issue And PR Flow
+
+Agent-generated issues, pull requests, and comments use the `<a3:claude>`
+suffix so generated work is easy to scan in GitHub lists.
+
+Example issue title:
+
+```text
+feat: open an issue during long runs <a3:claude>
+```
+
+Example pull request title:
+
+```text
+feat(ci): update agent progress reporting <a3:claude>
+```
+
+Example comment signature:
+
+```markdown
+<a3:claude>
+
+Opened PR #123 for this as part of the `agent-workflow-lifecycle` cluster.
+
+Change story:
+The workflow now marks issue pickup with a reaction, tracks progress in a
+temporary status issue, rebases before pushing, and waits for PR checks before
+closing the progress issue.
+
+Review links:
+- [.github/workflows/agent.yml](https://github.com/grafana/a3/blob/agent/issue-122/.github/workflows/agent.yml):
+  updates issue reactions, progress tracking, and PR check babysitting.
+- [ci_workflow_test.go](https://github.com/grafana/a3/blob/agent/issue-122/ci_workflow_test.go):
+  covers the workflow contract.
+
+Closes #122
+```
+
 ## Go API
 
 ```go

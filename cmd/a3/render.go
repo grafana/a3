@@ -14,7 +14,7 @@ const (
 	ellipsis     = "…"
 	maxTextLen   = 2000
 	maxInputLen  = 120
-	maxResultLen = 240
+	maxResultLen = 120
 
 	// Special characters break the conversation up without resorting to emoji:
 	// a corner ties a tool result to the call above it, a rule closes the run.
@@ -24,14 +24,15 @@ const (
 )
 
 // ANSI colour codes used to keep the conversation view minimalist but readable:
-// muted detail recedes, highlighted markers and tool-call values stand out.
-// They are emitted only when colour is enabled; otherwise the paint helper
-// returns the text unchanged.
+// muted detail recedes while the dialogue marker and a tool call's field values
+// stand out. A tool call is otherwise muted, with only its name lifted to bold
+// so it stays a touch brighter than the surrounding arguments. Codes are emitted
+// only when colour is enabled; otherwise the paint helper returns text unchanged.
 const (
 	ansiReset   = "\x1b[0m"
+	ansiBold    = "\x1b[1m"
 	ansiDim     = "\x1b[2m"
 	ansiCyan    = "\x1b[36m"
-	ansiBlue    = "\x1b[34m"
 	ansiGreen   = "\x1b[32m"
 	ansiYellow  = "\x1b[33m"
 	ansiMagenta = "\x1b[35m"
@@ -47,7 +48,9 @@ type streamRenderer struct {
 	raw   bool
 	color bool
 
-	lastErr error
+	started   bool
+	lastBlank bool
+	lastErr   error
 }
 
 func newStreamRenderer(w io.Writer, raw, color bool) *streamRenderer {
@@ -99,12 +102,15 @@ func (r *streamRenderer) renderAssistant(blocks []a3claude.Block) {
 			if text == "" {
 				continue
 			}
+			// Dialogue is the conversation, so give it room to breathe.
+			r.blank()
 			r.write(r.paint(ansiCyan, "< ") + text)
+			r.blank()
 		case a3claude.ThinkingBlock:
 			r.write(r.paint(ansiDim, "thinking"))
 		case a3claude.ToolUseBlock:
 			input := truncate(collapse(block.Input), maxInputLen)
-			r.write(r.paint(ansiCyan, block.Name) + r.renderToolInput(input))
+			r.write(r.paint(ansiBold, block.Name) + r.renderToolInput(input))
 		default:
 			// other block types → drop.
 		}
@@ -164,9 +170,11 @@ func (r *streamRenderer) highlightJSON(s string) string {
 		switch {
 		case c == '"':
 			end := scanJSONString(s, i)
+			// Only field values are interesting enough to highlight; keys recede
+			// with the rest of the muted tool call.
 			style := ansiGreen
 			if isJSONStringKey(s, end) {
-				style = ansiBlue
+				style = ansiDim
 			}
 			b.WriteString(r.paint(style, s[i:end]))
 			i = end
@@ -202,13 +210,25 @@ func (r *streamRenderer) paint(code, s string) string {
 	return code + s + ansiReset
 }
 
+// blank emits a single blank line as a separator, collapsing repeats and never
+// leading the output so dialogue spacing stays tidy.
+func (r *streamRenderer) blank() {
+	if !r.started || r.lastBlank {
+		return
+	}
+	r.write("")
+}
+
 func (r *streamRenderer) write(line string) {
 	if r.lastErr != nil {
 		return
 	}
 	if _, err := io.WriteString(r.w, line+"\n"); err != nil {
 		r.lastErr = err
+		return
 	}
+	r.started = true
+	r.lastBlank = line == ""
 }
 
 func scanJSONString(s string, start int) int {

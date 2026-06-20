@@ -26,7 +26,7 @@ inputs:
     required: false
     default: latest
   source-dir:
-    description: Install a3 from this local checkout directory (its ./cmd/a3) instead of downloading it. Use when running inside a checkout of grafana/a3.
+    description: Optional override for the action source directory used to install a3. By default, the action installs from GITHUB_ACTION_PATH instead of downloading github.com/grafana/a3.
     required: false
     default: ""
   go-version:
@@ -117,9 +117,14 @@ runs:
             ;;
         esac
 
-        if [ -n "${A3_SOURCE_DIR}" ]; then
-          # Build from the local checkout — avoids fetching a private module over the network.
-          ( cd "${A3_SOURCE_DIR}" && go install "${install_flags[@]}" ./cmd/a3 )
+        install_dir="${A3_SOURCE_DIR}"
+        if [ -z "$install_dir" ] && [ -d "${GITHUB_ACTION_PATH}/cmd/a3" ]; then
+          install_dir="$GITHUB_ACTION_PATH"
+        fi
+
+        if [ -n "$install_dir" ]; then
+          # Build from checked-out action source to avoid fetching a private module over the network.
+          ( cd "$install_dir" && go install "${install_flags[@]}" ./cmd/a3 )
         else
           go install "${install_flags[@]}" "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
         fi

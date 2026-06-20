@@ -66,6 +66,32 @@ func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
 	}
 }
 
+func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
+	content := readFile(t, "README.md")
+
+	required := []string{
+		"Example issue title",
+		"feat: open an issue during long runs <a3:claude>",
+		"Example pull request title",
+		"feat(ci): update agent progress reporting <a3:claude>",
+		"Example comment signature",
+		"<a3:claude>\n\nOpened PR #",
+		"<a3:claude>",
+		"Closes #",
+		"Change story",
+		"https://github.com/grafana/a3/blob/",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("README missing issue/PR flow example %q", want)
+		}
+	}
+
+	if strings.Contains(content, "Code Tour") || strings.Contains(content, "Code overview") {
+		t.Fatalf("README should not use old code-tour PR body wording")
+	}
+}
+
 func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	files := []string{
 		"README.md",

@@ -68,10 +68,10 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
 	// agent step. The Vault fetch must fail loudly when the key is missing, so
 	// there is no ignore_missing fallback and no GitHub Actions secret path.
 	required := []string{
-		// SHA-pinned shared workflow action (get-vault-secrets v2.0.0).
-		// v2.0.0 is JSON-output-only and dropped the export_env input, so the
-		// key is read from the step output and set on the agent step's env.
-		"grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d",
+		// SHA-pinned shared workflow action. This commit keeps the Grafana
+		// get-vault-secrets wrapper while pulling in hashicorp/vault-action v4,
+		// which avoids the Node 20 deprecation warning from v3.4.0.
+		"grafana/shared-workflows/actions/get-vault-secrets@753db0190710a686e3e5cf11175c50b175fb8661",
 		// Vault reference: secret "anthropic-api-key", field "ANTHROPIC_API_KEY"
 		// at repo path /ci/repo/grafana/a3/anthropic-api-key. The secret name
 		// matches its field, per Grafana's secret-storage best practices.
@@ -93,6 +93,7 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
 	// Actions secret path are what masked the missing Vault path as an
 	// intermittent auth failure, so they must be gone.
 	forbidden := []string{
+		"grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d",
 		"ignore_missing",
 		"secrets.ANTHROPIC_API_KEY",
 		"ACTIONS_ANTHROPIC_API_KEY",
@@ -136,6 +137,97 @@ func TestAgentWorkflowLabelsOpenedPullRequest(t *testing.T) {
 	}
 }
 
+func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"types: [opened, reopened, labeled]",
+		"AGENT_ISSUE_LABEL: AGENT",
+		"Decide whether issue should run agent",
+		"steps.issue-filter.outputs.should_run == 'true'",
+		"AGENT_ISSUE_LABEL is empty; running for every issue.",
+		"github.event.issue.labels.*.name",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing configurable label detail %q", want)
+		}
+	}
+
+	if strings.Contains(content, "if: github.event.label.name == 'AGENT'") {
+		t.Fatalf("agent workflow still hard-codes AGENT in the job condition")
+	}
+}
+
+func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"Add initial issue reaction",
+		"content=eyes",
+		"content=+1",
+		"content=-1",
+		"Open progress issue",
+		"a3 agent update",
+		"Update progress issue after agent run",
+		"gh issue close \"$PROGRESS_ISSUE_NUMBER\"",
+		"duration_seconds",
+		"RUN_STARTED_AT",
+		"RUN_STARTED_SECONDS",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing progress/timing detail %q", want)
+		}
+	}
+}
+
+func TestAgentWorkflowPutsMarkerFirstInIssueComments(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"AGENT_MARKER: <a3:claude>",
+		"\"${AGENT_MARKER}\" \\",
+		"\"The agent opened a pull request for this issue: ${pr_url}\"",
+		"\"The agent failed to complete work for this issue.\"",
+		"--comment \"$(printf '%s\\n\\n%s\\n'",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing marker-first comment detail %q", want)
+		}
+	}
+
+	forbidden := []string{
+		"Checks passed after ${duration_seconds}s. ${AGENT_MARKER}",
+		"Agent run failed after ${duration_seconds}s. ${AGENT_MARKER}",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("agent workflow still appends marker in comment %q", banned)
+		}
+	}
+}
+
+func TestAgentWorkflowBabysitsOpenedPullRequestChecks(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"checks: read",
+		"git fetch origin main",
+		"git rebase origin/main",
+		"gh pr checks \"$pr_url\" --watch --fail-fast",
+		"Update progress issue after PR checks pass",
+		"The agent opened a pull request for this issue:",
+		"Checks passed after",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing PR babysitting detail %q", want)
+		}
+	}
+}
+
 func TestAgentWorkflowUsesReviewOrientedPullRequestBody(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
@@ -143,9 +235,9 @@ func TestAgentWorkflowUsesReviewOrientedPullRequestBody(t *testing.T) {
 		// The agent should prepare the PR body while it still has semantic
 		// context about the files it changed and why.
 		".a3-logs/pr-body.md",
-		"## Summary",
-		"## Review starting points",
-		"## Double-check",
+		"## Change story",
+		"## Review links",
+		"## Risk notes",
 		"blob/${{ env.BRANCH_NAME }}",
 		// The workflow should consume that generated body after committing,
 		// and keep a useful fallback for older or incomplete agent runs.
@@ -153,7 +245,8 @@ func TestAgentWorkflowUsesReviewOrientedPullRequestBody(t *testing.T) {
 		"if [ -s \"$PR_BODY_FILE\" ]; then",
 		"cat \"$PR_BODY_FILE\"",
 		"git show --name-only --format= HEAD",
-		"Confirm the generated diff matches the issue request before merging.",
+		"https://github.com/%s/blob/%s/%s",
+		"Tell the story of the change and why it was made.",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -161,8 +254,15 @@ func TestAgentWorkflowUsesReviewOrientedPullRequestBody(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(content, "Please review carefully before merging.") {
-		t.Fatalf("agent workflow still uses the old generic PR body")
+	forbidden := []string{
+		"Please review carefully before merging.",
+		"Code Tour",
+		"Code overview",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("agent workflow still uses old PR body wording %q", banned)
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"strings"
 
@@ -8,11 +9,18 @@ import (
 	"github.com/grafana/a3/pkg/a3claude"
 )
 
-// Truncation limits and marker for rendered lines.
+// Truncation limits and markers for rendered lines.
 const (
-	ellipsis    = "…"
-	maxTextLen  = 2000
-	maxInputLen = 120
+	ellipsis     = "…"
+	maxTextLen   = 2000
+	maxInputLen  = 120
+	maxResultLen = 240
+
+	// Special characters break the conversation up without resorting to emoji:
+	// a corner ties a tool result to the call above it, a rule closes the run.
+	toolResultMarker = "  ⎿ "
+	resultSeparator  = "─────────────────────────────"
+	summarySeparator = " · "
 )
 
 // ANSI colour codes used to keep the conversation view minimalist but readable:
@@ -27,6 +35,7 @@ const (
 	ansiGreen   = "\x1b[32m"
 	ansiYellow  = "\x1b[33m"
 	ansiMagenta = "\x1b[35m"
+	ansiRed     = "\x1b[31m"
 )
 
 // streamRenderer converts provider stdout events into a compact, human-readable
@@ -70,6 +79,10 @@ func (r *streamRenderer) Line(ev a3.Event) {
 		r.write(ev.Data)
 	case a3claude.Assistant:
 		r.renderAssistant(line.Blocks)
+	case a3claude.User:
+		r.renderToolResults(line.Blocks)
+	case a3claude.Result:
+		r.renderResult(line.Result)
 	}
 }
 
@@ -96,6 +109,41 @@ func (r *streamRenderer) renderAssistant(blocks []a3claude.Block) {
 			// other block types → drop.
 		}
 	}
+}
+
+// renderToolResults shows what each tool call returned, nested under the call
+// with a corner marker. Output is supporting detail, so it is muted; a failing
+// result is coloured instead so it does not disappear into the background.
+func (r *streamRenderer) renderToolResults(blocks []a3claude.Block) {
+	for _, block := range blocks {
+		if block.Type != a3claude.ToolResultBlock {
+			continue
+		}
+		text := truncate(collapse(block.Text), maxResultLen)
+		if text == "" {
+			text = "(no output)"
+		}
+		style := ansiDim
+		if block.IsError {
+			style = ansiRed
+		}
+		r.write(r.paint(style, toolResultMarker+text))
+	}
+}
+
+// renderResult closes the run with a rule and a muted one-line summary. The
+// final result text is omitted because it repeats the last assistant message.
+func (r *streamRenderer) renderResult(meta a3claude.ResultMetadata) {
+	r.write(r.paint(ansiDim, resultSeparator))
+	summary := resultSummary(meta)
+	if summary == "" {
+		return
+	}
+	style := ansiDim
+	if meta.IsError != nil && *meta.IsError {
+		style = ansiRed
+	}
+	r.write(r.paint(style, summary))
 }
 
 func (r *streamRenderer) renderToolInput(input string) string {
@@ -240,6 +288,47 @@ func scanJSONNumber(s string, start int) int {
 		return start + 1
 	}
 	return i
+}
+
+// resultSummary builds a compact run summary such as
+// "success · 3 turns · 1.2s · $0.0123", omitting any field the provider did
+// not report.
+func resultSummary(meta a3claude.ResultMetadata) string {
+	var parts []string
+	if status := resultStatus(meta); status != "" {
+		parts = append(parts, status)
+	}
+	if meta.NumTurns != nil {
+		parts = append(parts, fmt.Sprintf("%d turns", *meta.NumTurns))
+	}
+	if meta.DurationMS != nil {
+		parts = append(parts, formatDuration(*meta.DurationMS))
+	}
+	if meta.TotalCostUSD != nil && *meta.TotalCostUSD > 0 {
+		parts = append(parts, fmt.Sprintf("$%.4f", *meta.TotalCostUSD))
+	}
+	return strings.Join(parts, summarySeparator)
+}
+
+func resultStatus(meta a3claude.ResultMetadata) string {
+	if meta.IsError != nil && *meta.IsError {
+		return "error"
+	}
+	return meta.Subtype
+}
+
+// formatDuration renders milliseconds as a short human duration: "820ms",
+// "1.2s", or "1m05s".
+func formatDuration(ms int64) string {
+	if ms < 1000 {
+		return fmt.Sprintf("%dms", ms)
+	}
+	seconds := float64(ms) / 1000
+	if seconds < 60 {
+		return fmt.Sprintf("%.1fs", seconds)
+	}
+	whole := ms / 1000
+	return fmt.Sprintf("%dm%02ds", whole/60, whole%60)
 }
 
 // collapse flattens internal whitespace (including newlines) to single spaces.

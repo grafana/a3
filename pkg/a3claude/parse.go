@@ -14,6 +14,7 @@ const (
 	Ignore Action = iota
 	Passthrough
 	Assistant
+	User
 	Result
 )
 
@@ -21,9 +22,10 @@ const (
 type BlockType string
 
 const (
-	TextBlock     BlockType = "text"
-	ThinkingBlock BlockType = "thinking"
-	ToolUseBlock  BlockType = "tool_use"
+	TextBlock       BlockType = "text"
+	ThinkingBlock   BlockType = "thinking"
+	ToolUseBlock    BlockType = "tool_use"
+	ToolResultBlock BlockType = "tool_result"
 )
 
 // Line is the parsed form of one provider stdout line.
@@ -33,14 +35,16 @@ type Line struct {
 	Result ResultMetadata
 }
 
-// Block is one Claude assistant content block.
+// Block is one Claude content block from an assistant or user message.
 type Block struct {
-	Type     BlockType
-	ID       string
-	Text     string
-	Thinking string
-	Name     string
-	Input    string
+	Type      BlockType
+	ID        string
+	Text      string
+	Thinking  string
+	Name      string
+	Input     string
+	ToolUseID string
+	IsError   bool
 }
 
 // ResultMetadata is stable metadata from a Claude stream-json result line.
@@ -73,14 +77,21 @@ func ParseLine(data string) Line {
 	}
 	switch sl.Type {
 	case "assistant":
+		return Line{Action: Assistant, Blocks: assistantBlocks(sl.Message.Content)}
+	case "user":
+		return Line{Action: User, Blocks: toolResultBlocks(sl.Message.Content)}
 	case "result":
 		return Line{Action: Result, Result: sl.resultMetadata()}
 	default:
 		return Line{Action: Ignore}
 	}
+}
 
-	blocks := make([]Block, 0, len(sl.Message.Content))
-	for _, block := range sl.Message.Content {
+// assistantBlocks converts the content of an assistant message into renderable
+// blocks, compacting any tool-call input to a single line.
+func assistantBlocks(content []contentBlock) []Block {
+	blocks := make([]Block, 0, len(content))
+	for _, block := range content {
 		blocks = append(blocks, Block{
 			Type:     BlockType(block.Type),
 			ID:       block.ID,
@@ -90,7 +101,29 @@ func ParseLine(data string) Line {
 			Input:    compactJSON(block.Input),
 		})
 	}
-	return Line{Action: Assistant, Blocks: blocks}
+	return blocks
+}
+
+// toolResultBlocks extracts the tool_result blocks from a user message so the
+// renderer can show what each tool call returned. Non tool_result content is
+// dropped because it only repeats prompt text already shown elsewhere.
+func toolResultBlocks(content []contentBlock) []Block {
+	blocks := make([]Block, 0, len(content))
+	for _, block := range content {
+		if block.Type != string(ToolResultBlock) {
+			continue
+		}
+		result := Block{
+			Type:      ToolResultBlock,
+			ToolUseID: block.ToolUseID,
+			Text:      toolResultText(block.Content),
+		}
+		if block.IsError != nil {
+			result.IsError = *block.IsError
+		}
+		blocks = append(blocks, result)
+	}
+	return blocks
 }
 
 // streamLine is the top-level shape of a Claude stream-json line.
@@ -129,12 +162,39 @@ func (l streamLine) resultMetadata() ResultMetadata {
 
 // contentBlock is one block inside an assistant or user message.
 type contentBlock struct {
-	Type     string          `json:"type"`
-	ID       string          `json:"id"`
-	Text     string          `json:"text"`
-	Thinking string          `json:"thinking"`
-	Name     string          `json:"name"`
-	Input    json.RawMessage `json:"input"`
+	Type      string          `json:"type"`
+	ID        string          `json:"id"`
+	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"`
+	IsError   *bool           `json:"is_error"`
+}
+
+// toolResultText flattens a tool_result's content into plain text. Claude sends
+// it either as a JSON string or as an array of text blocks, so both are
+// handled; anything else falls back to the raw JSON.
+func toolResultText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text
+	}
+	var parts []contentBlock
+	if err := json.Unmarshal(raw, &parts); err == nil {
+		var b strings.Builder
+		for _, part := range parts {
+			if part.Type == string(TextBlock) {
+				b.WriteString(part.Text)
+			}
+		}
+		return b.String()
+	}
+	return string(raw)
 }
 
 // compactJSON returns a compact one-line rendering of a JSON value.

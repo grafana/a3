@@ -51,6 +51,12 @@ func TestRendererCompactView(t *testing.T) {
 		"thinking",
 		"Bash(",
 		"ls -la",
+		// The full conversation includes what each tool returned and a
+		// closing run summary, not just the assistant's turns.
+		"file1.txt file2.txt",
+		toolResultMarker,
+		resultSeparator,
+		"success",
 	}
 	for _, want := range mustContain {
 		if !strings.Contains(got, want) {
@@ -140,10 +146,59 @@ func TestRendererOmitsDurationPrefix(t *testing.T) {
 	}
 
 	got := buf.String()
-	want := "thinking\nBash({\"command\":\"ls\"})\n"
+	want := "thinking\nBash({\"command\":\"ls\"})\n" + resultSeparator + "\nsuccess\n"
 	if got != want {
 		t.Fatalf("render = %q, want %q", got, want)
 	}
+}
+
+// Tool results are part of the full conversation: they render under the call
+// that produced them, muted as supporting detail, while a failing result is
+// coloured so it stands out. The closing result line summarises the run.
+func TestRendererShowsToolResultsAndSummary(t *testing.T) {
+	t.Parallel()
+
+	t.Run("success is muted", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+		r := newStreamRenderer(&buf, false, true)
+		r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"file1.txt\nfile2.txt","is_error":false}]}}`})
+		r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"result","subtype":"success","duration_ms":1234,"num_turns":3,"total_cost_usd":0.0123}`})
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		got := buf.String()
+		cases := []string{
+			ansiDim + toolResultMarker + "file1.txt file2.txt" + ansiReset,
+			ansiDim + resultSeparator + ansiReset,
+			"success",
+			"3 turns",
+			"1.2s",
+			"$0.0123",
+		}
+		for _, want := range cases {
+			if !strings.Contains(got, want) {
+				t.Errorf("render missing %q\n--- render ---\n%q", want, got)
+			}
+		}
+	})
+
+	t.Run("error stands out", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+		r := newStreamRenderer(&buf, false, true)
+		r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"boom"}],"is_error":true}]}}`})
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := buf.String(); !strings.Contains(got, ansiRed+toolResultMarker+"boom"+ansiReset) {
+			t.Errorf("error tool result should be coloured red:\n%q", got)
+		}
+	})
 }
 
 // Without colour enabled the renderer never emits ANSI escape sequences, so the

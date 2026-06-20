@@ -62,6 +62,40 @@ func TestHatchRuleSuffixesGeneratedIssuesAndPRs(t *testing.T) {
 	}
 }
 
+// Agents tend to open follow-up issues for every minor observation they make
+// while implementing, which floods the tracker. The GitHub Issues rule must
+// tell agents to hold back follow-up issues unless they are very important, and
+// that guidance must reach every generated agent file.
+func TestHatchRuleDiscouragesUnimportantFollowUpIssues(t *testing.T) {
+	const heading = "# 004 GitHub Issues"
+
+	source := readFile(t, ".hatch/_rules/004-github-issues.md")
+	for _, want := range []string{"follow-up issues", "very important"} {
+		if !strings.Contains(source, want) {
+			t.Fatalf("hatch rule source missing %q", want)
+		}
+	}
+
+	generated := []string{
+		"CLAUDE.md",
+		"AGENTS.md",
+		".rules",
+		".github/copilot-instructions.md",
+		".cursor/rules/004-github-issues.mdc",
+	}
+	for _, name := range generated {
+		content := readFile(t, name)
+		if !strings.Contains(content, heading) {
+			t.Fatalf("%s missing rule heading %q", name, heading)
+		}
+		for _, want := range []string{"follow-up issues", "very important"} {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s missing follow-up issue guidance %q", name, want)
+			}
+		}
+	}
+}
+
 func TestAgentMarkerAlwaysUsesAngleBrackets(t *testing.T) {
 	bareMarker := regexp.MustCompile(`(^|[^<])a3:claude([^>]|$)`)
 	files := []string{

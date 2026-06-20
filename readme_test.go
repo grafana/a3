@@ -91,6 +91,42 @@ func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
 	}
 }
 
+func TestReadmeDocumentsGrafanaVaultSecretSeeding(t *testing.T) {
+	content := readFile(t, "README.md")
+
+	credentialsStep := indexOrFatal(t, content, "### 3/4: Add provider credentials")
+	seedingStep := indexOrFatal(t, content, "#### Seed the Vault secret")
+	labelStep := indexOrFatal(t, content, "### 4/4: Label an issue")
+	if !(credentialsStep < seedingStep && seedingStep < labelStep) {
+		t.Fatalf("README should document Vault seeding inside the provider credentials step")
+	}
+
+	required := []string{
+		"deployment_tools",
+		"VAULT_INSTANCE=dev",
+		"vault-put",
+		"ci/repo/{org}/{repo}/anthropic-api-key",
+		"ANTHROPIC_API_KEY=@/data/path/to/anthropic-key.txt",
+		"$PWD",
+		"/data",
+		"@/data/<relative-path>",
+		"vault-patch",
+		"`vault-put` replaces the whole secret",
+		"ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY",
+		"repo path",
+		"field",
+		"i/o timeout",
+		"vault.grafana-dev.net:443",
+		"network/VPN/corp connectivity",
+		"nc -vz vault.grafana-dev.net 443",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("README missing Vault seeding detail %q", want)
+		}
+	}
+}
+
 func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 	content := readFile(t, "README.md")
 

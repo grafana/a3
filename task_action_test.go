@@ -75,7 +75,7 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"using: composite",
 		"actions/setup-go",
 		"actions/setup-node",
-		"go install \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
+		"go install \"${install_flags[@]}\" \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
 		"Install provider CLI tools",
 		"npm install --global @anthropic-ai/claude-code",
 		"npm install --global @openai/codex",
@@ -145,14 +145,72 @@ func TestActionInstallsFromLocalSource(t *testing.T) {
 	required := []string{
 		"source-dir:",
 		"A3_SOURCE_DIR: ${{ inputs.source-dir }}",
-		"go install ./cmd/a3",
+		"go install \"${install_flags[@]}\" ./cmd/a3",
 		// The network install remains the fallback for external consumers.
-		"go install \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
+		"go install \"${install_flags[@]}\" \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
 			t.Fatalf("action.yml missing %q", want)
 		}
+	}
+}
+
+func TestActionSupportsOptionalSigilWithoutSecretInputs(t *testing.T) {
+	content := readFile(t, "action.yml")
+	var metadata map[string]any
+	if err := yaml.Unmarshal([]byte(content), &metadata); err != nil {
+		t.Fatalf("parse action.yml: %v", err)
+	}
+	inputs, ok := metadata["inputs"].(map[string]any)
+	if !ok {
+		t.Fatalf("action.yml missing inputs map")
+	}
+
+	for _, input := range []string{
+		"sigil-enabled",
+		"sigil-endpoint",
+		"sigil-protocol",
+		"sigil-insecure",
+		"sigil-auth-mode",
+		"sigil-tenant-id",
+		"sigil-basic-user",
+	} {
+		if _, ok := inputs[input]; !ok {
+			t.Fatalf("action.yml missing input %q", input)
+		}
+	}
+	for _, input := range []string{
+		"sigil-bearer-token",
+		"sigil-basic-password",
+		"A3_SIGIL_BEARER_TOKEN",
+		"A3_SIGIL_BASIC_PASSWORD",
+	} {
+		if _, ok := inputs[input]; ok {
+			t.Fatalf("action.yml exposes secret input %q", input)
+		}
+	}
+
+	required := []string{
+		"A3_SIGIL_ENABLED: ${{ inputs.sigil-enabled }}",
+		"A3_SIGIL_ENDPOINT: ${{ inputs.sigil-endpoint }}",
+		"A3_SIGIL_PROTOCOL: ${{ inputs.sigil-protocol }}",
+		"A3_SIGIL_INSECURE: ${{ inputs.sigil-insecure }}",
+		"A3_SIGIL_AUTH_MODE: ${{ inputs.sigil-auth-mode }}",
+		"A3_SIGIL_TENANT_ID: ${{ inputs.sigil-tenant-id }}",
+		"A3_SIGIL_BASIC_USER: ${{ inputs.sigil-basic-user }}",
+		"install_flags=(-tags a3sigil)",
+		"go install \"${install_flags[@]}\" ./cmd/a3",
+		"go install \"${install_flags[@]}\" \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
+		"Users pass A3_SIGIL_BEARER_TOKEN or A3_SIGIL_BASIC_PASSWORD via workflow env or secrets.",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("action.yml missing %q", want)
+		}
+	}
+	if strings.Contains(content, "GOFLAGS") {
+		t.Fatalf("action.yml must not set global GOFLAGS")
 	}
 }
 

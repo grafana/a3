@@ -37,6 +37,34 @@ inputs:
     description: Fallback directory for provider stdout and stderr logs when the task omits output_log_dir.
     required: false
     default: ""
+  sigil-enabled:
+    description: Set true to build a3 with optional Sigil support and export run lifecycle telemetry.
+    required: false
+    default: "false"
+  sigil-endpoint:
+    description: Optional Sigil generation export endpoint, passed as A3_SIGIL_ENDPOINT.
+    required: false
+    default: ""
+  sigil-protocol:
+    description: Optional Sigil generation export protocol, such as grpc or http.
+    required: false
+    default: ""
+  sigil-insecure:
+    description: Optional Sigil transport insecure flag, passed as A3_SIGIL_INSECURE.
+    required: false
+    default: ""
+  sigil-auth-mode:
+    description: Optional Sigil auth mode, such as bearer or basic. Users pass A3_SIGIL_BEARER_TOKEN or A3_SIGIL_BASIC_PASSWORD via workflow env or secrets.
+    required: false
+    default: ""
+  sigil-tenant-id:
+    description: Optional Sigil tenant id for basic auth.
+    required: false
+    default: ""
+  sigil-basic-user:
+    description: Optional Sigil basic auth username. Do not put passwords in action inputs.
+    required: false
+    default: ""
   install-provider-tools:
     description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, qwen, opencode, or all.
     required: false
@@ -67,13 +95,29 @@ runs:
       env:
         A3_VERSION: ${{ inputs.a3-version }}
         A3_SOURCE_DIR: ${{ inputs.source-dir }}
+        A3_SIGIL_ENABLED: ${{ inputs.sigil-enabled }}
       run: |
         set -euo pipefail
+
+        sigil_enabled="$(printf '%s' "$A3_SIGIL_ENABLED" | tr '[:upper:]' '[:lower:]')"
+        install_flags=()
+        case "$sigil_enabled" in
+          true|1|yes|on)
+            install_flags=(-tags a3sigil)
+            ;;
+          ""|false|0|no|off)
+            ;;
+          *)
+            echo "sigil-enabled must be true or false" >&2
+            exit 2
+            ;;
+        esac
+
         if [ -n "${A3_SOURCE_DIR}" ]; then
           # Build from the local checkout — avoids fetching a private module over the network.
-          ( cd "${A3_SOURCE_DIR}" && go install ./cmd/a3 )
+          ( cd "${A3_SOURCE_DIR}" && go install "${install_flags[@]}" ./cmd/a3 )
         else
-          go install "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
+          go install "${install_flags[@]}" "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
         fi
 
     - name: Set up Node
@@ -166,6 +210,13 @@ runs:
         A3_PROMPT_FILE: ${{ inputs.prompt-file }}
         A3_PROVIDER_ARGS: ${{ inputs.provider-args }}
         A3_OUTPUT_LOG_DIR: ${{ inputs.output-log-dir }}
+        A3_SIGIL_ENABLED: ${{ inputs.sigil-enabled }}
+        A3_SIGIL_ENDPOINT: ${{ inputs.sigil-endpoint }}
+        A3_SIGIL_PROTOCOL: ${{ inputs.sigil-protocol }}
+        A3_SIGIL_INSECURE: ${{ inputs.sigil-insecure }}
+        A3_SIGIL_AUTH_MODE: ${{ inputs.sigil-auth-mode }}
+        A3_SIGIL_TENANT_ID: ${{ inputs.sigil-tenant-id }}
+        A3_SIGIL_BASIC_USER: ${{ inputs.sigil-basic-user }}
       run: |
         set -euo pipefail
 

@@ -31,21 +31,32 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
-	return runWithConfig(args, stdout, stderr, stdin, runConfigFromEnv())
+	cfg, err := runConfigFromEnv()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	return runWithConfig(args, stdout, stderr, stdin, cfg)
 }
 
 type runConfig struct {
 	stateDir    string
 	testEchoBin string
 	color       bool
+	sigil       sigilRuntimeConfig
 }
 
-func runConfigFromEnv() runConfig {
+func runConfigFromEnv() (runConfig, error) {
+	sigil, err := sigilRuntimeConfigFromEnv(os.LookupEnv)
+	if err != nil {
+		return runConfig{}, err
+	}
 	return runConfig{
 		stateDir:    os.Getenv("A3_STATE_DIR"),
 		testEchoBin: os.Getenv("A3_TESTECHO_BIN"),
 		color:       colorEnabled(),
-	}
+		sigil:       sigil,
+	}, nil
 }
 
 func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
@@ -60,10 +71,22 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	}
 
 	stateDir := cfg.stateDir
+	sigilHandler, shutdownSigil, err := newSigilRunHandler(cfg.sigil)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	handler := a3.MultiHandler(
+		newCLIRunLifecycleLogHandler(stderr),
+		sigilHandler,
+	)
 	client, cleanup := a3.NewClient(
 		a3.WithStateDir(stateDir),
-		a3.WithRunHandler(newCLIRunLifecycleLogHandler(stderr)),
+		a3.WithRunHandler(handler),
 	)
+	if shutdownSigil != nil {
+		defer flushSigilOnExit(stderr, shutdownSigil)
+	}
 	defer func() { _ = cleanup() }()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

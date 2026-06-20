@@ -248,6 +248,13 @@ in the job log. For Claude Code, `a3 ask --stream-output` requests
 `stream-json` output with verbose partial messages by default so long-running
 Claude runs expose turn and token events as they happen.
 
+Optional Sigil export is off by default. Set `sigil-enabled: "true"` to install
+`a3` with the `a3sigil` build tag and pass non-secret export settings such as
+`sigil-endpoint`, `sigil-protocol`, `sigil-insecure`, `sigil-auth-mode`,
+`sigil-tenant-id`, or `sigil-basic-user`. Keep Sigil bearer tokens and basic
+passwords in workflow env/secrets as `A3_SIGIL_BEARER_TOKEN` or
+`A3_SIGIL_BASIC_PASSWORD`; they are not action inputs.
+
 ## Autodev example
 
 The example task in this repository is `.a3/tasks/autodev.yaml`. It asks the

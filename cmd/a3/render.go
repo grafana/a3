@@ -1,12 +1,11 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"io"
 	"strings"
 
 	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3/pkg/a3claude"
 )
 
 // Truncation limits and marker for rendered lines.
@@ -65,27 +64,12 @@ func (r *streamRenderer) Line(ev a3.Event) {
 		return
 	}
 
-	trimmed := strings.TrimSpace(ev.Data)
-	if len(trimmed) == 0 {
-		return
-	}
-	if trimmed[0] != '{' {
-		// Non-JSON line from a plain-text provider: pass through unchanged.
+	line := a3claude.ParseLine(ev.Data)
+	switch line.Action {
+	case a3claude.Passthrough:
 		r.write(ev.Data)
-		return
-	}
-
-	var sl streamLine
-	if err := json.Unmarshal([]byte(trimmed), &sl); err != nil {
-		// Not stream-json we recognize: treat as plain text passthrough.
-		r.write(ev.Data)
-		return
-	}
-
-	// Only assistant messages render; system/init, stream_event partials,
-	// tool_result user blocks, and result lines are dropped as noise.
-	if sl.Type == "assistant" {
-		r.renderAssistant(sl)
+	case a3claude.Assistant:
+		r.renderAssistant(line.Blocks)
 	}
 }
 
@@ -94,19 +78,19 @@ func (r *streamRenderer) Close() error {
 	return r.lastErr
 }
 
-func (r *streamRenderer) renderAssistant(sl streamLine) {
-	for _, block := range sl.Message.Content {
+func (r *streamRenderer) renderAssistant(blocks []a3claude.Block) {
+	for _, block := range blocks {
 		switch block.Type {
-		case "text":
+		case a3claude.TextBlock:
 			text := truncate(collapse(block.Text), maxTextLen)
 			if text == "" {
 				continue
 			}
 			r.write(r.paint(ansiCyan, "< ") + text)
-		case "thinking":
+		case a3claude.ThinkingBlock:
 			r.write(r.paint(ansiDim, "thinking"))
-		case "tool_use":
-			input := truncate(collapse(compactJSON(block.Input)), maxInputLen)
+		case a3claude.ToolUseBlock:
+			input := truncate(collapse(block.Input), maxInputLen)
 			r.write(r.paint(ansiCyan, block.Name) + r.renderToolInput(input))
 		default:
 			// other block types → drop.
@@ -177,35 +161,6 @@ func (r *streamRenderer) write(line string) {
 	if _, err := io.WriteString(r.w, line+"\n"); err != nil {
 		r.lastErr = err
 	}
-}
-
-// streamLine is the top-level shape of a Claude stream-json line.
-type streamLine struct {
-	Type    string `json:"type"`
-	Message struct {
-		Role    string         `json:"role"`
-		Content []contentBlock `json:"content"`
-	} `json:"message"`
-}
-
-// contentBlock is one block inside an assistant or user message.
-type contentBlock struct {
-	Type  string          `json:"type"`
-	Text  string          `json:"text"`
-	Name  string          `json:"name"`
-	Input json.RawMessage `json:"input"`
-}
-
-// compactJSON returns a compact one-line rendering of a JSON value.
-func compactJSON(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var out bytes.Buffer
-	if err := json.Compact(&out, raw); err != nil {
-		return string(raw)
-	}
-	return out.String()
 }
 
 func scanJSONString(s string, start int) int {

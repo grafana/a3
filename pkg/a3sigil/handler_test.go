@@ -10,6 +10,7 @@ package a3sigil
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"sync"
@@ -202,6 +203,78 @@ func TestHandlerNilClientAndRecorderAreNonFatal(t *testing.T) {
 	nilRecorderHandler.RunFinished(runCtx, a3.RunResult{RunID: "run_no_recorder", Provider: a3.ProviderClaude, ExitCode: 1})
 }
 
+func TestHandlerShutdownClient(t *testing.T) {
+	t.Parallel()
+
+	client := &fakeGenerationClient{}
+	handler := newHandler(client, Options{AgentName: "a3"})
+	ctx := context.WithValue(context.Background(), testContextKey{}, "shutdown")
+
+	if err := handler.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown returned error: %v", err)
+	}
+
+	contexts := client.shutdownContextsSnapshot()
+	if len(contexts) != 1 {
+		t.Fatalf("shutdown calls = %d, want 1", len(contexts))
+	}
+	if got := contexts[0].Value(testContextKey{}); got != "shutdown" {
+		t.Fatalf("shutdown context value = %v, want shutdown", got)
+	}
+}
+
+func TestHandlerShutdownNilAndUnsupportedClientsAreNonFatal(t *testing.T) {
+	t.Parallel()
+
+	var nilHandler *Handler
+	if err := nilHandler.Shutdown(context.Background()); err != nil {
+		t.Fatalf("nil handler Shutdown returned error: %v", err)
+	}
+
+	nilClientHandler := newHandler(nil, Options{AgentName: "a3"})
+	if err := nilClientHandler.Shutdown(context.Background()); err != nil {
+		t.Fatalf("nil client Shutdown returned error: %v", err)
+	}
+
+	unsupportedClientHandler := newHandler(noShutdownGenerationClient{}, Options{AgentName: "a3"})
+	if err := unsupportedClientHandler.Shutdown(context.Background()); err != nil {
+		t.Fatalf("unsupported client Shutdown returned error: %v", err)
+	}
+}
+
+func TestHandlerShutdownErrorPropagates(t *testing.T) {
+	t.Parallel()
+
+	shutdownErr := errors.New("sigil shutdown failed")
+	handler := newHandler(&fakeGenerationClient{shutdownErr: shutdownErr}, Options{AgentName: "a3"})
+
+	if err := handler.Shutdown(context.Background()); !errors.Is(err, shutdownErr) {
+		t.Fatalf("Shutdown error = %v, want %v", err, shutdownErr)
+	}
+}
+
+func TestHandlerRunFinishedDoesNotShutdownClient(t *testing.T) {
+	t.Parallel()
+
+	recorder := &fakeGenerationRecorder{}
+	client := &fakeGenerationClient{recorder: recorder}
+	handler := newHandler(client, Options{AgentName: "a3"})
+	runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
+		ID:       "run_explicit_shutdown",
+		Provider: a3.ProviderClaude,
+	})
+
+	handler.RunFinished(runCtx, a3.RunResult{
+		RunID:    "run_explicit_shutdown",
+		Provider: a3.ProviderClaude,
+		ExitCode: 0,
+	})
+
+	if got := client.shutdownContextsSnapshot(); len(got) != 0 {
+		t.Fatalf("shutdown calls = %d, want none until Shutdown is called explicitly", len(got))
+	}
+}
+
 func TestHandlerDoesNotCaptureRawRunEventContent(t *testing.T) {
 	t.Parallel()
 
@@ -289,10 +362,12 @@ func onlyMessageText(t *testing.T, messages []sigil.Message) string {
 }
 
 type fakeGenerationClient struct {
-	mu       sync.Mutex
-	ctx      context.Context
-	recorder generationRecorder
-	starts   []sigil.GenerationStart
+	mu               sync.Mutex
+	ctx              context.Context
+	recorder         generationRecorder
+	starts           []sigil.GenerationStart
+	shutdownContexts []context.Context
+	shutdownErr      error
 }
 
 func (c *fakeGenerationClient) StartGeneration(ctx context.Context, start sigil.GenerationStart) (context.Context, generationRecorder) {
@@ -311,6 +386,27 @@ func (c *fakeGenerationClient) startsSnapshot() []sigil.GenerationStart {
 	defer c.mu.Unlock()
 
 	return append([]sigil.GenerationStart(nil), c.starts...)
+}
+
+func (c *fakeGenerationClient) Shutdown(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.shutdownContexts = append(c.shutdownContexts, ctx)
+	return c.shutdownErr
+}
+
+func (c *fakeGenerationClient) shutdownContextsSnapshot() []context.Context {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return append([]context.Context(nil), c.shutdownContexts...)
+}
+
+type noShutdownGenerationClient struct{}
+
+func (noShutdownGenerationClient) StartGeneration(ctx context.Context, _ sigil.GenerationStart) (context.Context, generationRecorder) {
+	return ctx, nil
 }
 
 type generationResult struct {

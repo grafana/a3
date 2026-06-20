@@ -42,10 +42,7 @@ The task file selects the provider and prompt:
 
 ```yaml
 provider: codex
-prompt: |
-  Use gh issue list and gh pr list to inspect open work.
-  Cluster related issues, use sub-agents for independent clusters,
-  open PRs, merge clean PRs, and babysit checks throughout.
+prompt_file: ../prompts/autodev.md
 workdir: .
 args:
   - --model
@@ -56,7 +53,7 @@ Long prompts can live in a separate file:
 
 ```yaml
 provider: codex
-prompt_file: prompts/autodev.md
+prompt_file: ../prompts/autodev.md
 workdir: .
 ```
 
@@ -66,7 +63,7 @@ Supported fields:
 * `prompt` or `prompt_file` (string) - the prompt text inline, or a path to a
   file containing it. Set exactly one. Relative `prompt_file` paths resolve
   relative to the task file, so `.a3/tasks/autodev.yaml` can reference
-  `.a3/tasks/prompts/autodev.md` as `prompts/autodev.md`.
+  `.a3/prompts/autodev.md` as `../prompts/autodev.md`.
 * `workdir` (string) - the working directory the provider runs in.
 * `conversation` (string) - a conversation id to continue an existing session.
 * `output_log_dir` (string) - the directory to write provider output logs to.
@@ -117,6 +114,11 @@ jobs:
           prompt-file: .a3/prompts/autodev.md
           install-provider-tools: codex
 ```
+
+The issue-agent prompt in `.a3/prompts/issue-agent.md` is a second reusable
+prompt shape: it tells an agent that is already assigned to one issue to inspect
+comments and related PRs, make the change with tests, and write a contextual
+`.a3-logs/pr-body.md` for the surrounding workflow to use.
 
 Example workflow with an inline prompt:
 
@@ -252,4 +254,13 @@ The example task in this repository is `.a3/tasks/autodev.yaml`. It asks the
 agent to run `gh issue list` and `gh pr list`, cluster related issues, work on
 independent clusters in sub-agents, open PRs, merge clean PRs when allowed, and
 babysit checks throughout the run.
-</content>
+
+```yaml
+provider: codex
+prompt_file: ../prompts/autodev.md
+workdir: .
+```
+
+The prompt text lives in `.a3/prompts/autodev.md` so the same instructions can
+be reused by the local CLI, the GitHub Action, and docs examples without copying
+the long queue-management prompt into every task file.

@@ -97,7 +97,8 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 		"<a3:claude>\n\nOpened PR #",
 		"<a3:claude>",
 		"Closes #",
-		"Change story",
+		"Progress reporting workflow",
+		"Files to review",
 		"https://github.com/grafana/a3/blob/",
 	}
 	for _, want := range required {
@@ -106,8 +107,11 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(content, "Code Tour") || strings.Contains(content, "Code overview") {
-		t.Fatalf("README should not use old code-tour PR body wording")
+	forbidden := []string{"Change story", "Review links", "Risk notes", "Code Tour", "Code overview"}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("README should not use generic PR body wording %q", banned)
+		}
 	}
 }
 
@@ -166,6 +170,8 @@ func TestDocsUseAgentWorkExecutionPositioning(t *testing.T) {
 		"AGENT label",
 		"provider",
 		"secrets",
+		".a3/prompts/issue-agent.md",
+		".a3/prompts/autodev.md",
 		"local CLI",
 		"Go API",
 	}
@@ -199,6 +205,11 @@ func TestDocsUseAgentWorkExecutionPositioning(t *testing.T) {
 	}
 
 	index := readFile(t, "docs/index.md")
+	install := indexOrFatal(t, index, "## Install The GitHub Action")
+	cli := indexOrFatal(t, index, "## CLI Usage")
+	if install > cli {
+		t.Fatalf("docs index should lead with the GitHub Action install before CLI usage")
+	}
 	title, ok := frontMatterTitle(index)
 	if !ok {
 		t.Fatalf("docs index missing front matter title")

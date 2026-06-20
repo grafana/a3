@@ -155,6 +155,7 @@ func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
 		"README.md",
 		"docs/index.md",
 		"docs/task-actions.md",
+		".a3/prompts/autodev.md",
 	}
 	required := []string{
 		"a3 task run .a3/tasks/autodev.yaml",
@@ -199,7 +200,8 @@ func TestTaskRunnerDocsLeadWithPromptActionExamples(t *testing.T) {
 func TestTaskRunnerDocsDocumentPromptFiles(t *testing.T) {
 	content := readFile(t, "docs/task-actions.md")
 	required := []string{
-		"prompt_file: prompts/autodev.md",
+		"prompt_file: ../prompts/autodev.md",
+		".a3/prompts/issue-agent.md",
 		"relative to the task file",
 		"`prompt_file: -` is not",
 		"`a3 ask --prompt-file -`",
@@ -264,6 +266,7 @@ func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 
 func TestAutodevExampleTaskDocumentsGitHubIssueWorkflow(t *testing.T) {
 	content := readFile(t, ".a3/tasks/autodev.yaml")
+	prompt := readFile(t, ".a3/prompts/autodev.md")
 	req, err := a3.LoadTaskFile(".a3/tasks/autodev.yaml")
 	if err != nil {
 		t.Fatalf("load autodev example task: %v", err)
@@ -274,6 +277,15 @@ func TestAutodevExampleTaskDocumentsGitHubIssueWorkflow(t *testing.T) {
 
 	required := []string{
 		"provider: codex",
+		"prompt_file: ../prompts/autodev.md",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("autodev example task missing %q", want)
+		}
+	}
+
+	promptRequired := []string{
 		"gh issue list",
 		"gh pr list",
 		"cluster",
@@ -283,9 +295,9 @@ func TestAutodevExampleTaskDocumentsGitHubIssueWorkflow(t *testing.T) {
 		"babysit",
 	}
 
-	for _, want := range required {
-		if !strings.Contains(content, want) {
-			t.Fatalf("autodev example task missing %q", want)
+	for _, want := range promptRequired {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("autodev prompt file missing %q", want)
 		}
 	}
 }

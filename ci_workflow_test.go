@@ -287,15 +287,15 @@ func TestAgentWorkflowBabysitsOpenedPullRequestChecks(t *testing.T) {
 }
 
 func TestAgentWorkflowUsesReviewOrientedPullRequestBody(t *testing.T) {
-	content := readFile(t, ".github/workflows/agent.yml")
+	content := readFile(t, ".github/workflows/agent.yml") + "\n" + readFile(t, ".a3/prompts/issue-agent.md")
 
 	required := []string{
 		// The agent should prepare the PR body while it still has semantic
 		// context about the files it changed and why.
 		".a3-logs/pr-body.md",
-		"## Change story",
-		"## Review links",
-		"## Risk notes",
+		".a3/prompts/issue-agent.md",
+		"Choose section titles that describe this specific change.",
+		"Do not use generic headings like",
 		"blob/${{ env.BRANCH_NAME }}",
 		// The workflow should consume that generated body after committing,
 		// and keep a useful fallback for older or incomplete agent runs.
@@ -304,7 +304,9 @@ func TestAgentWorkflowUsesReviewOrientedPullRequestBody(t *testing.T) {
 		"cat \"$PR_BODY_FILE\"",
 		"git show --name-only --format= HEAD",
 		"https://github.com/%s/blob/%s/%s",
-		"Tell the story of the change and why it was made.",
+		"## Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}",
+		"## Files changed for issue #${ISSUE_NUMBER}",
+		"## Reviewer checks for issue #${ISSUE_NUMBER}",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -314,6 +316,9 @@ func TestAgentWorkflowUsesReviewOrientedPullRequestBody(t *testing.T) {
 
 	forbidden := []string{
 		"Please review carefully before merging.",
+		"## Change story",
+		"## Review links",
+		"## Risk notes",
 		"Code Tour",
 		"Code overview",
 	}

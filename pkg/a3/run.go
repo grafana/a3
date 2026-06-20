@@ -246,6 +246,7 @@ func (r *Run) startHandler(ctx context.Context, startedAt time.Time) {
 		Name:         r.taskName,
 		Provider:     r.req.Provider,
 		Workdir:      r.spec.Workdir,
+		OutputLogDir: r.req.OutputLogDir,
 		StartedAt:    startedAt,
 		UpdatedAt:    startedAt,
 		PID:          r.PID(),

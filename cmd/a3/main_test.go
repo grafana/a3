@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"os"
 	"os/exec"
@@ -289,9 +290,9 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Raw stdout + raw stderr logs only (no summary file).
-	if len(entries) != 2 {
-		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	// Raw stdout + raw stderr logs, plus the conservative lifecycle JSONL.
+	if len(entries) != 3 {
+		t.Fatalf("len(entries) = %d, want 3", len(entries))
 	}
 	var foundStdout bool
 	for _, entry := range entries {
@@ -306,6 +307,44 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	if !foundStdout {
 		t.Fatalf("stdout log not found in %v", entries)
 	}
+}
+
+func TestCLIAskWritesRunLifecycleLogWithOutputLogDir(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	logDir := t.TempDir()
+	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
+	var stdout, stderr bytes.Buffer
+	const secret = "classified-token"
+
+	code := runWithConfig([]string{"ask", "--provider", "testecho", "--output-log-dir", logDir, secret}, &stdout, &stderr, strings.NewReader(""), cfg)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+
+	data, err := os.ReadFile(filepath.Join(logDir, "a3-run-lifecycle.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), secret) {
+		t.Fatalf("lifecycle log contains prompt or stream content: %s", data)
+	}
+
+	records := decodeCLILogRecords(t, data)
+	assertCLILogRecord(t, records, "a3 run started", map[string]any{
+		"provider": string(a3.ProviderTestEcho),
+		"status":   "running",
+	})
+	assertCLILogRecord(t, records, "a3 run event", map[string]any{
+		"provider":   string(a3.ProviderTestEcho),
+		"event_type": string(a3.EventStdout),
+	})
+	assertCLILogRecord(t, records, "a3 run finished", map[string]any{
+		"provider":  string(a3.ProviderTestEcho),
+		"status":    "succeeded",
+		"exit_code": float64(0),
+	})
 }
 
 func TestPrintOutputLogPaths(t *testing.T) {
@@ -361,6 +400,44 @@ func TestPrintOutputLogPaths(t *testing.T) {
 			}
 		})
 	}
+}
+
+func decodeCLILogRecords(t *testing.T, data []byte) []map[string]any {
+	t.Helper()
+
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	records := make([]map[string]any, 0, len(lines))
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("decode log record %q: %v", line, err)
+		}
+		records = append(records, record)
+	}
+	return records
+}
+
+func assertCLILogRecord(t *testing.T, records []map[string]any, msg string, attrs map[string]any) {
+	t.Helper()
+
+	for _, record := range records {
+		if record["msg"] == msg && cliLogRecordMatches(record, attrs) {
+			return
+		}
+	}
+	t.Fatalf("record %q with attrs %#v not found in %#v", msg, attrs, records)
+}
+
+func cliLogRecordMatches(record map[string]any, attrs map[string]any) bool {
+	for key, want := range attrs {
+		if record[key] != want {
+			return false
+		}
+	}
+	return true
 }
 
 func TestCLIAskStreamsOutputByDefault(t *testing.T) {
@@ -578,9 +655,9 @@ prompt: hello
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Raw stdout + raw stderr logs only (no summary file).
-	if len(entries) != 2 {
-		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	// Raw stdout + raw stderr logs, plus the conservative lifecycle JSONL.
+	if len(entries) != 3 {
+		t.Fatalf("len(entries) = %d, want 3", len(entries))
 	}
 }
 

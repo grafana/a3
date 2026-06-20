@@ -80,8 +80,14 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
 		"vault_instance: dev",
 		// OIDC token permission required for Vault auth.
 		"id-token: write",
-		// The resolved Vault secret is passed straight into the agent step env.
-		"ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}",
+		// The resolved Vault secret is parsed only after the issue filter has
+		// decided to run. This avoids fromJSON('') failures for skipped opened
+		// events that do not carry the AGENT label.
+		"Export Anthropic API key",
+		"VAULT_SECRETS_JSON: ${{ steps.get-secrets.outputs.secrets }}",
+		"jq -r '.ANTHROPIC_API_KEY // empty'",
+		"::add-mask::%s",
+		"ANTHROPIC_API_KEY<<__A3_ANTHROPIC_API_KEY__",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -99,6 +105,7 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
 		"ACTIONS_ANTHROPIC_API_KEY",
 		"VAULT_ANTHROPIC_API_KEY",
 		"Resolve Anthropic API key",
+		"fromJSON(steps.get-secrets.outputs.secrets)",
 		"vault_instance: ops",
 	}
 	for _, banned := range forbidden {
@@ -147,6 +154,11 @@ func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
 		"steps.issue-filter.outputs.should_run == 'true'",
 		"AGENT_ISSUE_LABEL is empty; running for every issue.",
 		"github.event.issue.labels.*.name",
+		"case \"$ISSUE_BODY\" in",
+		"*\"$AGENT_MARKER\"*)",
+		"Skipping generated progress issue",
+		"if [ -n \"$AGENT_ISSUE_LABEL\" ] && [ \"$EVENT_ACTION\" != \"labeled\" ]; then",
+		"Waiting for the labeled event to avoid duplicate issue runs.",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -156,6 +168,10 @@ func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
 
 	if strings.Contains(content, "if: github.event.label.name == 'AGENT'") {
 		t.Fatalf("agent workflow still hard-codes AGENT in the job condition")
+	}
+
+	if strings.Contains(content, "\"a3 agent update\"*") {
+		t.Fatalf("agent workflow should not identify generated progress issues by title prefix")
 	}
 }
 
@@ -168,8 +184,20 @@ func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
 		"content=+1",
 		"content=-1",
 		"Open progress issue",
-		"a3 agent update",
+		"progress_title=\"a3 agent update\"",
+		"gh issue list",
+		"select(.title == \"a3 agent update\")",
+		"printf '## Issue #%s: %s\\n\\n' \"${ISSUE_NUMBER}\" \"${ISSUE_TITLE}\"",
+		"<details>",
+		"<summary>Issue description</summary>",
+		"ISSUE_BODY",
+		"</details>",
 		"Update progress issue after agent run",
+		"Start periodic progress updates",
+		"sleep 300",
+		"Stop periodic progress updates",
+		"Current: Agent implementation is running.",
+		"Current: Waiting for pull request checks.",
 		"gh issue close \"$PROGRESS_ISSUE_NUMBER\"",
 		"duration_seconds",
 		"RUN_STARTED_AT",
@@ -178,6 +206,16 @@ func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
 	for _, want := range required {
 		if !strings.Contains(content, want) {
 			t.Fatalf("agent workflow missing progress/timing detail %q", want)
+		}
+	}
+
+	forbidden := []string{
+		"\"## Agent run\"",
+		"progress_title=\"a3 agent update ($(date",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("agent workflow still uses old progress issue wording %q", banned)
 		}
 	}
 }

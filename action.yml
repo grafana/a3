@@ -41,6 +41,19 @@ inputs:
     description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, qwen, opencode, or all.
     required: false
     default: ""
+outputs:
+  mode:
+    description: Execution mode used by the action, either prompt or task.
+    value: ${{ steps.run-a3.outputs.mode }}
+  provider:
+    description: Provider selected for the run, or task-file when the action runs a task file.
+    value: ${{ steps.run-a3.outputs.provider }}
+  output-log-dir:
+    description: Directory used for provider stdout and stderr logs.
+    value: ${{ steps.run-a3.outputs.output-log-dir }}
+  execution-label:
+    description: Human-readable execution label used for the provider log group.
+    value: ${{ steps.run-a3.outputs.execution-label }}
 runs:
   using: composite
   steps:
@@ -144,6 +157,7 @@ runs:
         done
 
     - name: Run grafana/a3 prompt or task
+      id: run-a3
       shell: bash
       env:
         A3_TASK_FILE: ${{ inputs.task-file }}
@@ -215,8 +229,22 @@ runs:
           echo "::endgroup::"
         }
 
+        write_action_outputs() {
+          mode="$1"
+          if [ -z "${GITHUB_OUTPUT:-}" ]; then
+            return
+          fi
+
+          {
+            printf 'mode=%s\n' "$mode"
+            printf 'provider=%s\n' "${provider:-task-file}"
+            printf 'output-log-dir=%s\n' "$output_log_dir"
+            printf 'execution-label=%s\n' "$execution_label"
+          } >> "$GITHUB_OUTPUT"
+        }
+
         run_a3() {
-          echo "::group::a3 provider execution"
+          echo "::group::$execution_label"
           printf 'provider: %s\n' "${provider:-task-file}"
           printf 'output_log_dir: %s\n' "$output_log_dir"
           printf 'heartbeat_interval: 60s\n'
@@ -254,6 +282,8 @@ runs:
             echo "task-file cannot be combined with provider, prompt, prompt-file, or provider-args" >&2
             exit 2
           fi
+          execution_label="a3: task run"
+          write_action_outputs "task"
           log_request "task"
           run_a3 a3 task run --stream-output --output-log-dir "$output_log_dir" "$task_file"
           exit 0
@@ -272,6 +302,8 @@ runs:
           exit 2
         fi
 
+        execution_label="a3: ${provider} chat"
+        write_action_outputs "prompt"
         log_request "prompt"
         if [ -n "$prompt_file" ]; then
           run_a3 a3 ask --stream-output --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" --prompt-file "$prompt_file"

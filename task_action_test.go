@@ -45,6 +45,15 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 	if runs["using"] != "composite" {
 		t.Fatalf("runs.using = %v, want composite", runs["using"])
 	}
+	outputs, ok := metadata["outputs"].(map[string]any)
+	if !ok {
+		t.Fatalf("action.yml missing outputs map")
+	}
+	for _, output := range []string{"mode", "provider", "output-log-dir", "execution-label"} {
+		if _, ok := outputs[output]; !ok {
+			t.Fatalf("action.yml missing output %q", output)
+		}
+	}
 
 	required := []string{
 		"name: grafana/a3 agent",
@@ -74,7 +83,14 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"provider_args_count: %s",
 		"::group::a3 request",
 		"::stop-commands::$stop_token",
-		"::group::a3 provider execution",
+		"id: run-a3",
+		"mode=%s",
+		"provider=%s",
+		"output-log-dir=%s",
+		"execution-label=%s",
+		"execution_label=\"a3: ${provider} chat\"",
+		"execution_label=\"a3: task run\"",
+		"::group::$execution_label",
 		"heartbeat_interval: 60s",
 		"a3 provider still running after %ss",
 		"exit_status: %s",

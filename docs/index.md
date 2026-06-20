@@ -12,7 +12,8 @@ execute task files from GitHub Actions.
 
 The runtime starts provider processes, streams output as events, accepts input
 for long sessions, waits for results, records run state, and terminates process
-groups on stop.
+groups on stop. Go callers can attach lifecycle hooks for logging or telemetry,
+and the GitHub Action can opt in to Sigil export for run metadata.
 
 Supported providers: Claude, Codex, Gemini, Qwen, opencode, and a test-only
 `testecho` provider. The public Go package is `github.com/grafana/a3/pkg/a3`;
@@ -170,12 +171,16 @@ fmt.Print(result.Output)
 For events, conversations, shutdown, and process state, see
 [API and lifecycle](api-lifecycle.md).
 
+Lifecycle hooks use the provider-neutral `RunHandler` API. Optional Sigil export
+is documented with the action inputs in [Task files and GitHub Actions](task-actions.md).
+
 ## Focused References
 
 - [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Run`, events,
-  messages, results, conversations, and cancellation.
+  messages, results, lifecycle hooks, conversations, and cancellation.
 - [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
-  `a3 task run`, action installation, and the autodev example.
+  `a3 task run`, action installation, optional Sigil export, and the autodev
+  example.
 - [Development and testing](development.md): test-first workflow, local commands,
   integration helpers, and doc conventions.
 

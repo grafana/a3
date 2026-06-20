@@ -54,6 +54,7 @@ jobs:
         id: get-secrets
         uses: grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d # get-vault-secrets/v2.0.0
         with:
+          vault_instance: dev
           repo_secrets: |
             ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
 

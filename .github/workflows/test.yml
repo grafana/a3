@@ -24,3 +24,6 @@ jobs:
 
       - name: Run tests
         run: go test ./...
+
+      - name: Run a3sigil tagged tests
+        run: go test -tags a3sigil ./pkg/a3sigil

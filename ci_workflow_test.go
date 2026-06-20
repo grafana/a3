@@ -37,6 +37,64 @@ func TestGitHubActionsWorkflowRunsGoTestsOnPullRequests(t *testing.T) {
 	}
 }
 
+func TestGitHubActionsWorkflowRunsA3SigilTaggedPackageTests(t *testing.T) {
+	content := readFile(t, ".github/workflows/test.yml")
+
+	if strings.Contains(content, "GOFLAGS") {
+		t.Fatalf("CI workflow must use an explicit tagged test command, not GOFLAGS")
+	}
+
+	var workflow map[any]any
+	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
+		t.Fatalf("parse CI workflow: %v", err)
+	}
+
+	jobs, ok := yamlMap(workflow["jobs"])
+	if !ok {
+		t.Fatalf("CI workflow missing jobs map")
+	}
+	job, ok := yamlMap(jobs["go-test"])
+	if !ok {
+		t.Fatalf("CI workflow missing go-test job")
+	}
+	steps, ok := job["steps"].([]any)
+	if !ok {
+		t.Fatalf("CI workflow go-test job missing steps list")
+	}
+
+	const untaggedCommand = "go test ./..."
+	const taggedCommand = "go test -tags a3sigil ./pkg/a3sigil"
+	var sawUntagged, sawTagged bool
+	for _, rawStep := range steps {
+		step, ok := yamlMap(rawStep)
+		if !ok {
+			t.Fatalf("CI workflow go-test job has non-map step %T", rawStep)
+		}
+		run, ok := step["run"].(string)
+		if !ok {
+			continue
+		}
+
+		switch strings.TrimSpace(run) {
+		case untaggedCommand:
+			sawUntagged = true
+		case taggedCommand:
+			sawTagged = true
+		default:
+			if strings.Contains(run, "-tags a3sigil") {
+				t.Fatalf("CI workflow tagged tests must run exactly %q, got %q", taggedCommand, strings.TrimSpace(run))
+			}
+		}
+	}
+
+	if !sawUntagged {
+		t.Fatalf("CI workflow missing normal untagged test command %q", untaggedCommand)
+	}
+	if !sawTagged {
+		t.Fatalf("CI workflow missing tagged a3sigil test command %q", taggedCommand)
+	}
+}
+
 func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 	workflow, err := os.ReadFile(".github/workflows/agent.yml")
 	if err != nil {

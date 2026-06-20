@@ -1,0 +1,281 @@
+package a3
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+)
+
+type runHandlerContextKey struct{}
+
+func TestRunHandlerReceivesLifecycle(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	handler := &recordingRunHandler{name: "primary"}
+	c, cleanup := NewClient(
+		WithProcessRunner(fake),
+		WithStateDir(t.TempDir()),
+		WithRunHandler(handler),
+	)
+	defer cleanup()
+
+	workdir := t.TempDir()
+	conversation := EncodeConversation(map[string]string{"claude": "session-123"})
+	run, err := c.Start(context.Background(), Request{
+		Provider:     ProviderTestEcho,
+		Workdir:      workdir,
+		Conversation: conversation,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	starts := handler.startsSnapshot()
+	if len(starts) != 1 {
+		t.Fatalf("starts = %d, want 1", len(starts))
+	}
+	start := starts[0]
+	if start.ID != run.ID() {
+		t.Fatalf("start ID = %q, want %q", start.ID, run.ID())
+	}
+	if start.Provider != ProviderTestEcho {
+		t.Fatalf("start Provider = %q, want %q", start.Provider, ProviderTestEcho)
+	}
+	if start.Workdir != workdir {
+		t.Fatalf("start Workdir = %q, want %q", start.Workdir, workdir)
+	}
+	if start.PID != 1001 || start.PGID != 2001 {
+		t.Fatalf("start process IDs = pid %d pgid %d, want pid 1001 pgid 2001", start.PID, start.PGID)
+	}
+	if start.Status != "running" {
+		t.Fatalf("start Status = %q, want running", start.Status)
+	}
+	if start.Conversation != conversation {
+		t.Fatalf("start Conversation = %q, want %q", start.Conversation, conversation)
+	}
+	if start.StartedAt.IsZero() || start.UpdatedAt.IsZero() {
+		t.Fatalf("start times were not populated: %#v", start)
+	}
+
+	fake.last.stdout.WriteString("out\n")
+	fake.last.stderr.WriteString("err\n")
+	fake.last.finish(nil)
+
+	result, err := run.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "out\n" || result.Stderr != "err\n" || result.ExitCode != 0 {
+		t.Fatalf("result = %#v", result)
+	}
+
+	events := handler.eventsSnapshot()
+	assertEvent(t, events, EventStarted, "pid=1001 pgid=2001")
+	assertEvent(t, events, EventStdout, "out")
+	assertEvent(t, events, EventStderr, "err")
+	assertEvent(t, events, EventExit, "exit=0")
+	for _, got := range handler.contextValuesSnapshot() {
+		if got != "primary" {
+			t.Fatalf("handler context value = %q, want primary", got)
+		}
+	}
+
+	finishes := handler.finishesSnapshot()
+	if len(finishes) != 1 {
+		t.Fatalf("finishes = %d, want 1", len(finishes))
+	}
+	if !reflect.DeepEqual(finishes[0], result) {
+		t.Fatalf("finish result = %#v, want %#v", finishes[0], result)
+	}
+}
+
+func TestWithRunHandlerIsAdditive(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	first := &recordingRunHandler{name: "first"}
+	second := &recordingRunHandler{name: "second"}
+	c, cleanup := NewClient(
+		WithProcessRunner(fake),
+		WithStateDir(t.TempDir()),
+		WithRunHandler(first),
+		WithRunHandler(second),
+	)
+	defer cleanup()
+
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.last.stdout.WriteString("answer\n")
+	fake.last.finish(nil)
+	if _, err := run.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	assertHandledRun(t, first, "first")
+	assertHandledRun(t, second, "second")
+}
+
+func TestMultiHandlerFansOutAndThreadsEachContext(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	first := &recordingRunHandler{name: "first"}
+	second := &recordingRunHandler{name: "second"}
+	c, cleanup := NewClient(
+		WithProcessRunner(fake),
+		WithStateDir(t.TempDir()),
+		WithRunHandler(MultiHandler(first, second)),
+	)
+	defer cleanup()
+
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.last.stdout.WriteString("answer\n")
+	fake.last.finish(nil)
+	if _, err := run.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	assertHandledRun(t, first, "first")
+	assertHandledRun(t, second, "second")
+}
+
+func TestRunHandlerPanicDoesNotAffectRunOrOtherHandlers(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	healthy := &recordingRunHandler{name: "healthy"}
+	c, cleanup := NewClient(
+		WithProcessRunner(fake),
+		WithStateDir(t.TempDir()),
+		WithRunHandler(panickingRunHandler{}),
+		WithRunHandler(healthy),
+	)
+	defer cleanup()
+
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.last.stdout.WriteString("answer\n")
+	fake.last.finish(errors.New("boom"))
+
+	result, err := run.Wait(context.Background())
+	if err == nil {
+		t.Fatal("Wait error = nil, want process error")
+	}
+	if result.ExitCode == 0 {
+		t.Fatalf("ExitCode = %d, want nonzero", result.ExitCode)
+	}
+	assertHandledRun(t, healthy, "healthy")
+}
+
+func assertHandledRun(t *testing.T, handler *recordingRunHandler, name string) {
+	t.Helper()
+
+	if got := len(handler.startsSnapshot()); got != 1 {
+		t.Fatalf("%s starts = %d, want 1", name, got)
+	}
+	if got := len(handler.finishesSnapshot()); got != 1 {
+		t.Fatalf("%s finishes = %d, want 1", name, got)
+	}
+	assertEvent(t, handler.eventsSnapshot(), EventExit, "exit=")
+	for _, got := range handler.contextValuesSnapshot() {
+		if got != name {
+			t.Fatalf("%s context value = %q, want %q", name, got, name)
+		}
+	}
+}
+
+func assertEvent(t *testing.T, events []RunEvent, typ EventType, dataContains string) {
+	t.Helper()
+
+	for _, event := range events {
+		if event.Type == typ && strings.Contains(event.Data, dataContains) {
+			return
+		}
+	}
+	t.Fatalf("event %q containing %q not found in %#v", typ, dataContains, events)
+}
+
+type recordingRunHandler struct {
+	name string
+
+	mu            sync.Mutex
+	starts        []RunInfo
+	events        []RunEvent
+	finishes      []RunResult
+	contextValues []string
+}
+
+func (h *recordingRunHandler) RunStarted(ctx context.Context, info RunInfo) context.Context {
+	h.mu.Lock()
+	h.starts = append(h.starts, info)
+	h.mu.Unlock()
+	return context.WithValue(ctx, runHandlerContextKey{}, h.name)
+}
+
+func (h *recordingRunHandler) RunEvent(ctx context.Context, event RunEvent) {
+	h.mu.Lock()
+	h.events = append(h.events, event)
+	h.contextValues = append(h.contextValues, contextValue(ctx))
+	h.mu.Unlock()
+}
+
+func (h *recordingRunHandler) RunFinished(ctx context.Context, result RunResult) {
+	h.mu.Lock()
+	h.finishes = append(h.finishes, result)
+	h.contextValues = append(h.contextValues, contextValue(ctx))
+	h.mu.Unlock()
+}
+
+func (h *recordingRunHandler) startsSnapshot() []RunInfo {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]RunInfo(nil), h.starts...)
+}
+
+func (h *recordingRunHandler) eventsSnapshot() []RunEvent {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]RunEvent(nil), h.events...)
+}
+
+func (h *recordingRunHandler) finishesSnapshot() []RunResult {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]RunResult(nil), h.finishes...)
+}
+
+func (h *recordingRunHandler) contextValuesSnapshot() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.contextValues...)
+}
+
+type panickingRunHandler struct{}
+
+func (panickingRunHandler) RunStarted(context.Context, RunInfo) context.Context {
+	panic("start")
+}
+
+func (panickingRunHandler) RunEvent(context.Context, RunEvent) {
+	panic("event")
+}
+
+func (panickingRunHandler) RunFinished(context.Context, RunResult) {
+	panic("finish")
+}
+
+func contextValue(ctx context.Context) string {
+	value, _ := ctx.Value(runHandlerContextKey{}).(string)
+	return value
+}

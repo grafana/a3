@@ -21,6 +21,7 @@ type Run struct {
 	stateDir string
 	taskName string
 	client   *Client
+	handler  RunHandler
 
 	events chan Event
 	done   chan struct{}
@@ -30,6 +31,7 @@ type Run struct {
 	result   Result
 	waitErr  error
 	finished bool
+	runCtx   context.Context
 	stdout   bytes.Buffer
 	stderr   bytes.Buffer
 }
@@ -67,6 +69,7 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 			RunID:    runID,
 		})
 	}
+	startedAt := time.Now()
 	run := &Run{
 		id:       runID,
 		req:      req,
@@ -75,6 +78,7 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 		stateDir: c.StateDir,
 		taskName: taskName,
 		client:   c,
+		handler:  c.handler,
 		events:   make(chan Event, 64),
 		done:     make(chan struct{}),
 		result: Result{
@@ -84,7 +88,8 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 	}
 	run.result.RunID = run.id
 	c.track(run)
-	run.emit(Event{Type: EventStarted, Time: time.Now(), Data: fmt.Sprintf("pid=%d pgid=%d", proc.PID(), proc.PGID())})
+	run.startHandler(ctx, startedAt)
+	run.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", proc.PID(), proc.PGID())})
 	_ = writeRunState(c.StateDir, run, "running")
 	run.capWG.Add(2)
 	go run.capture(proc.Stdout(), EventStdout)
@@ -184,12 +189,14 @@ func (r *Run) wait() {
 	r.result.OutputLogPaths = outputLogPaths
 	r.waitErr = err
 	r.finished = true
+	result := r.result
 	r.mu.Unlock()
 	if err != nil {
 		r.emit(Event{Type: EventExit, Time: time.Now(), Data: fmt.Sprintf("exit=%d error=%v", code, err)})
 	} else {
 		r.emit(Event{Type: EventExit, Time: time.Now(), Data: "exit=0"})
 	}
+	r.finishHandler(result)
 	_ = writeRunState(r.stateDir, r, "exited")
 	if r.client != nil {
 		r.client.untrack(r)
@@ -214,6 +221,7 @@ func (r *Run) emit(ev Event) {
 	case r.events <- ev:
 	default:
 	}
+	r.eventHandler(ev)
 }
 
 func (r *Run) Err() error {
@@ -223,4 +231,48 @@ func (r *Run) Err() error {
 		return errors.New("run still active")
 	}
 	return r.waitErr
+}
+
+func (r *Run) startHandler(ctx context.Context, startedAt time.Time) {
+	if r.handler == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	baseCtx := context.WithoutCancel(ctx)
+	info := RunInfo{
+		ID:           r.id,
+		Name:         r.taskName,
+		Provider:     r.req.Provider,
+		Workdir:      r.spec.Workdir,
+		StartedAt:    startedAt,
+		UpdatedAt:    startedAt,
+		PID:          r.PID(),
+		PGID:         r.PGID(),
+		Status:       "running",
+		Conversation: r.req.Conversation,
+	}
+	r.runCtx = safeRunStarted(r.handler, baseCtx, info)
+}
+
+func (r *Run) eventHandler(ev RunEvent) {
+	if r.handler == nil {
+		return
+	}
+	safeRunEvent(r.handler, r.handlerContext(), ev)
+}
+
+func (r *Run) finishHandler(result RunResult) {
+	if r.handler == nil {
+		return
+	}
+	safeRunFinished(r.handler, r.handlerContext(), result)
+}
+
+func (r *Run) handlerContext() context.Context {
+	if r.runCtx != nil {
+		return r.runCtx
+	}
+	return context.Background()
 }

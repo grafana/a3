@@ -57,8 +57,9 @@ func newSigilRunHandler(cfg sigilRuntimeConfig) (a3.RunHandler, sigilShutdownFun
 		return nil, nil, err
 	}
 	handler := a3sigil.New(client, a3sigil.Options{
-		AgentName:    "a3",
-		AgentVersion: version,
+		AgentName:          "a3",
+		AgentVersion:       version,
+		CapturePromptInput: cfg.CapturePromptInput,
 	})
 	return handler, handler.Shutdown, nil
 }

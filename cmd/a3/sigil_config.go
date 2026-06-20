@@ -22,6 +22,8 @@ type sigilRuntimeConfig struct {
 	BearerToken   string
 	BasicUser     string
 	BasicPassword string
+
+	CapturePromptInput bool
 }
 
 type sigilShutdownFunc func(context.Context) error
@@ -58,6 +60,13 @@ func sigilRuntimeConfigFromEnv(lookup func(string) (string, bool)) (sigilRuntime
 		}
 		cfg.Insecure = insecure
 		cfg.InsecureSet = true
+	}
+	if captureRaw, ok := lookup("A3_SIGIL_CAPTURE_PROMPT_INPUT"); ok && strings.TrimSpace(captureRaw) != "" {
+		capture, err := strconv.ParseBool(strings.TrimSpace(captureRaw))
+		if err != nil {
+			return cfg, fmt.Errorf("parse A3_SIGIL_CAPTURE_PROMPT_INPUT: %w", err)
+		}
+		cfg.CapturePromptInput = capture
 	}
 
 	cfg.AuthMode = strings.ToLower(envTrimmed(lookup, "A3_SIGIL_AUTH_MODE"))

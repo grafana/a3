@@ -65,6 +65,10 @@ inputs:
     description: Optional Sigil basic auth username. Do not put passwords in action inputs.
     required: false
     default: ""
+  sigil-capture-prompt-input:
+    description: Set true to include prompt input in Sigil export events. Prompt capture can record sensitive prompt content and is off by default.
+    required: false
+    default: "false"
   install-provider-tools:
     description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, qwen, opencode, or all.
     required: false
@@ -217,6 +221,7 @@ runs:
         A3_SIGIL_AUTH_MODE: ${{ inputs.sigil-auth-mode }}
         A3_SIGIL_TENANT_ID: ${{ inputs.sigil-tenant-id }}
         A3_SIGIL_BASIC_USER: ${{ inputs.sigil-basic-user }}
+        A3_SIGIL_CAPTURE_PROMPT_INPUT: ${{ inputs.sigil-capture-prompt-input }}
       run: |
         set -euo pipefail
 

@@ -1,6 +1,7 @@
 package a3_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -47,6 +48,27 @@ func TestHatchRuleSuffixesGeneratedIssuesAndPRs(t *testing.T) {
 		}
 		if !strings.Contains(content, marker) {
 			t.Fatalf("%s missing suffix marker %q", name, marker)
+		}
+	}
+}
+
+func TestAgentMarkerAlwaysUsesAngleBrackets(t *testing.T) {
+	bareMarker := regexp.MustCompile(`(^|[^<])a3:claude([^>]|$)`)
+	files := []string{
+		".hatch/_rules/005-issue-and-pr-suffix.md",
+		"CLAUDE.md",
+		"AGENTS.md",
+		".rules",
+		".github/copilot-instructions.md",
+		".cursor/rules/005-issue-and-pr-suffix.mdc",
+		".github/workflows/agent.yml",
+		"README.md",
+	}
+
+	for _, file := range files {
+		content := readFile(t, file)
+		if match := bareMarker.FindString(content); match != "" {
+			t.Fatalf("%s contains bare agent marker %q; use <a3:claude>", file, strings.TrimSpace(match))
 		}
 	}
 }

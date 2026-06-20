@@ -175,7 +175,8 @@ keeps reusable prompts in [.a3/prompts/](.a3/prompts/), including
 
 Agent-generated issue and pull request titles use the `by <a3:claude>` suffix
 so generated work is easy to scan in GitHub lists. Agent comments begin with
-`<a3:claude>` on its own line.
+`[<a3:claude>](https://github.com/grafana/a3)` on its own line, linking back to
+the a3 repository.
 
 Example issue title:
 
@@ -192,7 +193,7 @@ feat(ci): update agent progress reporting by <a3:claude>
 Example comment signature:
 
 ```markdown
-<a3:claude>
+[<a3:claude>](https://github.com/grafana/a3)
 
 Opened PR #123 for this as part of the `agent-workflow-lifecycle` cluster.
 

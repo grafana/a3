@@ -173,19 +173,20 @@ keeps reusable prompts in [.a3/prompts/](.a3/prompts/), including
 
 ## Issue And PR Flow
 
-Agent-generated issues, pull requests, and comments use the `<a3:claude>` suffix
-so generated work is easy to scan in GitHub lists.
+Agent-generated issue and pull request titles use the `by <a3:claude>` suffix
+so generated work is easy to scan in GitHub lists. Agent comments begin with
+`<a3:claude>` on its own line.
 
 Example issue title:
 
 ```text
-feat: open an issue during long runs <a3:claude>
+feat: open an issue during long runs by <a3:claude>
 ```
 
 Example pull request title:
 
 ```text
-feat(ci): update agent progress reporting <a3:claude>
+feat(ci): update agent progress reporting by <a3:claude>
 ```
 
 Example comment signature:
@@ -198,8 +199,8 @@ Opened PR #123 for this as part of the `agent-workflow-lifecycle` cluster.
 ## Progress reporting workflow
 
 The workflow now marks issue pickup with a reaction, tracks progress in a
-temporary status issue, rebases before pushing, and waits for PR checks before
-closing the progress issue.
+singleton status issue, rebases before pushing, and updates the issue comment as
+PR checks finish.
 
 ## Files to review
 

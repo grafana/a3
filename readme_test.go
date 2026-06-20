@@ -96,9 +96,9 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 
 	required := []string{
 		"Example issue title",
-		"feat: open an issue during long runs <a3:claude>",
+		"feat: open an issue during long runs by <a3:claude>",
 		"Example pull request title",
-		"feat(ci): update agent progress reporting <a3:claude>",
+		"feat(ci): update agent progress reporting by <a3:claude>",
 		"Example comment signature",
 		"<a3:claude>\n\nOpened PR #",
 		"<a3:claude>",

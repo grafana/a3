@@ -15,15 +15,16 @@ import (
 // The project keeps a single source of truth for agent guidance under
 // .hatch/ and generates native files for every coding agent. A new rule
 // must instruct agents to suffix generated issue and PR titles, and to sign
-// the comments they post, with <a3:claude>.
+// the comments they post, with the claude agent marker.
 func TestHatchRuleSuffixesGeneratedIssuesAndPRs(t *testing.T) {
 	const (
-		heading = "# 005 Issue and PR Suffix"
-		marker  = "<a3:claude>"
+		heading     = "# 005 Issue and PR Suffix"
+		marker      = "<a3:claude>"
+		titleMarker = "by <a3:claude>"
 	)
 
 	source := readFile(t, ".hatch/_rules/005-issue-and-pr-suffix.md")
-	for _, want := range []string{heading, marker, "issue", "pull request", "comment"} {
+	for _, want := range []string{heading, marker, titleMarker, "issue", "pull request", "comment"} {
 		if !strings.Contains(source, want) {
 			t.Fatalf("hatch rule source missing %q", want)
 		}
@@ -54,6 +55,9 @@ func TestHatchRuleSuffixesGeneratedIssuesAndPRs(t *testing.T) {
 		}
 		if !strings.Contains(content, marker) {
 			t.Fatalf("%s missing suffix marker %q", name, marker)
+		}
+		if !strings.Contains(content, titleMarker) {
+			t.Fatalf("%s missing title marker %q", name, titleMarker)
 		}
 	}
 }

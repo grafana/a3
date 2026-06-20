@@ -161,8 +161,8 @@ func TestRendererNoColorByDefault(t *testing.T) {
 }
 
 // With colour enabled the renderer mutes background detail (the prompt marker,
-// thinking, tool arguments) and highlights what a reader scans for (the
-// assistant reply marker and tool names).
+// thinking, and tool-call punctuation) and highlights what a reader scans for
+// (the assistant reply marker, tool names, keys, and values).
 func TestRendererColorMutesAndHighlights(t *testing.T) {
 	t.Parallel()
 
@@ -171,7 +171,7 @@ func TestRendererColorMutesAndHighlights(t *testing.T) {
 	r.Prompt("do a thing")
 	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"}]}}`})
 	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"the answer"}]}}`})
-	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}`})
+	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls","limit":2,"recursive":true,"missing":null}}]}}`})
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -185,11 +185,23 @@ func TestRendererColorMutesAndHighlights(t *testing.T) {
 		{"thinking muted", ansiDim + "thinking" + ansiReset},
 		{"assistant marker highlighted", ansiCyan + "< " + ansiReset},
 		{"tool name highlighted", ansiCyan + "Bash" + ansiReset},
-		{"tool arguments muted", ansiDim + `({"command":"ls"})` + ansiReset},
+		{"opening paren muted", ansiDim + "(" + ansiReset},
+		{"object braces muted", ansiDim + "{" + ansiReset},
+		{"key highlighted", ansiBlue + `"command"` + ansiReset},
+		{"colon muted", ansiDim + ":" + ansiReset},
+		{"string value highlighted", ansiGreen + `"ls"` + ansiReset},
+		{"number value highlighted", ansiYellow + "2" + ansiReset},
+		{"bool value highlighted", ansiMagenta + "true" + ansiReset},
+		{"null value muted", ansiDim + "null" + ansiReset},
+		{"closing paren muted", ansiDim + ")" + ansiReset},
 	}
 	for _, tc := range cases {
 		if !strings.Contains(got, tc.want) {
 			t.Errorf("%s: render missing %q\n--- render ---\n%q", tc.desc, tc.want, got)
 		}
+	}
+
+	if strings.Contains(got, ansiDim+`({"command":"ls"`+ansiReset) {
+		t.Fatalf("tool arguments should be token-styled, not dimmed as one blob:\n%q", got)
 	}
 }

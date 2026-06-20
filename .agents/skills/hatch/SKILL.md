@@ -2,7 +2,7 @@
 name: hatch
 description: Authoring rules, skills, commands, and sub-agents for this project via hatch — write once, generate for every coding agent.
 metadata:
-  generated: hatch@v0.6.0
+  generated: hatch@v1.2.0
 ---
 
 # hatch

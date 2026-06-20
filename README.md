@@ -111,6 +111,36 @@ Store the Anthropic key at the repo Vault path
 The job needs `id-token: write` for Vault OIDC login, and the `repo_secrets`
 entry maps `anthropic-api-key:ANTHROPIC_API_KEY` into the action environment.
 
+#### Seed the Vault secret
+
+From the consuming repo root, seed the repo secret with the Grafana
+`deployment_tools` Vault wrapper. Assuming `deployment_tools` is checked out next
+to the repo:
+
+```sh
+VAULT_INSTANCE=dev ../deployment_tools/scripts/vault/vault-put \
+  ci/repo/{org}/{repo}/anthropic-api-key \
+  ANTHROPIC_API_KEY=@/data/path/to/anthropic-key.txt
+```
+
+The wrapper mounts `$PWD` as `/data`, so local files are referenced as
+`@/data/<relative-path>` from the repo root. If the secret path already exists,
+prefer `../deployment_tools/scripts/vault/vault-patch` with the same arguments:
+`vault-put` replaces the whole secret, including any fields not listed.
+
+The workflow entry
+`ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY` maps to the repo path
+`ci/repo/{org}/{repo}/anthropic-api-key`, field `ANTHROPIC_API_KEY`, and exposes
+that value to the action as `ANTHROPIC_API_KEY`.
+
+An `i/o timeout` against `vault.grafana-dev.net:443` usually means the host
+cannot reach Vault because of network/VPN/corp connectivity. Optional host
+check:
+
+```sh
+nc -vz vault.grafana-dev.net 443
+```
+
 ### 4/4: Label an issue
 
 Open or pick an issue, add the `AGENT` label, and watch the Actions run:

@@ -155,6 +155,29 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	}
 }
 
+func TestDocsLinkProviderAuthDocs(t *testing.T) {
+	// Operators need to know where each provider's credentials come from. Both
+	// the README "Choose A Provider" table and the docs site providers section
+	// must link to the third-party authentication docs for every provider so a
+	// reader can follow a link straight to the right sign-in or API-key page.
+	authLinks := map[string]string{
+		"Claude":   "https://docs.claude.com/en/docs/claude-code/setup",
+		"Codex":    "https://github.com/openai/codex",
+		"Gemini":   "https://github.com/google-gemini/gemini-cli",
+		"Qwen":     "https://github.com/QwenLM/qwen-code",
+		"opencode": "https://opencode.ai/docs",
+	}
+
+	for _, file := range []string{"README.md", "docs/index.md"} {
+		content := readFile(t, file)
+		for provider, link := range authLinks {
+			if !strings.Contains(content, link) {
+				t.Fatalf("%s missing %s auth docs link %q", file, provider, link)
+			}
+		}
+	}
+}
+
 func TestDocsUseAgentWorkExecutionPositioning(t *testing.T) {
 	readme := readFile(t, "README.md")
 	if !strings.Contains(readme, "# a3") {

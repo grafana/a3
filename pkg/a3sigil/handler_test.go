@@ -483,6 +483,61 @@ func TestHandlerMapsClaudeStreamAssistantBlocksToSigilOutput(t *testing.T) {
 	}
 }
 
+func TestHandlerMapsClaudeResultMetadataToSigilGeneration(t *testing.T) {
+	t.Parallel()
+
+	recorder := &fakeGenerationRecorder{}
+	handler := newHandler(&fakeGenerationClient{recorder: recorder}, Options{AgentName: "a3"})
+	runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
+		ID:       "run_claude_result_metadata",
+		Provider: a3.ProviderClaude,
+	})
+
+	handler.RunEvent(runCtx, a3.RunEvent{
+		Type: a3.EventStdout,
+		Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"structured assistant output\n"}]}}`,
+	})
+	handler.RunEvent(runCtx, a3.RunEvent{
+		Type: a3.EventStdout,
+		Data: `{"type":"result","subtype":"success","session_id":"session_123","result":"metadata result must not replace output","is_error":false,"duration_ms":1234,"duration_api_ms":567,"num_turns":3,"total_cost_usd":0.0123,"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`,
+	})
+	handler.RunFinished(runCtx, a3.RunResult{
+		RunID:    "run_claude_result_metadata",
+		Provider: a3.ProviderClaude,
+		Output:   "plain final output must not win\n",
+		ExitCode: 0,
+	})
+
+	results := recorder.resultsSnapshot()
+	if len(results) != 1 {
+		t.Fatalf("results = %d, want 1", len(results))
+	}
+	got := results[0].generation
+	if got.Model.Name != "claude-sonnet-4-20250514" {
+		t.Fatalf("generation Model.Name = %q, want Claude model", got.Model.Name)
+	}
+	if text := onlyMessageText(t, got.Output); text != "structured assistant output\n" {
+		t.Fatalf("generation Output text = %q, want structured assistant output", text)
+	}
+	if _, ok := got.Metadata["claude_result"]; ok {
+		t.Fatalf("claude_result metadata = %#v, want full result text omitted", got.Metadata["claude_result"])
+	}
+
+	assertMetadataString(t, got.Metadata, "claude_session_id", "session_123")
+	assertMetadataString(t, got.Metadata, "claude_result_subtype", "success")
+	assertMetadataBool(t, got.Metadata, "claude_is_error", false)
+	assertMetadataInt64(t, got.Metadata, "claude_duration_ms", 1234)
+	assertMetadataInt64(t, got.Metadata, "claude_duration_api_ms", 567)
+	assertMetadataInt64(t, got.Metadata, "claude_num_turns", 3)
+	assertMetadataFloat64(t, got.Metadata, "claude_total_cost_usd", 0.0123)
+	if usage, ok := got.Metadata["claude_usage"].(map[string]int64); !ok || !reflect.DeepEqual(usage, map[string]int64{
+		"input_tokens":  10,
+		"output_tokens": 20,
+	}) {
+		t.Fatalf("claude_usage metadata = %#v, want token usage", got.Metadata["claude_usage"])
+	}
+}
+
 func TestHandlerKeepsFinalOutputForNonClaudeOrMalformedStreamEvents(t *testing.T) {
 	t.Parallel()
 
@@ -577,6 +632,18 @@ func assertMetadataBool(t *testing.T, metadata map[string]any, key string, want 
 	got, ok := metadata[key].(bool)
 	if !ok {
 		t.Fatalf("metadata[%q] = %#v, want bool", key, metadata[key])
+	}
+	if got != want {
+		t.Fatalf("metadata[%q] = %v, want %v", key, got, want)
+	}
+}
+
+func assertMetadataFloat64(t *testing.T, metadata map[string]any, key string, want float64) {
+	t.Helper()
+
+	got, ok := metadata[key].(float64)
+	if !ok {
+		t.Fatalf("metadata[%q] = %#v, want float64", key, metadata[key])
 	}
 	if got != want {
 		t.Fatalf("metadata[%q] = %v, want %v", key, got, want)

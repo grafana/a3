@@ -51,6 +51,7 @@ type runState struct {
 	start        sigil.GenerationStart
 	input        []sigil.Message
 	claudeBlocks []a3claude.Block
+	claudeResult *a3claude.ResultMetadata
 }
 
 const stderrSummaryLimit = 512
@@ -130,10 +131,14 @@ func (h *Handler) RunEvent(ctx context.Context, event a3.RunEvent) {
 	}
 
 	line := a3claude.ParseLine(event.Data)
-	if line.Action != a3claude.Assistant || len(line.Blocks) == 0 {
-		return
+	switch line.Action {
+	case a3claude.Assistant:
+		if len(line.Blocks) > 0 {
+			state.addClaudeBlocks(line.Blocks)
+		}
+	case a3claude.Result:
+		state.setClaudeResult(line.Result)
 	}
-	state.addClaudeBlocks(line.Blocks)
 }
 
 func (h *Handler) RunFinished(ctx context.Context, result a3.RunResult) {
@@ -145,7 +150,8 @@ func (h *Handler) RunFinished(ctx context.Context, result a3.RunResult) {
 		return
 	}
 
-	generation := h.generation(state.start, result, state.input, state.claudeBlocksSnapshot())
+	blocks, claudeResult := state.claudeSnapshot()
+	generation := h.generation(state.start, result, state.input, blocks, claudeResult)
 	if result.ExitCode != 0 {
 		state.recorder.SetCallError(fmt.Errorf("a3 run %s exited with exit code %d", generation.ID, result.ExitCode))
 	}
@@ -169,7 +175,7 @@ func (h *Handler) Shutdown(ctx context.Context) error {
 	return client.Shutdown(ctx)
 }
 
-func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, input []sigil.Message, blocks []a3claude.Block) sigil.Generation {
+func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, input []sigil.Message, blocks []a3claude.Block, claudeResult *a3claude.ResultMetadata) sigil.Generation {
 	runID := result.RunID
 	if runID == "" {
 		runID = start.ID
@@ -202,6 +208,14 @@ func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, i
 		metadata["stderr_summary"] = summary
 		metadata["stderr_truncated"] = truncated
 	}
+	addClaudeResultMetadata(metadata, claudeResult)
+
+	model := sigil.ModelRef{
+		Provider: provider,
+	}
+	if claudeResult != nil && strings.TrimSpace(claudeResult.Model) != "" {
+		model.Name = claudeResult.Model
+	}
 
 	generation := sigil.Generation{
 		ID:             runID,
@@ -209,13 +223,11 @@ func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, i
 		AgentName:      start.AgentName,
 		AgentVersion:   start.AgentVersion,
 		Mode:           sigil.GenerationModeSync,
-		Model: sigil.ModelRef{
-			Provider: provider,
-		},
-		StartedAt:   startedAt,
-		CompletedAt: result.FinishedAt,
-		Input:       input,
-		Metadata:    metadata,
+		Model:          model,
+		StartedAt:      startedAt,
+		CompletedAt:    result.FinishedAt,
+		Input:          input,
+		Metadata:       metadata,
 	}
 	if output := claudeAssistantOutput(blocks); len(output) > 0 {
 		generation.Output = output
@@ -232,11 +244,25 @@ func (s *runState) addClaudeBlocks(blocks []a3claude.Block) {
 	s.claudeBlocks = append(s.claudeBlocks, blocks...)
 }
 
-func (s *runState) claudeBlocksSnapshot() []a3claude.Block {
+func (s *runState) setClaudeResult(result a3claude.ResultMetadata) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return append([]a3claude.Block(nil), s.claudeBlocks...)
+	result.Usage = cloneInt64Map(result.Usage)
+	s.claudeResult = &result
+}
+
+func (s *runState) claudeSnapshot() ([]a3claude.Block, *a3claude.ResultMetadata) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	blocks := append([]a3claude.Block(nil), s.claudeBlocks...)
+	if s.claudeResult == nil {
+		return blocks, nil
+	}
+	result := *s.claudeResult
+	result.Usage = cloneInt64Map(result.Usage)
+	return blocks, &result
 }
 
 func claudeAssistantOutput(blocks []a3claude.Block) []sigil.Message {
@@ -310,6 +336,47 @@ func startMetadata(info a3.RunInfo) map[string]any {
 		metadata["command_arg_count"] = info.CommandArgCount
 	}
 	return metadata
+}
+
+func addClaudeResultMetadata(metadata map[string]any, result *a3claude.ResultMetadata) {
+	if result == nil {
+		return
+	}
+	if result.SessionID != "" {
+		metadata["claude_session_id"] = result.SessionID
+	}
+	if result.Subtype != "" {
+		metadata["claude_result_subtype"] = result.Subtype
+	}
+	if result.IsError != nil {
+		metadata["claude_is_error"] = *result.IsError
+	}
+	if result.DurationMS != nil {
+		metadata["claude_duration_ms"] = *result.DurationMS
+	}
+	if result.DurationAPIMS != nil {
+		metadata["claude_duration_api_ms"] = *result.DurationAPIMS
+	}
+	if result.NumTurns != nil {
+		metadata["claude_num_turns"] = *result.NumTurns
+	}
+	if result.TotalCostUSD != nil {
+		metadata["claude_total_cost_usd"] = *result.TotalCostUSD
+	}
+	if len(result.Usage) > 0 {
+		metadata["claude_usage"] = cloneInt64Map(result.Usage)
+	}
+}
+
+func cloneInt64Map(in map[string]int64) map[string]int64 {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]int64, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
 }
 
 func stderrSummary(stderr string) (string, bool) {

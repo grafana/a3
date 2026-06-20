@@ -1,7 +1,8 @@
 // Test overview:
 //
 // System under test: the Claude stream-json line parser that classifies provider stdout
-// into renderable assistant blocks, ignored Claude metadata, or plain-text passthrough.
+// into renderable assistant blocks, stable result metadata, ignored Claude metadata,
+// or plain-text passthrough.
 // These tests protect the current CLI renderer behavior while making the parsed shape
 // reusable by later Sigil enrichment work.
 
@@ -39,7 +40,6 @@ func TestParseLineIgnoresClaudeMetadata(t *testing.T) {
 		line string
 	}{
 		{name: "system init", line: `{"type":"system","subtype":"init","session_id":"abc","tools":["Bash","Read"]}`},
-		{name: "result", line: `{"type":"result","subtype":"success","result":"done","session_id":"abc"}`},
 		{name: "stream event", line: `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"par"}}}`},
 		{name: "tool result", line: `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"done"}]}}`},
 		{name: "empty line", line: "   \t "},
@@ -57,6 +57,38 @@ func TestParseLineIgnoresClaudeMetadata(t *testing.T) {
 				t.Fatalf("Blocks = %#v, want none", got.Blocks)
 			}
 		})
+	}
+}
+
+func TestParseLineResultMetadata(t *testing.T) {
+	t.Parallel()
+
+	got := ParseLine(`{"type":"result","subtype":"success","session_id":"session_123","result":"final Claude answer","is_error":false,"duration_ms":1234,"duration_api_ms":567,"num_turns":3,"total_cost_usd":0.0123,"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`)
+
+	if got.Action != Result {
+		t.Fatalf("Action = %v, want %v", got.Action, Result)
+	}
+	if len(got.Blocks) != 0 {
+		t.Fatalf("Blocks = %#v, want none", got.Blocks)
+	}
+
+	want := ResultMetadata{
+		Subtype:       "success",
+		SessionID:     "session_123",
+		Result:        "final Claude answer",
+		IsError:       boolPtr(false),
+		DurationMS:    int64Ptr(1234),
+		DurationAPIMS: int64Ptr(567),
+		NumTurns:      int64Ptr(3),
+		TotalCostUSD:  float64Ptr(0.0123),
+		Model:         "claude-sonnet-4-20250514",
+		Usage: map[string]int64{
+			"input_tokens":  10,
+			"output_tokens": 20,
+		},
+	}
+	if !reflect.DeepEqual(got.Result, want) {
+		t.Fatalf("Result = %#v, want %#v", got.Result, want)
 	}
 }
 
@@ -84,4 +116,16 @@ func TestParseLinePassthrough(t *testing.T) {
 			}
 		})
 	}
+}
+
+func boolPtr(v bool) *bool {
+	return &v
+}
+
+func int64Ptr(v int64) *int64 {
+	return &v
+}
+
+func float64Ptr(v float64) *float64 {
+	return &v
 }

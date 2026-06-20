@@ -140,6 +140,59 @@ a3 task run .a3/tasks/autodev.yaml
 See [docs/task-actions.md](docs/task-actions.md) for prompt files, the full
 input reference, provider-tool installation, and the autodev example.
 
+## Run The Agent On GitHub Issues
+
+The primary use case: label a GitHub issue `AGENT` and a3 implements it. A
+workflow runs the coding agent on the issue, leaves its edits in the working
+tree, and opens a pull request for review. This repository dogfoods it in
+[.github/workflows/agent.yml](.github/workflows/agent.yml).
+
+```yaml
+on:
+  issues:
+    types: [labeled]
+
+jobs:
+  agent:
+    if: github.event.label.name == 'AGENT'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write # Vault OIDC login
+    steps:
+      - uses: actions/checkout@v6
+
+      # Fetch the Anthropic API key from Vault.
+      - id: get-secrets
+        uses: grafana/shared-workflows/actions/get-vault-secrets@v2.0.0
+        with:
+          repo_secrets: |
+            ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
+
+      - uses: grafana/a3@v1
+        env:
+          ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}
+        with:
+          provider: claude
+          prompt: Implement issue #${{ github.event.issue.number }}.
+```
+
+### Authenticating with Vault
+
+a3 starts Claude with `ANTHROPIC_API_KEY`. Per Grafana policy the key comes from
+Vault, not a GitHub Actions secret. Store it once at the repo Vault path
+`/ci/repo/<org>/<repo>/anthropic-api-key` (field `ANTHROPIC_API_KEY`, one
+key-value pair) using Grafana's internal Vault upload process, then read it with
+the SHA-pinned `get-vault-secrets` action and pass it into the agent step's
+`env`. The job needs `id-token: write` for Vault's OIDC login.
+
+get-vault-secrets v2 only emits JSON output, so read the key from
+`steps.get-secrets.outputs.secrets` rather than expecting an environment
+variable. There is no GitHub-secret fallback: the fetch fails loudly when the
+key is missing rather than silently running the agent without credentials.
+
 ## Go API
 
 ```go

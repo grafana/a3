@@ -42,6 +42,29 @@ func TestReadmeCoversCurrentPublicCapabilities(t *testing.T) {
 	}
 }
 
+func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
+	content := readFile(t, "README.md")
+
+	// The primary use case is labelling a GitHub issue so a3 implements it and
+	// opens a PR. The README must document that trigger and the Vault-based
+	// Anthropic auth it depends on: the key lives at the repo Vault path
+	// /ci/repo/<org>/<repo>/anthropic-api-key (field ANTHROPIC_API_KEY), is
+	// fetched with the shared get-vault-secrets action, and the job needs the
+	// id-token permission for Vault OIDC.
+	required := []string{
+		"AGENT",
+		"get-vault-secrets",
+		"anthropic-api-key:ANTHROPIC_API_KEY",
+		"/ci/repo/",
+		"id-token: write",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("README missing issue-agent workflow detail %q", want)
+		}
+	}
+}
+
 func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	files := []string{
 		"README.md",

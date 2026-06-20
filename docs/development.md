@@ -37,6 +37,15 @@ The suite includes:
 - package contract and integration tests under `pkg/a3`.
 - process lifecycle coverage using `cmd/a3-testecho`.
 
+## Agent Pull Request Checks
+
+Agent-created pull requests publish a required `Go tests` check from the
+agent workflow. It runs the same commands a contributor runs locally —
+`go test ./...`, plus the sigil-tagged `go test -tags a3sigil ./pkg/a3sigil`
+when the private module is reachable — and reports the combined result back to
+the pull request as that check. Reviewers can treat a green `Go tests` check as
+the agent having run the standard suite before requesting review.
+
 ## Test Echo Helper
 
 `a3-testecho` gives tests predictable provider behavior without a real agent

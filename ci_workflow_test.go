@@ -136,6 +136,36 @@ func TestAgentWorkflowLabelsOpenedPullRequest(t *testing.T) {
 	}
 }
 
+func TestAgentWorkflowUsesReviewOrientedPullRequestBody(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		// The agent should prepare the PR body while it still has semantic
+		// context about the files it changed and why.
+		".a3-logs/pr-body.md",
+		"## Summary",
+		"## Review starting points",
+		"## Double-check",
+		"blob/${{ env.BRANCH_NAME }}",
+		// The workflow should consume that generated body after committing,
+		// and keep a useful fallback for older or incomplete agent runs.
+		"PR_BODY_FILE=\".a3-logs/pr-body.md\"",
+		"if [ -s \"$PR_BODY_FILE\" ]; then",
+		"cat \"$PR_BODY_FILE\"",
+		"git show --name-only --format= HEAD",
+		"Confirm the generated diff matches the issue request before merging.",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing PR body detail %q", want)
+		}
+	}
+
+	if strings.Contains(content, "Please review carefully before merging.") {
+		t.Fatalf("agent workflow still uses the old generic PR body")
+	}
+}
+
 func TestAgentWorkflowExcludesScratchWorktreesFromCommits(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 

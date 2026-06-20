@@ -154,6 +154,7 @@ func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
 		"steps.issue-filter.outputs.should_run == 'true'",
 		"AGENT_ISSUE_LABEL is empty; running for every issue.",
 		"github.event.issue.labels.*.name",
+		"if [ \"$ISSUE_TITLE\" = \"a3 agent update\" ]; then",
 		"case \"$ISSUE_BODY\" in",
 		"*\"$AGENT_MARKER\"*)",
 		"Skipping generated progress issue",
@@ -172,6 +173,25 @@ func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
 
 	if strings.Contains(content, "\"a3 agent update\"*") {
 		t.Fatalf("agent workflow should not identify generated progress issues by title prefix")
+	}
+}
+
+func TestAgentWorkflowTracksOptionalThinkingLabel(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"AGENT_THINKING_LABEL: thinking...",
+		"Add thinking issue label",
+		"Remove thinking issue label",
+		"--add-label \"$AGENT_THINKING_LABEL\"",
+		"--remove-label \"$AGENT_THINKING_LABEL\"",
+		"Thinking label ${AGENT_THINKING_LABEL} is unavailable; continuing.",
+		"always() && steps.issue-filter.outputs.should_run == 'true'",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing optional thinking label detail %q", want)
+		}
 	}
 }
 

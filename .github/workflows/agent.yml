@@ -33,6 +33,10 @@ jobs:
       # issue instead of only issues carrying this label.
       AGENT_ISSUE_LABEL: AGENT
       AGENT_MARKER: <a3:claude>
+      # Optional label applied while an agent is actively looking at an issue.
+      # If the repository does not have this label, the workflow logs and keeps
+      # going.
+      AGENT_THINKING_LABEL: thinking...
       # Untrusted issue text is passed via env vars, never interpolated into a
       # run: script, to avoid shell injection.
       ISSUE_NUMBER: ${{ github.event.issue.number }}
@@ -55,13 +59,15 @@ jobs:
 
           should_run=false
 
-          case "$ISSUE_BODY" in
-            *"$AGENT_MARKER"*)
-              echo "Skipping generated progress issue ${ISSUE_NUMBER}."
-              echo "should_run=false" >> "$GITHUB_OUTPUT"
-              exit 0
-              ;;
-          esac
+          if [ "$ISSUE_TITLE" = "a3 agent update" ]; then
+            case "$ISSUE_BODY" in
+              *"$AGENT_MARKER"*)
+                echo "Skipping generated progress issue ${ISSUE_NUMBER}."
+                echo "should_run=false" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
+          fi
 
           if [ -z "$AGENT_ISSUE_LABEL" ]; then
             echo "AGENT_ISSUE_LABEL is empty; running for every issue."
@@ -170,6 +176,15 @@ jobs:
             "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/reactions" \
             -H "Accept: application/vnd.github+json" \
             -f content=eyes >/dev/null
+
+      - name: Add thinking issue label
+        if: steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          if [ -n "$AGENT_THINKING_LABEL" ]; then
+            gh issue edit "$ISSUE_NUMBER" --add-label "$AGENT_THINKING_LABEL" ||
+              echo "Thinking label ${AGENT_THINKING_LABEL} is unavailable; continuing."
+          fi
 
       - name: Open progress issue
         id: progress
@@ -548,3 +563,11 @@ jobs:
             "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/reactions" \
             -H "Accept: application/vnd.github+json" \
             -f content=-1 >/dev/null
+
+      - name: Remove thinking issue label
+        if: always() && steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          if [ -n "$AGENT_THINKING_LABEL" ]; then
+            gh issue edit "$ISSUE_NUMBER" --remove-label "$AGENT_THINKING_LABEL" || true
+          fi

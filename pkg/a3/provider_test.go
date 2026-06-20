@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: provider command construction for supported a3 provider integrations.
+// These tests exercise Claude, Codex, opencode, Gemini, Qwen, testecho, environment overrides, and explicit command paths.
+// The suite protects provider CLI invocation contracts and native flag routing.
+
 package a3
 
 import (

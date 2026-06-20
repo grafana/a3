@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the groom-skills agent skill source and its generated documentation for supported agents.
+// These tests exercise Hatch-authored skill content, published command references, and skill ordering in generated guides.
+// The suite protects the repository's cross-agent skill guidance from drifting away from its source of truth.
+
 package a3_test
 
 import (

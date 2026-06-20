@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the agent pull request merge workflow in .github/workflows/agent-pr-merge.yml.
+// These tests exercise approval gating, agent branch detection, ready-for-review behavior, and merge prevention.
+// The suite protects human-controlled review boundaries around agent-authored pull requests.
+
 package a3_test
 
 import (

@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: RunHandler callbacks and handler composition during a3 run lifecycles.
+// These tests exercise lifecycle event ordering, additive context propagation, fan-out, per-handler context threading, and panic isolation.
+// The suite protects observability hooks from changing run behavior or breaking peer handlers.
+
 package a3
 
 import (

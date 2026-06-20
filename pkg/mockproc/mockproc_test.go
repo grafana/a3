@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the mockproc helper for creating deterministic fake command-line programs in tests.
+// These tests exercise matched invocations, stderr and exit status handling, incomplete stubs, PATH discovery, flag forms, and unexpected calls.
+// The suite protects test doubles for external tools from accepting the wrong command shape.
+
 package mockproc
 
 import (

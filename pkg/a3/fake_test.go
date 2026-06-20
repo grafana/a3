@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: Client and Run lifecycle behavior using an in-memory fake process runner.
+// These tests exercise ask delegation, stdin handling, cancellation, concurrent run isolation, default workdirs, and output logs.
+// The suite protects core orchestration behavior without depending on real provider binaries.
+
 package a3
 
 import (

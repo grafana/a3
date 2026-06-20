@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the repository GitHub Actions workflows that run tests and operate the issue agent.
+// These tests exercise CI triggers, Vault-backed provider auth, AGENT label filtering, progress comments, and PR babysitting scripts.
+// The suite protects the automation contract that turns labeled issues into traceable, reviewable pull requests.
+
 package a3_test
 
 import (
@@ -574,6 +580,7 @@ func TestRootTestsStayFocused(t *testing.T) {
 		"plans_test.go",
 		"readme_test.go",
 		"task_action_test.go",
+		"test_overview_test.go",
 	}
 
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {

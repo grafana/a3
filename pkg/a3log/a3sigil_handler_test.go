@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/grafana/a3/pkg/a3"
 	"github.com/grafana/a3/pkg/a3log"
@@ -103,6 +104,36 @@ func TestHandlerDoesNotLogPromptOrStreamContentByDefault(t *testing.T) {
 	if strings.Contains(logs.String(), secret) {
 		t.Fatalf("logs contain prompt or stream content: %s", logs.String())
 	}
+}
+
+func TestHandlerLogsRunFinishedTiming(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
+		ReplaceAttr: dropRecordTime,
+	}))
+	handler := a3log.NewHandler(logger)
+
+	started := time.Date(2026, 2, 3, 4, 5, 6, 789123456, time.UTC)
+	finished := started.Add(2*time.Second + 345*time.Millisecond)
+	handler.RunFinished(context.Background(), a3.RunResult{
+		RunID:      "run_timing",
+		Provider:   a3.ProviderClaude,
+		ExitCode:   0,
+		StartedAt:  started,
+		FinishedAt: finished,
+		Duration:   finished.Sub(started),
+	})
+
+	records := decodeRecords(t, logs.String())
+	assertRecord(t, records, "a3 run finished", map[string]any{
+		"run_id":      "run_timing",
+		"provider":    string(a3.ProviderClaude),
+		"started_at":  started.Format(time.RFC3339Nano),
+		"finished_at": finished.Format(time.RFC3339Nano),
+		"duration_ms": float64(2345),
+	})
 }
 
 func dropRecordTime(_ []string, attr slog.Attr) slog.Attr {

@@ -4,6 +4,8 @@
 // These tests protect conservative generation mapping, run metadata, nonzero exit error recording,
 // nil best-effort behavior, and the rule that raw stdout/stderr events are not captured.
 
+//go:build a3sigil
+
 package a3sigil
 
 import (

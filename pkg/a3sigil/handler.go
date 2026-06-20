@@ -1,4 +1,5 @@
-// Package a3sigil adapts a3 run lifecycle callbacks to Sigil generations.
+//go:build a3sigil
+
 package a3sigil
 
 import (

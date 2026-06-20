@@ -129,7 +129,7 @@ jobs:
             echo "run_mode=pr-comment" >> "$GITHUB_OUTPUT"
             echo "should_run=true" >> "$GITHUB_OUTPUT"
             exit 0
-          }
+          fi
 
           if [ "$ISSUE_TITLE" = "$progress_issue_title" ] || [ "$ISSUE_TITLE" = "a3 agent update" ]; then
             case "$ISSUE_BODY" in

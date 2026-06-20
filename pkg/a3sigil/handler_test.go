@@ -1,8 +1,9 @@
 // Test overview:
 //
 // System under test: optional Sigil RunHandler adapter for a3 run lifecycles.
-// These tests protect conservative generation mapping, run metadata, nonzero exit error recording,
-// nil best-effort behavior, and the rule that raw stdout/stderr events are not captured.
+// These tests protect conservative generation mapping, explicit prompt capture policy,
+// run metadata, nonzero exit error recording, nil best-effort behavior, and the rule
+// that raw stdout/stderr events are not captured.
 
 //go:build a3sigil
 
@@ -42,13 +43,18 @@ func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
 	})
 
 	info := a3.RunInfo{
-		ID:           "run_123",
-		Name:         "write release notes",
-		Provider:     a3.ProviderClaude,
-		Workdir:      "/workspace/a3",
-		OutputLogDir: "/tmp/a3-logs",
-		StartedAt:    startSeedAt,
-		Conversation: a3.ConversationID("conversation_123"),
+		ID:              "run_123",
+		Name:            "write release notes",
+		Provider:        a3.ProviderClaude,
+		Prompt:          "confidential prompt text",
+		Workdir:         "/workspace/a3",
+		OutputLogDir:    "/tmp/a3-logs",
+		StartedAt:       startSeedAt,
+		PID:             1234,
+		PGID:            1235,
+		CommandPath:     "/opt/a3/bin/claude",
+		CommandArgCount: 6,
+		Conversation:    a3.ConversationID("conversation_123"),
 	}
 	runCtx := handler.RunStarted(context.Background(), info)
 	if got := runCtx.Value(testContextKey{}); got != "sigil-call" {
@@ -85,6 +91,10 @@ func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
 	assertMetadataString(t, start.Metadata, "task_name", "write release notes")
 	assertMetadataString(t, start.Metadata, "workdir", "/workspace/a3")
 	assertMetadataString(t, start.Metadata, "output_log_dir", "/tmp/a3-logs")
+	assertMetadataInt(t, start.Metadata, "pid", 1234)
+	assertMetadataInt(t, start.Metadata, "pgid", 1235)
+	assertMetadataString(t, start.Metadata, "command_path", "/opt/a3/bin/claude")
+	assertMetadataInt(t, start.Metadata, "command_arg_count", 6)
 
 	result := a3.RunResult{
 		RunID:        "run_123",
@@ -145,6 +155,11 @@ func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
 	}
 	assertMetadataString(t, got.Metadata, "run_id", "run_123")
 	assertMetadataInt(t, got.Metadata, "exit_code", 0)
+	assertMetadataInt(t, got.Metadata, "pid", 1234)
+	assertMetadataInt(t, got.Metadata, "pgid", 1235)
+	assertMetadataString(t, got.Metadata, "command_path", "/opt/a3/bin/claude")
+	assertMetadataInt(t, got.Metadata, "command_arg_count", 6)
+	assertMetadataInt64(t, got.Metadata, "duration_ms", 123000)
 	if paths, ok := got.Metadata["output_log_paths"].(map[string]string); !ok || !reflect.DeepEqual(paths, result.OutputLogPaths) {
 		t.Fatalf("output_log_paths metadata = %#v, want %#v", got.Metadata["output_log_paths"], result.OutputLogPaths)
 	}
@@ -154,6 +169,98 @@ func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
 	if got := recorder.operationsSnapshot(); !reflect.DeepEqual(got, []string{"SetResult", "End"}) {
 		t.Fatalf("recorder operations = %v, want SetResult then End", got)
 	}
+}
+
+func TestHandlerPromptInputCaptureRequiresExplicitOption(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		opts      Options
+		wantInput bool
+	}{
+		{
+			name: "default skips prompt input",
+			opts: Options{AgentName: "a3"},
+		},
+		{
+			name:      "explicit option captures prompt input",
+			opts:      Options{AgentName: "a3", CapturePromptInput: true},
+			wantInput: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := &fakeGenerationRecorder{}
+			handler := newHandler(&fakeGenerationClient{recorder: recorder}, tt.opts)
+			runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
+				ID:       "run_prompt_capture",
+				Provider: a3.ProviderCodex,
+				Prompt:   "write a confidential plan",
+			})
+			handler.RunFinished(runCtx, a3.RunResult{
+				RunID:    "run_prompt_capture",
+				Provider: a3.ProviderCodex,
+				Output:   "done\n",
+				ExitCode: 0,
+			})
+
+			results := recorder.resultsSnapshot()
+			if len(results) != 1 {
+				t.Fatalf("results = %d, want 1", len(results))
+			}
+			got := results[0].generation.Input
+			if !tt.wantInput {
+				if len(got) != 0 {
+					t.Fatalf("generation Input = %#v, want none by default", got)
+				}
+				return
+			}
+			if text := onlyUserMessageText(t, got); text != "write a confidential plan" {
+				t.Fatalf("generation Input text = %q, want prompt", text)
+			}
+		})
+	}
+}
+
+func TestHandlerMapsBoundedStderrSummaryMetadata(t *testing.T) {
+	t.Parallel()
+
+	recorder := &fakeGenerationRecorder{}
+	handler := newHandler(&fakeGenerationClient{recorder: recorder}, Options{AgentName: "a3"})
+	runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
+		ID:       "run_stderr_summary",
+		Provider: a3.ProviderClaude,
+	})
+
+	stderr := "provider failed: invalid request\n" + strings.Repeat("detail line\n", 80) + "tail-secret-token"
+	handler.RunFinished(runCtx, a3.RunResult{
+		RunID:    "run_stderr_summary",
+		Provider: a3.ProviderClaude,
+		Output:   "partial output\n",
+		Stderr:   stderr,
+		ExitCode: 1,
+	})
+
+	results := recorder.resultsSnapshot()
+	if len(results) != 1 {
+		t.Fatalf("results = %d, want 1", len(results))
+	}
+	metadata := results[0].generation.Metadata
+	summary := metadataString(metadata, "stderr_summary")
+	if summary == "" {
+		t.Fatal("stderr_summary metadata is empty")
+	}
+	if len(summary) > 512 {
+		t.Fatalf("stderr_summary length = %d, want <= 512", len(summary))
+	}
+	if strings.Contains(summary, "tail-secret-token") {
+		t.Fatalf("stderr_summary leaked tail content: %q", summary)
+	}
+	assertMetadataBool(t, metadata, "stderr_truncated", true)
 }
 
 func TestHandlerMarksNonzeroExitAsCallError(t *testing.T) {
@@ -452,6 +559,30 @@ func assertMetadataInt(t *testing.T, metadata map[string]any, key string, want i
 	}
 }
 
+func assertMetadataInt64(t *testing.T, metadata map[string]any, key string, want int64) {
+	t.Helper()
+
+	got, ok := metadata[key].(int64)
+	if !ok {
+		t.Fatalf("metadata[%q] = %#v, want int64", key, metadata[key])
+	}
+	if got != want {
+		t.Fatalf("metadata[%q] = %d, want %d", key, got, want)
+	}
+}
+
+func assertMetadataBool(t *testing.T, metadata map[string]any, key string, want bool) {
+	t.Helper()
+
+	got, ok := metadata[key].(bool)
+	if !ok {
+		t.Fatalf("metadata[%q] = %#v, want bool", key, metadata[key])
+	}
+	if got != want {
+		t.Fatalf("metadata[%q] = %v, want %v", key, got, want)
+	}
+}
+
 func metadataString(metadata map[string]any, key string) string {
 	value, _ := metadata[key].(string)
 	return value
@@ -466,6 +597,26 @@ func onlyMessageText(t *testing.T, messages []sigil.Message) string {
 	message := messages[0]
 	if message.Role != sigil.RoleAssistant {
 		t.Fatalf("message role = %q, want %q", message.Role, sigil.RoleAssistant)
+	}
+	if len(message.Parts) != 1 {
+		t.Fatalf("message parts = %#v, want exactly one part", message.Parts)
+	}
+	part := message.Parts[0]
+	if part.Kind != sigil.PartKindText {
+		t.Fatalf("message part kind = %q, want %q", part.Kind, sigil.PartKindText)
+	}
+	return part.Text
+}
+
+func onlyUserMessageText(t *testing.T, messages []sigil.Message) string {
+	t.Helper()
+
+	if len(messages) != 1 {
+		t.Fatalf("messages = %#v, want exactly one message", messages)
+	}
+	message := messages[0]
+	if message.Role != sigil.RoleUser {
+		t.Fatalf("message role = %q, want %q", message.Role, sigil.RoleUser)
 	}
 	if len(message.Parts) != 1 {
 		t.Fatalf("message parts = %#v, want exactly one part", message.Parts)

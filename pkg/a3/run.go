@@ -255,17 +255,20 @@ func (r *Run) startHandler(ctx context.Context, startedAt time.Time) {
 	}
 	baseCtx := context.WithoutCancel(ctx)
 	info := RunInfo{
-		ID:           r.id,
-		Name:         r.taskName,
-		Provider:     r.req.Provider,
-		Workdir:      r.spec.Workdir,
-		OutputLogDir: r.req.OutputLogDir,
-		StartedAt:    startedAt,
-		UpdatedAt:    startedAt,
-		PID:          r.PID(),
-		PGID:         r.PGID(),
-		Status:       "running",
-		Conversation: r.req.Conversation,
+		ID:              r.id,
+		Name:            r.taskName,
+		Provider:        r.req.Provider,
+		Prompt:          r.req.Prompt,
+		Workdir:         r.spec.Workdir,
+		OutputLogDir:    r.req.OutputLogDir,
+		CommandPath:     r.spec.Path,
+		CommandArgCount: len(r.spec.Args),
+		StartedAt:       startedAt,
+		UpdatedAt:       startedAt,
+		PID:             r.PID(),
+		PGID:            r.PGID(),
+		Status:          "running",
+		Conversation:    r.req.Conversation,
 	}
 	r.runCtx = safeRunStarted(r.handler, baseCtx, info)
 }

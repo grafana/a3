@@ -9,17 +9,20 @@ import (
 )
 
 type RunInfo struct {
-	ID           string         `json:"id"`
-	Name         string         `json:"name,omitempty"`
-	Provider     Provider       `json:"provider"`
-	Workdir      string         `json:"workdir"`
-	OutputLogDir string         `json:"-"`
-	StartedAt    time.Time      `json:"started_at"`
-	UpdatedAt    time.Time      `json:"updated_at"`
-	PID          int            `json:"pid"`
-	PGID         int            `json:"pgid"`
-	Status       string         `json:"status"`
-	Conversation ConversationID `json:"conversation"`
+	ID              string         `json:"id"`
+	Name            string         `json:"name,omitempty"`
+	Provider        Provider       `json:"provider"`
+	Prompt          string         `json:"-"`
+	Workdir         string         `json:"workdir"`
+	OutputLogDir    string         `json:"-"`
+	CommandPath     string         `json:"command_path,omitempty"`
+	CommandArgCount int            `json:"command_arg_count,omitempty"`
+	StartedAt       time.Time      `json:"started_at"`
+	UpdatedAt       time.Time      `json:"updated_at"`
+	PID             int            `json:"pid"`
+	PGID            int            `json:"pgid"`
+	Status          string         `json:"status"`
+	Conversation    ConversationID `json:"conversation"`
 }
 
 func ListRuns(stateDir string) ([]RunInfo, error) {
@@ -88,16 +91,18 @@ func writeRunState(stateDir string, r *Run, status string) error {
 		}
 	}
 	info := RunInfo{
-		ID:           r.id,
-		Name:         r.taskName,
-		Provider:     r.req.Provider,
-		Workdir:      r.spec.Workdir,
-		StartedAt:    started,
-		UpdatedAt:    now,
-		PID:          r.PID(),
-		PGID:         r.PGID(),
-		Status:       status,
-		Conversation: r.req.Conversation,
+		ID:              r.id,
+		Name:            r.taskName,
+		Provider:        r.req.Provider,
+		Workdir:         r.spec.Workdir,
+		CommandPath:     r.spec.Path,
+		CommandArgCount: len(r.spec.Args),
+		StartedAt:       started,
+		UpdatedAt:       now,
+		PID:             r.PID(),
+		PGID:            r.PGID(),
+		Status:          status,
+		Conversation:    r.req.Conversation,
 	}
 	b, err := json.MarshalIndent(info, "", "  ")
 	if err != nil {

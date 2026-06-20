@@ -337,6 +337,22 @@ func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 	}
 }
 
+func TestTaskRunnerDocsDocumentBundledActionInstall(t *testing.T) {
+	content := readFile(t, "docs/task-actions.md")
+	required := []string{
+		"GITHUB_ACTION_PATH",
+		"bundled action source",
+		"module download access",
+		"source-dir",
+	}
+
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("docs/task-actions.md missing %q", want)
+		}
+	}
+}
+
 func TestAutodevExampleTaskDocumentsGitHubIssueWorkflow(t *testing.T) {
 	content := readFile(t, ".a3/tasks/autodev.yaml")
 	prompt := readFile(t, ".a3/prompts/autodev.md")

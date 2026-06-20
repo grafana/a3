@@ -160,6 +160,15 @@ a3 ask --provider codex --prompt-file .a3/prompts/autodev.md
 For inline prompts, the action passes `prompt` as the positional prompt to
 `a3 ask`.
 
+### Bundled action install
+
+By default the action installs `a3` from the bundled action source rather than
+downloading `github.com/grafana/a3`. It uses `GITHUB_ACTION_PATH` to locate the
+checked-out action and runs `go install ./cmd/a3` from there, so private-repo
+consumers do not need module download access to the grafana/a3 module. Set
+`source-dir` to override the install directory, or leave it empty to use the
+bundled source.
+
 Task YAML stays supported for compatibility and structured runs:
 
 ```text

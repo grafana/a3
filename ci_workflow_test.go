@@ -181,12 +181,14 @@ func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
 	required := []string{
 		"types: [opened, reopened, labeled]",
 		"AGENT_ISSUE_LABEL: AGENT",
+		"AGENT_TITLE_MARKER: by <a3:claude>",
 		"Decide whether issue should run agent",
 		"steps.issue-filter.outputs.should_run == 'true'",
 		"AGENT_ISSUE_LABEL is empty; running for every issue.",
 		"github.event.issue.labels.*.name",
-		"progress_issue_title=\"a3 agent update ${AGENT_MARKER}\"",
-		"if [ \"$ISSUE_TITLE\" = \"$progress_issue_title\" ] || [ \"$ISSUE_TITLE\" = \"a3 agent update\" ]; then",
+		"progress_issue_title=\"a3 agent update ${AGENT_TITLE_MARKER}\"",
+		"legacy_progress_issue_title=\"a3 agent update ${AGENT_MARKER}\"",
+		"if [ \"$ISSUE_TITLE\" = \"$progress_issue_title\" ] || [ \"$ISSUE_TITLE\" = \"$legacy_progress_issue_title\" ] || [ \"$ISSUE_TITLE\" = \"a3 agent update\" ]; then",
 		"case \"$ISSUE_BODY\" in",
 		"*\"$AGENT_MARKER\"*)",
 		"Skipping generated progress issue",
@@ -236,19 +238,23 @@ func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
 		"content=+1",
 		"content=-1",
 		"Open progress issue",
-		"progress_title=\"a3 agent update ${AGENT_MARKER}\"",
-		"legacy_progress_title=\"a3 agent update\"",
+		"progress_title=\"a3 agent update ${AGENT_TITLE_MARKER}\"",
+		"legacy_marker_progress_title=\"a3 agent update ${AGENT_MARKER}\"",
+		"legacy_bare_progress_title=\"a3 agent update\"",
 		"gh issue list",
 		"--state all",
 		"find_progress_issue \"$progress_title\"",
-		"find_progress_issue \"$legacy_progress_title\"",
+		"find_progress_issue \"$legacy_marker_progress_title\"",
+		"find_progress_issue \"$legacy_bare_progress_title\"",
 		"select(.title == $title)",
 		"gh issue reopen \"$progress_issue_number\"",
 		"--title \"$progress_title\"",
+		"This singleton status issue tracks every active and recent a3 agent work item.",
 		"WORK_ITEM_KEY",
 		"write_progress_item()",
 		"update_progress_issue()",
 		"gh issue view \"$PROGRESS_ISSUE_NUMBER\" --json body",
+		"! printf '%s' \"$current_body\" | grep -Fq \"a3-agent-item:\"",
 		"a3-agent-item:${WORK_ITEM_KEY}:start",
 		"printf '### %s\\n\\n' \"$WORK_ITEM_TITLE\"",
 		"<details>",
@@ -343,7 +349,7 @@ func TestAgentWorkflowUsesDirectJobLogLinksInStatusAndFailureComments(t *testing
 		"repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs",
 		"html_url",
 		"Run: [agent job](%s)",
-		"Logs: ${RUN_LOG_URL}",
+		"printf 'Logs: %s\\n' \"${RUN_LOG_URL}\"",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -387,9 +393,11 @@ func TestAgentWorkflowPutsMarkerFirstInIssueComments(t *testing.T) {
 	required := []string{
 		"AGENT_MARKER: <a3:claude>",
 		"\"${AGENT_MARKER}\"",
-		"\"The agent opened a pull request for this issue: ${pr_url}\"",
+		"The agent opened a pull request for this issue: %s",
 		"The agent workflow stopped before it could finish this request.",
-		"gh issue comment \"$TARGET_NUMBER\"",
+		"Prepare issue comment helper",
+		"upsert_issue_comment()",
+		"gh issue comment \"$target_number\" --body-file \"$body_file\"",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -404,6 +412,53 @@ func TestAgentWorkflowPutsMarkerFirstInIssueComments(t *testing.T) {
 	for _, banned := range forbidden {
 		if strings.Contains(content, banned) {
 			t.Fatalf("agent workflow still appends marker in comment %q", banned)
+		}
+	}
+}
+
+func TestAgentWorkflowUpdatesIssueCommentsAtMilestones(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"upsert_issue_comment()",
+		"issues/${target_number}/comments?per_page=100",
+		"last_comment_body",
+		"issues/comments/${last_comment_id}",
+		"gh api -X PATCH",
+		"Agent workflow started for this request.",
+		"upsert_issue_comment \"$TARGET_NUMBER\" \"$RUNNER_TEMP/a3-start-comment.md\"",
+		"upsert_issue_comment \"$TARGET_NUMBER\" \"$RUNNER_TEMP/a3-pr-open-comment.md\"",
+		"Checks passed for the agent pull request:",
+		"upsert_issue_comment \"$TARGET_NUMBER\" \"$RUNNER_TEMP/a3-checks-passed-comment.md\"",
+		"upsert_issue_comment \"$TARGET_NUMBER\" \"$RUNNER_TEMP/a3-failure-comment.md\"",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing issue-comment update detail %q", want)
+		}
+	}
+}
+
+func TestAgentWorkflowUsesByMarkerInGeneratedTitles(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"AGENT_MARKER: <a3:claude>",
+		"AGENT_TITLE_MARKER: by <a3:claude>",
+		"progress_title=\"a3 agent update ${AGENT_TITLE_MARKER}\"",
+		"pr_title=\"${pr_title} ${AGENT_TITLE_MARKER}\"",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing title marker detail %q", want)
+		}
+	}
+
+	for _, line := range strings.Split(content, "\n") {
+		switch strings.TrimSpace(line) {
+		case "progress_title=\"a3 agent update ${AGENT_MARKER}\"",
+			"pr_title=\"${pr_title} ${AGENT_MARKER}\"":
+			t.Fatalf("agent workflow still uses bare marker in generated title assignment %q", strings.TrimSpace(line))
 		}
 	}
 }

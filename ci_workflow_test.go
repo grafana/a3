@@ -58,36 +58,48 @@ func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 	}
 }
 
-func TestAgentWorkflowFetchesAnthropicKeyFromVaultWithGitHubSecretFallback(t *testing.T) {
+func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
-	// Grafana org policy is to source secrets from Vault, not GitHub
-	// secrets. The agent workflow fetches the Anthropic key via the shared
-	// get-vault-secrets action (SHA-pinned) and grants the id-token permission
-	// Vault OIDC auth needs. Until the grafana/a3 Vault path exists, it falls
-	// back to the repository Actions secret so the issue agent can still run.
+	// Grafana org policy is to source secrets from Vault, not GitHub secrets.
+	// The agent workflow fetches the Anthropic key via the shared
+	// get-vault-secrets action (SHA-pinned), grants the id-token permission
+	// Vault OIDC auth needs, and passes the resolved key straight into the
+	// agent step. The Vault fetch must fail loudly when the key is missing, so
+	// there is no ignore_missing fallback and no GitHub Actions secret path.
 	required := []string{
 		// SHA-pinned shared workflow action (get-vault-secrets v2.0.0).
-		// v2.0.0 is JSON-output-only and dropped the export_env input, so
-		// secrets are never exported to the global env regardless.
+		// v2.0.0 is JSON-output-only and dropped the export_env input, so the
+		// key is read from the step output and set on the agent step's env.
 		"grafana/shared-workflows/actions/get-vault-secrets@e46fe1e9a2bf9e618bcf8d8d32f3a7381b45c06d",
-		// Let the GitHub Actions secret keep the workflow running while the
-		// repository Vault path is being provisioned.
-		"ignore_missing: true",
-		// Vault reference: path "claude", key "ANTHROPIC_API_KEY".
-		"ANTHROPIC_API_KEY=claude:ANTHROPIC_API_KEY",
+		// Vault reference: secret "anthropic-api-key", field "ANTHROPIC_API_KEY"
+		// at repo path /ci/repo/grafana/a3/anthropic-api-key. The secret name
+		// matches its field, per Grafana's secret-storage best practices.
+		"ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY",
 		// OIDC token permission required for Vault auth.
 		"id-token: write",
-		// Resolve the key before invoking Claude so missing auth fails clearly.
-		"- name: Resolve Anthropic API key",
-		"VAULT_ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}",
-		"ACTIONS_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}",
-		"No Anthropic API key available for the agent.",
-		"printf 'ANTHROPIC_API_KEY=%s\\n' \"$key_value\" >> \"$GITHUB_ENV\"",
+		// The resolved Vault secret is passed straight into the agent step env.
+		"ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
 			t.Fatalf("agent workflow missing %q", want)
+		}
+	}
+
+	// Vault is the only source now. The ignore_missing fallback and the GitHub
+	// Actions secret path are what masked the missing Vault path as an
+	// intermittent auth failure, so they must be gone.
+	forbidden := []string{
+		"ignore_missing",
+		"secrets.ANTHROPIC_API_KEY",
+		"ACTIONS_ANTHROPIC_API_KEY",
+		"VAULT_ANTHROPIC_API_KEY",
+		"Resolve Anthropic API key",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("agent workflow must not contain GitHub Actions fallback %q", banned)
 		}
 	}
 }

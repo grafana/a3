@@ -549,9 +549,41 @@ func printOutputLogPaths(w io.Writer, result a3.Result) {
 		streams = append(streams, stream)
 	}
 	sort.Strings(streams)
-	for _, stream := range streams {
-		fmt.Fprintf(w, "output log %s: %s\n", stream, result.OutputLogPaths[stream])
+
+	// The logs share one directory, so print it once and list each stream's
+	// file beneath it instead of repeating the full path on every line.
+	dir, shared := commonLogDir(result.OutputLogPaths)
+	if !shared {
+		for _, stream := range streams {
+			fmt.Fprintf(w, "output log %s: %s\n", stream, result.OutputLogPaths[stream])
+		}
+		return
 	}
+
+	fmt.Fprintf(w, "output logs in %s:\n", dir)
+	for _, stream := range streams {
+		fmt.Fprintf(w, "  %s: %s\n", stream, filepath.Base(result.OutputLogPaths[stream]))
+	}
+}
+
+// commonLogDir returns the directory shared by every path. It reports false
+// when the paths live in different directories, so callers can fall back to
+// printing each path in full.
+func commonLogDir(paths map[string]string) (string, bool) {
+	var dir string
+	first := true
+	for _, path := range paths {
+		d := filepath.Dir(path)
+		if first {
+			dir = d
+			first = false
+			continue
+		}
+		if d != dir {
+			return "", false
+		}
+	}
+	return dir, true
 }
 
 func providerValue(args []string) a3.Provider {

@@ -1,0 +1,379 @@
+// Test overview:
+//
+// System under test: optional Sigil RunHandler adapter for a3 run lifecycles.
+// These tests protect conservative generation mapping, run metadata, nonzero exit error recording,
+// nil best-effort behavior, and the rule that raw stdout/stderr events are not captured.
+
+//go:build a3sigil
+
+package a3sigil
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/sigil/sdks/go/sigil"
+)
+
+type testContextKey struct{}
+
+func TestHandlerMapsSuccessfulRunGeneration(t *testing.T) {
+	t.Parallel()
+
+	startedAt := time.Date(2026, 6, 20, 16, 0, 0, 0, time.UTC)
+	callCtx := context.WithValue(context.Background(), testContextKey{}, "sigil-call")
+	recorder := &fakeGenerationRecorder{}
+	client := &fakeGenerationClient{
+		ctx:      callCtx,
+		recorder: recorder,
+	}
+	handler := newHandler(client, Options{
+		AgentName:    "a3",
+		AgentVersion: "test-version",
+	})
+
+	info := a3.RunInfo{
+		ID:           "run_123",
+		Name:         "write release notes",
+		Provider:     a3.ProviderClaude,
+		Workdir:      "/workspace/a3",
+		OutputLogDir: "/tmp/a3-logs",
+		StartedAt:    startedAt,
+		Conversation: a3.ConversationID("conversation_123"),
+	}
+	runCtx := handler.RunStarted(context.Background(), info)
+	if got := runCtx.Value(testContextKey{}); got != "sigil-call" {
+		t.Fatalf("returned context value = %v, want sigil call context", got)
+	}
+
+	starts := client.startsSnapshot()
+	if len(starts) != 1 {
+		t.Fatalf("starts = %d, want 1", len(starts))
+	}
+	start := starts[0]
+	if start.ID != info.ID {
+		t.Fatalf("start ID = %q, want %q", start.ID, info.ID)
+	}
+	if start.ConversationID != string(info.Conversation) {
+		t.Fatalf("start ConversationID = %q, want %q", start.ConversationID, info.Conversation)
+	}
+	if start.AgentName != "a3" || start.AgentVersion != "test-version" {
+		t.Fatalf("start agent = %q/%q, want a3/test-version", start.AgentName, start.AgentVersion)
+	}
+	if start.Mode != sigil.GenerationModeSync {
+		t.Fatalf("start Mode = %q, want %q", start.Mode, sigil.GenerationModeSync)
+	}
+	if start.StartedAt != startedAt {
+		t.Fatalf("start StartedAt = %v, want %v", start.StartedAt, startedAt)
+	}
+	if start.Model.Provider != string(info.Provider) {
+		t.Fatalf("start Model.Provider = %q, want %q", start.Model.Provider, info.Provider)
+	}
+	if start.Model.Name != "" {
+		t.Fatalf("start Model.Name = %q, want empty until a stable model name exists", start.Model.Name)
+	}
+	assertMetadataString(t, start.Metadata, "run_id", "run_123")
+	assertMetadataString(t, start.Metadata, "task_name", "write release notes")
+	assertMetadataString(t, start.Metadata, "workdir", "/workspace/a3")
+	assertMetadataString(t, start.Metadata, "output_log_dir", "/tmp/a3-logs")
+
+	result := a3.RunResult{
+		RunID:        "run_123",
+		Provider:     a3.ProviderClaude,
+		Conversation: a3.ConversationID("conversation_123"),
+		Output:       "final answer\n",
+		ExitCode:     0,
+		OutputLogPaths: map[string]string{
+			"stdout": "/tmp/a3-logs/stdout.log",
+			"stderr": "/tmp/a3-logs/stderr.log",
+		},
+	}
+	handler.RunFinished(runCtx, result)
+
+	if got := recorder.callErrorsSnapshot(); len(got) != 0 {
+		t.Fatalf("call errors = %v, want none", got)
+	}
+	if !recorder.ended() {
+		t.Fatal("recorder was not ended")
+	}
+	results := recorder.resultsSnapshot()
+	if len(results) != 1 {
+		t.Fatalf("results = %d, want 1", len(results))
+	}
+	got := results[0].generation
+	if got.ID != "run_123" {
+		t.Fatalf("generation ID = %q, want run_123", got.ID)
+	}
+	if got.ConversationID != "conversation_123" {
+		t.Fatalf("generation ConversationID = %q, want conversation_123", got.ConversationID)
+	}
+	if got.AgentName != "a3" || got.AgentVersion != "test-version" {
+		t.Fatalf("generation agent = %q/%q, want a3/test-version", got.AgentName, got.AgentVersion)
+	}
+	if got.Mode != sigil.GenerationModeSync {
+		t.Fatalf("generation Mode = %q, want %q", got.Mode, sigil.GenerationModeSync)
+	}
+	if got.Model.Provider != string(a3.ProviderClaude) {
+		t.Fatalf("generation Model.Provider = %q, want %q", got.Model.Provider, a3.ProviderClaude)
+	}
+	if got.Model.Name != "" {
+		t.Fatalf("generation Model.Name = %q, want empty until a stable model name exists", got.Model.Name)
+	}
+	if len(got.Input) != 0 {
+		t.Fatalf("generation Input = %#v, want none because RunInfo has no prompt", got.Input)
+	}
+	if text := onlyMessageText(t, got.Output); text != "final answer\n" {
+		t.Fatalf("generation Output text = %q, want final answer", text)
+	}
+	assertMetadataString(t, got.Metadata, "run_id", "run_123")
+	assertMetadataInt(t, got.Metadata, "exit_code", 0)
+	if paths, ok := got.Metadata["output_log_paths"].(map[string]string); !ok || !reflect.DeepEqual(paths, result.OutputLogPaths) {
+		t.Fatalf("output_log_paths metadata = %#v, want %#v", got.Metadata["output_log_paths"], result.OutputLogPaths)
+	}
+	if results[0].err != nil {
+		t.Fatalf("result mapping error = %v, want nil", results[0].err)
+	}
+	if got := recorder.operationsSnapshot(); !reflect.DeepEqual(got, []string{"SetResult", "End"}) {
+		t.Fatalf("recorder operations = %v, want SetResult then End", got)
+	}
+}
+
+func TestHandlerMarksNonzeroExitAsCallError(t *testing.T) {
+	t.Parallel()
+
+	recorder := &fakeGenerationRecorder{}
+	handler := newHandler(&fakeGenerationClient{recorder: recorder}, Options{AgentName: "a3"})
+	runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
+		ID:           "run_456",
+		Provider:     a3.ProviderCodex,
+		Conversation: a3.ConversationID("conversation_456"),
+		StartedAt:    time.Date(2026, 6, 20, 17, 0, 0, 0, time.UTC),
+	})
+
+	handler.RunFinished(runCtx, a3.RunResult{
+		RunID:        "run_456",
+		Provider:     a3.ProviderCodex,
+		Conversation: a3.ConversationID("conversation_456"),
+		Output:       "partial output\n",
+		Stderr:       "provider secret should not be copied into call error",
+		ExitCode:     7,
+	})
+
+	errs := recorder.callErrorsSnapshot()
+	if len(errs) != 1 {
+		t.Fatalf("call errors = %d, want 1", len(errs))
+	}
+	errText := errs[0].Error()
+	if !strings.Contains(errText, "run_456") || !strings.Contains(errText, "exit code 7") {
+		t.Fatalf("call error = %q, want run ID and exit code", errText)
+	}
+	if strings.Contains(errText, "provider secret") {
+		t.Fatalf("call error leaked stderr content: %q", errText)
+	}
+	if got := recorder.operationsSnapshot(); !reflect.DeepEqual(got, []string{"SetCallError", "SetResult", "End"}) {
+		t.Fatalf("recorder operations = %v, want SetCallError then SetResult then End", got)
+	}
+	results := recorder.resultsSnapshot()
+	if len(results) != 1 {
+		t.Fatalf("results = %d, want 1", len(results))
+	}
+	assertMetadataInt(t, results[0].generation.Metadata, "exit_code", 7)
+	if text := onlyMessageText(t, results[0].generation.Output); text != "partial output\n" {
+		t.Fatalf("generation Output text = %q, want partial output", text)
+	}
+}
+
+func TestHandlerNilClientAndRecorderAreNonFatal(t *testing.T) {
+	t.Parallel()
+
+	handler := New(nil, Options{AgentName: "a3"})
+	runCtx := handler.RunStarted(context.Background(), a3.RunInfo{ID: "run_nil", Provider: a3.ProviderClaude})
+	handler.RunEvent(runCtx, a3.RunEvent{Type: a3.EventStdout, Data: "ignored"})
+	handler.RunFinished(runCtx, a3.RunResult{RunID: "run_nil", Provider: a3.ProviderClaude})
+
+	nilRecorderHandler := newHandler(&fakeGenerationClient{}, Options{AgentName: "a3"})
+	runCtx = nilRecorderHandler.RunStarted(context.Background(), a3.RunInfo{ID: "run_no_recorder", Provider: a3.ProviderClaude})
+	nilRecorderHandler.RunEvent(runCtx, a3.RunEvent{Type: a3.EventStderr, Data: "ignored"})
+	nilRecorderHandler.RunFinished(runCtx, a3.RunResult{RunID: "run_no_recorder", Provider: a3.ProviderClaude, ExitCode: 1})
+}
+
+func TestHandlerDoesNotCaptureRawRunEventContent(t *testing.T) {
+	t.Parallel()
+
+	recorder := &fakeGenerationRecorder{}
+	client := &fakeGenerationClient{recorder: recorder}
+	handler := newHandler(client, Options{AgentName: "a3"})
+	runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
+		ID:        "run_events",
+		Provider:  a3.ProviderGemini,
+		StartedAt: time.Date(2026, 6, 20, 18, 0, 0, 0, time.UTC),
+	})
+
+	handler.RunEvent(runCtx, a3.RunEvent{Type: a3.EventStdout, Data: "raw stdout secret"})
+	handler.RunEvent(runCtx, a3.RunEvent{Type: a3.EventStderr, Data: "raw stderr secret"})
+	handler.RunFinished(runCtx, a3.RunResult{
+		RunID:    "run_events",
+		Provider: a3.ProviderGemini,
+		Output:   "final output only\n",
+		ExitCode: 0,
+	})
+
+	results := recorder.resultsSnapshot()
+	if len(results) != 1 {
+		t.Fatalf("results = %d, want 1", len(results))
+	}
+	got := results[0].generation
+	rendered := strings.Join([]string{
+		onlyMessageText(t, got.Output),
+		metadataString(got.Metadata, "run_id"),
+		metadataString(got.Metadata, "task_name"),
+		metadataString(got.Metadata, "workdir"),
+		metadataString(got.Metadata, "output_log_dir"),
+	}, "\n")
+	if strings.Contains(rendered, "raw stdout secret") || strings.Contains(rendered, "raw stderr secret") {
+		t.Fatalf("generation captured raw event content: %#v", got)
+	}
+	if text := onlyMessageText(t, got.Output); text != "final output only\n" {
+		t.Fatalf("generation Output text = %q, want final output only", text)
+	}
+}
+
+func assertMetadataString(t *testing.T, metadata map[string]any, key, want string) {
+	t.Helper()
+
+	if got := metadataString(metadata, key); got != want {
+		t.Fatalf("metadata[%q] = %q, want %q", key, got, want)
+	}
+}
+
+func assertMetadataInt(t *testing.T, metadata map[string]any, key string, want int) {
+	t.Helper()
+
+	got, ok := metadata[key].(int)
+	if !ok {
+		t.Fatalf("metadata[%q] = %#v, want int", key, metadata[key])
+	}
+	if got != want {
+		t.Fatalf("metadata[%q] = %d, want %d", key, got, want)
+	}
+}
+
+func metadataString(metadata map[string]any, key string) string {
+	value, _ := metadata[key].(string)
+	return value
+}
+
+func onlyMessageText(t *testing.T, messages []sigil.Message) string {
+	t.Helper()
+
+	if len(messages) != 1 {
+		t.Fatalf("messages = %#v, want exactly one message", messages)
+	}
+	message := messages[0]
+	if message.Role != sigil.RoleAssistant {
+		t.Fatalf("message role = %q, want %q", message.Role, sigil.RoleAssistant)
+	}
+	if len(message.Parts) != 1 {
+		t.Fatalf("message parts = %#v, want exactly one part", message.Parts)
+	}
+	part := message.Parts[0]
+	if part.Kind != sigil.PartKindText {
+		t.Fatalf("message part kind = %q, want %q", part.Kind, sigil.PartKindText)
+	}
+	return part.Text
+}
+
+type fakeGenerationClient struct {
+	mu       sync.Mutex
+	ctx      context.Context
+	recorder generationRecorder
+	starts   []sigil.GenerationStart
+}
+
+func (c *fakeGenerationClient) StartGeneration(ctx context.Context, start sigil.GenerationStart) (context.Context, generationRecorder) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.starts = append(c.starts, start)
+	if c.ctx != nil {
+		ctx = c.ctx
+	}
+	return ctx, c.recorder
+}
+
+func (c *fakeGenerationClient) startsSnapshot() []sigil.GenerationStart {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return append([]sigil.GenerationStart(nil), c.starts...)
+}
+
+type generationResult struct {
+	generation sigil.Generation
+	err        error
+}
+
+type fakeGenerationRecorder struct {
+	mu         sync.Mutex
+	callErrs   []error
+	results    []generationResult
+	endCalled  bool
+	operations []string
+}
+
+func (r *fakeGenerationRecorder) SetCallError(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.callErrs = append(r.callErrs, err)
+	r.operations = append(r.operations, "SetCallError")
+}
+
+func (r *fakeGenerationRecorder) SetResult(generation sigil.Generation, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.results = append(r.results, generationResult{generation: generation, err: err})
+	r.operations = append(r.operations, "SetResult")
+}
+
+func (r *fakeGenerationRecorder) End() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.endCalled = true
+	r.operations = append(r.operations, "End")
+}
+
+func (r *fakeGenerationRecorder) callErrorsSnapshot() []error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]error(nil), r.callErrs...)
+}
+
+func (r *fakeGenerationRecorder) resultsSnapshot() []generationResult {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]generationResult(nil), r.results...)
+}
+
+func (r *fakeGenerationRecorder) operationsSnapshot() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]string(nil), r.operations...)
+}
+
+func (r *fakeGenerationRecorder) ended() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.endCalled
+}

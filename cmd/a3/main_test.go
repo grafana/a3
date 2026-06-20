@@ -171,6 +171,127 @@ func TestCLIVersionUsesPackageVariable(t *testing.T) {
 	}
 }
 
+func TestSigilRuntimeConfigFromEnv(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		env     map[string]string
+		want    sigilRuntimeConfig
+		wantErr string
+	}{
+		{
+			name: "disabled by default",
+			want: sigilRuntimeConfig{},
+		},
+		{
+			name: "enabled with bearer auth",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED":      "true",
+				"A3_SIGIL_ENDPOINT":     "http://sigil.example/api/v1/generations:export",
+				"A3_SIGIL_PROTOCOL":     "http",
+				"A3_SIGIL_INSECURE":     "false",
+				"A3_SIGIL_AUTH_MODE":    "bearer",
+				"A3_SIGIL_BEARER_TOKEN": "secret-token",
+			},
+			want: sigilRuntimeConfig{
+				Enabled:     true,
+				Endpoint:    "http://sigil.example/api/v1/generations:export",
+				Protocol:    "http",
+				Insecure:    false,
+				InsecureSet: true,
+				AuthMode:    "bearer",
+				BearerToken: "secret-token",
+			},
+		},
+		{
+			name: "enabled with basic auth",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED":        "1",
+				"A3_SIGIL_ENDPOINT":       "sigil.example:4317",
+				"A3_SIGIL_PROTOCOL":       "grpc",
+				"A3_SIGIL_AUTH_MODE":      "basic",
+				"A3_SIGIL_TENANT_ID":      "tenant-1",
+				"A3_SIGIL_BASIC_USER":     "agent-user",
+				"A3_SIGIL_BASIC_PASSWORD": "secret-password",
+			},
+			want: sigilRuntimeConfig{
+				Enabled:       true,
+				Endpoint:      "sigil.example:4317",
+				Protocol:      "grpc",
+				AuthMode:      "basic",
+				TenantID:      "tenant-1",
+				BasicUser:     "agent-user",
+				BasicPassword: "secret-password",
+			},
+		},
+		{
+			name: "invalid enabled bool",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED": "sometimes",
+			},
+			wantErr: "A3_SIGIL_ENABLED",
+		},
+		{
+			name: "invalid insecure bool",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED":  "true",
+				"A3_SIGIL_INSECURE": "maybe",
+			},
+			wantErr: "A3_SIGIL_INSECURE",
+		},
+		{
+			name: "bearer auth requires token",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED":   "true",
+				"A3_SIGIL_AUTH_MODE": "bearer",
+			},
+			wantErr: "A3_SIGIL_BEARER_TOKEN",
+		},
+		{
+			name: "basic auth requires password",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED":    "true",
+				"A3_SIGIL_AUTH_MODE":  "basic",
+				"A3_SIGIL_BASIC_USER": "agent-user",
+			},
+			wantErr: "A3_SIGIL_BASIC_PASSWORD",
+		},
+		{
+			name: "none auth rejects tenant id",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED":   "true",
+				"A3_SIGIL_AUTH_MODE": "none",
+				"A3_SIGIL_TENANT_ID": "tenant-1",
+			},
+			wantErr: "A3_SIGIL_TENANT_ID",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := sigilRuntimeConfigFromEnv(mapLookup(tt.env))
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatal("err = nil, want error")
+				}
+				if !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %q, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("sigilRuntimeConfigFromEnv returned error: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("config = %#v, want %#v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCLIRunForwardsStdinAndStreamsStdout(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
@@ -1050,6 +1171,13 @@ func parseRequestForTest(args []string) (a3.Request, error) {
 
 func runCLI(args []string, stdout, stderr *bytes.Buffer, cfg runConfig) int {
 	return runWithConfig(args, stdout, stderr, strings.NewReader(""), cfg)
+}
+
+func mapLookup(values map[string]string) func(string) (string, bool) {
+	return func(key string) (string, bool) {
+		value, ok := values[key]
+		return value, ok
+	}
 }
 
 func replaceArg(args []string, old, new string) []string {

@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: untagged a3 CLI behavior when Sigil runtime export is explicitly enabled.
+// These tests exercise the unsupported-build error path for ordinary builds without the a3sigil tag.
+// The suite protects default CLI builds from accidentally importing or silently ignoring Sigil runtime configuration.
+
 //go:build !a3sigil
 
 package main

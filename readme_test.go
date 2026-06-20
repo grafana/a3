@@ -9,35 +9,48 @@ import (
 
 const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
 
-func TestReadmeShowsCLIUsageBeforeGoAPIExamples(t *testing.T) {
+func TestReadmeLeadsWithGitHubActionInstallGuide(t *testing.T) {
 	readme, err := os.ReadFile("README.md")
 	if err != nil {
 		t.Fatalf("read README: %v", err)
 	}
 
 	content := string(readme)
+	actionInstall := indexOrFatal(t, content, "## Install The GitHub Action")
+	labelStep := indexOrFatal(t, content, "### 1/4: Create the AGENT label")
+	workflowStep := indexOrFatal(t, content, "### 2/4: Add the workflow")
+	secretsStep := indexOrFatal(t, content, "### 3/4: Add provider credentials")
+	runStep := indexOrFatal(t, content, "### 4/4: Label an issue")
 	cliUsage := indexOrFatal(t, content, "a3 ask --provider")
 	goAPIExample := indexOrFatal(t, content, "client.Start(ctx, a3.Request")
 
-	if cliUsage > goAPIExample {
-		t.Fatalf("README should show CLI usage before Go API examples")
+	if actionInstall > cliUsage || actionInstall > goAPIExample {
+		t.Fatalf("README should lead with GitHub Action installation before local CLI and Go API examples")
+	}
+	if !(actionInstall < labelStep && labelStep < workflowStep && workflowStep < secretsStep && secretsStep < runStep) {
+		t.Fatalf("README install guide should be a 1/4 through 4/4 setup flow")
 	}
 }
 
-func TestReadmeCoversCurrentPublicCapabilities(t *testing.T) {
+func TestReadmeActionInstallGuideIsCopyable(t *testing.T) {
 	content := readFile(t, "README.md")
 	required := []string{
-		"--log-output",
-		"--output-log-dir",
-		"Result.OutputLogPaths",
-		"Client.StartTask",
-		"github.com/grafana/a3/pkg/cess",
-		"github.com/grafana/a3/pkg/mockproc",
+		"gh label create AGENT",
+		"on:\n  issues:\n    types: [labeled]",
+		"github.event.label.name == 'AGENT'",
+		"uses: grafana/a3@v1",
+		"provider: claude",
+		"install-provider-tools: claude",
+		"ANTHROPIC_API_KEY",
+		"GH_TOKEN: ${{ github.token }}",
+		"provider: codex",
+		"install-provider-tools: codex",
+		"install-provider-tools: all",
 	}
 
 	for _, want := range required {
 		if !strings.Contains(content, want) {
-			t.Fatalf("README missing current capability %q", want)
+			t.Fatalf("README install guide missing %q", want)
 		}
 	}
 }
@@ -53,6 +66,12 @@ func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
 	// id-token permission for Vault OIDC.
 	required := []string{
 		"AGENT",
+		"gh label create AGENT",
+		"on:\n  issues:\n    types: [labeled]",
+		"github.event.label.name == 'AGENT'",
+		"uses: grafana/a3@v1",
+		"provider:",
+		"install-provider-tools:",
 		"get-vault-secrets",
 		"anthropic-api-key:ANTHROPIC_API_KEY",
 		"vault_instance: dev",
@@ -93,20 +112,28 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 }
 
 func TestDocsCoverSupportedCLIProviders(t *testing.T) {
-	files := []string{
-		"README.md",
-		"docs/index.md",
-	}
-	required := []string{
+	providerNames := []string{
 		"Claude",
 		"Codex",
 		"Gemini",
 		"Qwen",
 		"opencode",
+	}
+
+	for _, file := range []string{"README.md", "docs/index.md"} {
+		content := readFile(t, file)
+		for _, want := range providerNames {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s missing supported provider detail %q", file, want)
+			}
+		}
+	}
+
+	required := []string{
 		"A3_GEMINI_BIN",
 		"A3_QWEN_BIN",
 	}
-
+	files := []string{"docs/index.md"}
 	for _, file := range files {
 		content := readFile(t, file)
 		for _, want := range required {
@@ -124,7 +151,6 @@ func TestDocsUseAgentWorkExecutionPositioning(t *testing.T) {
 	}
 
 	files := []string{
-		"README.md",
 		"docs/index.md",
 	}
 	required := []string{
@@ -133,6 +159,23 @@ func TestDocsUseAgentWorkExecutionPositioning(t *testing.T) {
 		"local CLI",
 		"task files",
 		"GitHub Actions",
+	}
+
+	readmeRequired := []string{
+		"GitHub Action",
+		"AGENT label",
+		"provider",
+		"secrets",
+		"local CLI",
+		"Go API",
+	}
+	for _, want := range readmeRequired {
+		if !containsWords(readme, want) {
+			t.Fatalf("README missing install-first positioning %q", want)
+		}
+	}
+	if strings.Contains(readme, "Agent Abstraction API") {
+		t.Fatalf("README should not lead with old generic abstraction positioning")
 	}
 
 	for _, file := range files {

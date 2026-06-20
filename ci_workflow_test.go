@@ -2,6 +2,7 @@ package a3_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -266,6 +267,18 @@ func TestAgentWorkflowParsesAsYAML(t *testing.T) {
 	}
 }
 
+func TestAgentWorkflowIssueFilterScriptIsValidBash(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+	script := workflowStepRun(t, content, "Decide whether issue should run agent")
+
+	cmd := exec.Command("bash", "-n")
+	cmd.Stdin = strings.NewReader(script)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("issue filter script failed bash -n: %v\n%s", err, output)
+	}
+}
+
 func TestAgentWorkflowHandlesAgentPullRequestComments(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
@@ -485,4 +498,44 @@ func TestRootTestsStayFocused(t *testing.T) {
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("root tests = %v, want %v", files, want)
 	}
+}
+
+func workflowStepRun(t *testing.T, content, stepName string) string {
+	t.Helper()
+
+	var workflow map[string]any
+	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
+		t.Fatalf("parse workflow: %v", err)
+	}
+
+	jobs, ok := workflow["jobs"].(map[string]any)
+	if !ok {
+		t.Fatalf("workflow missing jobs map")
+	}
+	agent, ok := jobs["agent"].(map[string]any)
+	if !ok {
+		t.Fatalf("workflow missing agent job")
+	}
+	steps, ok := agent["steps"].([]any)
+	if !ok {
+		t.Fatalf("agent job missing steps")
+	}
+
+	for _, rawStep := range steps {
+		step, ok := rawStep.(map[string]any)
+		if !ok {
+			continue
+		}
+		if step["name"] != stepName {
+			continue
+		}
+		script, ok := step["run"].(string)
+		if !ok {
+			t.Fatalf("workflow step %q missing run script", stepName)
+		}
+		return script
+	}
+
+	t.Fatalf("workflow missing step %q", stepName)
+	return ""
 }

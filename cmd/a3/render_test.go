@@ -221,9 +221,31 @@ func TestRendererNoColorByDefault(t *testing.T) {
 	}
 }
 
+// Dialogue is the conversation a reader follows, so it is set apart with blank
+// lines above and below while the mechanical tool-call lines stay clustered.
+func TestRendererSpacesDialogue(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	r := newStreamRenderer(&buf, false, false)
+	r.Prompt("question")
+	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"first reply"}]}}`})
+	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}`})
+	r.Line(a3.Event{Type: a3.EventStdout, Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"second reply"}]}}`})
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "> question\n\n< first reply\n\nBash({\"command\":\"ls\"})\n\n< second reply\n\n"
+	if got := buf.String(); got != want {
+		t.Fatalf("render = %q, want %q", got, want)
+	}
+}
+
 // With colour enabled the renderer mutes background detail (the prompt marker,
-// thinking, and tool-call punctuation) and highlights what a reader scans for
-// (the assistant reply marker, tool names, keys, and values).
+// thinking, and the whole tool call apart from the slightly brighter tool name)
+// and highlights only what a reader scans for (the assistant reply marker and
+// the field values in a tool call).
 func TestRendererColorMutesAndHighlights(t *testing.T) {
 	t.Parallel()
 
@@ -245,10 +267,10 @@ func TestRendererColorMutesAndHighlights(t *testing.T) {
 		{"prompt marker muted", ansiDim + "> " + ansiReset},
 		{"thinking muted", ansiDim + "thinking" + ansiReset},
 		{"assistant marker highlighted", ansiCyan + "< " + ansiReset},
-		{"tool name highlighted", ansiCyan + "Bash" + ansiReset},
+		{"tool name a bit brighter", ansiBold + "Bash" + ansiReset},
 		{"opening paren muted", ansiDim + "(" + ansiReset},
 		{"object braces muted", ansiDim + "{" + ansiReset},
-		{"key highlighted", ansiBlue + `"command"` + ansiReset},
+		{"key muted", ansiDim + `"command"` + ansiReset},
 		{"colon muted", ansiDim + ":" + ansiReset},
 		{"string value highlighted", ansiGreen + `"ls"` + ansiReset},
 		{"number value highlighted", ansiYellow + "2" + ansiReset},

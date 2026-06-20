@@ -24,6 +24,10 @@ type generationClient interface {
 	StartGeneration(context.Context, sigil.GenerationStart) (context.Context, generationRecorder)
 }
 
+type shutdownClient interface {
+	Shutdown(context.Context) error
+}
+
 type generationRecorder interface {
 	SetCallError(error)
 	SetResult(sigil.Generation, error)
@@ -55,8 +59,18 @@ func newHandler(client generationClient, opts Options) *Handler {
 }
 
 func (c sigilClient) StartGeneration(ctx context.Context, start sigil.GenerationStart) (context.Context, generationRecorder) {
+	if c.client == nil {
+		return ctx, nil
+	}
 	callCtx, recorder := c.client.StartGeneration(ctx, start)
 	return callCtx, recorder
+}
+
+func (c sigilClient) Shutdown(ctx context.Context) error {
+	if c.client == nil {
+		return nil
+	}
+	return c.client.Shutdown(ctx)
 }
 
 func (h *Handler) RunStarted(ctx context.Context, info a3.RunInfo) context.Context {
@@ -110,6 +124,22 @@ func (h *Handler) RunFinished(ctx context.Context, result a3.RunResult) {
 	}
 	state.recorder.SetResult(generation, nil)
 	state.recorder.End()
+}
+
+// Shutdown flushes a Sigil client that supports shutdown.
+func (h *Handler) Shutdown(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if h == nil || h.client == nil {
+		return nil
+	}
+
+	client, ok := h.client.(shutdownClient)
+	if !ok {
+		return nil
+	}
+	return client.Shutdown(ctx)
 }
 
 func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult) sigil.Generation {

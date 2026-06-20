@@ -6,9 +6,21 @@ Issue #177 asks for a plan to add Sigil instrumentation to a3. The goal is to
 make a3 agent runs observable in Sigil without making the core process lifecycle
 fragile or forcing Sigil configuration on every caller.
 
-The recommended shape is a small observer hook in `pkg/a3`, plus an optional
-Sigil adapter package. Core a3 should expose the moments worth observing. The
-adapter should translate those moments into Sigil generations.
+The recommended shape is a single, general run-lifecycle hook in `pkg/a3`, plus
+an optional Sigil adapter package built on top of it. The core hook is not about
+observability: it exposes the moments worth handling — start, per-run events, and
+completion — and lets any number of sinks consume them. Sigil generation
+recording is one sink. Structured logging is another. Metrics, audit trails, or
+local debugging dumps could be more. Following issue #195, the interface
+deliberately avoids "observer" vocabulary so observability reads as one use case
+rather than the defining one.
+
+a3 already emits run lifecycle moments internally: `pkg/a3/types.go` defines an
+`Event` type (`started`, `stdout`, `stderr`, `exit`) and `Run.Events()` exposes a
+channel of them, while `pkg/cesslog` is an existing consumer that captures a run's
+streams to disk. The general hook formalizes and enriches that existing flow into
+a push interface, so a sink does not have to range over a channel and reassemble
+run context itself.
 
 ## Local context
 
@@ -28,34 +40,70 @@ change provider process behavior.
 
 ## Recommended API shape
 
-Add a tiny observer interface near the `Client` consumer surface in
-`pkg/a3/types.go`:
+Add one small, general interface near the `Client` consumer surface in
+`pkg/a3/types.go`. It describes a destination for run-lifecycle moments — a
+`RunSink` — and says nothing about observability, logging, or any single
+consumer:
 
 ```go
-type RunObserver interface {
-	RunStarted(context.Context, RunObservation) context.Context
-	RunEvent(context.Context, RunEventObservation)
-	RunFinished(context.Context, RunResultObservation)
+// RunSink receives the lifecycle of a single a3 run. Implementations are
+// best-effort consumers: logging, telemetry, metrics, or local debugging.
+// Sigil is one such sink, not the contract.
+type RunSink interface {
+	// RunStarted is called once when a run begins. The returned context is
+	// passed back to RunEvent and RunFinished so a sink can carry a span,
+	// generation handle, or correlation value across the run's lifetime.
+	RunStarted(context.Context, RunInfo) context.Context
+	// RunEvent is called for each lifecycle event (stdout, stderr, exit, …).
+	RunEvent(context.Context, RunEvent)
+	// RunFinished is called once when a run completes, with its final result.
+	RunFinished(context.Context, RunResult)
 }
 ```
 
-Then add a client option such as `WithRunObserver(observer RunObserver)`.
+The method vocabulary stays neutral (`Started` / `Event` / `Finished`) and the
+payload types (`RunInfo`, `RunEvent`, `RunResult`) carry plain a3 facts —
+request metadata, the existing `Event` data, and the final `Result`. No method
+or field names a sink's purpose, so a logging sink and a Sigil sink implement
+the exact same interface.
 
-Keep Sigil-specific code outside core a3, for example in an adapter package
-named `a3sigil`. That package can expose:
+Then add a client option that attaches sinks:
 
 ```go
-observer := a3sigil.New(sigilClient, a3sigil.Options{AgentName: "a3"})
-client, cleanup := a3.NewClient(a3.WithRunObserver(observer))
+client, cleanup := a3.NewClient(a3.WithRunSink(sink))
 ```
 
-This avoids forcing Sigil, OpenTelemetry, gRPC, or exporter dependencies into
-the base package unless a caller opts in. It also leaves room for a future
-multi-observer helper if another sink is needed.
+`WithRunSink` should be additive so callers can attach more than one sink; when
+several are registered, a3 fans each lifecycle call out to all of them and
+isolates panics or errors so one sink cannot break another or the run. A small
+exported `MultiSink(sinks ...RunSink) RunSink` helper documents that fan-out
+shape for callers who prefer to compose explicitly.
+
+This makes the two motivating consumers symmetric:
+
+```go
+// observability: an optional adapter, kept outside core a3
+sigilSink := a3sigil.New(sigilClient, a3sigil.Options{AgentName: "a3"})
+
+// logging: a sink that lives in or beside pkg/a3 with no extra dependencies
+logSink := a3log.NewSink(logger)
+
+client, cleanup := a3.NewClient(a3.WithRunSink(sigilSink), a3.WithRunSink(logSink))
+```
+
+Keep Sigil-specific code in the optional `a3sigil` adapter package, which
+implements `RunSink` and translates lifecycle calls into Sigil generations. This
+avoids forcing Sigil, OpenTelemetry, gRPC, or exporter dependencies into the base
+package unless a caller opts in. A logging sink, by contrast, needs nothing
+beyond the standard library and can ship with core a3, demonstrating that the
+interface is genuinely general rather than Sigil-shaped.
 
 ## Run to Sigil mapping
 
-Start with one a3 run mapped to one Sigil generation.
+This mapping is the responsibility of the `a3sigil` sink, not the core
+interface. It is the worked example of how one sink turns the neutral
+`RunInfo` / `RunEvent` / `RunResult` payloads into its own model. Start with one
+a3 run mapped to one Sigil generation.
 
 Use the a3 request and result fields as the stable first pass:
 
@@ -75,13 +123,17 @@ more precise than it is.
 
 ## Concrete a3 integration points
 
-- `pkg/a3/types.go`: define `RunObserver`, observation structs, and the client
-  option. Keep the interface narrow and concrete.
-- `pkg/a3/run.go`: call the observer from `Client.start`, `Run.emit`, and
-  `Run.wait`. The observer should see start metadata, stdout/stderr events,
-  exit status, final output, errors, and cleanup.
+- `pkg/a3/types.go`: define `RunSink`, the `RunInfo` / `RunEvent` / `RunResult`
+  payload structs, `WithRunSink`, and `MultiSink`. Keep the interface narrow,
+  concrete, and free of any sink-specific vocabulary.
+- `pkg/a3/run.go`: call the sink from `Client.start`, `Run.emit`, and `Run.wait`.
+  The sink should see start metadata, stdout/stderr events, exit status, final
+  output, errors, and cleanup. Reuse the existing `Event` already constructed in
+  `emit` rather than inventing a parallel event path.
 - `pkg/cesslog/cesslog.go`: use it as the model for wrapping behavior without
-  changing core process semantics.
+  changing core process semantics, and as the precedent for a logging consumer
+  of run lifecycle data. Consider expressing a logging sink in the same `RunSink`
+  terms so observability and logging share one extension point.
 - `cmd/a3/render.go`: reuse or extract the Claude stream-json parsing only
   after the baseline run-level generation exists.
 - `pkg/a3/taskfile.go`: add task YAML fields later, once the package API has
@@ -110,12 +162,21 @@ generation and metadata.
 
 ## Testing plan
 
-Use TDD before implementing any API:
+Use TDD before implementing any API. Test the general `RunSink` interface first,
+with a fake sink, before writing any Sigil-specific code:
 
-- Fake observer tests around `Client.Start` and `Client.Ask`.
+- Fake-sink tests around `Client.Start` and `Client.Ask` asserting `RunStarted`,
+  `RunEvent`, and `RunFinished` are called with the expected payloads.
 - Event tests around `Run.emit` for stdout, stderr, and exit events.
 - Completion tests around `Run.Wait`, nonzero exits, cancellation, and cleanup.
-- Non-fatal tests proving observer errors cannot fail or hang provider runs.
+- Context-threading tests proving the context returned by `RunStarted` reaches
+  `RunEvent` and `RunFinished`.
+- Multi-sink tests proving `WithRunSink` is additive and `MultiSink` fans out to
+  every sink.
+- Non-fatal tests proving a sink that errors or panics cannot fail or hang a
+  provider run, and cannot break a second sink.
+- A logging-sink test as the second concrete consumer, so the interface is
+  exercised by more than just Sigil.
 - Adapter tests that assert Sigil generation payload shape without talking to a
   real Sigil service.
 - CLI/action tests only after configuration is exposed.
@@ -128,8 +189,14 @@ caller-owned shutdown path.
 ## Risks and open questions
 
 - Core dependency risk: importing Sigil directly into `pkg/a3` would pull
-  observability dependencies into every a3 user. Prefer the optional `a3sigil`
-  adapter unless a real use case needs tighter coupling.
+  observability dependencies into every a3 user. The general `RunSink` interface
+  keeps the core dependency-free; only the optional `a3sigil` adapter pulls in
+  Sigil, OpenTelemetry, gRPC, and exporters.
+- Interface generality risk: a sink interface designed only around Sigil's
+  generation lifecycle would leak observability concepts back into core a3.
+  Validate generality by implementing a logging sink against the same interface
+  before, or alongside, the Sigil sink — if logging needs fields the interface
+  cannot express, the interface is still too Sigil-shaped.
 - Streaming mode: `StartStreamingGeneration` may be the right long-term model,
   but `StartGeneration` is simpler for the baseline because a3 currently
   normalizes final output more strongly than structured message deltas.
@@ -145,7 +212,9 @@ caller-owned shutdown path.
 
 ## Bottom line
 
-Add a small a3 observer hook first, then build an optional `a3sigil` adapter on
-top of it. Record baseline run-level generations before provider-specific
-message parsing. Keep the instrumentation non-fatal, test-first, and explicit
-about content capture.
+Add one small, general `RunSink` hook to core a3 first — neutral vocabulary, no
+sink-specific fields — then build the optional `a3sigil` adapter as one sink on
+top of it and a logging sink as another to prove the interface is general.
+Record baseline run-level generations before provider-specific message parsing.
+Keep the instrumentation non-fatal, test-first, and explicit about content
+capture.

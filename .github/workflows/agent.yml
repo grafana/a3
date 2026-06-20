@@ -55,9 +55,9 @@ jobs:
 
           should_run=false
 
-          case "$ISSUE_TITLE" in
-            "a3 agent update"*)
-              echo "Skipping progress issue ${ISSUE_NUMBER}."
+          case "$ISSUE_BODY" in
+            *"$AGENT_MARKER"*)
+              echo "Skipping generated progress issue ${ISSUE_NUMBER}."
               echo "should_run=false" >> "$GITHUB_OUTPUT"
               exit 0
               ;;
@@ -66,6 +66,8 @@ jobs:
           if [ -z "$AGENT_ISSUE_LABEL" ]; then
             echo "AGENT_ISSUE_LABEL is empty; running for every issue."
             should_run=true
+          elif [ -n "$AGENT_ISSUE_LABEL" ] && [ "$EVENT_ACTION" != "labeled" ]; then
+            echo "Waiting for the labeled event to avoid duplicate issue runs."
           elif [ "$EVENT_ACTION" = "labeled" ] && [ "$EVENT_LABEL_NAME" != "$AGENT_ISSUE_LABEL" ]; then
             echo "Label ${EVENT_LABEL_NAME} does not match ${AGENT_ISSUE_LABEL}; skipping."
           elif printf '%s' "$ISSUE_LABELS_JSON" | jq -e --arg label "$AGENT_ISSUE_LABEL" 'index($label)' >/dev/null; then
@@ -85,6 +87,80 @@ jobs:
           printf 'RUN_STARTED_SECONDS=%s\n' "$run_started_seconds" >> "$GITHUB_ENV"
           printf 'RUN_STARTED_AT=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
 
+      - name: Prepare progress issue helper
+        if: steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/a3-progress.sh" <<'PROGRESS'
+          write_progress_body() {
+            current_status="$1"
+            issue_status="$2"
+            implementation_status="$3"
+            pull_request_status="$4"
+            checks_status="$5"
+            pull_request="${6:-}"
+            duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
+
+            if [ -n "${ISSUE_BODY:-}" ]; then
+              issue_description="$ISSUE_BODY"
+            else
+              issue_description="_No issue description provided._"
+            fi
+
+            printf '%s\n\n' "${AGENT_MARKER}"
+            printf '## Issue #%s: %s\n\n' "${ISSUE_NUMBER}" "${ISSUE_TITLE}"
+            printf '%s\n\n' "$current_status"
+            printf '%s\n%s\n%s\n%s\n\n' \
+              "$issue_status" \
+              "$implementation_status" \
+              "$pull_request_status" \
+              "$checks_status"
+            if [ -n "$pull_request" ]; then
+              printf 'Pull request: %s\n' "$pull_request"
+            fi
+            printf 'Started: %s\n' "${RUN_STARTED_AT}"
+            printf 'Elapsed: %ss\n' "$duration_seconds"
+            printf 'Run: %s\n\n' "${RUN_URL}"
+            printf '<details>\n'
+            printf '<summary>Issue description</summary>\n\n'
+            printf '%s\n\n' "$issue_description"
+            printf '</details>\n'
+          }
+
+          start_periodic_progress_updates() {
+            current_status="$1"
+            issue_status="$2"
+            implementation_status="$3"
+            pull_request_status="$4"
+            checks_status="$5"
+            pull_request="${6:-}"
+            (
+              while true; do
+                sleep 300
+                if [ -n "${PROGRESS_ISSUE_NUMBER:-}" ]; then
+                  gh issue edit "$PROGRESS_ISSUE_NUMBER" \
+                    --body "$(write_progress_body \
+                      "$current_status" \
+                      "$issue_status" \
+                      "$implementation_status" \
+                      "$pull_request_status" \
+                      "$checks_status" \
+                      "$pull_request")" || true
+                fi
+              done
+            ) &
+            printf 'PROGRESS_UPDATE_PID=%s\n' "$!" >> "$GITHUB_ENV"
+          }
+
+          stop_periodic_progress_updates() {
+            if [ -n "${PROGRESS_UPDATE_PID:-}" ]; then
+              kill "$PROGRESS_UPDATE_PID" 2>/dev/null || true
+              wait "$PROGRESS_UPDATE_PID" 2>/dev/null || true
+              printf 'PROGRESS_UPDATE_PID=\n' >> "$GITHUB_ENV"
+            fi
+          }
+          PROGRESS
+
       - name: Add initial issue reaction
         if: steps.issue-filter.outputs.should_run == 'true'
         run: |
@@ -100,23 +176,45 @@ jobs:
         if: steps.issue-filter.outputs.should_run == 'true'
         run: |
           set -euo pipefail
-          progress_title="a3 agent update ($(date -u '+%Y-%m-%d %H:%M:%SZ'))"
-          progress_body="$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n' \
-            "${AGENT_MARKER}" \
-            "## Agent run" \
+          source "$RUNNER_TEMP/a3-progress.sh"
+
+          progress_title="a3 agent update"
+          progress_body="$(write_progress_body \
+            "Current: Agent implementation is queued." \
             "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
             "- [ ] 🧠 Agent implementation finished" \
             "- [ ] 🔁 Pull request opened" \
-            "- [ ] ✅ Checks passed" \
-            "Started: ${RUN_STARTED_AT}" \
-            "Run: ${RUN_URL}")"
+            "- [ ] ✅ Checks passed")"
 
-          progress_url="$(gh issue create \
-            --title "$progress_title" \
-            --body "$progress_body")"
-          progress_issue_number="${progress_url##*/}"
+          progress_issue_number="$(gh issue list \
+            --state open \
+            --search "\"${progress_title}\" in:title" \
+            --json number,title \
+            --jq '.[] | select(.title == "a3 agent update") | .number' | head -n1)"
+
+          if [ -n "$progress_issue_number" ]; then
+            gh issue edit "$progress_issue_number" --body "$progress_body"
+          else
+            progress_url="$(gh issue create \
+              --title "$progress_title" \
+              --body "$progress_body")"
+            progress_issue_number="${progress_url##*/}"
+          fi
+
           printf 'progress_issue_number=%s\n' "$progress_issue_number" >> "$GITHUB_OUTPUT"
           printf 'PROGRESS_ISSUE_NUMBER=%s\n' "$progress_issue_number" >> "$GITHUB_ENV"
+
+      - name: Start periodic progress updates
+        if: steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/a3-progress.sh"
+          start_periodic_progress_updates \
+            "Current: Agent implementation is running." \
+            "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
+            "- [ ] 🧠 Agent implementation finished" \
+            "- [ ] 🔁 Pull request opened" \
+            "- [ ] ✅ Checks passed"
 
       # Grafana org policy: source secrets from Vault, not GitHub secrets.
       # Fetch the Anthropic API key so the claude provider can authenticate.
@@ -135,14 +233,29 @@ jobs:
           repo_secrets: |
             ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
 
+      - name: Export Anthropic API key
+        if: steps.issue-filter.outputs.should_run == 'true'
+        env:
+          VAULT_SECRETS_JSON: ${{ steps.get-secrets.outputs.secrets }}
+        run: |
+          set -euo pipefail
+          anthropic_api_key="$(printf '%s' "$VAULT_SECRETS_JSON" | jq -r '.ANTHROPIC_API_KEY // empty')"
+          if [ -z "$anthropic_api_key" ]; then
+            echo "Vault secret output did not contain ANTHROPIC_API_KEY." >&2
+            exit 1
+          fi
+          printf '::add-mask::%s\n' "$anthropic_api_key"
+          {
+            printf 'ANTHROPIC_API_KEY<<__A3_ANTHROPIC_API_KEY__\n'
+            printf '%s\n' "$anthropic_api_key"
+            printf '__A3_ANTHROPIC_API_KEY__\n'
+          } >> "$GITHUB_ENV"
+
       - name: Run a3 coding agent
         if: steps.issue-filter.outputs.should_run == 'true'
         # Local reference: dogfood the composite action at the repo root.
         uses: ./
         env:
-          # get-vault-secrets v2.0.0 only emits JSON output, so read the key
-          # from the step output and hand it to the agent here.
-          ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ github.token }}
         with:
           # Install a3 from the checked-out source so CI never fetches the
@@ -196,6 +309,13 @@ jobs:
             Do not include closing keywords in that file; the workflow appends
             Closes #${{ env.ISSUE_NUMBER }} after it commits the changes.
 
+      - name: Stop periodic progress updates
+        if: always() && steps.issue-filter.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/a3-progress.sh"
+          stop_periodic_progress_updates
+
       - name: Detect changes
         id: changes
         if: steps.issue-filter.outputs.should_run == 'true'
@@ -221,18 +341,14 @@ jobs:
         if: steps.issue-filter.outputs.should_run == 'true' && steps.changes.outputs.changed == 'true'
         run: |
           set -euo pipefail
-          duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
+          source "$RUNNER_TEMP/a3-progress.sh"
           gh issue edit "$PROGRESS_ISSUE_NUMBER" \
-            --body "$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n%s\n' \
-              "${AGENT_MARKER}" \
-              "## Agent run" \
+            --body "$(write_progress_body \
+              "Current: Agent implementation finished; opening a pull request." \
               "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
               "- [x] 🧠 Agent implementation finished" \
               "- [ ] 🔁 Pull request opened" \
-              "- [ ] ✅ Checks passed" \
-              "Started: ${RUN_STARTED_AT}" \
-              "Elapsed: ${duration_seconds}s" \
-              "Run: ${RUN_URL}")"
+              "- [ ] ✅ Checks passed")"
 
       - name: Commit, push branch, and open pull request
         id: pull-request
@@ -324,19 +440,29 @@ jobs:
         if: steps.issue-filter.outputs.should_run == 'true' && steps.pull-request.outputs.pr_url != ''
         run: |
           set -euo pipefail
-          duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
+          source "$RUNNER_TEMP/a3-progress.sh"
+          pr_url="${{ steps.pull-request.outputs.pr_url }}"
           gh issue edit "$PROGRESS_ISSUE_NUMBER" \
-            --body "$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n%s\n%s\n' \
-              "${AGENT_MARKER}" \
-              "## Agent run" \
+            --body "$(write_progress_body \
+              "Current: Waiting for pull request checks." \
               "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
               "- [x] 🧠 Agent implementation finished" \
               "- [x] 🔁 Pull request opened" \
               "- [ ] ✅ Checks passed" \
-              "Pull request: ${PR_URL:-${{ steps.pull-request.outputs.pr_url }}}" \
-              "Started: ${RUN_STARTED_AT}" \
-              "Elapsed: ${duration_seconds}s" \
-              "Run: ${RUN_URL}")"
+              "$pr_url")"
+
+      - name: Start periodic progress updates for checks
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.pull-request.outputs.pr_url != ''
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/a3-progress.sh"
+          start_periodic_progress_updates \
+            "Current: Waiting for pull request checks." \
+            "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
+            "- [x] 🧠 Agent implementation finished" \
+            "- [x] 🔁 Pull request opened" \
+            "- [ ] ✅ Checks passed" \
+            "${{ steps.pull-request.outputs.pr_url }}"
 
       - name: Babysit pull request checks
         if: steps.issue-filter.outputs.should_run == 'true' && steps.pull-request.outputs.pr_url != ''
@@ -345,24 +471,27 @@ jobs:
           pr_url="${{ steps.pull-request.outputs.pr_url }}"
           gh pr checks "$pr_url" --watch --fail-fast
 
+      - name: Stop periodic progress updates for checks
+        if: always() && steps.issue-filter.outputs.should_run == 'true' && steps.pull-request.outputs.pr_url != ''
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/a3-progress.sh"
+          stop_periodic_progress_updates
+
       - name: Update progress issue after PR checks pass
         if: steps.issue-filter.outputs.should_run == 'true' && steps.pull-request.outputs.pr_url != ''
         run: |
           set -euo pipefail
+          source "$RUNNER_TEMP/a3-progress.sh"
           duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
           gh issue edit "$PROGRESS_ISSUE_NUMBER" \
-            --body "$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n%s\n%s\n%s\n' \
-              "${AGENT_MARKER}" \
-              "## Agent run" \
+            --body "$(write_progress_body \
+              "Current: Checks passed after ${duration_seconds}s." \
               "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
               "- [x] 🧠 Agent implementation finished" \
               "- [x] 🔁 Pull request opened" \
               "- [x] ✅ Checks passed" \
-              "Pull request: ${{ steps.pull-request.outputs.pr_url }}" \
-              "Started: ${RUN_STARTED_AT}" \
-              "Elapsed: ${duration_seconds}s" \
-              "Checks passed after ${duration_seconds}s." \
-              "Run: ${RUN_URL}")"
+              "${{ steps.pull-request.outputs.pr_url }}")"
           gh issue close "$PROGRESS_ISSUE_NUMBER" \
             --comment "$(printf '%s\n\n%s\n' \
               "${AGENT_MARKER}" \
@@ -395,17 +524,15 @@ jobs:
           gh issue comment "$ISSUE_NUMBER" --body "$fail_body"
 
           if [ -n "${PROGRESS_ISSUE_NUMBER:-}" ]; then
+            source "$RUNNER_TEMP/a3-progress.sh"
+            stop_periodic_progress_updates
             gh issue edit "$PROGRESS_ISSUE_NUMBER" \
-              --body "$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n%s\n' \
-                "${AGENT_MARKER}" \
-                "## Agent run" \
+              --body "$(write_progress_body \
+                "Current: Agent run failed after ${duration_seconds}s." \
                 "- [x] 👀 Issue #${ISSUE_NUMBER} queued" \
                 "- [ ] 🧠 Agent implementation finished" \
                 "- [ ] 🔁 Pull request opened" \
-                "- [ ] ✅ Checks passed" \
-                "Started: ${RUN_STARTED_AT}" \
-                "Elapsed: ${duration_seconds}s" \
-                "Run: ${RUN_URL}")"
+                "- [ ] ✅ Checks passed")"
             gh issue close "$PROGRESS_ISSUE_NUMBER" \
               --comment "$(printf '%s\n\n%s\n' \
                 "${AGENT_MARKER}" \

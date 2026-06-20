@@ -6,9 +6,21 @@ Issue #177 asks for a plan to add Sigil instrumentation to a3. The goal is to
 make a3 agent runs observable in Sigil without making the core process lifecycle
 fragile or forcing Sigil configuration on every caller.
 
-The recommended shape is a small observer hook in `pkg/a3`, plus an optional
-Sigil adapter package. Core a3 should expose the moments worth observing. The
-adapter should translate those moments into Sigil generations.
+The recommended shape is a single, general run-lifecycle hook in `pkg/a3`, plus
+an optional Sigil adapter package built on top of it. The core hook is not about
+observability: it exposes the moments worth handling — start, per-run events, and
+completion — and lets any number of handlers receive them. Sigil generation
+recording is one handler. Structured logging is another. Metrics, audit trails,
+or local debugging dumps could be more. Following issue #195, the interface
+deliberately avoids "observer" vocabulary so observability reads as one use case
+rather than the defining one.
+
+a3 already emits run lifecycle moments internally: `pkg/a3/types.go` defines an
+`Event` type (`started`, `stdout`, `stderr`, `exit`) and `Run.Events()` exposes a
+channel of them, while `pkg/cesslog` is an existing consumer that captures a
+run's streams to disk. The general hook formalizes and enriches that existing
+flow into a push interface, so a handler does not have to range over a channel
+and reassemble run context itself.
 
 ## Local context
 
@@ -28,34 +40,72 @@ change provider process behavior.
 
 ## Recommended API shape
 
-Add a tiny observer interface near the `Client` consumer surface in
-`pkg/a3/types.go`:
+Add one small, general interface near the `Client` consumer surface in
+`pkg/a3/types.go`. It describes a callback target for run-lifecycle moments — a
+`RunHandler` — and says nothing about observability, logging, or any single
+consumer. `Handler` is intentionally plain: it names something that handles a3
+run callbacks without implying a destination, storage layer, or telemetry
+purpose.
 
 ```go
-type RunObserver interface {
-	RunStarted(context.Context, RunObservation) context.Context
-	RunEvent(context.Context, RunEventObservation)
-	RunFinished(context.Context, RunResultObservation)
+// RunHandler receives the lifecycle of a single a3 run. Implementations are
+// best-effort consumers: logging, telemetry, metrics, or local debugging.
+// Sigil is one such handler, not the contract.
+type RunHandler interface {
+	// RunStarted is called once when a run begins. The returned context is
+	// passed back to RunEvent and RunFinished so a handler can carry a span,
+	// generation handle, or correlation value across the run's lifetime.
+	RunStarted(context.Context, RunInfo) context.Context
+	// RunEvent is called for each lifecycle event (stdout, stderr, exit, …).
+	RunEvent(context.Context, RunEvent)
+	// RunFinished is called once when a run completes, with its final result.
+	RunFinished(context.Context, RunResult)
 }
 ```
 
-Then add a client option such as `WithRunObserver(observer RunObserver)`.
+The method vocabulary stays neutral (`Started` / `Event` / `Finished`) and the
+payload types (`RunInfo`, `RunEvent`, `RunResult`) carry plain a3 facts —
+request metadata, the existing `Event` data, and the final `Result`. No method
+or field names a handler's purpose, so logging and Sigil handlers implement
+the exact same interface.
 
-Keep Sigil-specific code outside core a3, for example in an adapter package
-named `a3sigil`. That package can expose:
+Then add a client option that attaches handlers:
 
 ```go
-observer := a3sigil.New(sigilClient, a3sigil.Options{AgentName: "a3"})
-client, cleanup := a3.NewClient(a3.WithRunObserver(observer))
+client, cleanup := a3.NewClient(a3.WithRunHandler(handler))
 ```
 
-This avoids forcing Sigil, OpenTelemetry, gRPC, or exporter dependencies into
-the base package unless a caller opts in. It also leaves room for a future
-multi-observer helper if another sink is needed.
+`WithRunHandler` should be additive so callers can attach more than one handler; when
+several are registered, a3 fans each lifecycle call out to all of them and
+isolates panics or errors so one handler cannot break another or the run. A
+small exported `MultiHandler(handlers ...RunHandler) RunHandler` helper
+documents that fan-out shape for callers who prefer to compose explicitly.
+
+This makes the two motivating consumers symmetric:
+
+```go
+// observability: an optional adapter, kept outside core a3
+sigilHandler := a3sigil.New(sigilClient, a3sigil.Options{AgentName: "a3"})
+
+// logging: a handler that lives in or beside pkg/a3 with no extra dependencies
+logHandler := a3log.NewHandler(logger)
+
+client, cleanup := a3.NewClient(a3.WithRunHandler(sigilHandler), a3.WithRunHandler(logHandler))
+```
+
+Keep Sigil-specific code in the optional `a3sigil` adapter package, which
+implements `RunHandler` and translates lifecycle calls into Sigil generations. This
+avoids forcing Sigil, OpenTelemetry, gRPC, or exporter dependencies into the base
+package unless a caller opts in. A logging handler, by contrast, needs nothing
+beyond the standard library and can ship with core a3, demonstrating that the
+interface is genuinely general rather than Sigil-shaped.
 
 ## Run to Sigil mapping
 
-Start with one a3 run mapped to one Sigil generation.
+This mapping is the responsibility of the `a3sigil` handler, not the core
+interface. It is the worked example of how one handler turns the neutral
+`RunInfo` / `RunEvent` / `RunResult` payloads into its own model. Start with one
+a3 run mapped to one Sigil generation.
 
 Use the a3 request and result fields as the stable first pass:
 
@@ -75,13 +125,17 @@ more precise than it is.
 
 ## Concrete a3 integration points
 
-- `pkg/a3/types.go`: define `RunObserver`, observation structs, and the client
-  option. Keep the interface narrow and concrete.
-- `pkg/a3/run.go`: call the observer from `Client.start`, `Run.emit`, and
-  `Run.wait`. The observer should see start metadata, stdout/stderr events,
-  exit status, final output, errors, and cleanup.
+- `pkg/a3/types.go`: define `RunHandler`, the `RunInfo` / `RunEvent` / `RunResult`
+  payload structs, `WithRunHandler`, and `MultiHandler`. Keep the interface narrow,
+  concrete, and free of any handler-specific vocabulary.
+- `pkg/a3/run.go`: call the handlers from `Client.start`, `Run.emit`, and `Run.wait`.
+  Each handler should see start metadata, stdout/stderr events, exit status, final
+  output, errors, and cleanup. Reuse the existing `Event` already constructed in
+  `emit` rather than inventing a parallel event path.
 - `pkg/cesslog/cesslog.go`: use it as the model for wrapping behavior without
-  changing core process semantics.
+  changing core process semantics, and as the precedent for a logging consumer
+  of run lifecycle data. Consider expressing a logging handler in the same `RunHandler`
+  terms so observability and logging share one extension point.
 - `cmd/a3/render.go`: reuse or extract the Claude stream-json parsing only
   after the baseline run-level generation exists.
 - `pkg/a3/taskfile.go`: add task YAML fields later, once the package API has
@@ -110,12 +164,21 @@ generation and metadata.
 
 ## Testing plan
 
-Use TDD before implementing any API:
+Use TDD before implementing any API. Test the general `RunHandler` interface first,
+with a fake handler, before writing any Sigil-specific code:
 
-- Fake observer tests around `Client.Start` and `Client.Ask`.
+- Fake-handler tests around `Client.Start` and `Client.Ask` asserting `RunStarted`,
+  `RunEvent`, and `RunFinished` are called with the expected payloads.
 - Event tests around `Run.emit` for stdout, stderr, and exit events.
 - Completion tests around `Run.Wait`, nonzero exits, cancellation, and cleanup.
-- Non-fatal tests proving observer errors cannot fail or hang provider runs.
+- Context-threading tests proving the context returned by `RunStarted` reaches
+  `RunEvent` and `RunFinished`.
+- Multi-handler tests proving `WithRunHandler` is additive and `MultiHandler` fans out to
+  every handler.
+- Non-fatal tests proving a handler that errors or panics cannot fail or hang a
+  provider run, and cannot break a second handler.
+- A logging-handler test as the second concrete consumer, so the interface is
+  exercised by more than just Sigil.
 - Adapter tests that assert Sigil generation payload shape without talking to a
   real Sigil service.
 - CLI/action tests only after configuration is exposed.
@@ -128,8 +191,14 @@ caller-owned shutdown path.
 ## Risks and open questions
 
 - Core dependency risk: importing Sigil directly into `pkg/a3` would pull
-  observability dependencies into every a3 user. Prefer the optional `a3sigil`
-  adapter unless a real use case needs tighter coupling.
+  observability dependencies into every a3 user. The general `RunHandler` interface
+  keeps the core dependency-free; only the optional `a3sigil` adapter pulls in
+  Sigil, OpenTelemetry, gRPC, and exporters.
+- Interface generality risk: a handler interface designed only around Sigil's
+  generation lifecycle would leak observability concepts back into core a3.
+  Validate generality by implementing a logging handler against the same interface
+  before, or alongside, the Sigil handler — if logging needs fields the interface
+  cannot express, the interface is still too Sigil-shaped.
 - Streaming mode: `StartStreamingGeneration` may be the right long-term model,
   but `StartGeneration` is simpler for the baseline because a3 currently
   normalizes final output more strongly than structured message deltas.
@@ -145,7 +214,10 @@ caller-owned shutdown path.
 
 ## Bottom line
 
-Add a small a3 observer hook first, then build an optional `a3sigil` adapter on
-top of it. Record baseline run-level generations before provider-specific
-message parsing. Keep the instrumentation non-fatal, test-first, and explicit
-about content capture.
+Add one small, general `RunHandler` hook to core a3 first — neutral vocabulary, no
+handler-specific fields — then build the optional `a3sigil` adapter as one
+handler on top of it and a logging handler as another to prove the interface is
+general.
+Record baseline run-level generations before provider-specific message parsing.
+Keep the instrumentation non-fatal, test-first, and explicit about content
+capture.

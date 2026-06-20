@@ -41,7 +41,6 @@ func TestParseLineIgnoresClaudeMetadata(t *testing.T) {
 	}{
 		{name: "system init", line: `{"type":"system","subtype":"init","session_id":"abc","tools":["Bash","Read"]}`},
 		{name: "stream event", line: `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"par"}}}`},
-		{name: "tool result", line: `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"done"}]}}`},
 		{name: "empty line", line: "   \t "},
 	}
 
@@ -58,6 +57,36 @@ func TestParseLineIgnoresClaudeMetadata(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParseLineUserToolResults(t *testing.T) {
+	t.Parallel()
+
+	t.Run("string content", func(t *testing.T) {
+		t.Parallel()
+
+		got := ParseLine(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"file1.txt\nfile2.txt","is_error":false}]}}`)
+		if got.Action != User {
+			t.Fatalf("Action = %v, want %v", got.Action, User)
+		}
+		want := []Block{{Type: ToolResultBlock, ToolUseID: "tool_1", Text: "file1.txt\nfile2.txt"}}
+		if !reflect.DeepEqual(got.Blocks, want) {
+			t.Fatalf("Blocks = %#v, want %#v", got.Blocks, want)
+		}
+	})
+
+	t.Run("text-array content with error", func(t *testing.T) {
+		t.Parallel()
+
+		got := ParseLine(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_2","content":[{"type":"text","text":"boom"}],"is_error":true}]}}`)
+		if got.Action != User {
+			t.Fatalf("Action = %v, want %v", got.Action, User)
+		}
+		want := []Block{{Type: ToolResultBlock, ToolUseID: "tool_2", Text: "boom", IsError: true}}
+		if !reflect.DeepEqual(got.Blocks, want) {
+			t.Fatalf("Blocks = %#v, want %#v", got.Blocks, want)
+		}
+	})
 }
 
 func TestParseLineResultMetadata(t *testing.T) {

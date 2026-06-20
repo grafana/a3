@@ -1,7 +1,7 @@
 ---
 alwaysApply: true
 metadata:
-  generated: hatch@v0.6.0
+  generated: hatch@v1.2.0
   source: .hatch/_rules/004-github-issues.md
 ---
 

@@ -383,6 +383,7 @@ func TestRootTestsStayFocused(t *testing.T) {
 		"ci_workflow_test.go",
 		"groom_skill_test.go",
 		"hatch_rules_test.go",
+		"install_skill_test.go",
 		"plans_test.go",
 		"readme_test.go",
 		"task_action_test.go",

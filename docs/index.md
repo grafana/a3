@@ -7,9 +7,8 @@ title: a3
 > evolves.
 
 a3 is an experimental tool for teams that need to execute agent work across CLI
-coding agents through one CLI and Go API. Use the local CLI to run prompts,
-execute task files from GitHub Actions, or use a Docker runtime with the
-provider CLIs preinstalled.
+coding agents through one CLI and Go API. Use the local CLI to run prompts or
+execute task files from GitHub Actions.
 
 The runtime starts provider processes, streams output as events, accepts input
 for long sessions, waits for results, records run state, and terminates process
@@ -77,26 +76,6 @@ Set `A3_STATE_DIR` to share run metadata across shells or test processes. Set
 `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on the
 default path.
-
-## Docker Runtime
-
-The Docker runtime image bundles `a3` and every supported coding-agent CLI
-(installed as npm packages, including `@openai/codex`) in one environment for
-local or CI use:
-
-```sh
-docker build -t a3-agents .
-docker run --rm a3-agents a3 --version
-docker run --rm a3-agents claude --version
-docker run --rm a3-agents codex --version
-docker run --rm a3-agents gemini --version
-docker run --rm a3-agents qwen --version
-docker run --rm a3-agents opencode --version
-```
-
-Provide provider credentials at runtime via environment variables, mounted
-config directories, or the provider's login flow; never bake secrets into the
-image. See [Development and testing](development.md) for more.
 
 ## Package API
 

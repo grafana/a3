@@ -1,15 +1,15 @@
 # Trimming a3: genuine cruft only
 
 This plan answers GitHub issue #139, which corrects the over-reaching earlier
-draft (#135). That draft proposed deleting the `exp/` tree, the Docker runtime,
-`testecho`, `mockproc`, most of the CLI surface, and all non-claude providers,
-on the premise that "only the GitHub Action matters."
+draft (#135). That draft proposed deleting the `exp/` tree, `testecho`,
+`mockproc`, most of the CLI surface, and all non-claude providers, on the
+premise that "only the GitHub Action matters."
 
 That premise is wrong. **a3 is a real, working project.** The library, the CLI,
-the providers, the examples, the Docker build, and the tests all exist to
-support that project and must be kept. So this plan does much less: it keeps the
-working project intact and only flags genuine *cruft* — leftover, scratch,
-stale, or accidental files that serve no purpose for anyone.
+the providers, the examples, and the tests all exist to support that project and
+must be kept. So this plan does much less: it keeps the working project intact
+and only flags genuine *cruft* — leftover, scratch, stale, or accidental files
+that serve no purpose for anyone.
 
 ## Corrected premise
 
@@ -44,9 +44,6 @@ All of the following are part of the working project and stay:
 
 - **`exp/`** (`exp/termview/`, `exp/examples/tui/`, `exp/examples/web/`,
   `exp/README.md`) — the project's example and experiment surface. Keep.
-- **The Docker runtime** (`Dockerfile`, `.dockerignore`,
-  `testcontracts/docker_runtime_test.go`) — a supported way to run a3 with all
-  provider CLIs bundled. Keep.
 - **`cmd/a3-testecho/`** — the deterministic test agent used across the test
   suite and for local diagnostics. Keep.
 - **`pkg/mockproc/`** — the command-faking test helper used by multiple test

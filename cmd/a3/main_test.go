@@ -280,7 +280,8 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	if stdout.String() != "> hello\necho: hello\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
-	if !strings.Contains(stderr.String(), "output log stdout: ") || !strings.Contains(stderr.String(), "output log stderr: ") {
+	if !strings.Contains(stderr.String(), "output logs in "+logDir+":") ||
+		!strings.Contains(stderr.String(), "  stdout: ") || !strings.Contains(stderr.String(), "  stderr: ") {
 		t.Fatalf("stderr = %q, want output log paths", stderr.String())
 	}
 
@@ -304,6 +305,61 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	}
 	if !foundStdout {
 		t.Fatalf("stdout log not found in %v", entries)
+	}
+}
+
+func TestPrintOutputLogPaths(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		paths map[string]string
+		want  string
+	}{
+		{
+			name:  "no paths prints nothing",
+			paths: nil,
+			want:  "",
+		},
+		{
+			name: "shared dir factored out once",
+			paths: map[string]string{
+				"stdout": ".a3-logs/20260620T080728Z-claude-pid2252-stdout.log",
+				"stderr": ".a3-logs/20260620T080728Z-claude-pid2252-stderr.log",
+			},
+			want: "output logs in .a3-logs:\n" +
+				"  stderr: 20260620T080728Z-claude-pid2252-stderr.log\n" +
+				"  stdout: 20260620T080728Z-claude-pid2252-stdout.log\n",
+		},
+		{
+			name: "single stream",
+			paths: map[string]string{
+				"stdout": ".a3-logs/20260620T080728Z-claude-pid2252-stdout.log",
+			},
+			want: "output logs in .a3-logs:\n" +
+				"  stdout: 20260620T080728Z-claude-pid2252-stdout.log\n",
+		},
+		{
+			name: "differing dirs fall back to full paths",
+			paths: map[string]string{
+				"stdout": "/tmp/a/out.log",
+				"stderr": "/tmp/b/err.log",
+			},
+			want: "output log stderr: /tmp/b/err.log\n" +
+				"output log stdout: /tmp/a/out.log\n",
+		},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var buf bytes.Buffer
+			printOutputLogPaths(&buf, a3.Result{OutputLogPaths: tt.paths})
+			if buf.String() != tt.want {
+				t.Fatalf("printOutputLogPaths() = %q, want %q", buf.String(), tt.want)
+			}
+		})
 	}
 }
 
@@ -514,7 +570,8 @@ prompt: hello
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "output log stdout: ") || !strings.Contains(stderr.String(), "output log stderr: ") {
+	if !strings.Contains(stderr.String(), "output logs in "+logDir+":") ||
+		!strings.Contains(stderr.String(), "  stdout: ") || !strings.Contains(stderr.String(), "  stderr: ") {
 		t.Fatalf("stderr = %q, want output log paths", stderr.String())
 	}
 	entries, err := os.ReadDir(logDir)

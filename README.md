@@ -168,6 +168,7 @@ jobs:
       - id: get-secrets
         uses: grafana/shared-workflows/actions/get-vault-secrets@v2.0.0
         with:
+          vault_instance: dev
           repo_secrets: |
             ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
 
@@ -182,7 +183,7 @@ jobs:
 ### Authenticating with Vault
 
 a3 starts Claude with `ANTHROPIC_API_KEY`. Per Grafana policy the key comes from
-Vault, not a GitHub Actions secret. Store it once at the repo Vault path
+Vault, not a GitHub Actions secret. Store it once in the dev Vault instance at the repo Vault path
 `/ci/repo/<org>/<repo>/anthropic-api-key` (field `ANTHROPIC_API_KEY`, one
 key-value pair) using Grafana's internal Vault upload process, then read it with
 the SHA-pinned `get-vault-secrets` action and pass it into the agent step's

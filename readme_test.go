@@ -55,6 +55,7 @@ func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
 		"AGENT",
 		"get-vault-secrets",
 		"anthropic-api-key:ANTHROPIC_API_KEY",
+		"vault_instance: dev",
 		"/ci/repo/",
 		"id-token: write",
 	}

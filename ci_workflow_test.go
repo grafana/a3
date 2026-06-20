@@ -76,6 +76,8 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
 		// at repo path /ci/repo/grafana/a3/anthropic-api-key. The secret name
 		// matches its field, per Grafana's secret-storage best practices.
 		"ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY",
+		// The Anthropic key is provisioned in the dev Vault instance.
+		"vault_instance: dev",
 		// OIDC token permission required for Vault auth.
 		"id-token: write",
 		// The resolved Vault secret is passed straight into the agent step env.
@@ -96,6 +98,7 @@ func TestAgentWorkflowFetchesAnthropicKeyFromVault(t *testing.T) {
 		"ACTIONS_ANTHROPIC_API_KEY",
 		"VAULT_ANTHROPIC_API_KEY",
 		"Resolve Anthropic API key",
+		"vault_instance: ops",
 	}
 	for _, banned := range forbidden {
 		if strings.Contains(content, banned) {

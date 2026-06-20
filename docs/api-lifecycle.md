@@ -28,6 +28,19 @@ defer cleanup()
 
 Tests can inject a process runner with `a3.WithProcessRunner`.
 
+Attach lifecycle consumers with `a3.WithRunHandler`:
+
+```go
+client, cleanup := a3.NewClient(a3.WithRunHandler(handler))
+defer cleanup()
+```
+
+`RunHandler` is a small provider-neutral hook for best-effort consumers such as
+logging, metrics, or telemetry. It receives `RunStarted`, `RunEvent`, and
+`RunFinished` callbacks for each run. `RunStarted` may return a context that is
+passed to the later callbacks for that same run. `WithRunHandler` is additive,
+so callers can pass it more than once to notify multiple handlers.
+
 ## Request
 
 `a3.Request` describes one provider invocation:
@@ -127,7 +140,36 @@ behavior.
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
 | `Conversation` | Conversation ID for the request. |
+| `StartedAt` | Time the provider process started. |
+| `FinishedAt` | Time the run finished. |
+| `Duration` | Elapsed time from `StartedAt` to `FinishedAt`. |
 | `OutputLogPaths` | Output log file paths by stream when output logging is enabled. |
+
+When `Request.OutputLogDir` is set, a3 records provider stdout and stderr to
+timestamped files and returns their paths in `Result.OutputLogPaths`. The CLI
+prints those paths after the run so raw provider output can be inspected outside
+the terminal log.
+
+## Run Lifecycle Metadata
+
+`RunInfo` is the start payload delivered to `RunHandler.RunStarted` and the
+shape persisted for `a3 ps`/state listing. It includes run identifiers, task
+name, provider, workdir, process IDs, status, conversation, and start/update
+timestamps.
+
+Safe capture fields include:
+
+| Field | Meaning |
+| --- | --- |
+| `ModelName` | Explicit model name parsed from provider model arguments when a3 can identify one. |
+| `CommandPath` | Provider executable path used for the run. |
+| `CommandArgCount` | Count of provider command arguments, without storing the full argument list. |
+| `OutputLogDir` | Directory requested for stdout/stderr log files, delivered to handlers but not persisted in run state. |
+
+The prompt is available to in-process run handlers for explicit opt-in uses,
+but it is not persisted in run state. Full provider arguments and environment
+values are not stored in `RunInfo`; a3 records the command path and argument
+count instead.
 
 ## Shutdown And Kill
 

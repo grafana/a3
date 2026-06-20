@@ -249,15 +249,26 @@ in the job log. For Claude Code, `a3 ask --stream-output` requests
 Claude runs expose turn and token events as they happen.
 
 Optional Sigil export is off by default. Set `sigil-enabled: "true"` to install
-`a3` with the `a3sigil` build tag and pass non-secret export settings such as
-`sigil-endpoint`, `sigil-protocol`, `sigil-insecure`, `sigil-auth-mode`,
-`sigil-tenant-id`, `sigil-basic-user`, or `sigil-capture-prompt-input`.
+`a3` with the `a3sigil` build tag and enable the Sigil lifecycle handler. A
+local CLI build needs the same tag:
+
+```sh
+go install -tags a3sigil ./cmd/a3
+```
+
+Use action inputs only for non-secret export settings such as `sigil-endpoint`,
+`sigil-protocol`, `sigil-insecure`, `sigil-auth-mode`, `sigil-tenant-id`,
+`sigil-basic-user`, or `sigil-capture-prompt-input`. Keep Sigil bearer tokens
+and basic passwords in workflow env/secrets as `A3_SIGIL_BEARER_TOKEN` or
+`A3_SIGIL_BASIC_PASSWORD`; they are not action inputs.
+
 Prompt capture can record sensitive prompt content and is off by default. Set
 `sigil-capture-prompt-input: "true"` in the action, or
 `A3_SIGIL_CAPTURE_PROMPT_INPUT=true` for the CLI, only when the workflow should
-export prompt text to Sigil. Keep Sigil bearer tokens and basic passwords in
-workflow env/secrets as `A3_SIGIL_BEARER_TOKEN` or `A3_SIGIL_BASIC_PASSWORD`;
-they are not action inputs.
+export prompt text to Sigil. Even without prompt capture, Sigil export may
+include model, timing, exit-code, stderr-summary, result, and output-log-path
+metadata. a3 exports command path and argument count metadata without exposing
+the full provider argument list or environment values.
 
 ## Autodev example
 

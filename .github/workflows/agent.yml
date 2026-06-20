@@ -22,13 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Least-privilege: push a branch (contents), open a PR (pull-requests),
-    # read PR checks/log links (checks/actions), and comment on the issue
-    # (issues).
+    # publish/read PR checks/log links (checks/actions), and comment on the
+    # issue (issues).
     permissions:
       contents: write
       pull-requests: write
       issues: write
-      checks: read
+      checks: write
       actions: read
       # Required for Vault OIDC auth in the get-vault-secrets step below.
       id-token: write
@@ -726,6 +726,109 @@ jobs:
               "$PR_URL" \
               "Not needed" \
               "$PR_URL"
+          fi
+
+      - name: Publish agent PR Go tests check
+        if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '')
+        env:
+          ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url }}
+          SIGIL_REPOSITORY: github.com/grafana/sigil
+        run: |
+          set -euo pipefail
+
+          pr_url="$ACTIVE_PR_URL"
+          pr_head_sha="$(gh pr view "$pr_url" --json headRefOid --jq '.headRefOid')"
+          if [ -z "$pr_head_sha" ]; then
+            echo "Could not resolve pull request head SHA for ${pr_url}." >&2
+            exit 1
+          fi
+
+          started_at="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          create_payload="$(jq -n \
+            --arg name "Go tests" \
+            --arg head_sha "$pr_head_sha" \
+            --arg started_at "$started_at" \
+            --arg details_url "${RUN_LOG_URL}" \
+            '{
+              name: $name,
+              head_sha: $head_sha,
+              status: "in_progress",
+              started_at: $started_at,
+              details_url: $details_url,
+              output: {
+                title: "Go tests",
+                summary: "Agent workflow is running the required Go tests."
+              }
+            }')"
+          check_run_id="$(gh api \
+            -X POST \
+            "repos/${GITHUB_REPOSITORY}/check-runs" \
+            --input - \
+            --jq '.id' <<<"$create_payload")"
+
+          test_log="$RUNNER_TEMP/a3-agent-go-tests.log"
+          : > "$test_log"
+
+          test_status=0
+          set +e
+          go test ./... 2>&1 | tee -a "$test_log"
+          command_status="${PIPESTATUS[0]}"
+          set -e
+          if [ "$command_status" -ne 0 ]; then
+            test_status="$command_status"
+          fi
+
+          if [ "$test_status" -eq 0 ]; then
+            if git ls-remote "https://x-access-token:${GH_TOKEN}@${SIGIL_REPOSITORY}" >/dev/null 2>&1; then
+              set +e
+              GIT_CONFIG_COUNT=1 \
+                GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/grafana/sigil.insteadOf" \
+                GIT_CONFIG_VALUE_0="https://github.com/grafana/sigil" \
+                GOPRIVATE="${SIGIL_REPOSITORY}/*" \
+                go test -tags a3sigil ./pkg/a3sigil 2>&1 | tee -a "$test_log"
+              command_status="${PIPESTATUS[0]}"
+              set -e
+              if [ "$command_status" -ne 0 ]; then
+                test_status="$command_status"
+              fi
+            else
+              printf 'Skipping a3sigil tagged tests because %s is not readable with this workflow token.\n' \
+                "${SIGIL_REPOSITORY}" | tee -a "$test_log"
+            fi
+          fi
+
+          completed_at="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          log_tail="$(tail -c 60000 "$test_log")"
+          if [ "$test_status" -eq 0 ]; then
+            conclusion="success"
+            summary="Agent workflow Go tests passed for ${pr_url}."
+          else
+            conclusion="failure"
+            summary="Agent workflow Go tests failed for ${pr_url}."
+          fi
+
+          update_payload="$(jq -n \
+            --arg conclusion "$conclusion" \
+            --arg completed_at "$completed_at" \
+            --arg summary "$summary" \
+            --arg text "$log_tail" \
+            '{
+              status: "completed",
+              conclusion: $conclusion,
+              completed_at: $completed_at,
+              output: {
+                title: "Go tests",
+                summary: $summary,
+                text: $text
+              }
+            }')"
+          gh api \
+            -X PATCH \
+            "repos/${GITHUB_REPOSITORY}/check-runs/${check_run_id}" \
+            --input - <<<"$update_payload"
+
+          if [ "$test_status" -ne 0 ]; then
+            exit "$test_status"
           fi
 
       - name: Update progress issue after PR opens

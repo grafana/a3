@@ -7,11 +7,10 @@
 a3 helps teams execute agent work across CLI coding agents through one CLI and
 Go API.
 
-Use the local CLI to run prompts, automate task files from GitHub Actions, or
-use a Docker runtime with the provider CLIs preinstalled. a3 starts Claude,
-Codex, Gemini, Qwen, opencode, and local testecho runs; streams output; records
-run state; and gives callers lifecycle controls for waiting, input,
-cancellation, and shutdown.
+Use the local CLI to run prompts or automate task files from GitHub Actions. a3
+starts Claude, Codex, Gemini, Qwen, opencode, and local testecho runs; streams
+output; records run state; and gives callers lifecycle controls for waiting,
+input, cancellation, and shutdown.
 
 ## Quick Examples
 
@@ -72,8 +71,6 @@ guides for [task files and GitHub Actions](docs/task-actions.md), the
   flag matchers.
 - YAML task files run locally with `a3 task run` or from GitHub Actions with
   `uses: grafana/a3@v1`.
-- A Docker runtime for local and CI environments needing `a3` plus the supported
-  provider CLIs on one PATH.
 
 The module path is `github.com/grafana/a3`, with public package
 `github.com/grafana/a3/pkg/a3`, reusable subprocess support in
@@ -153,25 +150,6 @@ Use `client.Ask` for one-shot prompts, `client.Start` when you need the event
 stream and lifecycle control, and `Client.StartTask` to track a run as named
 background work. See [docs/api-lifecycle.md](docs/api-lifecycle.md) for the full
 `Client`, `Request`, `Run`, and `Result` reference.
-
-## Docker Runtime
-
-The Docker runtime image bundles `a3` and the supported coding-agent CLIs
-(including `@openai/codex`) for local or CI runs:
-
-```sh
-docker build -t a3-agents .
-docker run --rm a3-agents a3 --version
-docker run --rm a3-agents claude --version
-docker run --rm a3-agents codex --version
-docker run --rm a3-agents gemini --version
-docker run --rm a3-agents qwen --version
-docker run --rm a3-agents opencode --version
-```
-
-Provide provider credentials at runtime via environment variables, mounted
-config directories, or the provider's login flow; never bake secrets into the
-image. See [docs/development.md](docs/development.md) for more.
 
 ## Documentation
 

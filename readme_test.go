@@ -83,7 +83,6 @@ func TestDocsUseAgentWorkExecutionPositioning(t *testing.T) {
 		"local CLI",
 		"task files",
 		"GitHub Actions",
-		"Docker runtime",
 	}
 
 	for _, file := range files {

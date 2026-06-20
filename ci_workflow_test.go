@@ -567,9 +567,10 @@ func TestAgentWorkflowBabysitsOpenedPullRequestChecks(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
 	required := []string{
-		"checks: read",
+		"checks: write",
 		"git fetch origin main",
 		"git rebase origin/main",
+		"Publish agent PR Go tests check",
 		"gh pr checks \"$pr_url\" --watch --fail-fast",
 		"Update progress issue after PR checks pass",
 		"The agent opened a pull request for this issue:",
@@ -579,6 +580,36 @@ func TestAgentWorkflowBabysitsOpenedPullRequestChecks(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatalf("agent workflow missing PR babysitting detail %q", want)
 		}
+	}
+}
+
+func TestAgentWorkflowPublishesRequiredGoTestsCheckOnAgentPullRequests(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"checks: write",
+		"Publish agent PR Go tests check",
+		"headRefOid",
+		"repos/${GITHUB_REPOSITORY}/check-runs",
+		"--arg name \"Go tests\"",
+		"title: \"Go tests\"",
+		"go test ./...",
+		"go test -tags a3sigil ./pkg/a3sigil",
+		"Skipping a3sigil tagged tests because %s is not readable with this workflow token.",
+		"tail -c 60000",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing required Go tests check detail %q", want)
+		}
+	}
+
+	script := workflowStepRunScript(t, content, "agent", "Publish agent PR Go tests check")
+	cmd := exec.Command("bash", "-n")
+	cmd.Stdin = strings.NewReader(script)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("required Go tests check script has invalid shell syntax: %v\n%s", err, output)
 	}
 }
 

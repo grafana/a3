@@ -392,7 +392,9 @@ func TestAgentWorkflowPutsMarkerFirstInIssueComments(t *testing.T) {
 
 	required := []string{
 		"AGENT_MARKER: <a3:claude>",
-		"\"${AGENT_MARKER}\"",
+		"AGENT_COMMENT_MARKER: '[<a3:claude>](https://github.com/grafana/a3)'",
+		"\"${AGENT_COMMENT_MARKER}\"",
+		"*\"$AGENT_MARKER\"*)",
 		"The agent opened a pull request for this issue: %s",
 		"The agent workflow stopped before it could finish this request.",
 		"Prepare issue comment helper",
@@ -412,6 +414,31 @@ func TestAgentWorkflowPutsMarkerFirstInIssueComments(t *testing.T) {
 	for _, banned := range forbidden {
 		if strings.Contains(content, banned) {
 			t.Fatalf("agent workflow still appends marker in comment %q", banned)
+		}
+	}
+}
+
+func TestAgentWorkflowLinksAgentMarkerInGitHubComments(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"AGENT_MARKER: <a3:claude>",
+		"AGENT_COMMENT_MARKER: '[<a3:claude>](https://github.com/grafana/a3)'",
+		"printf '%s\\n\\n' \"${AGENT_COMMENT_MARKER}\"",
+		"\"$AGENT_MARKER\"*|\"$AGENT_COMMENT_MARKER\"*)",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing linked comment marker detail %q", want)
+		}
+	}
+
+	forbidden := []string{
+		"printf '%s\\n\\n' \"${AGENT_MARKER}\"",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("agent workflow still prints unlinked marker in comments %q", banned)
 		}
 	}
 }

@@ -37,6 +37,7 @@ jobs:
       # issue instead of only issues carrying this label.
       AGENT_ISSUE_LABEL: AGENT
       AGENT_MARKER: <a3:claude>
+      AGENT_COMMENT_MARKER: '[<a3:claude>](https://github.com/grafana/a3)'
       AGENT_TITLE_MARKER: by <a3:claude>
       # Optional label applied while an agent is actively looking at an issue.
       # If the repository does not have this label, the workflow logs and keeps
@@ -218,7 +219,7 @@ jobs:
             fi
 
             case "$last_comment_body" in
-              "$AGENT_MARKER"*)
+              "$AGENT_MARKER"*|"$AGENT_COMMENT_MARKER"*)
                 if [ -n "$last_comment_id" ]; then
                   gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${last_comment_id}" -f body="$body" >/dev/null
                   return
@@ -236,7 +237,7 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/a3-progress.sh" <<'PROGRESS'
           write_progress_header() {
-            printf '%s\n\n' "${AGENT_MARKER}"
+            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
             printf '## Agent work\n\n'
             printf 'This singleton status issue tracks every active and recent a3 agent work item. Each issue or PR comment gets its own section below.\n'
           }
@@ -440,7 +441,7 @@ jobs:
             "Not started"
 
           {
-            printf '%s\n\n' "${AGENT_MARKER}"
+            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
             printf 'Agent workflow started for this request.\n\n'
             printf 'Status issue: #%s\n' "$progress_issue_number"
             printf 'Run: %s\n' "${RUN_LOG_URL}"
@@ -658,7 +659,7 @@ jobs:
 
           echo "Opened PR: ${pr_url}"
           {
-            printf '%s\n\n' "${AGENT_MARKER}"
+            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
             printf 'The agent opened a pull request for this issue: %s\n\n' "${pr_url}"
             printf 'Status issue: #%s\n' "${PROGRESS_ISSUE_NUMBER}"
             printf 'Started: %s\n' "${RUN_STARTED_AT}"
@@ -699,7 +700,7 @@ jobs:
           fi
 
           {
-            printf '%s\n\n' "${AGENT_MARKER}"
+            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
             printf '%s\n\n' "$response"
             printf 'Comment: %s\n' "${PR_COMMENT_URL}"
             printf 'Logs: %s\n' "${RUN_LOG_URL}"
@@ -790,7 +791,7 @@ jobs:
             "$ACTIVE_PR_URL"
 
           {
-            printf '%s\n\n' "${AGENT_MARKER}"
+            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
             printf 'Checks passed for the agent pull request: %s\n\n' "${ACTIVE_PR_URL}"
             printf 'Status issue: #%s\n' "${PROGRESS_ISSUE_NUMBER}"
             printf 'Started: %s\n' "${RUN_STARTED_AT}"
@@ -828,7 +829,7 @@ jobs:
           fi
 
           {
-            printf '%s\n\n' "${AGENT_MARKER}"
+            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
             printf 'The agent workflow stopped before it could finish this request.\n\n'
             printf 'Workflow result:\n'
             printf -- '- Agent step: %s\n' "${AGENT_STEP_OUTCOME}"

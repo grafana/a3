@@ -597,8 +597,8 @@ jobs:
           esac
 
           # Carry the same AGENT label onto the PR (the label already exists in
-          # the repo) so the approval-driven merge workflow can recognise PRs
-          # opened by the agent and babysit them to merge.
+          # the repo) so PR comment follow-ups and readiness automation can
+          # recognise PRs opened by the agent.
           pr_url="$(gh pr create \
             --base main \
             --head "$BRANCH_NAME" \

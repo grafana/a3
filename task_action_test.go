@@ -112,7 +112,7 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 	}
 }
 
-func TestActionInstallsFromLocalSource(t *testing.T) {
+func TestActionInstallsFromBundledActionSource(t *testing.T) {
 	content := readFile(t, "action.yml")
 	var metadata map[string]any
 	if err := yaml.Unmarshal([]byte(content), &metadata); err != nil {
@@ -130,7 +130,7 @@ func TestActionInstallsFromLocalSource(t *testing.T) {
 	if !ok {
 		t.Fatalf("source-dir missing description")
 	}
-	for _, want := range []string{"local checkout", "instead of downloading"} {
+	for _, want := range []string{"override", "GITHUB_ACTION_PATH"} {
 		if !strings.Contains(description, want) {
 			t.Fatalf("source-dir description %q missing %q", description, want)
 		}
@@ -145,8 +145,12 @@ func TestActionInstallsFromLocalSource(t *testing.T) {
 	required := []string{
 		"source-dir:",
 		"A3_SOURCE_DIR: ${{ inputs.source-dir }}",
+		"GITHUB_ACTION_PATH",
+		"install_dir=\"${A3_SOURCE_DIR}\"",
+		"[ -d \"${GITHUB_ACTION_PATH}/cmd/a3\" ]",
+		"install_dir=\"$GITHUB_ACTION_PATH\"",
 		"go install \"${install_flags[@]}\" ./cmd/a3",
-		// The network install remains the fallback for external consumers.
+		// The network install remains only as a last-resort fallback.
 		"go install \"${install_flags[@]}\" \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
 	}
 	for _, want := range required {

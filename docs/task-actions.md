@@ -251,9 +251,13 @@ Claude runs expose turn and token events as they happen.
 Optional Sigil export is off by default. Set `sigil-enabled: "true"` to install
 `a3` with the `a3sigil` build tag and pass non-secret export settings such as
 `sigil-endpoint`, `sigil-protocol`, `sigil-insecure`, `sigil-auth-mode`,
-`sigil-tenant-id`, or `sigil-basic-user`. Keep Sigil bearer tokens and basic
-passwords in workflow env/secrets as `A3_SIGIL_BEARER_TOKEN` or
-`A3_SIGIL_BASIC_PASSWORD`; they are not action inputs.
+`sigil-tenant-id`, `sigil-basic-user`, or `sigil-capture-prompt-input`.
+Prompt capture can record sensitive prompt content and is off by default. Set
+`sigil-capture-prompt-input: "true"` in the action, or
+`A3_SIGIL_CAPTURE_PROMPT_INPUT=true` for the CLI, only when the workflow should
+export prompt text to Sigil. Keep Sigil bearer tokens and basic passwords in
+workflow env/secrets as `A3_SIGIL_BEARER_TOKEN` or `A3_SIGIL_BASIC_PASSWORD`;
+they are not action inputs.
 
 ## Autodev example
 

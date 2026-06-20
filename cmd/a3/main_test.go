@@ -205,6 +205,30 @@ func TestSigilRuntimeConfigFromEnv(t *testing.T) {
 			},
 		},
 		{
+			name: "prompt capture disabled by default",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED":  "true",
+				"A3_SIGIL_PROTOCOL": "none",
+			},
+			want: sigilRuntimeConfig{
+				Enabled:  true,
+				Protocol: "none",
+			},
+		},
+		{
+			name: "prompt capture enabled explicitly",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED":              "true",
+				"A3_SIGIL_PROTOCOL":             "none",
+				"A3_SIGIL_CAPTURE_PROMPT_INPUT": "true",
+			},
+			want: sigilRuntimeConfig{
+				Enabled:            true,
+				Protocol:           "none",
+				CapturePromptInput: true,
+			},
+		},
+		{
 			name: "enabled with basic auth",
 			env: map[string]string{
 				"A3_SIGIL_ENABLED":        "1",
@@ -239,6 +263,14 @@ func TestSigilRuntimeConfigFromEnv(t *testing.T) {
 				"A3_SIGIL_INSECURE": "maybe",
 			},
 			wantErr: "A3_SIGIL_INSECURE",
+		},
+		{
+			name: "invalid prompt capture bool",
+			env: map[string]string{
+				"A3_SIGIL_ENABLED":              "true",
+				"A3_SIGIL_CAPTURE_PROMPT_INPUT": "maybe",
+			},
+			wantErr: "A3_SIGIL_CAPTURE_PROMPT_INPUT",
 		},
 		{
 			name: "bearer auth requires token",

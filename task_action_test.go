@@ -175,6 +175,7 @@ func TestActionSupportsOptionalSigilWithoutSecretInputs(t *testing.T) {
 		"sigil-auth-mode",
 		"sigil-tenant-id",
 		"sigil-basic-user",
+		"sigil-capture-prompt-input",
 	} {
 		if _, ok := inputs[input]; !ok {
 			t.Fatalf("action.yml missing input %q", input)
@@ -199,6 +200,7 @@ func TestActionSupportsOptionalSigilWithoutSecretInputs(t *testing.T) {
 		"A3_SIGIL_AUTH_MODE: ${{ inputs.sigil-auth-mode }}",
 		"A3_SIGIL_TENANT_ID: ${{ inputs.sigil-tenant-id }}",
 		"A3_SIGIL_BASIC_USER: ${{ inputs.sigil-basic-user }}",
+		"A3_SIGIL_CAPTURE_PROMPT_INPUT: ${{ inputs.sigil-capture-prompt-input }}",
 		"install_flags=(-tags a3sigil)",
 		"go install \"${install_flags[@]}\" ./cmd/a3",
 		"go install \"${install_flags[@]}\" \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
@@ -310,6 +312,9 @@ func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 		"Qwen Code",
 		"opencode",
 		"Provider authentication, API keys, secrets, and workflow permissions",
+		"sigil-capture-prompt-input",
+		"Prompt capture can record sensitive prompt content",
+		"off by default",
 		"stream-json",
 		"verbose partial messages",
 		"https://fuzzy-carnival-p3vw26j.pages.github.io/",

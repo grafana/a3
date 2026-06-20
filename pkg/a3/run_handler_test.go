@@ -156,7 +156,7 @@ func TestRunHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing
 		Provider:    ProviderClaude,
 		Prompt:      "summarize secret-token",
 		CommandPath: "/opt/a3/bin/claude",
-		ExtraArgs:   []string{"--flag", "arg-secret-token"},
+		ExtraArgs:   []string{"--model", "claude-sonnet", "--flag", "arg-secret-token"},
 		Env:         []string{"A3_SECRET=env-secret-token"},
 	})
 	if err != nil {
@@ -174,8 +174,11 @@ func TestRunHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing
 	if start.CommandPath != "/opt/a3/bin/claude" {
 		t.Fatalf("start CommandPath = %q, want command path", start.CommandPath)
 	}
-	if start.CommandArgCount != 4 {
-		t.Fatalf("start CommandArgCount = %d, want 4", start.CommandArgCount)
+	if start.CommandArgCount != 6 {
+		t.Fatalf("start CommandArgCount = %d, want 6", start.CommandArgCount)
+	}
+	if start.ModelName != "claude-sonnet" {
+		t.Fatalf("start ModelName = %q, want claude-sonnet", start.ModelName)
 	}
 
 	statePath := filepath.Join(stateDir, run.ID()+".json")
@@ -184,7 +187,7 @@ func TestRunHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing
 		t.Fatal(err)
 	}
 	state := string(stateBytes)
-	for _, secret := range []string{"summarize secret-token", "arg-secret-token", "env-secret-token"} {
+	for _, secret := range []string{"summarize secret-token", "arg-secret-token", "env-secret-token", "--model", "--flag"} {
 		if strings.Contains(state, secret) {
 			t.Fatalf("run state leaked %q: %s", secret, state)
 		}
@@ -192,8 +195,11 @@ func TestRunHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing
 	if !strings.Contains(state, `"command_path": "/opt/a3/bin/claude"`) {
 		t.Fatalf("run state did not include command_path: %s", state)
 	}
-	if !strings.Contains(state, `"command_arg_count": 4`) {
+	if !strings.Contains(state, `"command_arg_count": 6`) {
 		t.Fatalf("run state did not include command_arg_count: %s", state)
+	}
+	if !strings.Contains(state, `"model_name": "claude-sonnet"`) {
+		t.Fatalf("run state did not include model_name: %s", state)
 	}
 
 	fake.last.finish(nil)

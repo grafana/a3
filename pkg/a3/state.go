@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -12,6 +13,7 @@ type RunInfo struct {
 	ID              string         `json:"id"`
 	Name            string         `json:"name,omitempty"`
 	Provider        Provider       `json:"provider"`
+	ModelName       string         `json:"model_name,omitempty"`
 	Prompt          string         `json:"-"`
 	Workdir         string         `json:"workdir"`
 	OutputLogDir    string         `json:"-"`
@@ -94,6 +96,7 @@ func writeRunState(stateDir string, r *Run, status string) error {
 		ID:              r.id,
 		Name:            r.taskName,
 		Provider:        r.req.Provider,
+		ModelName:       r.modelName(),
 		Workdir:         r.spec.Workdir,
 		CommandPath:     r.spec.Path,
 		CommandArgCount: len(r.spec.Args),
@@ -109,6 +112,46 @@ func writeRunState(stateDir string, r *Run, status string) error {
 		return err
 	}
 	return os.WriteFile(path, b, 0o644)
+}
+
+func (r *Run) modelName() string {
+	return explicitModelNameFromArgs(r.req.ExtraArgs)
+}
+
+func explicitModelNameFromArgs(args []string) string {
+	skipNext := false
+	for i, arg := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if arg == "--model" {
+			if i+1 >= len(args) {
+				return ""
+			}
+			value := args[i+1]
+			if value == "" || strings.HasPrefix(value, "-") {
+				continue
+			}
+			return value
+		}
+		if strings.HasPrefix(arg, "--model=") {
+			return strings.TrimPrefix(arg, "--model=")
+		}
+		if argConsumesValue(arg) {
+			skipNext = true
+		}
+	}
+	return ""
+}
+
+func argConsumesValue(arg string) bool {
+	switch arg {
+	case "-p", "--prompt", "--resume", "--session":
+		return true
+	default:
+		return false
+	}
 }
 
 func defaultStateDir() string {

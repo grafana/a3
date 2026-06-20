@@ -12,6 +12,9 @@ starts Claude, Codex, Gemini, Qwen, opencode, and local testecho runs; streams
 output; records run state; and gives callers lifecycle controls for waiting,
 input, cancellation, and shutdown.
 
+This repository dogfoods the a3 GitHub Actions workflow, using a3 to drive its
+own agent work.
+
 ## Quick Examples
 
 Simple but powerful. Start here, then follow the links for the deeper guides.

@@ -33,10 +33,12 @@ type Line struct {
 
 // Block is one Claude assistant content block.
 type Block struct {
-	Type  BlockType
-	Text  string
-	Name  string
-	Input string
+	Type     BlockType
+	ID       string
+	Text     string
+	Thinking string
+	Name     string
+	Input    string
 }
 
 // ParseLine parses one Claude stream-json line.
@@ -60,10 +62,12 @@ func ParseLine(data string) Line {
 	blocks := make([]Block, 0, len(sl.Message.Content))
 	for _, block := range sl.Message.Content {
 		blocks = append(blocks, Block{
-			Type:  BlockType(block.Type),
-			Text:  block.Text,
-			Name:  block.Name,
-			Input: compactJSON(block.Input),
+			Type:     BlockType(block.Type),
+			ID:       block.ID,
+			Text:     block.Text,
+			Thinking: block.Thinking,
+			Name:     block.Name,
+			Input:    compactJSON(block.Input),
 		})
 	}
 	return Line{Action: Assistant, Blocks: blocks}
@@ -80,10 +84,12 @@ type streamLine struct {
 
 // contentBlock is one block inside an assistant or user message.
 type contentBlock struct {
-	Type  string          `json:"type"`
-	Text  string          `json:"text"`
-	Name  string          `json:"name"`
-	Input json.RawMessage `json:"input"`
+	Type     string          `json:"type"`
+	ID       string          `json:"id"`
+	Text     string          `json:"text"`
+	Thinking string          `json:"thinking"`
+	Name     string          `json:"name"`
+	Input    json.RawMessage `json:"input"`
 }
 
 // compactJSON returns a compact one-line rendering of a JSON value.

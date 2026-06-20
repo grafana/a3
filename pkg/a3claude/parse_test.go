@@ -23,8 +23,8 @@ func TestParseLineAssistantBlocks(t *testing.T) {
 
 	want := []Block{
 		{Type: TextBlock, Text: "hello from Claude"},
-		{Type: ThinkingBlock},
-		{Type: ToolUseBlock, Name: "Bash", Input: `{"command":"ls -la","limit":2,"paths":[".","pkg"]}`},
+		{Type: ThinkingBlock, Thinking: "hidden chain"},
+		{Type: ToolUseBlock, ID: "tool_1", Name: "Bash", Input: `{"command":"ls -la","limit":2,"paths":[".","pkg"]}`},
 	}
 	if !reflect.DeepEqual(got.Blocks, want) {
 		t.Fatalf("Blocks = %#v, want %#v", got.Blocks, want)

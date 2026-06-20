@@ -10,6 +10,7 @@ package a3sigil
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -324,6 +325,110 @@ func TestHandlerDoesNotCaptureRawRunEventContent(t *testing.T) {
 	}
 	if text := onlyMessageText(t, got.Output); text != "final output only\n" {
 		t.Fatalf("generation Output text = %q, want final output only", text)
+	}
+}
+
+func TestHandlerMapsClaudeStreamAssistantBlocksToSigilOutput(t *testing.T) {
+	t.Parallel()
+
+	recorder := &fakeGenerationRecorder{}
+	handler := newHandler(&fakeGenerationClient{recorder: recorder}, Options{AgentName: "a3"})
+	runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
+		ID:       "run_claude_stream",
+		Provider: a3.ProviderClaude,
+	})
+
+	handler.RunEvent(runCtx, a3.RunEvent{
+		Type: a3.EventStdout,
+		Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello from Claude"},{"type":"thinking","thinking":"hidden chain"},{"type":"tool_use","id":"tool_1","name":"Bash","input":{"command":"ls -la","limit":2}}]}}`,
+	})
+	handler.RunFinished(runCtx, a3.RunResult{
+		RunID:    "run_claude_stream",
+		Provider: a3.ProviderClaude,
+		Output:   "final plain output should not win\n",
+		ExitCode: 0,
+	})
+
+	results := recorder.resultsSnapshot()
+	if len(results) != 1 {
+		t.Fatalf("results = %d, want 1", len(results))
+	}
+	output := results[0].generation.Output
+	if len(output) != 1 {
+		t.Fatalf("generation Output = %#v, want one assistant message", output)
+	}
+	message := output[0]
+	if message.Role != sigil.RoleAssistant {
+		t.Fatalf("message role = %q, want %q", message.Role, sigil.RoleAssistant)
+	}
+
+	wantParts := []sigil.Part{
+		sigil.TextPart("hello from Claude"),
+		sigil.ThinkingPart("hidden chain"),
+		sigil.ToolCallPart(sigil.ToolCall{
+			ID:        "tool_1",
+			Name:      "Bash",
+			InputJSON: json.RawMessage(`{"command":"ls -la","limit":2}`),
+		}),
+	}
+	if !reflect.DeepEqual(message.Parts, wantParts) {
+		t.Fatalf("message parts = %#v, want %#v", message.Parts, wantParts)
+	}
+}
+
+func TestHandlerKeepsFinalOutputForNonClaudeOrMalformedStreamEvents(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		provider a3.Provider
+		event    a3.RunEvent
+	}{
+		{
+			name:     "non-Claude stdout",
+			provider: a3.ProviderGemini,
+			event: a3.RunEvent{
+				Type: a3.EventStdout,
+				Data: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"structured event should not win"}]}}`,
+			},
+		},
+		{
+			name:     "malformed Claude stdout",
+			provider: a3.ProviderClaude,
+			event: a3.RunEvent{
+				Type: a3.EventStdout,
+				Data: `{not valid json`,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := &fakeGenerationRecorder{}
+			handler := newHandler(&fakeGenerationClient{recorder: recorder}, Options{AgentName: "a3"})
+			runCtx := handler.RunStarted(context.Background(), a3.RunInfo{
+				ID:       "run_final_output",
+				Provider: tt.provider,
+			})
+
+			handler.RunEvent(runCtx, tt.event)
+			handler.RunFinished(runCtx, a3.RunResult{
+				RunID:    "run_final_output",
+				Provider: tt.provider,
+				Output:   "final output only\n",
+				ExitCode: 0,
+			})
+
+			results := recorder.resultsSnapshot()
+			if len(results) != 1 {
+				t.Fatalf("results = %d, want 1", len(results))
+			}
+			if text := onlyMessageText(t, results[0].generation.Output); text != "final output only\n" {
+				t.Fatalf("generation Output text = %q, want final output only", text)
+			}
+		})
 	}
 }
 

@@ -4,9 +4,13 @@ package a3sigil
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
+	"sync"
 
 	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3/pkg/a3claude"
 	"github.com/grafana/sigil/sdks/go/sigil"
 )
 
@@ -41,8 +45,10 @@ type sigilClient struct {
 type runContextKey struct{}
 
 type runState struct {
-	recorder generationRecorder
-	start    sigil.GenerationStart
+	mu           sync.Mutex
+	recorder     generationRecorder
+	start        sigil.GenerationStart
+	claudeBlocks []a3claude.Block
 }
 
 var _ a3.RunHandler = (*Handler)(nil)
@@ -100,25 +106,41 @@ func (h *Handler) RunStarted(ctx context.Context, info a3.RunInfo) context.Conte
 	if recorder == nil {
 		return callCtx
 	}
-	return context.WithValue(callCtx, runContextKey{}, runState{
+	return context.WithValue(callCtx, runContextKey{}, &runState{
 		recorder: recorder,
 		start:    start,
 	})
 }
 
-func (h *Handler) RunEvent(context.Context, a3.RunEvent) {
+func (h *Handler) RunEvent(ctx context.Context, event a3.RunEvent) {
+	if h == nil || ctx == nil {
+		return
+	}
+	state, ok := ctx.Value(runContextKey{}).(*runState)
+	if !ok || state == nil {
+		return
+	}
+	if state.start.Model.Provider != string(a3.ProviderClaude) || event.Type != a3.EventStdout {
+		return
+	}
+
+	line := a3claude.ParseLine(event.Data)
+	if line.Action != a3claude.Assistant || len(line.Blocks) == 0 {
+		return
+	}
+	state.addClaudeBlocks(line.Blocks)
 }
 
 func (h *Handler) RunFinished(ctx context.Context, result a3.RunResult) {
 	if h == nil || ctx == nil {
 		return
 	}
-	state, ok := ctx.Value(runContextKey{}).(runState)
-	if !ok || state.recorder == nil {
+	state, ok := ctx.Value(runContextKey{}).(*runState)
+	if !ok || state == nil || state.recorder == nil {
 		return
 	}
 
-	generation := h.generation(state.start, result)
+	generation := h.generation(state.start, result, state.claudeBlocksSnapshot())
 	if result.ExitCode != 0 {
 		state.recorder.SetCallError(fmt.Errorf("a3 run %s exited with exit code %d", generation.ID, result.ExitCode))
 	}
@@ -142,7 +164,7 @@ func (h *Handler) Shutdown(ctx context.Context) error {
 	return client.Shutdown(ctx)
 }
 
-func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult) sigil.Generation {
+func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, blocks []a3claude.Block) sigil.Generation {
 	runID := result.RunID
 	if runID == "" {
 		runID = start.ID
@@ -182,10 +204,63 @@ func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult) s
 		CompletedAt: result.FinishedAt,
 		Metadata:    metadata,
 	}
-	if result.Output != "" {
+	if output := claudeAssistantOutput(blocks); len(output) > 0 {
+		generation.Output = output
+	} else if result.Output != "" {
 		generation.Output = []sigil.Message{sigil.AssistantTextMessage(result.Output)}
 	}
 	return generation
+}
+
+func (s *runState) addClaudeBlocks(blocks []a3claude.Block) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.claudeBlocks = append(s.claudeBlocks, blocks...)
+}
+
+func (s *runState) claudeBlocksSnapshot() []a3claude.Block {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]a3claude.Block(nil), s.claudeBlocks...)
+}
+
+func claudeAssistantOutput(blocks []a3claude.Block) []sigil.Message {
+	parts := make([]sigil.Part, 0, len(blocks))
+	for _, block := range blocks {
+		switch block.Type {
+		case a3claude.TextBlock:
+			if block.Text == "" {
+				continue
+			}
+			parts = append(parts, sigil.TextPart(block.Text))
+		case a3claude.ThinkingBlock:
+			if block.Thinking == "" {
+				continue
+			}
+			parts = append(parts, sigil.ThinkingPart(block.Thinking))
+		case a3claude.ToolUseBlock:
+			if strings.TrimSpace(block.Name) == "" {
+				continue
+			}
+			call := sigil.ToolCall{
+				ID:   block.ID,
+				Name: block.Name,
+			}
+			if block.Input != "" && json.Valid([]byte(block.Input)) {
+				call.InputJSON = json.RawMessage(block.Input)
+			}
+			parts = append(parts, sigil.ToolCallPart(call))
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return []sigil.Message{{
+		Role:  sigil.RoleAssistant,
+		Parts: parts,
+	}}
 }
 
 func startMetadata(info a3.RunInfo) map[string]any {

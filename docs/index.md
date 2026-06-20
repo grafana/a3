@@ -131,6 +131,17 @@ Set `A3_STATE_DIR` to share run metadata across shells or test processes. Set
 `A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on the
 default path.
 
+Each provider authenticates with its own CLI credentials. Follow the
+third-party auth docs to sign in or supply an API key before a run:
+
+- Claude: [Claude Code setup](https://docs.claude.com/en/docs/claude-code/setup)
+  (`ANTHROPIC_API_KEY`)
+- Codex: [Codex CLI auth](https://github.com/openai/codex) (OpenAI CLI login or
+  `OPENAI_API_KEY`)
+- Gemini: [Gemini CLI auth](https://github.com/google-gemini/gemini-cli)
+- Qwen: [Qwen Code auth](https://github.com/QwenLM/qwen-code)
+- opencode: [opencode auth](https://opencode.ai/docs/providers/)
+
 ## Package API
 
 ```sh

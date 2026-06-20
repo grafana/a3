@@ -129,13 +129,13 @@ and waits for checks before asking for review.
 Set `provider` to the agent you want and match `install-provider-tools` to the
 CLI that should be installed for the run.
 
-| Provider | `provider` | `install-provider-tools` | Typical secret |
-| --- | --- | --- | --- |
-| Claude | `claude` | `claude` | `ANTHROPIC_API_KEY` |
-| Codex | `codex` | `codex` | OpenAI CLI credentials or `OPENAI_API_KEY` |
-| Gemini | `gemini` | `gemini` | Gemini CLI credentials |
-| Qwen | `qwen` | `qwen` | Qwen Code credentials |
-| opencode | `opencode` | `opencode` | opencode credentials |
+| Provider | `provider` | `install-provider-tools` | Typical secret | Auth docs |
+| --- | --- | --- | --- | --- |
+| Claude | `claude` | `claude` | `ANTHROPIC_API_KEY` | [Claude Code setup](https://docs.claude.com/en/docs/claude-code/setup) |
+| Codex | `codex` | `codex` | OpenAI CLI credentials or `OPENAI_API_KEY` | [Codex CLI auth](https://github.com/openai/codex) |
+| Gemini | `gemini` | `gemini` | Gemini CLI credentials | [Gemini CLI auth](https://github.com/google-gemini/gemini-cli) |
+| Qwen | `qwen` | `qwen` | Qwen Code credentials | [Qwen Code auth](https://github.com/QwenLM/qwen-code) |
+| opencode | `opencode` | `opencode` | opencode credentials | [opencode auth](https://opencode.ai/docs/providers/) |
 
 Use `install-provider-tools: all` when a workflow may choose among multiple
 providers. Use comma- or space-separated values such as

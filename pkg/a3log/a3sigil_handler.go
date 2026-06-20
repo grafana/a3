@@ -70,6 +70,15 @@ func (h *Handler) RunFinished(ctx context.Context, result a3.RunResult) {
 		slog.Int("stdout_bytes", len(result.Output)),
 		slog.Int("stderr_bytes", len(result.Stderr)),
 	)
+	if !result.StartedAt.IsZero() {
+		attrs = append(attrs, slog.Time("started_at", result.StartedAt))
+	}
+	if !result.FinishedAt.IsZero() {
+		attrs = append(attrs, slog.Time("finished_at", result.FinishedAt))
+	}
+	if result.Duration != 0 {
+		attrs = append(attrs, slog.Int64("duration_ms", result.Duration.Milliseconds()))
+	}
 	if len(result.OutputLogPaths) > 0 {
 		attrs = append(attrs, slog.Any("output_log_paths", result.OutputLogPaths))
 	}

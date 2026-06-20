@@ -9,6 +9,8 @@ package a3
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -135,6 +137,69 @@ func TestWithRunHandlerIsAdditive(t *testing.T) {
 
 	assertHandledRun(t, first, "first")
 	assertHandledRun(t, second, "second")
+}
+
+func TestRunHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing.T) {
+	t.Parallel()
+
+	stateDir := t.TempDir()
+	fake := newFakeRunner()
+	handler := &recordingRunHandler{name: "capture"}
+	c, cleanup := NewClient(
+		WithProcessRunner(fake),
+		WithStateDir(stateDir),
+		WithRunHandler(handler),
+	)
+	defer cleanup()
+
+	run, err := c.Start(context.Background(), Request{
+		Provider:    ProviderClaude,
+		Prompt:      "summarize secret-token",
+		CommandPath: "/opt/a3/bin/claude",
+		ExtraArgs:   []string{"--flag", "arg-secret-token"},
+		Env:         []string{"A3_SECRET=env-secret-token"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	starts := handler.startsSnapshot()
+	if len(starts) != 1 {
+		t.Fatalf("starts = %d, want 1", len(starts))
+	}
+	start := starts[0]
+	if start.Prompt != "summarize secret-token" {
+		t.Fatalf("start Prompt = %q, want request prompt", start.Prompt)
+	}
+	if start.CommandPath != "/opt/a3/bin/claude" {
+		t.Fatalf("start CommandPath = %q, want command path", start.CommandPath)
+	}
+	if start.CommandArgCount != 4 {
+		t.Fatalf("start CommandArgCount = %d, want 4", start.CommandArgCount)
+	}
+
+	statePath := filepath.Join(stateDir, run.ID()+".json")
+	stateBytes, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := string(stateBytes)
+	for _, secret := range []string{"summarize secret-token", "arg-secret-token", "env-secret-token"} {
+		if strings.Contains(state, secret) {
+			t.Fatalf("run state leaked %q: %s", secret, state)
+		}
+	}
+	if !strings.Contains(state, `"command_path": "/opt/a3/bin/claude"`) {
+		t.Fatalf("run state did not include command_path: %s", state)
+	}
+	if !strings.Contains(state, `"command_arg_count": 4`) {
+		t.Fatalf("run state did not include command_arg_count: %s", state)
+	}
+
+	fake.last.finish(nil)
+	if _, err := run.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestMultiHandlerFansOutAndThreadsEachContext(t *testing.T) {

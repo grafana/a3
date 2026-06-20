@@ -15,8 +15,9 @@ import (
 )
 
 type Options struct {
-	AgentName    string
-	AgentVersion string
+	AgentName          string
+	AgentVersion       string
+	CapturePromptInput bool
 }
 
 type Handler struct {
@@ -48,8 +49,11 @@ type runState struct {
 	mu           sync.Mutex
 	recorder     generationRecorder
 	start        sigil.GenerationStart
+	input        []sigil.Message
 	claudeBlocks []a3claude.Block
 }
+
+const stderrSummaryLimit = 512
 
 var _ a3.RunHandler = (*Handler)(nil)
 
@@ -109,6 +113,7 @@ func (h *Handler) RunStarted(ctx context.Context, info a3.RunInfo) context.Conte
 	return context.WithValue(callCtx, runContextKey{}, &runState{
 		recorder: recorder,
 		start:    start,
+		input:    inputMessages(info, h.opts),
 	})
 }
 
@@ -140,7 +145,7 @@ func (h *Handler) RunFinished(ctx context.Context, result a3.RunResult) {
 		return
 	}
 
-	generation := h.generation(state.start, result, state.claudeBlocksSnapshot())
+	generation := h.generation(state.start, result, state.input, state.claudeBlocksSnapshot())
 	if result.ExitCode != 0 {
 		state.recorder.SetCallError(fmt.Errorf("a3 run %s exited with exit code %d", generation.ID, result.ExitCode))
 	}
@@ -164,7 +169,7 @@ func (h *Handler) Shutdown(ctx context.Context) error {
 	return client.Shutdown(ctx)
 }
 
-func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, blocks []a3claude.Block) sigil.Generation {
+func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, input []sigil.Message, blocks []a3claude.Block) sigil.Generation {
 	runID := result.RunID
 	if runID == "" {
 		runID = start.ID
@@ -190,6 +195,13 @@ func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, b
 	if len(result.OutputLogPaths) > 0 {
 		metadata["output_log_paths"] = cloneStringMap(result.OutputLogPaths)
 	}
+	if result.Duration > 0 {
+		metadata["duration_ms"] = result.Duration.Milliseconds()
+	}
+	if summary, truncated := stderrSummary(result.Stderr); summary != "" {
+		metadata["stderr_summary"] = summary
+		metadata["stderr_truncated"] = truncated
+	}
 
 	generation := sigil.Generation{
 		ID:             runID,
@@ -202,6 +214,7 @@ func (h *Handler) generation(start sigil.GenerationStart, result a3.RunResult, b
 		},
 		StartedAt:   startedAt,
 		CompletedAt: result.FinishedAt,
+		Input:       input,
 		Metadata:    metadata,
 	}
 	if output := claudeAssistantOutput(blocks); len(output) > 0 {
@@ -263,8 +276,15 @@ func claudeAssistantOutput(blocks []a3claude.Block) []sigil.Message {
 	}}
 }
 
+func inputMessages(info a3.RunInfo, opts Options) []sigil.Message {
+	if !opts.CapturePromptInput || info.Prompt == "" {
+		return nil
+	}
+	return []sigil.Message{sigil.UserTextMessage(info.Prompt)}
+}
+
 func startMetadata(info a3.RunInfo) map[string]any {
-	metadata := make(map[string]any, 4)
+	metadata := make(map[string]any, 8)
 	if info.ID != "" {
 		metadata["run_id"] = info.ID
 	}
@@ -277,7 +297,39 @@ func startMetadata(info a3.RunInfo) map[string]any {
 	if info.OutputLogDir != "" {
 		metadata["output_log_dir"] = info.OutputLogDir
 	}
+	if info.PID != 0 {
+		metadata["pid"] = info.PID
+	}
+	if info.PGID != 0 {
+		metadata["pgid"] = info.PGID
+	}
+	if info.CommandPath != "" {
+		metadata["command_path"] = info.CommandPath
+	}
+	if info.CommandArgCount != 0 {
+		metadata["command_arg_count"] = info.CommandArgCount
+	}
 	return metadata
+}
+
+func stderrSummary(stderr string) (string, bool) {
+	stderr = strings.TrimSpace(stderr)
+	if stderr == "" {
+		return "", false
+	}
+
+	summary := stderr
+	truncated := false
+	if idx := strings.IndexAny(summary, "\r\n"); idx >= 0 {
+		summary = summary[:idx]
+		truncated = true
+	}
+	runes := []rune(summary)
+	if len(runes) > stderrSummaryLimit {
+		summary = string(runes[:stderrSummaryLimit])
+		truncated = true
+	}
+	return summary, truncated
 }
 
 func cloneMetadata(in map[string]any) map[string]any {

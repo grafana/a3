@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the a3 client running real child processes through the testecho provider.
+// These tests exercise successful asks, provider failures, streaming order, hang shutdown, process groups, and cleanup of spawned children.
+// The suite protects the boundary between client orchestration and operating-system process behavior.
+
 package a3
 
 import (

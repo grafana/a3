@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the sigil instrumentation implementation plan under plans/.
+// These tests exercise the plan's required package touchpoints, lifecycle concepts, provider coverage, redaction notes, and TDD guidance.
+// The suite protects architectural planning detail that future implementation work relies on.
+
 package a3_test
 
 import (

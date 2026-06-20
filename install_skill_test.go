@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the install-a3 skill source and its generated command documentation.
+// These tests exercise Hatch skill authorship, supported install paths, provider tool setup, and generated agent references.
+// The suite protects the installation workflow from becoming inconsistent across agent surfaces.
+
 package a3_test
 
 import (

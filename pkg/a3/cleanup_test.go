@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: Client cleanup tracking for active and completed a3 runs.
+// These tests exercise cleanup creation, tracked run teardown, finished-run skipping, and idempotent cleanup calls.
+// The suite protects callers from leaked provider processes and unsafe repeated shutdown.
+
 package a3
 
 import (

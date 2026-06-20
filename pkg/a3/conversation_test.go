@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: ConversationID encoding and provider-specific conversation state updates.
+// These tests exercise raw URL base64 round trips, preserving unknown providers, and invalid input handling.
+// The suite protects conversation continuity data from corruption across provider integrations.
+
 package a3
 
 import (

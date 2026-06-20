@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: cesslog capture and runner middleware for process IO logging.
+// These tests exercise timestamped log files, safe filename generation, context cancellation, stream passthrough, and raw-log-only output.
+// The suite protects process log capture as an additive behavior that does not interfere with live streams.
+
 package cesslog
 
 import (

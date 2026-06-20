@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the a3log RunHandler that emits structured logs for run lifecycle events.
+// These tests exercise lifecycle logging, provider metadata, output-log paths, elapsed timing, and default redaction of prompts and streams.
+// The suite protects useful operational logs without leaking sensitive request or response content.
+
 package a3log_test
 
 import (

@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the Hatch-authored agent attribution rule and its generated outputs.
+// These tests exercise issue and pull request title suffix guidance, comment signature guidance, and marker spelling.
+// The suite protects generated agent instructions from inconsistent attribution requirements.
+
 package a3_test
 
 import (

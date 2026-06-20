@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the experimental terminal view wrapper around an interactive child process.
+// These tests exercise snapshots, scrollback, resizing, stdin forwarding, subscriber updates, close semantics, and JSON round trips.
+// The suite protects terminal session state from regressions in process IO and viewport handling.
+
 package termview_test
 
 import (

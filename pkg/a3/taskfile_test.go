@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: YAML task file loading into a3 Request values.
+// These tests exercise provider and prompt parsing, output-log defaults, relative prompt files, validation failures, and YAML errors.
+// The suite protects task file portability and clear feedback for malformed automation configuration.
+
 package a3
 
 import (

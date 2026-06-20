@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the CLI renderer that converts provider output streams into terminal output modes.
+// These tests exercise compact rendering, raw JSON passthrough, plain-text fallback, duration formatting, and color decisions.
+// The suite protects readable default output while preserving raw provider data when requested.
+
 package main
 
 import (

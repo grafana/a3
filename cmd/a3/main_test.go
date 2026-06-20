@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the a3 command-line interface and its request construction for provider-backed runs.
+// These tests exercise ask, run, task, ps, kill, version, prompt-file, flag parsing, streaming, and output-log behavior.
+// The suite protects the user-facing CLI contract and provider passthrough semantics.
+
 package main
 
 import (

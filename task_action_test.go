@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the reusable GitHub Action metadata and task-runner documentation.
+// These tests exercise prompt and task modes, local action installs, task file fields, provider tool options, and autodev workflow examples.
+// The suite protects copyable action usage for both direct prompts and task-file driven automation.
+
 package a3_test
 
 import (

@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the README, generated documentation site, and GitHub Pages configuration.
+// These tests exercise install-first guidance, provider coverage, issue and PR flow examples, module references, focused docs pages, and theme CSS.
+// The suite protects the public documentation contract for installing and operating a3.
+
 package a3_test
 
 import (

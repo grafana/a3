@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the cess process runner and process abstraction.
+// These tests exercise pipes, workdirs, environment, unread output, exit codes, process groups, context cancellation, and RunnerFunc.
+// The suite protects low-level child process semantics that higher-level a3 orchestration depends on.
+
 package cess
 
 import (

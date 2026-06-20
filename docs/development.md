@@ -5,6 +5,8 @@ title: Development And Testing
 A3 is test-first. Start by writing or updating the failing test that describes
 the intended behavior, then make the smallest change that passes it.
 
+Agent smoke test ran successfully.
+
 ## Local Setup
 
 From the repository root:

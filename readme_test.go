@@ -199,6 +199,13 @@ func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
 	}
 }
 
+func TestDevelopmentDocRecordsAgentSmokeTest(t *testing.T) {
+	content := readFile(t, "docs/development.md")
+	if !strings.Contains(content, "Agent smoke test ran successfully.") {
+		t.Fatalf("docs/development.md missing agent smoke test confirmation")
+	}
+}
+
 func TestDocsSiteKeepsOnlyFocusedMarkdownPages(t *testing.T) {
 	files, err := filepath.Glob("docs/*.md")
 	if err != nil {

@@ -26,4 +26,19 @@ jobs:
         run: go test ./...
 
       - name: Run a3sigil tagged tests
-        run: go test -tags a3sigil ./pkg/a3sigil
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGIL_REPOSITORY: github.com/grafana/sigil
+        run: |
+          set -euo pipefail
+
+          if ! git ls-remote "https://x-access-token:${GH_TOKEN}@${SIGIL_REPOSITORY}" >/dev/null 2>&1; then
+            echo "::notice::Skipping a3sigil tagged tests because ${SIGIL_REPOSITORY} is not readable with this workflow token."
+            exit 0
+          fi
+
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/grafana/sigil.insteadOf" \
+            GIT_CONFIG_VALUE_0="https://github.com/grafana/sigil" \
+            GOPRIVATE="${SIGIL_REPOSITORY}/*" \
+            go test -tags a3sigil ./pkg/a3sigil

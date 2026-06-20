@@ -37,7 +37,7 @@ func TestGitHubActionsWorkflowRunsGoTestsOnPullRequests(t *testing.T) {
 	}
 }
 
-func TestGitHubActionsWorkflowRunsA3SigilTaggedPackageTests(t *testing.T) {
+func TestGitHubActionsWorkflowRunsA3SigilTaggedPackageTestsWhenPrivateDependencyIsAvailable(t *testing.T) {
 	content := readFile(t, ".github/workflows/test.yml")
 
 	if strings.Contains(content, "GOFLAGS") {
@@ -63,8 +63,7 @@ func TestGitHubActionsWorkflowRunsA3SigilTaggedPackageTests(t *testing.T) {
 	}
 
 	const untaggedCommand = "go test ./..."
-	const taggedCommand = "go test -tags a3sigil ./pkg/a3sigil"
-	var sawUntagged, sawTagged bool
+	var sawUntagged bool
 	for _, rawStep := range steps {
 		step, ok := yamlMap(rawStep)
 		if !ok {
@@ -78,20 +77,36 @@ func TestGitHubActionsWorkflowRunsA3SigilTaggedPackageTests(t *testing.T) {
 		switch strings.TrimSpace(run) {
 		case untaggedCommand:
 			sawUntagged = true
-		case taggedCommand:
-			sawTagged = true
-		default:
-			if strings.Contains(run, "-tags a3sigil") {
-				t.Fatalf("CI workflow tagged tests must run exactly %q, got %q", taggedCommand, strings.TrimSpace(run))
-			}
 		}
 	}
 
 	if !sawUntagged {
 		t.Fatalf("CI workflow missing normal untagged test command %q", untaggedCommand)
 	}
-	if !sawTagged {
-		t.Fatalf("CI workflow missing tagged a3sigil test command %q", taggedCommand)
+
+	script := workflowStepRunScript(t, content, "go-test", "Run a3sigil tagged tests")
+	required := []string{
+		"GH_TOKEN: ${{ github.token }}",
+		"SIGIL_REPOSITORY: github.com/grafana/sigil",
+		"git ls-remote \"https://x-access-token:${GH_TOKEN}@${SIGIL_REPOSITORY}\"",
+		"::notice::Skipping a3sigil tagged tests because ${SIGIL_REPOSITORY} is not readable with this workflow token.",
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=\"url.https://x-access-token:${GH_TOKEN}@github.com/grafana/sigil.insteadOf\"",
+		"GIT_CONFIG_VALUE_0=\"https://github.com/grafana/sigil\"",
+		"GOPRIVATE=\"${SIGIL_REPOSITORY}/*\"",
+		"go test -tags a3sigil ./pkg/a3sigil",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) && !strings.Contains(script, want) {
+			t.Fatalf("CI workflow missing a3sigil tagged-test detail %q", want)
+		}
+	}
+
+	cmd := exec.Command("bash", "-n")
+	cmd.Stdin = strings.NewReader(script)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("a3sigil tagged-test script has invalid shell syntax: %v\n%s", err, output)
 	}
 }
 

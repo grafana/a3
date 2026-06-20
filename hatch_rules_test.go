@@ -8,11 +8,11 @@ import (
 // The project keeps a single source of truth for agent guidance under
 // .hatch/ and generates native files for every coding agent. A new rule
 // must instruct agents to suffix generated issue and PR titles, and to sign
-// the comments they post, with [by grafana/a3/claude].
+// the comments they post, with <a3:claude>.
 func TestHatchRuleSuffixesGeneratedIssuesAndPRs(t *testing.T) {
 	const (
 		heading = "# 005 Issue and PR Suffix"
-		marker  = "[by grafana/a3/claude]"
+		marker  = "<a3:claude>"
 	)
 
 	source := readFile(t, ".hatch/_rules/005-issue-and-pr-suffix.md")

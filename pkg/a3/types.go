@@ -62,9 +62,28 @@ type Result struct {
 	OutputLogPaths map[string]string
 }
 
+// RunEvent is an event emitted during a run.
+type RunEvent = Event
+
+// RunResult is the final result delivered to a run handler.
+type RunResult = Result
+
+// RunHandler receives lifecycle callbacks for a3 runs. Implementations are
+// best-effort consumers such as logging, metrics, or telemetry handlers.
+type RunHandler interface {
+	// RunStarted is called once when a run starts. The returned context is
+	// passed to later callbacks for the same run.
+	RunStarted(context.Context, RunInfo) context.Context
+	// RunEvent is called for each lifecycle event emitted by the run.
+	RunEvent(context.Context, RunEvent)
+	// RunFinished is called once when the run has completed.
+	RunFinished(context.Context, RunResult)
+}
+
 type Client struct {
 	StateDir string
 	runner   processRunner
+	handler  RunHandler
 
 	// maxConcurrent caps how many provider subprocesses may run at once.
 	// A value <= 0 means unlimited. sem is the counting semaphore enforcing
@@ -157,6 +176,14 @@ func WithStateDir(dir string) Option {
 
 func WithProcessRunner(r processRunner) Option {
 	return func(c *Client) { c.runner = r }
+}
+
+// WithRunHandler registers a best-effort run lifecycle handler. The option is
+// additive; pass it more than once to call multiple handlers for every run.
+func WithRunHandler(handler RunHandler) Option {
+	return func(c *Client) {
+		c.handler = MultiHandler(c.handler, handler)
+	}
 }
 
 // WithMaxConcurrent limits how many provider subprocesses the client runs at

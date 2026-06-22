@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the repository GitHub Actions workflows that run tests and operate the issue agent.
-// These tests exercise CI triggers, Vault-backed provider auth, AGENT label filtering, progress comments, and PR babysitting scripts.
+// These tests exercise CI triggers, Vault-backed provider auth, AGENT label filtering, issue comments, and PR babysitting scripts.
 // The suite protects the automation contract that turns labeled issues into traceable, reviewable pull requests.
 
 package a3_test
@@ -259,12 +259,6 @@ func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
 		"steps.issue-filter.outputs.should_run == 'true'",
 		"AGENT_ISSUE_LABEL is empty; running for every issue.",
 		"github.event.issue.labels.*.name",
-		"progress_issue_title=\"a3 agent update ${AGENT_TITLE_MARKER}\"",
-		"legacy_progress_issue_title=\"a3 agent update ${AGENT_MARKER}\"",
-		"if [ \"$ISSUE_TITLE\" = \"$progress_issue_title\" ] || [ \"$ISSUE_TITLE\" = \"$legacy_progress_issue_title\" ] || [ \"$ISSUE_TITLE\" = \"a3 agent update\" ]; then",
-		"case \"$ISSUE_BODY\" in",
-		"*\"$AGENT_MARKER\"*)",
-		"Skipping generated progress issue",
 		"if [ -n \"$AGENT_ISSUE_LABEL\" ] && [ \"$EVENT_ACTION\" != \"labeled\" ]; then",
 		"Waiting for the labeled event to avoid duplicate issue runs.",
 	}
@@ -278,8 +272,16 @@ func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
 		t.Fatalf("agent workflow still hard-codes AGENT in the job condition")
 	}
 
-	if strings.Contains(content, "\"a3 agent update\"*") {
-		t.Fatalf("agent workflow should not identify generated progress issues by title prefix")
+	forbidden := []string{
+		"progress_issue_title=",
+		"legacy_progress_issue_title=",
+		"Skipping generated progress issue",
+		"\"a3 agent update\"*",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("agent workflow still filters generated progress issues with %q", banned)
+		}
 	}
 }
 
@@ -302,7 +304,7 @@ func TestAgentWorkflowTracksOptionalThinkingLabel(t *testing.T) {
 	}
 }
 
-func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
+func TestAgentWorkflowTracksIssueReactionsWithoutMaintainedProgressIssue(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
 	required := []string{
@@ -310,48 +312,33 @@ func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
 		"content=eyes",
 		"content=+1",
 		"content=-1",
-		"Open progress issue",
-		"progress_title=\"a3 agent update ${AGENT_TITLE_MARKER}\"",
-		"legacy_marker_progress_title=\"a3 agent update ${AGENT_MARKER}\"",
-		"legacy_bare_progress_title=\"a3 agent update\"",
-		"gh issue list",
-		"--state all",
-		"find_progress_issue \"$progress_title\"",
-		"find_progress_issue \"$legacy_marker_progress_title\"",
-		"find_progress_issue \"$legacy_bare_progress_title\"",
-		"select(.title == $title)",
-		"gh issue reopen \"$progress_issue_number\"",
-		"--title \"$progress_title\"",
-		"This singleton status issue tracks every active and recent a3 agent work item.",
-		"WORK_ITEM_KEY",
-		"write_progress_item()",
-		"update_progress_issue()",
-		"gh issue view \"$PROGRESS_ISSUE_NUMBER\" --json body",
-		"! printf '%s' \"$current_body\" | grep -Fq \"a3-agent-item:\"",
-		"a3-agent-item:${WORK_ITEM_KEY}:start",
-		"printf '### %s\\n\\n' \"$WORK_ITEM_TITLE\"",
-		"<details>",
-		"<summary>Issue description</summary>",
-		"ISSUE_BODY",
-		"</details>",
-		"Update progress issue after agent run",
-		"Start periodic progress updates",
-		"sleep 300",
-		"Stop periodic progress updates",
-		"Current: Agent implementation is running.",
-		"Current: Waiting for pull request checks.",
-		"duration_seconds",
 		"RUN_STARTED_AT",
 		"RUN_STARTED_SECONDS",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
-			t.Fatalf("agent workflow missing progress/timing detail %q", want)
+			t.Fatalf("agent workflow missing issue reaction/timing detail %q", want)
 		}
 	}
 
 	forbidden := []string{
-		"\"## Agent run\"",
+		"Open progress issue",
+		"Prepare progress issue helper",
+		"PROGRESS_ISSUE_NUMBER",
+		"a3-progress.sh",
+		"progress_title=",
+		"find_progress_issue",
+		"write_progress_item()",
+		"update_progress_issue()",
+		"start_periodic_progress_updates",
+		"stop_periodic_progress_updates",
+		"Status issue:",
+		"This singleton status issue tracks every active and recent a3 agent work item.",
+		"a3-agent-item:",
+		"gh issue view \"$PROGRESS_ISSUE_NUMBER\" --json body",
+		"Update progress issue",
+		"Start periodic progress updates",
+		"Stop periodic progress updates",
 		"progress_title=\"a3 agent update ($(date",
 		"- [ ]",
 		"- [x]",
@@ -360,7 +347,7 @@ func TestAgentWorkflowTracksIssueReactionsAndProgress(t *testing.T) {
 	}
 	for _, banned := range forbidden {
 		if strings.Contains(content, banned) {
-			t.Fatalf("agent workflow still uses old progress issue wording %q", banned)
+			t.Fatalf("agent workflow still maintains the progress issue with %q", banned)
 		}
 	}
 }
@@ -396,6 +383,8 @@ func TestAgentWorkflowHandlesAgentPullRequestComments(t *testing.T) {
 		"PR_COMMENT_BODY: ${{ github.event.comment.body }}",
 		"PR_COMMENT_URL: ${{ github.event.comment.html_url }}",
 		"github.event.issue.pull_request",
+		"agent_start_comment_prefix=\"$(printf '`%s claude`' \"$GITHUB_REPOSITORY\")\"",
+		"*\"$agent_start_comment_prefix\"*)",
 		"Comment is on pull request #${PR_NUMBER}; inspecting whether it is agent-created.",
 		"gh pr view \"$PR_NUMBER\" --json number,title,body,url,labels,headRefName,author",
 		"any(.name == $label)",
@@ -408,6 +397,16 @@ func TestAgentWorkflowHandlesAgentPullRequestComments(t *testing.T) {
 	for _, want := range required {
 		if !strings.Contains(content, want) {
 			t.Fatalf("agent workflow missing PR-comment detail %q", want)
+		}
+	}
+
+	script := workflowStepRunScript(t, content, "agent", "Decide whether issue should run agent")
+	for _, want := range []string{
+		"agent_start_comment_prefix=\"$(printf '`%s claude`' \"$GITHUB_REPOSITORY\")\"",
+		"*\"$agent_start_comment_prefix\"*)",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("agent workflow issue-filter script missing generated PR-comment guard %q", want)
 		}
 	}
 }
@@ -425,7 +424,6 @@ func TestAgentWorkflowBabysitsAgentPullRequestLabelEvents(t *testing.T) {
 		"Pull request #${PR_NUMBER} was labelled ${AGENT_ISSUE_LABEL}; babysitting checks.",
 		"Skipping PR label event because label ${EVENT_LABEL_NAME} does not match ${AGENT_ISSUE_LABEL}.",
 		"run_mode=pr-label",
-		"pr-${PR_NUMBER}-label",
 		"Select labelled pull request for babysitting",
 		"steps.pull-request-label.outputs.pr_url",
 		"steps.pull-request-label.outputs.pr_url != ''",
@@ -465,7 +463,7 @@ func TestAgentWorkflowUsesDirectJobLogLinksInStatusAndFailureComments(t *testing
 		"repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs",
 		"select(.name == \\\"Run agent on labelled issue, labelled PR, or agent PR comment\\\")",
 		"html_url",
-		"Run: [agent job](%s)",
+		"printf '%s\\n' \"${RUN_LOG_URL}\"",
 		"printf 'Logs: %s\\n' \"${RUN_LOG_URL}\"",
 	}
 	for _, want := range required {
@@ -511,7 +509,7 @@ func TestAgentWorkflowPutsMarkerFirstInIssueComments(t *testing.T) {
 		"AGENT_MARKER: <a3:claude>",
 		"AGENT_COMMENT_MARKER: '[<a3:claude>](https://github.com/grafana/a3)'",
 		"\"${AGENT_COMMENT_MARKER}\"",
-		"*\"$AGENT_MARKER\"*)",
+		"*\"$AGENT_MARKER\"*|*\"$agent_start_comment_prefix\"*)",
 		"The agent opened a pull request for this issue: %s",
 		"The agent workflow stopped before it could finish this request.",
 		"Prepare issue comment helper",
@@ -542,7 +540,7 @@ func TestAgentWorkflowLinksAgentMarkerInGitHubComments(t *testing.T) {
 		"AGENT_MARKER: <a3:claude>",
 		"AGENT_COMMENT_MARKER: '[<a3:claude>](https://github.com/grafana/a3)'",
 		"printf '%s\\n\\n' \"${AGENT_COMMENT_MARKER}\"",
-		"\"$AGENT_MARKER\"*|\"$AGENT_COMMENT_MARKER\"*)",
+		"\"$AGENT_MARKER\"*|\"$AGENT_COMMENT_MARKER\"*|\"$agent_start_comment_prefix\"*)",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -569,7 +567,13 @@ func TestAgentWorkflowUpdatesIssueCommentsAtMilestones(t *testing.T) {
 		"last_comment_body",
 		"issues/comments/${last_comment_id}",
 		"gh api -X PATCH",
-		"Agent workflow started for this request.",
+		"Post initial issue comment",
+		"agent_start_comment_prefix=\"$(printf '`%s claude`' \"$GITHUB_REPOSITORY\")\"",
+		"\"$agent_start_comment_prefix\"*)",
+		"printf '`%s claude` https://github.com/%s/issues/%s\\n' \"$GITHUB_REPOSITORY\" \"$GITHUB_REPOSITORY\" \"$TARGET_NUMBER\"",
+		"printf '%s\\n' \"${RUN_LOG_URL}\"",
+		"printf 'started at %s\\n\\n' \"${RUN_STARTED_AT}\"",
+		"printf \"I'll post more updates soon.\\n\"",
 		"upsert_issue_comment \"$TARGET_NUMBER\" \"$RUNNER_TEMP/a3-start-comment.md\"",
 		"upsert_issue_comment \"$TARGET_NUMBER\" \"$RUNNER_TEMP/a3-pr-open-comment.md\"",
 		"Checks passed for the agent pull request:",
@@ -589,7 +593,6 @@ func TestAgentWorkflowUsesByMarkerInGeneratedTitles(t *testing.T) {
 	required := []string{
 		"AGENT_MARKER: <a3:claude>",
 		"AGENT_TITLE_MARKER: by <a3:claude>",
-		"progress_title=\"a3 agent update ${AGENT_TITLE_MARKER}\"",
 		"pr_title=\"${pr_title} ${AGENT_TITLE_MARKER}\"",
 	}
 	for _, want := range required {
@@ -600,8 +603,7 @@ func TestAgentWorkflowUsesByMarkerInGeneratedTitles(t *testing.T) {
 
 	for _, line := range strings.Split(content, "\n") {
 		switch strings.TrimSpace(line) {
-		case "progress_title=\"a3 agent update ${AGENT_MARKER}\"",
-			"pr_title=\"${pr_title} ${AGENT_MARKER}\"":
+		case "pr_title=\"${pr_title} ${AGENT_MARKER}\"":
 			t.Fatalf("agent workflow still uses bare marker in generated title assignment %q", strings.TrimSpace(line))
 		}
 	}
@@ -617,9 +619,9 @@ func TestAgentWorkflowBabysitsOpenedPullRequestChecks(t *testing.T) {
 		"create_github_api_commit",
 		"Publish agent PR Go tests check",
 		"gh pr checks \"$pr_url\" --watch --fail-fast",
-		"Update progress issue after PR checks pass",
+		"Post checks passed issue comment",
 		"The agent opened a pull request for this issue:",
-		"Checks passed after",
+		"Checks passed for the agent pull request:",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {

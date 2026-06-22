@@ -2,7 +2,7 @@ name: grafana/a3 agent
 
 # Dogfoods this repo's own composite a3 action: when a matching issue is opened
 # or labelled, run the a3 coding agent (claude provider) on that issue, open a PR
-# with the result, babysit checks, and comment on progress or errors. When a PR
+# with the result, babysit checks, and comment on status or errors. When a PR
 # receives the same label, babysit its checks without asking the agent to edit it.
 
 on:
@@ -36,8 +36,8 @@ jobs:
       # Required for Vault OIDC auth in the get-vault-secrets step below.
       id-token: write
     env:
-      # Set AGENT_ISSUE_LABEL to an empty string to run for every non-progress
-      # issue instead of only issues carrying this label.
+      # Set AGENT_ISSUE_LABEL to an empty string to run for every issue instead
+      # of only issues carrying this label.
       AGENT_ISSUE_LABEL: AGENT
       AGENT_MARKER: <a3:claude>
       AGENT_COMMENT_MARKER: '[<a3:claude>](https://github.com/grafana/a3)'
@@ -78,23 +78,12 @@ jobs:
           set -euo pipefail
 
           should_run=false
-          progress_issue_title="a3 agent update ${AGENT_TITLE_MARKER}"
-          legacy_progress_issue_title="a3 agent update ${AGENT_MARKER}"
-
           configure_work_item() {
             run_mode="$1"
             target_number="$2"
-            work_item_key="$3"
-            work_item_title="$4"
 
             printf 'RUN_MODE=%s\n' "$run_mode" >> "$GITHUB_ENV"
             printf 'TARGET_NUMBER=%s\n' "$target_number" >> "$GITHUB_ENV"
-            printf 'WORK_ITEM_KEY=%s\n' "$work_item_key" >> "$GITHUB_ENV"
-            {
-              printf 'WORK_ITEM_TITLE<<__A3_WORK_ITEM_TITLE__\n'
-              printf '%s\n' "$work_item_title"
-              printf '__A3_WORK_ITEM_TITLE__\n'
-            } >> "$GITHUB_ENV"
           }
 
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -123,9 +112,7 @@ jobs:
             printf 'PR_URL=%s\n' "$PULL_REQUEST_URL" >> "$GITHUB_ENV"
             configure_work_item \
               "pr-label" \
-              "$PR_NUMBER" \
-              "pr-${PR_NUMBER}-label" \
-              "PR #${PR_NUMBER}: ${PULL_REQUEST_TITLE}"
+              "$PR_NUMBER"
             echo "run_mode=pr-label" >> "$GITHUB_OUTPUT"
             echo "should_run=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -138,8 +125,9 @@ jobs:
               exit 0
             fi
 
+            agent_start_comment_prefix="$(printf '`%s claude`' "$GITHUB_REPOSITORY")"
             case "$PR_COMMENT_BODY" in
-              *"$AGENT_MARKER"*)
+              *"$AGENT_MARKER"*|*"$agent_start_comment_prefix"*)
                 echo "Skipping generated PR comment."
                 echo "should_run=false" >> "$GITHUB_OUTPUT"
                 exit 0
@@ -168,22 +156,10 @@ jobs:
             printf 'PR_URL=%s\n' "$pr_url" >> "$GITHUB_ENV"
             configure_work_item \
               "pr-comment" \
-              "$PR_NUMBER" \
-              "pr-${PR_NUMBER}-comment-${PR_COMMENT_ID}" \
-              "PR #${PR_NUMBER}: ${ISSUE_TITLE}"
+              "$PR_NUMBER"
             echo "run_mode=pr-comment" >> "$GITHUB_OUTPUT"
             echo "should_run=true" >> "$GITHUB_OUTPUT"
             exit 0
-          fi
-
-          if [ "$ISSUE_TITLE" = "$progress_issue_title" ] || [ "$ISSUE_TITLE" = "$legacy_progress_issue_title" ] || [ "$ISSUE_TITLE" = "a3 agent update" ]; then
-            case "$ISSUE_BODY" in
-              *"$AGENT_MARKER"*)
-                echo "Skipping generated progress issue ${ISSUE_NUMBER}."
-                echo "should_run=false" >> "$GITHUB_OUTPUT"
-                exit 0
-                ;;
-            esac
           fi
 
           if [ -z "$AGENT_ISSUE_LABEL" ]; then
@@ -203,9 +179,7 @@ jobs:
           if [ "$should_run" = "true" ]; then
             configure_work_item \
               "issue" \
-              "$ISSUE_NUMBER" \
-              "issue-${ISSUE_NUMBER}" \
-              "Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}"
+              "$ISSUE_NUMBER"
             echo "run_mode=issue" >> "$GITHUB_OUTPUT"
           fi
           echo "should_run=${should_run}" >> "$GITHUB_OUTPUT"
@@ -254,6 +228,7 @@ jobs:
             last_comment="$(printf '%s\n' "$comments_stream" | jq -s -c '.[-1] // empty')"
             last_comment_id=""
             last_comment_body=""
+            agent_start_comment_prefix="$(printf '`%s claude`' "$GITHUB_REPOSITORY")"
 
             if [ -n "$last_comment" ]; then
               last_comment_id="$(printf '%s' "$last_comment" | jq -r '.id // empty')"
@@ -261,7 +236,7 @@ jobs:
             fi
 
             case "$last_comment_body" in
-              "$AGENT_MARKER"*|"$AGENT_COMMENT_MARKER"*)
+              "$AGENT_MARKER"*|"$AGENT_COMMENT_MARKER"*|"$agent_start_comment_prefix"*)
                 if [ -n "$last_comment_id" ]; then
                   gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${last_comment_id}" -f body="$body" >/dev/null
                   return
@@ -272,139 +247,6 @@ jobs:
             gh issue comment "$target_number" --body-file "$body_file" >/dev/null
           }
           ISSUECOMMENT
-
-      - name: Prepare progress issue helper
-        if: steps.issue-filter.outputs.should_run == 'true'
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/a3-progress.sh" <<'PROGRESS'
-          write_progress_header() {
-            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
-            printf '## Agent work\n\n'
-            printf 'This singleton status issue tracks every active and recent a3 agent work item. Each issue or PR comment gets its own section below.\n'
-          }
-
-          write_progress_item() {
-            current_status="$1"
-            issue_status="$2"
-            implementation_status="$3"
-            pull_request_status="$4"
-            checks_status="$5"
-            pull_request="${6:-}"
-            duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
-            run_log_url="${RUN_LOG_URL:-$RUN_URL}"
-
-            if [ -n "${ISSUE_BODY:-}" ]; then
-              issue_description="$ISSUE_BODY"
-            else
-              issue_description="_No issue description provided._"
-            fi
-
-            printf '<!-- a3-agent-item:%s:start -->\n' "${WORK_ITEM_KEY}"
-            printf '### %s\n\n' "$WORK_ITEM_TITLE"
-            printf '**Current:** %s\n\n' "$current_status"
-            printf '| Area | State |\n'
-            printf '| --- | --- |\n'
-            printf '| Request | %s |\n' "$issue_status"
-            printf '| Implementation | %s |\n' "$implementation_status"
-            printf '| Pull request | %s |\n' "$pull_request_status"
-            printf '| Checks | %s |\n\n' "$checks_status"
-            if [ -n "$pull_request" ]; then
-              printf 'Pull request: %s\n' "$pull_request"
-            fi
-            printf 'Started: %s\n' "${RUN_STARTED_AT}"
-            printf 'Elapsed: %ss\n' "$duration_seconds"
-            printf 'Run: [agent job](%s)\n\n' "$run_log_url"
-            if [ "${RUN_MODE:-}" = "pr-comment" ]; then
-              printf 'Comment: %s\n\n' "$PR_COMMENT_URL"
-            fi
-            printf '<details>\n'
-            printf '<summary>Issue description</summary>\n\n'
-            printf '%s\n\n' "$issue_description"
-            printf '</details>\n'
-            printf '<!-- a3-agent-item:%s:end -->\n' "${WORK_ITEM_KEY}"
-          }
-
-          write_progress_body() {
-            write_progress_item "$@"
-          }
-
-          update_progress_issue() {
-            new_item="$(write_progress_item "$@")"
-            current_body="$(gh issue view "$PROGRESS_ISSUE_NUMBER" --json body --jq .body 2>/dev/null || true)"
-            if [ -z "$current_body" ] || ! printf '%s' "$current_body" | grep -Fq "$AGENT_MARKER" || ! printf '%s' "$current_body" | grep -Fq "a3-agent-item:"; then
-              current_body="$(write_progress_header)"
-            fi
-
-            start_marker="<!-- a3-agent-item:${WORK_ITEM_KEY}:start -->"
-            end_marker="<!-- a3-agent-item:${WORK_ITEM_KEY}:end -->"
-            updated_body="$(CURRENT_BODY="$current_body" NEW_ITEM="$new_item" START_MARKER="$start_marker" END_MARKER="$end_marker" python3 -c '
-          import os
-
-          body = os.environ["CURRENT_BODY"].splitlines()
-          new_item = os.environ["NEW_ITEM"]
-          start = os.environ["START_MARKER"]
-          end = os.environ["END_MARKER"]
-
-          out = []
-          in_block = False
-          replaced = False
-          for line in body:
-              if line == start:
-                  if not replaced:
-                      out.extend(new_item.splitlines())
-                      replaced = True
-                  in_block = True
-                  continue
-              if in_block and line == end:
-                  in_block = False
-                  continue
-              if not in_block:
-                  out.append(line)
-
-          if not replaced:
-              if out and out[-1] != "":
-                  out.append("")
-              out.extend(new_item.splitlines())
-
-          print("\n".join(out).rstrip() + "\n")
-          ')"
-
-            gh issue edit "$PROGRESS_ISSUE_NUMBER" --body "$updated_body"
-          }
-
-          start_periodic_progress_updates() {
-            current_status="$1"
-            issue_status="$2"
-            implementation_status="$3"
-            pull_request_status="$4"
-            checks_status="$5"
-            pull_request="${6:-}"
-            (
-              while true; do
-                sleep 300
-                if [ -n "${PROGRESS_ISSUE_NUMBER:-}" ]; then
-                  update_progress_issue \
-                    "$current_status" \
-                    "$issue_status" \
-                    "$implementation_status" \
-                    "$pull_request_status" \
-                    "$checks_status" \
-                    "$pull_request" || true
-                fi
-              done
-            ) &
-            printf 'PROGRESS_UPDATE_PID=%s\n' "$!" >> "$GITHUB_ENV"
-          }
-
-          stop_periodic_progress_updates() {
-            if [ -n "${PROGRESS_UPDATE_PID:-}" ]; then
-              kill "$PROGRESS_UPDATE_PID" 2>/dev/null || true
-              wait "$PROGRESS_UPDATE_PID" 2>/dev/null || true
-              printf 'PROGRESS_UPDATE_PID=\n' >> "$GITHUB_ENV"
-            fi
-          }
-          PROGRESS
 
       - name: Add initial issue reaction
         if: steps.issue-filter.outputs.should_run == 'true'
@@ -425,84 +267,18 @@ jobs:
               echo "Thinking label ${AGENT_THINKING_LABEL} is unavailable; continuing."
           fi
 
-      - name: Open progress issue
-        id: progress
+      - name: Post initial issue comment
         if: steps.issue-filter.outputs.should_run == 'true'
         run: |
           set -euo pipefail
-          source "$RUNNER_TEMP/a3-progress.sh"
-
-          progress_title="a3 agent update ${AGENT_TITLE_MARKER}"
-          legacy_marker_progress_title="a3 agent update ${AGENT_MARKER}"
-          legacy_bare_progress_title="a3 agent update"
-          progress_body="$(write_progress_header)"
-
-          find_progress_issue() {
-            title="$1"
-            gh issue list \
-              --state all \
-              --limit 100 \
-              --search "a3 agent update in:title" \
-              --json number,title,state |
-              jq -c --arg title "$title" '.[] | select(.title == $title)' |
-              head -n1
-          }
-
-          progress_issue="$(find_progress_issue "$progress_title")"
-          if [ -z "$progress_issue" ]; then
-            progress_issue="$(find_progress_issue "$legacy_marker_progress_title")"
-          fi
-          if [ -z "$progress_issue" ]; then
-            progress_issue="$(find_progress_issue "$legacy_bare_progress_title")"
-          fi
-
-          if [ -n "$progress_issue" ]; then
-            progress_issue_number="$(printf '%s' "$progress_issue" | jq -r '.number')"
-            progress_issue_state="$(printf '%s' "$progress_issue" | jq -r '.state')"
-            case "$progress_issue_state" in
-              CLOSED|closed)
-                gh issue reopen "$progress_issue_number"
-                ;;
-            esac
-            gh issue edit "$progress_issue_number" \
-              --title "$progress_title"
-          else
-            progress_url="$(gh issue create \
-              --title "$progress_title" \
-              --body "$progress_body")"
-            progress_issue_number="${progress_url##*/}"
-          fi
-
-          printf 'progress_issue_number=%s\n' "$progress_issue_number" >> "$GITHUB_OUTPUT"
-          printf 'PROGRESS_ISSUE_NUMBER=%s\n' "$progress_issue_number" >> "$GITHUB_ENV"
-          PROGRESS_ISSUE_NUMBER="$progress_issue_number" update_progress_issue \
-            "Current: Agent implementation is queued." \
-            "Queued" \
-            "Waiting to start" \
-            "Not opened" \
-            "Not started"
-
           {
-            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
-            printf 'Agent workflow started for this request.\n\n'
-            printf 'Status issue: #%s\n' "$progress_issue_number"
-            printf 'Run: %s\n' "${RUN_LOG_URL}"
-            printf 'Started: %s\n' "${RUN_STARTED_AT}"
+            printf '`%s claude` https://github.com/%s/issues/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$TARGET_NUMBER"
+            printf '%s\n' "${RUN_LOG_URL}"
+            printf 'started at %s\n\n' "${RUN_STARTED_AT}"
+            printf "I'll post more updates soon.\n"
           } > "$RUNNER_TEMP/a3-start-comment.md"
           source "$RUNNER_TEMP/a3-issue-comment.sh"
           upsert_issue_comment "$TARGET_NUMBER" "$RUNNER_TEMP/a3-start-comment.md"
-
-      - name: Start periodic progress updates
-        if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode != 'pr-label'
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/a3-progress.sh"
-          start_periodic_progress_updates \
-            "Current: Agent implementation is running." \
-            "Queued" \
-            "Running" \
-            "Not opened" \
-            "Not started"
 
       # Grafana org policy: source secrets from Vault, not GitHub secrets.
       # Fetch the Anthropic API key so the claude provider can authenticate.
@@ -581,13 +357,6 @@ jobs:
             Use review links like
             https://github.com/${{ github.repository }}/blob/${{ env.BRANCH_NAME }}/path/to/file.go#L42.
 
-      - name: Stop periodic progress updates
-        if: always() && steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode != 'pr-label'
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/a3-progress.sh"
-          stop_periodic_progress_updates
-
       - name: Detect changes
         id: changes
         if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode != 'pr-label'
@@ -608,18 +377,6 @@ jobs:
         run: |
           echo "The agent did not produce any changes for issue #${ISSUE_NUMBER}." >&2
           exit 1
-
-      - name: Update progress issue after agent run
-        if: steps.issue-filter.outputs.should_run == 'true' && steps.changes.outputs.changed == 'true'
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/a3-progress.sh"
-          update_progress_issue \
-            "Current: Agent implementation finished; opening or updating a pull request." \
-            "Queued" \
-            "Finished" \
-            "Pending" \
-            "Not started"
 
       - name: Prepare GitHub API commit helper
         if: steps.issue-filter.outputs.should_run == 'true' && steps.changes.outputs.changed == 'true'
@@ -865,7 +622,6 @@ jobs:
             printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
             printf 'The agent opened a pull request for this issue: %s\n\n' "${pr_url}"
             printf 'Commit: %s\n' "${commit_sha}"
-            printf 'Status issue: #%s\n' "${PROGRESS_ISSUE_NUMBER}"
             printf 'Started: %s\n' "${RUN_STARTED_AT}"
             printf 'duration_seconds: %s\n' "$(($(date +%s) - RUN_STARTED_SECONDS))"
           } > "$RUNNER_TEMP/a3-pr-open-comment.md"
@@ -919,25 +675,6 @@ jobs:
           } > "$RUNNER_TEMP/a3-pr-comment-response.md"
           source "$RUNNER_TEMP/a3-issue-comment.sh"
           upsert_issue_comment "$TARGET_NUMBER" "$RUNNER_TEMP/a3-pr-comment-response.md"
-
-          source "$RUNNER_TEMP/a3-progress.sh"
-          if [ "$FOLLOW_UP_CHANGED" = "true" ]; then
-            update_progress_issue \
-              "Current: PR comment follow-up was pushed." \
-              "Comment inspected" \
-              "Finished" \
-              "$PR_URL" \
-              "Waiting" \
-              "$PR_URL"
-          else
-            update_progress_issue \
-              "Current: PR comment was inspected and answered." \
-              "Comment inspected" \
-              "No code change" \
-              "$PR_URL" \
-              "Not needed" \
-              "$PR_URL"
-          fi
 
       - name: Select labelled pull request for babysitting
         id: pull-request-label
@@ -1049,36 +786,6 @@ jobs:
             exit "$test_status"
           fi
 
-      - name: Update progress issue after PR opens
-        if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '' || steps.pull-request-label.outputs.pr_url != '')
-        env:
-          ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url || steps.pull-request-label.outputs.pr_url }}
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/a3-progress.sh"
-          update_progress_issue \
-            "Current: Waiting for pull request checks." \
-            "Queued" \
-            "Finished" \
-            "$ACTIVE_PR_URL" \
-            "Running" \
-            "$ACTIVE_PR_URL"
-
-      - name: Start periodic progress updates for checks
-        if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '' || steps.pull-request-label.outputs.pr_url != '')
-        env:
-          ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url || steps.pull-request-label.outputs.pr_url }}
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/a3-progress.sh"
-          start_periodic_progress_updates \
-            "Current: Waiting for pull request checks." \
-            "Queued" \
-            "Finished" \
-            "$ACTIVE_PR_URL" \
-            "Running" \
-            "$ACTIVE_PR_URL"
-
       - name: Babysit pull request checks
         if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '')
         env:
@@ -1146,33 +853,16 @@ jobs:
             sleep 10
           done
 
-      - name: Stop periodic progress updates for checks
-        if: always() && steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '' || steps.pull-request-label.outputs.pr_url != '')
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/a3-progress.sh"
-          stop_periodic_progress_updates
-
-      - name: Update progress issue after PR checks pass
+      - name: Post checks passed issue comment
         if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '' || steps.pull-request-label.outputs.pr_url != '')
         env:
           ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url || steps.pull-request-label.outputs.pr_url }}
         run: |
           set -euo pipefail
-          source "$RUNNER_TEMP/a3-progress.sh"
           duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
-          update_progress_issue \
-            "Current: Checks passed after ${duration_seconds}s." \
-            "Queued" \
-            "Finished" \
-            "$ACTIVE_PR_URL" \
-            "Passed" \
-            "$ACTIVE_PR_URL"
-
           {
             printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
             printf 'Checks passed for the agent pull request: %s\n\n' "${ACTIVE_PR_URL}"
-            printf 'Status issue: #%s\n' "${PROGRESS_ISSUE_NUMBER}"
             printf 'Started: %s\n' "${RUN_STARTED_AT}"
             printf 'duration_seconds: %s\n' "$duration_seconds"
           } > "$RUNNER_TEMP/a3-checks-passed-comment.md"
@@ -1230,17 +920,6 @@ jobs:
             upsert_issue_comment "$TARGET_NUMBER" "$RUNNER_TEMP/a3-failure-comment.md"
           else
             gh issue comment "$TARGET_NUMBER" --body-file "$RUNNER_TEMP/a3-failure-comment.md"
-          fi
-
-          if [ -n "${PROGRESS_ISSUE_NUMBER:-}" ]; then
-            source "$RUNNER_TEMP/a3-progress.sh"
-            stop_periodic_progress_updates
-            update_progress_issue \
-              "Current: Agent run failed after ${duration_seconds}s." \
-              "Queued" \
-              "Failed" \
-              "Not completed" \
-              "Not completed"
           fi
 
       - name: Add failure issue reaction

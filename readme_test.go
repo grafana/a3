@@ -368,6 +368,42 @@ func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
 	}
 }
 
+func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
+	readme := readFile(t, "README.md")
+	readmeRequired := []string{
+		"a3.NewPool(client",
+		"a3.WithMaxConcurrent(4)",
+		"pool.EnqueuePrompt",
+		"independent prompts",
+	}
+	for _, want := range readmeRequired {
+		if !strings.Contains(readme, want) {
+			t.Fatalf("README missing pool docs detail %q", want)
+		}
+	}
+
+	api := readFile(t, "docs/api-lifecycle.md")
+	apiRequired := []string{
+		"Pool",
+		"WithMaxConcurrent",
+		"PoolJob",
+		"clears `Request.Conversation`",
+		"ErrPoolClosed",
+		"ErrPoolQueueFull",
+		"WithPoolMaxQueueSize",
+	}
+	for _, want := range apiRequired {
+		if !strings.Contains(api, want) {
+			t.Fatalf("API docs missing pool detail %q", want)
+		}
+	}
+
+	index := readFile(t, "docs/index.md")
+	if !strings.Contains(index, "Pool") || !strings.Contains(index, "independent prompts") {
+		t.Fatalf("docs index should mention Pool for independent prompt batches")
+	}
+}
+
 func TestDocsSiteKeepsOnlyFocusedMarkdownPages(t *testing.T) {
 	files, err := filepath.Glob("docs/*.md")
 	if err != nil {
@@ -463,6 +499,24 @@ func TestPagesDocsUseAppleLikeTheme(t *testing.T) {
 	// display typography rather than the default minima heading.
 	if !strings.Contains(stylesheet, "letter-spacing: -") {
 		t.Fatalf("docs stylesheet should track headlines tightly with negative letter-spacing")
+	}
+}
+
+func TestPagesDocsUseReadableWidthAndWeight(t *testing.T) {
+	stylesheet := readFile(t, "docs/assets/main.scss")
+
+	wrapper := stylesheetRule(t, stylesheet, ".wrapper")
+	for _, want := range []string{"max-width: 1120px;", "padding-left: 32px;", "padding-right: 32px;"} {
+		if !strings.Contains(wrapper, want) {
+			t.Fatalf("wrapper rule missing %q", want)
+		}
+	}
+
+	body := stylesheetRule(t, stylesheet, "body")
+	for _, want := range []string{"font-size: 17px;", "font-weight: 450;"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body rule missing %q", want)
+		}
 	}
 }
 

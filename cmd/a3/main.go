@@ -132,14 +132,18 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 		return 2
 	}
 
-	prompt, code, err := promptInput("ask", flags.promptFile, fs.Args(), stdin)
+	prompts, code, err := promptInputs("ask", flags.promptFiles, fs.Args(), stdin)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return code
 	}
 
 	req := flags.request()
-	req.Prompt = prompt
+	if len(prompts) > 1 {
+		return runAskPool(ctx, client, req, prompts, stdout, stderr)
+	}
+
+	req.Prompt = prompts[0].Text
 	result, err := clientAsk(ctx, client, req, stdout, stderr, flags.streamOutput, flags.rawOutput, cfg.color)
 	if err != nil {
 		if !flags.streamOutput {
@@ -157,6 +161,92 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 	}
 	printOutputLogPaths(stderr, result)
 	return result.ExitCode
+}
+
+func runAskPool(ctx context.Context, client *a3.Client, req a3.Request, prompts []promptValue, stdout, stderr io.Writer) int {
+	pool, err := newCLIAskPool(client)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer pool.Close()
+
+	return runAskPoolJobs(ctx, pool, req, prompts, stdout, stderr)
+}
+
+type cliAskPool interface {
+	EnqueuePrompt(context.Context, a3.Request, string) (cliAskPoolJob, error)
+	Close()
+}
+
+type cliAskPoolJob interface {
+	Wait(context.Context) (a3.Result, error)
+}
+
+type realCLIAskPool struct {
+	pool *a3.Pool
+}
+
+func newCLIAskPool(client *a3.Client) (cliAskPool, error) {
+	pool, err := a3.NewPool(client)
+	if err != nil {
+		return nil, err
+	}
+	return realCLIAskPool{pool: pool}, nil
+}
+
+func (p realCLIAskPool) EnqueuePrompt(ctx context.Context, req a3.Request, prompt string) (cliAskPoolJob, error) {
+	return p.pool.EnqueuePrompt(ctx, req, prompt)
+}
+
+func (p realCLIAskPool) Close() {
+	p.pool.Close()
+}
+
+type queuedPromptJob struct {
+	source string
+	job    cliAskPoolJob
+}
+
+func runAskPoolJobs(ctx context.Context, pool cliAskPool, req a3.Request, prompts []promptValue, stdout, stderr io.Writer) int {
+	jobs := make([]queuedPromptJob, 0, len(prompts))
+	next := 0
+	for next < len(prompts) || len(jobs) > 0 {
+		for next < len(prompts) {
+			prompt := prompts[next]
+			job, err := pool.EnqueuePrompt(ctx, req, prompt.Text)
+			if errors.Is(err, a3.ErrPoolQueueFull) {
+				if len(jobs) == 0 {
+					fmt.Fprintf(stderr, "enqueue prompt file %s: %v\n", prompt.Source, err)
+					return 1
+				}
+				break
+			}
+			if err != nil {
+				fmt.Fprintf(stderr, "enqueue prompt file %s: %v\n", prompt.Source, err)
+				return 1
+			}
+			jobs = append(jobs, queuedPromptJob{source: prompt.Source, job: job})
+			next++
+		}
+
+		job := jobs[0]
+		result, err := job.job.Wait(ctx)
+		if err != nil {
+			fmt.Fprint(stderr, result.Stderr)
+			fmt.Fprintf(stderr, "prompt file %s: %v\n", job.source, err)
+			printOutputLogPaths(stderr, result)
+			if result.ExitCode > 0 {
+				return result.ExitCode
+			}
+			return 1
+		}
+		fmt.Fprint(stdout, result.Output)
+		printOutputLogPaths(stderr, result)
+		jobs[0] = queuedPromptJob{}
+		jobs = jobs[1:]
+	}
+	return 0
 }
 
 func runTask(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, cfg runConfig) int {
@@ -402,6 +492,22 @@ func (f inverseBoolFlag) String() string {
 	return strconv.FormatBool(!*f.target)
 }
 
+type stringListFlag struct {
+	values *[]string
+}
+
+func (f stringListFlag) Set(value string) error {
+	*f.values = append(*f.values, value)
+	return nil
+}
+
+func (f stringListFlag) String() string {
+	if f.values == nil {
+		return ""
+	}
+	return strings.Join(*f.values, ",")
+}
+
 func runInteractive(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -415,14 +521,14 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 		return 2
 	}
 
-	prompt, code, err := promptInput("run", flags.promptFile, fs.Args(), stdin)
+	prompts, code, err := promptInputs("run", flags.promptFiles, fs.Args(), stdin)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return code
 	}
 
 	req := flags.request()
-	req.Prompt = prompt
+	req.Prompt = prompts[0].Text
 	run, err := client.Start(ctx, req)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -543,7 +649,7 @@ type requestFlagValues struct {
 	streamOutput bool
 	rawOutput    bool
 	outputLogDir string
-	promptFile   string
+	promptFiles  []string
 	extraArgs    []string
 	testEchoBin  string
 }
@@ -561,7 +667,7 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
 	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
 	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
-	fs.StringVar(&values.promptFile, "prompt-file", "", "read the initial prompt from this file, or - for stdin with ask")
+	fs.Var(stringListFlag{values: &values.promptFiles}, "prompt-file", "read the initial prompt from this file, or - for stdin with ask; repeat with ask to process files through a pool")
 	return values
 }
 
@@ -599,46 +705,61 @@ func (v *requestFlagValues) request() a3.Request {
 	return req
 }
 
-func promptInput(command, promptFile string, args []string, stdin io.Reader) (string, int, error) {
-	if promptFile != "" && len(args) > 0 {
-		return "", 2, fmt.Errorf("cannot use prompt and --prompt-file together")
+type promptValue struct {
+	Source string
+	Text   string
+}
+
+func promptInputs(command string, promptFiles []string, args []string, stdin io.Reader) ([]promptValue, int, error) {
+	if len(promptFiles) > 0 && len(args) > 0 {
+		return nil, 2, fmt.Errorf("cannot use prompt and --prompt-file together")
 	}
 
-	if promptFile != "" {
-		if promptFile == "-" {
-			if command == "run" {
-				return "", 2, fmt.Errorf("run --prompt-file - cannot read the initial prompt from stdin")
-			}
-			data, err := io.ReadAll(stdin)
-			if err != nil {
-				return "", 1, fmt.Errorf("read prompt from stdin: %w", err)
-			}
-			return string(data), 0, nil
+	if len(promptFiles) > 0 {
+		if command == "run" && len(promptFiles) > 1 {
+			return nil, 2, fmt.Errorf("run accepts at most one --prompt-file")
 		}
+		prompts := make([]promptValue, 0, len(promptFiles))
+		for _, promptFile := range promptFiles {
+			if promptFile == "-" {
+				if len(promptFiles) > 1 {
+					return nil, 2, fmt.Errorf("cannot use --prompt-file - with other prompt files")
+				}
+				if command == "run" {
+					return nil, 2, fmt.Errorf("run --prompt-file - cannot read the initial prompt from stdin")
+				}
+				data, err := io.ReadAll(stdin)
+				if err != nil {
+					return nil, 1, fmt.Errorf("read prompt from stdin: %w", err)
+				}
+				return []promptValue{{Source: promptFile, Text: string(data)}}, 0, nil
+			}
 
-		data, err := os.ReadFile(promptFile)
-		if err != nil {
-			return "", 1, fmt.Errorf("read prompt file %s: %w", promptFile, err)
+			data, err := os.ReadFile(promptFile)
+			if err != nil {
+				return nil, 1, fmt.Errorf("read prompt file %s: %w", promptFile, err)
+			}
+			prompts = append(prompts, promptValue{Source: promptFile, Text: string(data)})
 		}
-		return string(data), 0, nil
+		return prompts, 0, nil
 	}
 
 	switch command {
 	case "ask":
 		if len(args) != 1 {
-			return "", 2, fmt.Errorf("ask requires exactly one prompt")
+			return nil, 2, fmt.Errorf("ask requires exactly one prompt")
 		}
-		return args[0], 0, nil
+		return []promptValue{{Text: args[0]}}, 0, nil
 	case "run":
 		if len(args) > 1 {
-			return "", 2, fmt.Errorf("run accepts at most one prompt")
+			return nil, 2, fmt.Errorf("run accepts at most one prompt")
 		}
 		if len(args) == 1 {
-			return args[0], 0, nil
+			return []promptValue{{Text: args[0]}}, 0, nil
 		}
-		return "", 0, nil
+		return []promptValue{{}}, 0, nil
 	default:
-		return "", 2, fmt.Errorf("unknown prompt command %q", command)
+		return nil, 2, fmt.Errorf("unknown prompt command %q", command)
 	}
 }
 

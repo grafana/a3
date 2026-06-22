@@ -248,7 +248,8 @@ Closes #122
 - [Prompt files, task files, and GitHub Actions](docs/task-actions.md): action
   inputs, provider-tool installation, task YAML, and the autodev example.
 - [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Run`,
-  streaming events, conversations, cancellation, and `Result.OutputLogPaths`.
+  `Pool`, streaming events, conversations, cancellation, and
+  `Result.OutputLogPaths`.
 - [Development and testing](docs/development.md): test-first workflow, local
   commands, generated docs, and release notes for contributors.
 - [GitHub Pages documentation](https://fuzzy-carnival-p3vw26j.pages.github.io/):
@@ -292,9 +293,53 @@ client.Start(ctx, a3.Request{Provider: a3.ProviderCodex, Prompt: "..."})
 ```
 
 Use `client.Ask` for one-shot prompts, `client.Start` when you need the event
-stream and lifecycle control, and `Client.StartTask` to track a run as named
+stream and lifecycle control, `a3.NewPool` for batches of independent prompts
+with bounded concurrency, and `Client.StartTask` to track a run as named
 background work. See [docs/api-lifecycle.md](docs/api-lifecycle.md) for the full
-`Client`, `Request`, `Run`, and `Result` reference.
+`Client`, `Request`, `Run`, `Pool`, and `Result` reference.
+
+For batch work, configure concurrency on the client and enqueue each prompt as
+its own independent agent call:
+
+```go
+client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
+defer cleanup()
+
+pool, err := a3.NewPool(client, a3.WithPoolMaxQueueSize(250))
+if err != nil {
+	log.Fatal(err)
+}
+defer pool.Close()
+
+jobs := make([]*a3.PoolJob, 0, len(files))
+for _, path := range files {
+	job, err := pool.EnqueuePrompt(ctx, a3.Request{
+		Provider: a3.ProviderCodex,
+		Workdir:  repoDir,
+	}, "Review "+path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	jobs = append(jobs, job)
+}
+
+for _, job := range jobs {
+	result, err := job.Wait(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Print(result.Output)
+}
+```
+
+The CLI can use the same pool path by repeating `--prompt-file`:
+
+```sh
+a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.md
+```
+
+When the pool's waiting queue is full, `Enqueue` and `EnqueuePrompt` return
+`a3.ErrPoolQueueFull` immediately.
 
 ## Development
 

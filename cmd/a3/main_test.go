@@ -79,6 +79,83 @@ func TestCLIAskReadsPromptFile(t *testing.T) {
 	}
 }
 
+func TestCLIAskPoolsMultiplePromptFiles(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.txt")
+	second := filepath.Join(dir, "second.txt")
+	if err := os.WriteFile(first, []byte("first prompt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, []byte("second prompt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	stateDir := t.TempDir()
+	conversation := a3.EncodeConversation(map[string]string{"testecho": "old-session"})
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{
+			"ask",
+			"--provider", "testecho",
+			"--conversation", conversation.String(),
+			"--no-stream-output",
+			"--prompt-file", first,
+			"--prompt-file", second,
+		},
+		&stdout,
+		&stderr,
+		strings.NewReader(""),
+		runConfig{stateDir: stateDir, testEchoBin: bin},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "echo: first prompt\necho: second prompt\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+
+	runs, err := a3.ListRuns(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("len(runs) = %d, want 2", len(runs))
+	}
+	for _, run := range runs {
+		if run.Conversation != "" {
+			t.Fatalf("run %s Conversation = %q, want empty for pooled prompt file", run.ID, run.Conversation)
+		}
+	}
+}
+
+func TestRunAskPoolPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
+	t.Parallel()
+
+	pool := &recordingPromptPool{maxOutstanding: 2}
+	prompts := []promptValue{
+		{Source: "one.md", Text: "one"},
+		{Source: "two.md", Text: "two"},
+		{Source: "three.md", Text: "three"},
+		{Source: "four.md", Text: "four"},
+		{Source: "five.md", Text: "five"},
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := runAskPoolJobs(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "out one\nout two\nout three\nout four\nout five\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if pool.maxSeen > pool.maxOutstanding {
+		t.Fatalf("max outstanding = %d, want <= %d", pool.maxSeen, pool.maxOutstanding)
+	}
+}
+
 func TestCLIAskReadsPromptFileFromStdin(t *testing.T) {
 	t.Parallel()
 
@@ -1267,6 +1344,35 @@ func writeCLITaskFile(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+type recordingPromptPool struct {
+	maxOutstanding int
+	outstanding    int
+	maxSeen        int
+}
+
+func (p *recordingPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolJob, error) {
+	if p.outstanding >= p.maxOutstanding {
+		return nil, a3.ErrPoolQueueFull
+	}
+	p.outstanding++
+	if p.outstanding > p.maxSeen {
+		p.maxSeen = p.outstanding
+	}
+	return &recordingPromptJob{pool: p, prompt: prompt}, nil
+}
+
+func (p *recordingPromptPool) Close() {}
+
+type recordingPromptJob struct {
+	pool   *recordingPromptPool
+	prompt string
+}
+
+func (j *recordingPromptJob) Wait(context.Context) (a3.Result, error) {
+	j.pool.outstanding--
+	return a3.Result{Output: "out " + j.prompt + "\n"}, nil
 }
 
 type streamCapture struct {

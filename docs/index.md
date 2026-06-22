@@ -149,9 +149,10 @@ third-party auth docs to sign in or supply an API key before a run:
 go get github.com/grafana/a3/pkg/a3
 ```
 
-The main types are `Client`, `Request`, `Run`, `Message`, and `Result`. Use
-`Client.Ask` for one-shot prompts and `Client.Start` for streaming events,
-interactive input, cancellation, or explicit process control.
+The main types are `Client`, `Request`, `Run`, `Pool`, `PoolJob`, `Message`,
+and `Result`. Use `Client.Ask` for one-shot prompts, `Client.Start` for
+streaming events, interactive input, cancellation, or explicit process control,
+and `Pool` for batches of independent prompts with bounded concurrency.
 
 ```go
 client, cleanup := a3.NewClient()
@@ -168,7 +169,10 @@ if err != nil {
 fmt.Print(result.Output)
 ```
 
-For events, conversations, shutdown, and process state, see
+For CLI batches, repeat `--prompt-file` with `a3 ask` to process independent
+prompts through the same pool scheduling path.
+
+For events, pools, conversations, shutdown, and process state, see
 [API and lifecycle](api-lifecycle.md).
 
 Lifecycle hooks use the provider-neutral `RunHandler` API. Optional Sigil export
@@ -176,8 +180,8 @@ is documented with the action inputs in [Task files and GitHub Actions](task-act
 
 ## Focused References
 
-- [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Run`, events,
-  messages, results, lifecycle hooks, conversations, and cancellation.
+- [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Run`, `Pool`,
+  events, messages, results, lifecycle hooks, conversations, and cancellation.
 - [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
   `a3 task run`, action installation, optional Sigil export, and the autodev
   example.

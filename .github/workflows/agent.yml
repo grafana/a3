@@ -42,10 +42,10 @@ jobs:
       AGENT_MARKER: <a3:claude>
       AGENT_COMMENT_MARKER: '[<a3:claude>](https://github.com/grafana/a3)'
       AGENT_TITLE_MARKER: by <a3:claude>
-      # Optional label applied while an agent is actively looking at an issue.
+      # Optional label applied while an agent is actively working on an issue.
       # If the repository does not have this label, the workflow logs and keeps
       # going.
-      AGENT_THINKING_LABEL: thinking...
+      AGENT_WORKING_LABEL: working...
       # Untrusted issue/PR text is passed via env vars, never interpolated into
       # a run: script, to avoid shell injection.
       ISSUE_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
@@ -416,13 +416,13 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -f content=eyes >/dev/null
 
-      - name: Add thinking issue label
-        if: steps.issue-filter.outputs.should_run == 'true'
+      - name: Add working issue label
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode == 'issue'
         run: |
           set -euo pipefail
-          if [ -n "$AGENT_THINKING_LABEL" ]; then
-            gh issue edit "$ISSUE_NUMBER" --add-label "$AGENT_THINKING_LABEL" ||
-              echo "Thinking label ${AGENT_THINKING_LABEL} is unavailable; continuing."
+          if [ -n "$AGENT_WORKING_LABEL" ]; then
+            gh issue edit "$ISSUE_NUMBER" --add-label "$AGENT_WORKING_LABEL" ||
+              echo "Working label ${AGENT_WORKING_LABEL} is unavailable; continuing."
           fi
 
       - name: Open progress issue
@@ -709,6 +709,14 @@ jobs:
           } > "$RUNNER_TEMP/a3-pr-open-comment.md"
           source "$RUNNER_TEMP/a3-issue-comment.sh"
           upsert_issue_comment "$TARGET_NUMBER" "$RUNNER_TEMP/a3-pr-open-comment.md"
+
+      - name: Remove working issue label
+        if: always() && steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode == 'issue' && steps.pull-request.outputs.pr_url != ''
+        run: |
+          set -euo pipefail
+          if [ -n "$AGENT_WORKING_LABEL" ]; then
+            gh issue edit "$ISSUE_NUMBER" --remove-label "$AGENT_WORKING_LABEL" || true
+          fi
 
       - name: Commit and push pull request follow-up
         id: pull-request-follow-up
@@ -1084,10 +1092,10 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -f content=-1 >/dev/null
 
-      - name: Remove thinking issue label
-        if: always() && steps.issue-filter.outputs.should_run == 'true'
+      - name: Clean up working issue label after failure
+        if: failure() && steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode == 'issue'
         run: |
           set -euo pipefail
-          if [ -n "$AGENT_THINKING_LABEL" ]; then
-            gh issue edit "$ISSUE_NUMBER" --remove-label "$AGENT_THINKING_LABEL" || true
+          if [ -n "$AGENT_WORKING_LABEL" ]; then
+            gh issue edit "$ISSUE_NUMBER" --remove-label "$AGENT_WORKING_LABEL" || true
           fi

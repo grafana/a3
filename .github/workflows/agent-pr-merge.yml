@@ -1,14 +1,14 @@
 name: grafana/a3 agent PR readiness
 
-# Watches pull requests opened by the a3 coding agent. When such a PR receives
-# an approving review, this workflow leaves a marker-first note that the PR is
-# ready for human review. It intentionally cannot merge pull requests.
+# Watches pull requests opened by the a3 coding agent. When the AGENT label is
+# added, this workflow leaves a marker-first note that the PR is ready for human
+# review. It intentionally cannot merge pull requests.
 
 on:
-  pull_request_review:
-    types: [submitted]
+  pull_request:
+    types: [labeled]
 
-# One run per PR at a time. Do not cancel an in-flight run, so a fresh approval
+# One run per PR at a time. Do not cancel an in-flight run, so a fresh label
 # event waits rather than killing a run that may already be posting readiness.
 concurrency:
   group: agent-pr-ready-${{ github.event.pull_request.number }}
@@ -22,13 +22,10 @@ permissions:
 
 jobs:
   ready:
-    name: Mark approved AGENT pull request ready
-    # Only act on approving reviews of PRs that carry the AGENT label. The label
-    # check uses contains() over the event payload's label list so non-AGENT
-    # PRs are never touched.
-    if: >-
-      github.event.review.state == 'approved' &&
-      contains(toJSON(github.event.pull_request.labels.*.name), '"AGENT"')
+    name: Mark AGENT-labelled pull request ready
+    # Only act when the added pull request label is AGENT, so other PR label
+    # changes are never touched.
+    if: github.event.label.name == 'AGENT'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -44,6 +41,6 @@ jobs:
           set -euo pipefail
           comment_body="$(printf '%s\n\n%s\n\n%s\n' \
             "$AGENT_MARKER" \
-            "Approved AGENT pull request is ready for human review: ${PR_URL}" \
+            "AGENT pull request is ready for human review: ${PR_URL}" \
             "This workflow never merges pull requests automatically.")"
           gh issue comment "$PR_NUMBER" --body "$comment_body"

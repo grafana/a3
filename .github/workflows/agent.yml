@@ -2,23 +2,26 @@ name: grafana/a3 agent
 
 # Dogfoods this repo's own composite a3 action: when a matching issue is opened
 # or labelled, run the a3 coding agent (claude provider) on that issue, open a PR
-# with the result, babysit checks, and comment on progress or errors.
+# with the result, babysit checks, and comment on progress or errors. When a PR
+# receives the same label, babysit its checks without asking the agent to edit it.
 
 on:
   issues:
     types: [opened, reopened, labeled]
+  pull_request:
+    types: [labeled]
   issue_comment:
     types: [created]
 
-# One run per issue at a time. Do not cancel an in-flight run, so a fresh
+# One run per issue or PR at a time. Do not cancel an in-flight run, so a fresh
 # label event waits rather than killing an attempt that may already be pushing.
 concurrency:
-  group: agent-issue-${{ github.event.issue.number }}
+  group: agent-work-${{ github.event.issue.number || github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
   agent:
-    name: Run agent on labelled issue or agent PR comment
+    name: Run agent on labelled issue, labelled PR, or agent PR comment
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Least-privilege: push a branch (contents), open a PR (pull-requests),
@@ -43,12 +46,17 @@ jobs:
       # If the repository does not have this label, the workflow logs and keeps
       # going.
       AGENT_THINKING_LABEL: thinking...
-      # Untrusted issue text is passed via env vars, never interpolated into a
-      # run: script, to avoid shell injection.
-      ISSUE_NUMBER: ${{ github.event.issue.number }}
-      ISSUE_TITLE: ${{ github.event.issue.title }}
-      ISSUE_BODY: ${{ github.event.issue.body }}
+      # Untrusted issue/PR text is passed via env vars, never interpolated into
+      # a run: script, to avoid shell injection.
+      ISSUE_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+      ISSUE_TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
+      ISSUE_BODY: ${{ github.event.issue.body || github.event.pull_request.body }}
       ISSUE_LABELS_JSON: ${{ toJSON(github.event.issue.labels.*.name) }}
+      PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+      PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}
+      PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
+      PULL_REQUEST_URL: ${{ github.event.pull_request.html_url }}
+      PULL_REQUEST_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
       EVENT_ACTION: ${{ github.event.action }}
       EVENT_NAME: ${{ github.event_name }}
       EVENT_LABEL_NAME: ${{ github.event.label.name }}
@@ -88,6 +96,40 @@ jobs:
               printf '__A3_WORK_ITEM_TITLE__\n'
             } >> "$GITHUB_ENV"
           }
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            PR_NUMBER="$PULL_REQUEST_NUMBER"
+
+            if [ "$EVENT_ACTION" != "labeled" ]; then
+              echo "Skipping PR event because action ${EVENT_ACTION} is not labeled."
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            if [ -n "$AGENT_ISSUE_LABEL" ] && [ "$EVENT_LABEL_NAME" != "$AGENT_ISSUE_LABEL" ]; then
+              echo "Skipping PR label event because label ${EVENT_LABEL_NAME} does not match ${AGENT_ISSUE_LABEL}."
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            if [ -n "$AGENT_ISSUE_LABEL" ] && ! printf '%s' "$PULL_REQUEST_LABELS_JSON" |
+              jq -e --arg label "$AGENT_ISSUE_LABEL" 'index($label)' >/dev/null; then
+              echo "Skipping PR label event because the PR is not labelled ${AGENT_ISSUE_LABEL}."
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            echo "Pull request #${PR_NUMBER} was labelled ${AGENT_ISSUE_LABEL}; babysitting checks."
+            printf 'PR_URL=%s\n' "$PULL_REQUEST_URL" >> "$GITHUB_ENV"
+            configure_work_item \
+              "pr-label" \
+              "$PR_NUMBER" \
+              "pr-${PR_NUMBER}-label" \
+              "PR #${PR_NUMBER}: ${PULL_REQUEST_TITLE}"
+            echo "run_mode=pr-label" >> "$GITHUB_OUTPUT"
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           if [ "$EVENT_NAME" = "issue_comment" ]; then
             if [ "$IS_PULL_REQUEST_COMMENT" != "true" ]; then
@@ -188,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           job_url="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
-            --jq ".jobs[] | select(.name == \"Run agent on labelled issue or agent PR comment\") | .html_url" |
+            --jq ".jobs[] | select(.name == \"Run agent on labelled issue, labelled PR, or agent PR comment\") | .html_url" |
             head -n1 || true)"
           if [ -z "$job_url" ]; then
             job_url="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
@@ -451,7 +493,7 @@ jobs:
           upsert_issue_comment "$TARGET_NUMBER" "$RUNNER_TEMP/a3-start-comment.md"
 
       - name: Start periodic progress updates
-        if: steps.issue-filter.outputs.should_run == 'true'
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode != 'pr-label'
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/a3-progress.sh"
@@ -472,7 +514,7 @@ jobs:
       # rather than silently leaving the agent without credentials.
       - name: Get secrets from Vault
         id: get-secrets
-        if: steps.issue-filter.outputs.should_run == 'true'
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode != 'pr-label'
         uses: grafana/shared-workflows/actions/get-vault-secrets@753db0190710a686e3e5cf11175c50b175fb8661 # includes hashicorp/vault-action v4.0.0
         with:
           vault_instance: dev
@@ -480,7 +522,7 @@ jobs:
             ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
 
       - name: Export Anthropic API key
-        if: steps.issue-filter.outputs.should_run == 'true'
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode != 'pr-label'
         env:
           VAULT_SECRETS_JSON: ${{ steps.get-secrets.outputs.secrets }}
         run: |
@@ -499,7 +541,7 @@ jobs:
 
       - name: Run a3 coding agent
         id: a3-agent
-        if: steps.issue-filter.outputs.should_run == 'true'
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode != 'pr-label'
         # Local reference: dogfood the composite action at the repo root.
         uses: ./
         env:
@@ -540,7 +582,7 @@ jobs:
             https://github.com/${{ github.repository }}/blob/${{ env.BRANCH_NAME }}/path/to/file.go#L42.
 
       - name: Stop periodic progress updates
-        if: always() && steps.issue-filter.outputs.should_run == 'true'
+        if: always() && steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode != 'pr-label'
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/a3-progress.sh"
@@ -548,7 +590,7 @@ jobs:
 
       - name: Detect changes
         id: changes
-        if: steps.issue-filter.outputs.should_run == 'true'
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode != 'pr-label'
         run: |
           set -euo pipefail
           # Ignore agent log output (.a3-logs) and the agent's own scratch
@@ -728,6 +770,13 @@ jobs:
               "$PR_URL"
           fi
 
+      - name: Select labelled pull request for babysitting
+        id: pull-request-label
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode == 'pr-label'
+        run: |
+          set -euo pipefail
+          printf 'pr_url=%s\n' "$PR_URL" >> "$GITHUB_OUTPUT"
+
       - name: Publish agent PR Go tests check
         if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '')
         env:
@@ -832,9 +881,9 @@ jobs:
           fi
 
       - name: Update progress issue after PR opens
-        if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '')
+        if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '' || steps.pull-request-label.outputs.pr_url != '')
         env:
-          ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url }}
+          ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url || steps.pull-request-label.outputs.pr_url }}
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/a3-progress.sh"
@@ -847,9 +896,9 @@ jobs:
             "$ACTIVE_PR_URL"
 
       - name: Start periodic progress updates for checks
-        if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '')
+        if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '' || steps.pull-request-label.outputs.pr_url != '')
         env:
-          ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url }}
+          ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url || steps.pull-request-label.outputs.pr_url }}
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/a3-progress.sh"
@@ -870,17 +919,75 @@ jobs:
           pr_url="$ACTIVE_PR_URL"
           gh pr checks "$pr_url" --watch --fail-fast
 
+      - name: Babysit labelled pull request checks
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode == 'pr-label' && steps.pull-request-label.outputs.pr_url != ''
+        env:
+          ACTIVE_PR_URL: ${{ steps.pull-request-label.outputs.pr_url }}
+        run: |
+          set -euo pipefail
+
+          pr_url="$ACTIVE_PR_URL"
+          agent_workflow="$GITHUB_WORKFLOW"
+
+          while true; do
+            checks_error="$RUNNER_TEMP/a3-pr-checks.err"
+            set +e
+            checks_json="$(gh pr checks "$pr_url" --json bucket,name,workflow,state 2>"$checks_error")"
+            checks_status="$?"
+            set -e
+
+            case "$checks_status" in
+              0|1|8) ;;
+              *)
+                cat "$checks_error" >&2
+                exit "$checks_status"
+                ;;
+            esac
+
+            if [ -z "$checks_json" ]; then
+              echo "No PR checks returned for ${pr_url}."
+              exit 0
+            fi
+
+            watched_checks="$(printf '%s' "$checks_json" |
+              jq -c --arg agentWorkflow "$agent_workflow" '[.[] | select(.workflow != $agentWorkflow)]')"
+            watched_count="$(printf '%s' "$watched_checks" | jq 'length')"
+            if [ "$watched_count" -eq 0 ]; then
+              echo "No non-agent PR checks found for ${pr_url}."
+              exit 0
+            fi
+
+            failed_checks="$(printf '%s' "$watched_checks" |
+              jq -c '[.[] | select(.bucket == "fail" or .bucket == "cancel")]')"
+            failed_count="$(printf '%s' "$failed_checks" | jq 'length')"
+            if [ "$failed_count" -gt 0 ]; then
+              echo "PR checks failed for ${pr_url}:"
+              printf '%s' "$failed_checks" | jq -r '.[] | "- \(.name): \(.state)"'
+              exit 1
+            fi
+
+            pending_count="$(printf '%s' "$watched_checks" |
+              jq '[.[] | select(.bucket == "pending")] | length')"
+            if [ "$pending_count" -eq 0 ]; then
+              echo "All non-agent PR checks passed for ${pr_url}."
+              exit 0
+            fi
+
+            echo "Waiting for ${pending_count} PR check(s) on ${pr_url}."
+            sleep 10
+          done
+
       - name: Stop periodic progress updates for checks
-        if: always() && steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '')
+        if: always() && steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '' || steps.pull-request-label.outputs.pr_url != '')
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/a3-progress.sh"
           stop_periodic_progress_updates
 
       - name: Update progress issue after PR checks pass
-        if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '')
+        if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '' || steps.pull-request-label.outputs.pr_url != '')
         env:
-          ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url }}
+          ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url || steps.pull-request-label.outputs.pr_url }}
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/a3-progress.sh"
@@ -922,6 +1029,7 @@ jobs:
           CHANGES_STEP_OUTCOME: ${{ steps.changes.outcome || 'not run' }}
           PULL_REQUEST_STEP_OUTCOME: ${{ steps.pull-request.outcome || 'not run' }}
           FOLLOW_UP_STEP_OUTCOME: ${{ steps.pull-request-follow-up.outcome || 'not run' }}
+          PULL_REQUEST_LABEL_STEP_OUTCOME: ${{ steps.pull-request-label.outcome || 'not run' }}
         run: |
           set -euo pipefail
           duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
@@ -938,7 +1046,8 @@ jobs:
             printf -- '- Agent step: %s\n' "${AGENT_STEP_OUTCOME}"
             printf -- '- Change detection: %s\n' "${CHANGES_STEP_OUTCOME}"
             printf -- '- Pull request step: %s\n' "${PULL_REQUEST_STEP_OUTCOME}"
-            printf -- '- PR follow-up step: %s\n\n' "${FOLLOW_UP_STEP_OUTCOME}"
+            printf -- '- PR follow-up step: %s\n' "${FOLLOW_UP_STEP_OUTCOME}"
+            printf -- '- PR label step: %s\n\n' "${PULL_REQUEST_LABEL_STEP_OUTCOME}"
             printf 'Logs: %s\n' "${RUN_LOG_URL}"
             printf 'Started: %s\n' "${RUN_STARTED_AT}"
             printf 'duration_seconds: %s\n' "${duration_seconds}"

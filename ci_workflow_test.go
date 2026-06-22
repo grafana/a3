@@ -613,7 +613,8 @@ func TestAgentWorkflowBabysitsOpenedPullRequestChecks(t *testing.T) {
 	required := []string{
 		"checks: write",
 		"git fetch origin main",
-		"git rebase origin/main",
+		"prepare_agent_commit_worktree \"origin/main\" \"$BRANCH_NAME\"",
+		"create_github_api_commit",
 		"Publish agent PR Go tests check",
 		"gh pr checks \"$pr_url\" --watch --fail-fast",
 		"Update progress issue after PR checks pass",
@@ -696,6 +697,58 @@ func TestAgentWorkflowUsesReviewOrientedPullRequestBody(t *testing.T) {
 	for _, banned := range forbidden {
 		if strings.Contains(content, banned) {
 			t.Fatalf("agent workflow still uses old PR body wording %q", banned)
+		}
+	}
+}
+
+func TestAgentWorkflowCreatesVerifiedCommitsWithGitHubAPI(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"Prepare GitHub API commit helper",
+		"create_github_api_commit()",
+		"repos/${GITHUB_REPOSITORY}/git/blobs",
+		"repos/${GITHUB_REPOSITORY}/git/trees",
+		"repos/${GITHUB_REPOSITORY}/git/commits",
+		"repos/${GITHUB_REPOSITORY}/git/refs",
+		"repos/${GITHUB_REPOSITORY}/git/refs/heads/${target_branch}",
+		"verification_verified",
+		"verification_reason",
+		"GitHub did not verify API commit",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing GitHub API commit detail %q", want)
+		}
+	}
+
+	for _, stepName := range []string{
+		"Prepare GitHub API commit helper",
+		"Commit, push branch, and open pull request",
+		"Commit and push pull request follow-up",
+	} {
+		script := workflowStepRunScript(t, content, "agent", stepName)
+		cmd := exec.Command("bash", "-n")
+		cmd.Stdin = strings.NewReader(script)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("agent workflow step %q has invalid shell syntax: %v\n%s", stepName, err, output)
+		}
+
+		if stepName == "Prepare GitHub API commit helper" {
+			continue
+		}
+
+		forbidden := []string{
+			"git commit",
+			"git push",
+			"git config user.name",
+			"git config user.email",
+		}
+		for _, banned := range forbidden {
+			if strings.Contains(script, banned) {
+				t.Fatalf("agent workflow step %q still uses unsigned local commit path %q", stepName, banned)
+			}
 		}
 	}
 }

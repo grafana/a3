@@ -621,32 +621,193 @@ jobs:
             "Pending" \
             "Not started"
 
+      - name: Prepare GitHub API commit helper
+        if: steps.issue-filter.outputs.should_run == 'true' && steps.changes.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/a3-github-api-commit.sh" <<'APICOMMIT'
+          prepare_agent_commit_worktree() {
+            base_ref="$1"
+            target_branch="$2"
+
+            git stash push --include-untracked --quiet -- . ':!.a3-logs' ':!.claude'
+            git checkout -B "$target_branch" "$base_ref"
+            git stash pop --quiet
+          }
+
+          stage_agent_changes() {
+            git add --all -- . ':!.a3-logs' ':!.claude'
+            if git diff --cached --quiet -- . ':!.a3-logs' ':!.claude'; then
+              echo "No staged agent changes found." >&2
+              return 1
+            fi
+          }
+
+          append_tree_delete() {
+            entries_file="$1"
+            path="$2"
+            next_entries_file="$(mktemp)"
+
+            jq --arg path "$path" \
+              '. + [{path: $path, mode: "100644", type: "blob", sha: null}]' \
+              "$entries_file" > "$next_entries_file"
+            mv "$next_entries_file" "$entries_file"
+          }
+
+          append_tree_file() {
+            entries_file="$1"
+            path="$2"
+            index_line="$(git ls-files -s -- "$path" | head -n1)"
+            mode="${index_line%% *}"
+            rest="${index_line#* }"
+            indexed_sha="${rest%% *}"
+            type="blob"
+
+            if [ -z "$index_line" ]; then
+              echo "Could not read staged file metadata for ${path}." >&2
+              return 1
+            fi
+
+            if [ "$mode" = "160000" ]; then
+              type="commit"
+              blob_sha="$indexed_sha"
+            else
+              blob_content="$(git show ":$path" | base64 -w0)"
+              blob_sha="$(jq -n \
+                --arg content "$blob_content" \
+                '{content: $content, encoding: "base64"}' |
+                gh api \
+                  --method POST \
+                  "repos/${GITHUB_REPOSITORY}/git/blobs" \
+                  --input - \
+                  --jq '.sha')"
+            fi
+
+            next_entries_file="$(mktemp)"
+            jq \
+              --arg path "$path" \
+              --arg mode "$mode" \
+              --arg type "$type" \
+              --arg sha "$blob_sha" \
+              '. + [{path: $path, mode: $mode, type: $type, sha: $sha}]' \
+              "$entries_file" > "$next_entries_file"
+            mv "$next_entries_file" "$entries_file"
+          }
+
+          build_tree_entries() {
+            entries_file="$1"
+            printf '[]' > "$entries_file"
+
+            while IFS= read -r -d '' status; do
+              change_type="${status:0:1}"
+              old_path=""
+
+              if [ "$change_type" = "R" ] || [ "$change_type" = "C" ]; then
+                IFS= read -r -d '' old_path
+                IFS= read -r -d '' path
+              else
+                IFS= read -r -d '' path
+              fi
+
+              case "$change_type" in
+                D)
+                  append_tree_delete "$entries_file" "$path"
+                  ;;
+                R)
+                  append_tree_delete "$entries_file" "$old_path"
+                  append_tree_file "$entries_file" "$path"
+                  ;;
+                *)
+                  append_tree_file "$entries_file" "$path"
+                  ;;
+              esac
+            done < <(git diff --cached --name-status -z -- . ':!.a3-logs' ':!.claude')
+          }
+
+          create_github_api_commit() {
+            target_branch="$1"
+            parent_sha="$2"
+            commit_message="$3"
+            ref_mode="$4"
+
+            base_tree_sha="$(gh api \
+              "repos/${GITHUB_REPOSITORY}/git/commits/${parent_sha}" \
+              --jq '.tree.sha')"
+            entries_file="$(mktemp)"
+            build_tree_entries "$entries_file"
+
+            tree_sha="$(jq -n \
+              --arg base_tree "$base_tree_sha" \
+              --slurpfile entries "$entries_file" \
+              '{base_tree: $base_tree, tree: $entries[0]}' |
+              gh api \
+                --method POST \
+                "repos/${GITHUB_REPOSITORY}/git/trees" \
+                --input - \
+                --jq '.sha')"
+
+            commit_response_file="$(mktemp)"
+            jq -n \
+              --arg message "$commit_message" \
+              --arg tree "$tree_sha" \
+              --arg parent "$parent_sha" \
+              '{message: $message, tree: $tree, parents: [$parent]}' |
+              gh api \
+                --method POST \
+                "repos/${GITHUB_REPOSITORY}/git/commits" \
+                --input - > "$commit_response_file"
+
+            commit_sha="$(jq -r '.sha' "$commit_response_file")"
+            verification_verified="$(jq -r '.verification.verified // false' "$commit_response_file")"
+            verification_reason="$(jq -r '.verification.reason // "missing"' "$commit_response_file")"
+            if [ "$verification_verified" != "true" ]; then
+              echo "GitHub did not verify API commit ${commit_sha}: ${verification_reason}" >&2
+              return 1
+            fi
+
+            if [ "$ref_mode" = "create" ]; then
+              gh api \
+                --method POST \
+                "repos/${GITHUB_REPOSITORY}/git/refs" \
+                -f "ref=refs/heads/${target_branch}" \
+                -f "sha=${commit_sha}" >/dev/null
+            else
+              gh api \
+                --method PATCH \
+                "repos/${GITHUB_REPOSITORY}/git/refs/heads/${target_branch}" \
+                -f "sha=${commit_sha}" \
+                -F "force=false" >/dev/null
+            fi
+
+            printf '%s\n' "$commit_sha"
+          }
+          APICOMMIT
+
       - name: Commit, push branch, and open pull request
         id: pull-request
         if: steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode == 'issue' && steps.changes.outputs.changed == 'true'
         run: |
           set -euo pipefail
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          source "$RUNNER_TEMP/a3-github-api-commit.sh"
 
-          git checkout -b "$BRANCH_NAME"
-
-          # Stage everything except the agent log directory (.a3-logs) and the
-          # agent's scratch worktree/tooling dir (.claude). git add --all would
-          # otherwise record the nested worktrees under .claude/worktrees as
-          # gitlinks (mode 160000) instead of staging the agent's real edits.
-          git add --all -- . ':!.a3-logs' ':!.claude'
-          git commit -m "feat: implement issue #${ISSUE_NUMBER}" \
-            -m "Generated by the a3 coding agent (claude) for issue #${ISSUE_NUMBER}." \
-            -m "Closes #${ISSUE_NUMBER}"
-
-          # Refresh on current main before pushing so the PR opens from the
-          # latest base and conflicts fail visibly in this workflow.
+          # Refresh on current main before creating the API commit so the PR
+          # opens from the latest base and conflicts fail visibly in this
+          # workflow.
           git fetch origin main
-          git rebase origin/main
-
-          git push -u origin "$BRANCH_NAME"
+          prepare_agent_commit_worktree "origin/main" "$BRANCH_NAME"
+          stage_agent_changes
+          commit_message="$(printf '%s\n\n%s\n\n%s\n' \
+            "feat: implement issue #${ISSUE_NUMBER}" \
+            "Generated by the a3 coding agent (claude) for issue #${ISSUE_NUMBER}." \
+            "Closes #${ISSUE_NUMBER}")"
+          commit_sha="$(create_github_api_commit \
+            "$BRANCH_NAME" \
+            "$(git rev-parse origin/main)" \
+            "$commit_message" \
+            "create")"
+          git fetch origin "$BRANCH_NAME:refs/remotes/origin/$BRANCH_NAME"
+          git checkout -B "$BRANCH_NAME" "origin/$BRANCH_NAME"
 
           # Prefer the review-oriented body generated by the agent while it had
           # semantic context about the changes. Keep a useful fallback for older
@@ -703,6 +864,7 @@ jobs:
           {
             printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
             printf 'The agent opened a pull request for this issue: %s\n\n' "${pr_url}"
+            printf 'Commit: %s\n' "${commit_sha}"
             printf 'Status issue: #%s\n' "${PROGRESS_ISSUE_NUMBER}"
             printf 'Started: %s\n' "${RUN_STARTED_AT}"
             printf 'duration_seconds: %s\n' "$(($(date +%s) - RUN_STARTED_SECONDS))"
@@ -716,14 +878,21 @@ jobs:
         run: |
           set -euo pipefail
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          source "$RUNNER_TEMP/a3-github-api-commit.sh"
 
-          git add --all -- . ':!.a3-logs' ':!.claude'
-          git commit -m "fix: respond to PR #${TARGET_NUMBER} comment" \
-            -m "Generated by the a3 coding agent (claude) for PR comment ${PR_COMMENT_URL}."
-
-          git push origin "$BRANCH_NAME"
+          git fetch origin "$BRANCH_NAME:refs/remotes/origin/$BRANCH_NAME"
+          prepare_agent_commit_worktree "origin/$BRANCH_NAME" "$BRANCH_NAME"
+          stage_agent_changes
+          commit_message="$(printf '%s\n\n%s\n' \
+            "fix: respond to PR #${TARGET_NUMBER} comment" \
+            "Generated by the a3 coding agent (claude) for PR comment ${PR_COMMENT_URL}.")"
+          create_github_api_commit \
+            "$BRANCH_NAME" \
+            "$(git rev-parse origin/$BRANCH_NAME)" \
+            "$commit_message" \
+            "update" >/dev/null
+          git fetch origin "$BRANCH_NAME:refs/remotes/origin/$BRANCH_NAME"
+          git checkout -B "$BRANCH_NAME" "origin/$BRANCH_NAME"
 
           printf 'pr_url=%s\n' "$PR_URL" >> "$GITHUB_OUTPUT"
 

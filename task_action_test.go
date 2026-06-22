@@ -221,9 +221,12 @@ func TestActionSupportsOptionalSigilWithoutSecretInputs(t *testing.T) {
 }
 
 func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
+	// The GitHub Pages home page (docs/index.md) is a concise table of contents
+	// that links out to the detail pages (issue #279), so the full autodev CLI,
+	// action, and queue examples live on task-actions.md, the README, and the
+	// prompt file rather than being duplicated on the landing page.
 	files := []string{
 		"README.md",
-		"docs/index.md",
 		"docs/task-actions.md",
 		".a3/prompts/autodev.md",
 	}

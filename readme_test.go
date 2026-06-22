@@ -523,6 +523,43 @@ func TestDocsIndexGoAPICoversCoreFeatures(t *testing.T) {
 	}
 }
 
+func TestDocsIndexLeadsWithSimpleTableOfContents(t *testing.T) {
+	// Issue #279: the GitHub Pages home page should read as a simple explainer
+	// plus a table of contents that links out to the detail pages, instead of
+	// inlining every long code block. A short "## Contents" section must come
+	// before the detailed sections and link to each focused subpage, and the
+	// home page must no longer duplicate the full Action workflow YAML or the
+	// full Go example that already live on the README and detail pages.
+	content := readFile(t, "docs/index.md")
+
+	contents := indexOrFatal(t, content, "## Contents")
+	install := indexOrFatal(t, content, "## Install The GitHub Action")
+	if contents > install {
+		t.Fatalf("docs index should lead with the table of contents before the detail sections")
+	}
+
+	end := strings.Index(content[contents:], "\n## ")
+	if end < 0 {
+		t.Fatalf("docs index table of contents should be followed by a detail section")
+	}
+	toc := content[contents : contents+end]
+	for _, page := range []string{"api-lifecycle.md", "task-actions.md", "development.md"} {
+		if !strings.Contains(toc, page) {
+			t.Fatalf("docs index table of contents missing link to %q", page)
+		}
+	}
+
+	inlined := map[string]string{
+		"the full Action workflow YAML": "on:\n  issues:\n    types: [labeled]",
+		"the full Go client example":    "result, err := client.Ask",
+	}
+	for what, marker := range inlined {
+		if strings.Contains(content, marker) {
+			t.Fatalf("docs index should link out instead of inlining %s", what)
+		}
+	}
+}
+
 func goAPISection(t *testing.T, content string) string {
 	t.Helper()
 

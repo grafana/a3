@@ -69,6 +69,50 @@ watch checks, and comment with the `<a3:claude>` marker. See
 [`README.md`](../README.md) for the copyable setup and
 [`task-actions.md`](task-actions.md) for action inputs.
 
+## Go API
+
+```sh
+go get github.com/grafana/a3/pkg/a3
+```
+
+The public package is `github.com/grafana/a3/pkg/a3`. Its core types are
+`Client`, `Request`, `Run`, `Pool`, `Message`, and `Result`. Start with
+`client.Ask` for one-shot prompts:
+
+```go
+client, cleanup := a3.NewClient()
+defer cleanup()
+
+result, err := client.Ask(context.Background(), a3.Request{
+	Provider: a3.ProviderCodex,
+	Prompt:   "Summarize this repository.",
+})
+if err != nil {
+	log.Fatal(err)
+}
+
+fmt.Print(result.Output)
+```
+
+Reach for more control as the run grows:
+
+- **Streaming and interactive runs.** `Client.Start` returns a `Run` whose
+  `Events()` channel yields `started`, `stdout`, `stderr`, and `exit` events.
+  `Run.Send` feeds follow-up input and `Run.Wait` blocks for the `Result`.
+- **Batches.** `a3.NewPool` runs independent prompts with bounded concurrency
+  set by `a3.WithMaxConcurrent`; `pool.EnqueuePrompt` returns one `PoolJob` per
+  prompt.
+- **Lifecycle hooks.** `a3.WithRunHandler` attaches a provider-neutral
+  `RunHandler` for logging, metrics, or telemetry without touching the run.
+- **Conversations.** `a3.EncodeConversation` builds a `ConversationID` for
+  `Request.Conversation` so a later run resumes a provider session.
+- **Process control.** `Run.Shutdown` sends `SIGTERM` and waits for exit;
+  `Run.Kill` sends `SIGKILL`.
+
+For events, pools, conversations, shutdown, and process state, see
+[API and lifecycle](api-lifecycle.md). Optional Sigil export is documented with
+the action inputs in [Task files and GitHub Actions](task-actions.md).
+
 ## Prompt Files And Tasks
 
 Reusable prompts belong under `.a3/prompts/`. This repository keeps the
@@ -142,41 +186,6 @@ third-party auth docs to sign in or supply an API key before a run:
 - Gemini: [Gemini CLI auth](https://github.com/google-gemini/gemini-cli)
 - Qwen: [Qwen Code auth](https://github.com/QwenLM/qwen-code)
 - opencode: [opencode auth](https://opencode.ai/docs/providers/)
-
-## Package API
-
-```sh
-go get github.com/grafana/a3/pkg/a3
-```
-
-The main types are `Client`, `Request`, `Run`, `Pool`, `PoolJob`, `Message`,
-and `Result`. Use `Client.Ask` for one-shot prompts, `Client.Start` for
-streaming events, interactive input, cancellation, or explicit process control,
-and `Pool` for batches of independent prompts with bounded concurrency.
-
-```go
-client, cleanup := a3.NewClient()
-defer cleanup()
-
-result, err := client.Ask(context.Background(), a3.Request{
-	Provider: a3.ProviderCodex,
-	Prompt:   "Summarize this repository.",
-})
-if err != nil {
-	log.Fatal(err)
-}
-
-fmt.Print(result.Output)
-```
-
-For CLI batches, repeat `--prompt-file` with `a3 ask` to process independent
-prompts through the same pool scheduling path.
-
-For events, pools, conversations, shutdown, and process state, see
-[API and lifecycle](api-lifecycle.md).
-
-Lifecycle hooks use the provider-neutral `RunHandler` API. Optional Sigil export
-is documented with the action inputs in [Task files and GitHub Actions](task-actions.md).
 
 ## Focused References
 

@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the agent pull request merge workflow in .github/workflows/agent-pr-merge.yml.
-// These tests exercise approval gating, agent branch detection, ready-for-review behavior, and merge prevention.
+// These tests exercise AGENT label gating, agent branch detection, ready-for-review behavior, and merge prevention.
 // The suite protects human-controlled review boundaries around agent-authored pull requests.
 
 package a3_test
@@ -13,11 +13,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestAgentPRMergeWorkflowOnlyMarksApprovedAgentPRsReady asserts the workflow
-// that sees approved AGENT pull requests cannot merge them. It may leave a
-// readiness note for humans, but the workflow must not request GitHub
-// auto-merge or have merge-capable permissions.
-func TestAgentPRMergeWorkflowOnlyMarksApprovedAgentPRsReady(t *testing.T) {
+// TestAgentPRMergeWorkflowOnlyMarksAgentLabelledPRsReady asserts the workflow
+// only fires when the AGENT label is added to a pull request. It may leave a
+// readiness note for humans, but the workflow must not request GitHub auto-merge
+// or have merge-capable permissions.
+func TestAgentPRMergeWorkflowOnlyMarksAgentLabelledPRsReady(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent-pr-merge.yml")
 
 	// YAML 1.1 parses the bare key `on` as the boolean true, so decode into a
@@ -27,7 +27,8 @@ func TestAgentPRMergeWorkflowOnlyMarksApprovedAgentPRsReady(t *testing.T) {
 		t.Fatalf("parse agent-pr-merge workflow: %v", err)
 	}
 
-	// Trigger on submitted pull request reviews so approvals fire the workflow.
+	// Trigger only when a pull request is labelled, so the AGENT label is the
+	// explicit event that fires the workflow.
 	on, ok := workflow["on"].(map[string]any)
 	if !ok {
 		on, ok = workflow[true].(map[string]any)
@@ -35,30 +36,27 @@ func TestAgentPRMergeWorkflowOnlyMarksApprovedAgentPRsReady(t *testing.T) {
 	if !ok {
 		t.Fatalf("workflow missing on: trigger map")
 	}
-	review, ok := on["pull_request_review"].(map[string]any)
+	pr, ok := on["pull_request"].(map[string]any)
 	if !ok {
-		t.Fatalf("workflow must trigger on pull_request_review")
+		t.Fatalf("workflow must trigger on pull_request")
 	}
-	types, ok := review["types"].([]any)
+	types, ok := pr["types"].([]any)
 	if !ok {
-		t.Fatalf("pull_request_review missing types list")
+		t.Fatalf("pull_request missing types list")
 	}
-	var sawSubmitted bool
+	var sawLabeled bool
 	for _, typ := range types {
-		if typ == "submitted" {
-			sawSubmitted = true
+		if typ == "labeled" {
+			sawLabeled = true
 		}
 	}
-	if !sawSubmitted {
-		t.Fatalf("pull_request_review types = %v, want submitted", types)
+	if !sawLabeled {
+		t.Fatalf("pull_request types = %v, want labeled", types)
 	}
 
 	required := []string{
-		// Only act on approved reviews.
-		"github.event.review.state == 'approved'",
-		// Only act on PRs that carry the AGENT label. The label list is read
-		// from the event payload, not from an untrusted run: interpolation.
-		"github.event.pull_request.labels",
+		// Only act when the added PR label is AGENT.
+		"github.event.label.name == 'AGENT'",
 		"AGENT",
 		// The PR is marked ready for a human, never merged by the workflow.
 		"ready for human review",
@@ -74,6 +72,8 @@ func TestAgentPRMergeWorkflowOnlyMarksApprovedAgentPRsReady(t *testing.T) {
 	}
 
 	forbidden := []string{
+		"pull_request_review",
+		"github.event.review.state",
 		"gh pr merge",
 		"--auto",
 		"--squash",

@@ -243,9 +243,9 @@ func TestRendererSpacesDialogue(t *testing.T) {
 }
 
 // With colour enabled the renderer mutes background detail (the prompt marker,
-// thinking, and the whole tool call apart from the slightly brighter tool name)
-// and highlights only what a reader scans for (the assistant reply marker and
-// the field values in a tool call).
+// thinking, and the whole tool call including its name and the quotes around
+// string values) and highlights only what a reader scans for (the assistant
+// reply marker and the field values in a tool call).
 func TestRendererColorMutesAndHighlights(t *testing.T) {
 	t.Parallel()
 
@@ -267,12 +267,13 @@ func TestRendererColorMutesAndHighlights(t *testing.T) {
 		{"prompt marker muted", ansiDim + "> " + ansiReset},
 		{"thinking muted", ansiDim + "thinking" + ansiReset},
 		{"assistant marker highlighted", ansiCyan + "< " + ansiReset},
-		{"tool name a bit brighter", ansiBold + "Bash" + ansiReset},
+		{"tool name muted", ansiDim + "Bash" + ansiReset},
 		{"opening paren muted", ansiDim + "(" + ansiReset},
 		{"object braces muted", ansiDim + "{" + ansiReset},
 		{"key muted", ansiDim + `"command"` + ansiReset},
 		{"colon muted", ansiDim + ":" + ansiReset},
-		{"string value highlighted", ansiGreen + `"ls"` + ansiReset},
+		{"string value quotes muted", ansiDim + `"` + ansiReset + ansiGreen + "ls" + ansiReset + ansiDim + `"` + ansiReset},
+		{"string value highlighted", ansiGreen + "ls" + ansiReset},
 		{"number value highlighted", ansiYellow + "2" + ansiReset},
 		{"bool value highlighted", ansiMagenta + "true" + ansiReset},
 		{"null value muted", ansiDim + "null" + ansiReset},

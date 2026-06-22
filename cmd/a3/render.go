@@ -25,12 +25,12 @@ const (
 
 // ANSI colour codes used to keep the conversation view minimalist but readable:
 // muted detail recedes while the dialogue marker and a tool call's field values
-// stand out. A tool call is otherwise muted, with only its name lifted to bold
-// so it stays a touch brighter than the surrounding arguments. Codes are emitted
-// only when colour is enabled; otherwise the paint helper returns text unchanged.
+// stand out. A tool call is muted in full — its name, the JSON punctuation, and
+// the quotes around string values all recede so only the values stay bright.
+// Codes are emitted only when colour is enabled; otherwise the paint helper
+// returns text unchanged.
 const (
 	ansiReset   = "\x1b[0m"
-	ansiBold    = "\x1b[1m"
 	ansiDim     = "\x1b[2m"
 	ansiCyan    = "\x1b[36m"
 	ansiGreen   = "\x1b[32m"
@@ -110,7 +110,8 @@ func (r *streamRenderer) renderAssistant(blocks []a3claude.Block) {
 			r.write(r.paint(ansiDim, "thinking"))
 		case a3claude.ToolUseBlock:
 			input := truncate(collapse(block.Input), maxInputLen)
-			r.write(r.paint(ansiBold, block.Name) + r.renderToolInput(input))
+			// The whole tool call is muted; only its field values stay bright.
+			r.write(r.paint(ansiDim, block.Name) + r.renderToolInput(input))
 		default:
 			// other block types → drop.
 		}
@@ -171,12 +172,13 @@ func (r *streamRenderer) highlightJSON(s string) string {
 		case c == '"':
 			end := scanJSONString(s, i)
 			// Only field values are interesting enough to highlight; keys recede
-			// with the rest of the muted tool call.
-			style := ansiGreen
+			// with the rest of the muted tool call. A value's surrounding quotes
+			// are formatting, so they stay muted while the value itself is bright.
 			if isJSONStringKey(s, end) {
-				style = ansiDim
+				b.WriteString(r.paint(ansiDim, s[i:end]))
+			} else {
+				b.WriteString(r.paintStringValue(s[i:end]))
 			}
-			b.WriteString(r.paint(style, s[i:end]))
 			i = end
 		case strings.ContainsRune("{}[]:,", rune(c)):
 			b.WriteString(r.paint(ansiDim, s[i:i+1]))
@@ -199,6 +201,17 @@ func (r *streamRenderer) highlightJSON(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// paintStringValue highlights a JSON string value while muting the quotes that
+// surround it, so the quotes read as formatting rather than content. A token
+// that is not a well-formed quoted string is highlighted whole as a fallback.
+func (r *streamRenderer) paintStringValue(token string) string {
+	if len(token) < 2 || token[0] != '"' || token[len(token)-1] != '"' {
+		return r.paint(ansiGreen, token)
+	}
+	inner := token[1 : len(token)-1]
+	return r.paint(ansiDim, `"`) + r.paint(ansiGreen, inner) + r.paint(ansiDim, `"`)
 }
 
 // paint wraps s in an ANSI colour code (reset afterwards) when colour is

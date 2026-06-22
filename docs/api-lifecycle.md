@@ -128,6 +128,72 @@ fmt.Print(result.Output)
 prompt through stdin, since that helper is designed to exercise stdin/stdout
 behavior.
 
+## Pool
+
+Use `Pool` to enqueue many independent prompts while keeping only the client's
+configured maximum number of agents active:
+
+```go
+client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
+defer cleanup()
+
+pool, err := a3.NewPool(client)
+if err != nil {
+	return err
+}
+defer pool.Close()
+
+jobs := make([]*a3.PoolJob, 0, len(paths))
+for _, path := range paths {
+	job, err := pool.EnqueuePrompt(ctx, a3.Request{
+		Provider: a3.ProviderCodex,
+		Workdir:  repoDir,
+	}, "Review "+path)
+	if err != nil {
+		return err
+	}
+	jobs = append(jobs, job)
+}
+
+for _, job := range jobs {
+	result, err := job.Wait(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Print(result.Output)
+}
+```
+
+`Pool` uses `WithMaxConcurrent` as the active-agent concurrency knob. The
+default client limit is 3. `Pool` rejects clients configured with unlimited
+concurrency, because large queues need a finite active-agent cap.
+
+By default, a pool accepts up to `PoolMaxQueueSize` queued jobs waiting behind
+active workers. `PoolMaxQueueSize` is 1000. Use `WithPoolMaxQueueSize` to lower
+the per-pool queue cap:
+
+```go
+pool, err := a3.NewPool(client, a3.WithPoolMaxQueueSize(250))
+```
+
+Every pool job is independent: `Pool` copies submitted requests, clears `Request.Conversation`,
+and never resumes provider context from another job.
+When a job finishes or fails to start, its worker immediately claims the next
+queued prompt.
+
+`Enqueue` and `EnqueuePrompt` return `ErrPoolClosed` after `Close` has been
+called. When the waiting queue is full, calls to `Enqueue` or `EnqueuePrompt`
+return `ErrPoolQueueFull` immediately instead of blocking or starting another
+agent. `PoolJob.Wait` returns the provider result and error for that single
+prompt; canceling the wait context does not cancel the job, but canceling the
+context passed to `Enqueue` cancels the job before or during execution.
+
+The CLI uses the same mechanism when `a3 ask` receives multiple prompt files:
+
+```sh
+a3 ask --provider codex --prompt-file prompts/a.md --prompt-file prompts/b.md
+```
+
 ## Result
 
 `a3.Result` contains:

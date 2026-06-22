@@ -72,9 +72,17 @@ body {
   // / "SF Pro Text" faces pick it up on non-Apple browsers that ship the font,
   // with a clean sans-serif fallback everywhere else.
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Helvetica, Arial, ui-sans-serif, system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 450;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   letter-spacing: -0.01em;
+}
+
+.wrapper {
+  max-width: 1120px;
+  padding-left: 32px;
+  padding-right: 32px;
 }
 
 a,
@@ -167,7 +175,7 @@ a:hover {
 
 .post-content p {
   color: var(--color-body-text);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 code {
@@ -180,6 +188,18 @@ code {
   border-radius: 6px;
   color: var(--color-code-inline-text);
   padding: 0.1em 0.3em;
+}
+
+@media screen and (max-width: 600px) {
+  .wrapper {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  .post-content,
+  .home {
+    padding: 28px 22px;
+  }
 }
 
 pre,

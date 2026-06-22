@@ -465,11 +465,11 @@ Start by deciding how the consuming repository should invoke a3:
 
 Before creating labels, offer to help the user create the labels the workflow
 expects. The standard trigger label is `AGENT`; the dogfood workflow also uses
-an optional `thinking...` label while an agent is actively looking at an issue.
+an optional `working...` label while an agent is actively working on an issue.
 
 ```sh
 gh label create AGENT --description "Ask the agent to do this work." --color 8f2979
-gh label create "thinking..." --description "Agent is actively looking at this issue." --color d4c5f9
+gh label create "working..." --description "Agent is actively working on this issue." --color d4c5f9
 ```
 
 Use a different trigger label if the team prefers one, but keep the workflow

@@ -285,22 +285,45 @@ func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
 	}
 }
 
-func TestAgentWorkflowTracksOptionalThinkingLabel(t *testing.T) {
+func TestAgentWorkflowTracksOptionalWorkingLabel(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
 	required := []string{
-		"AGENT_THINKING_LABEL: thinking...",
-		"Add thinking issue label",
-		"Remove thinking issue label",
-		"--add-label \"$AGENT_THINKING_LABEL\"",
-		"--remove-label \"$AGENT_THINKING_LABEL\"",
-		"Thinking label ${AGENT_THINKING_LABEL} is unavailable; continuing.",
-		"always() && steps.issue-filter.outputs.should_run == 'true'",
+		"AGENT_WORKING_LABEL: working...",
+		"Add working issue label",
+		"Remove working issue label",
+		"--add-label \"$AGENT_WORKING_LABEL\"",
+		"--remove-label \"$AGENT_WORKING_LABEL\"",
+		"Working label ${AGENT_WORKING_LABEL} is unavailable; continuing.",
+		"steps.issue-filter.outputs.should_run == 'true' && steps.issue-filter.outputs.run_mode == 'issue'",
+		"steps.issue-filter.outputs.run_mode == 'issue' && steps.pull-request.outputs.pr_url != ''",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
-			t.Fatalf("agent workflow missing optional thinking label detail %q", want)
+			t.Fatalf("agent workflow missing optional working label detail %q", want)
 		}
+	}
+
+	forbidden := []string{
+		"AGENT_THINKING_LABEL",
+		"thinking...",
+		"Add thinking issue label",
+		"Remove thinking issue label",
+		"Thinking label",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("agent workflow still uses old thinking label detail %q", banned)
+		}
+	}
+
+	addIndex := workflowStepIndex(t, content, "agent", "Add working issue label")
+	agentIndex := workflowStepIndex(t, content, "agent", "Run a3 coding agent")
+	prIndex := workflowStepIndex(t, content, "agent", "Commit, push branch, and open pull request")
+	removeIndex := workflowStepIndex(t, content, "agent", "Remove working issue label")
+	checkIndex := workflowStepIndex(t, content, "agent", "Publish agent PR Go tests check")
+	if !(addIndex < agentIndex && agentIndex < prIndex && prIndex < removeIndex && removeIndex < checkIndex) {
+		t.Fatalf("working label step order = add:%d agent:%d remove:%d pr:%d check:%d", addIndex, agentIndex, removeIndex, prIndex, checkIndex)
 	}
 }
 
@@ -794,6 +817,39 @@ func TestAgentWorkflowExcludesScratchWorktreesFromCommits(t *testing.T) {
 func workflowStepRunScript(t *testing.T, content, jobName, stepName string) string {
 	t.Helper()
 
+	steps := workflowJobSteps(t, content, jobName)
+	for _, step := range steps {
+		if step["name"] != stepName {
+			continue
+		}
+		run, ok := step["run"].(string)
+		if !ok {
+			t.Fatalf("workflow step %q missing run script", stepName)
+		}
+		return run
+	}
+
+	t.Fatalf("workflow job %q missing step %q", jobName, stepName)
+	return ""
+}
+
+func workflowStepIndex(t *testing.T, content, jobName, stepName string) int {
+	t.Helper()
+
+	steps := workflowJobSteps(t, content, jobName)
+	for index, step := range steps {
+		if step["name"] == stepName {
+			return index
+		}
+	}
+
+	t.Fatalf("workflow job %q missing step %q", jobName, stepName)
+	return -1
+}
+
+func workflowJobSteps(t *testing.T, content, jobName string) []map[string]any {
+	t.Helper()
+
 	var workflow map[any]any
 	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
 		t.Fatalf("parse workflow: %v", err)
@@ -807,28 +863,21 @@ func workflowStepRunScript(t *testing.T, content, jobName, stepName string) stri
 	if !ok {
 		t.Fatalf("workflow missing job %q", jobName)
 	}
-	steps, ok := job["steps"].([]any)
+	rawSteps, ok := job["steps"].([]any)
 	if !ok {
 		t.Fatalf("workflow job %q missing steps list", jobName)
 	}
 
-	for _, rawStep := range steps {
+	steps := make([]map[string]any, 0, len(rawSteps))
+	for _, rawStep := range rawSteps {
 		step, ok := yamlMap(rawStep)
 		if !ok {
 			t.Fatalf("workflow job %q has non-map step %T", jobName, rawStep)
 		}
-		if step["name"] != stepName {
-			continue
-		}
-		run, ok := step["run"].(string)
-		if !ok {
-			t.Fatalf("workflow step %q missing run script", stepName)
-		}
-		return run
+		steps = append(steps, step)
 	}
 
-	t.Fatalf("workflow job %q missing step %q", jobName, stepName)
-	return ""
+	return steps
 }
 
 func yamlMap(value any) (map[string]any, bool) {

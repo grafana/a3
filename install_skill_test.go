@@ -23,7 +23,7 @@ func TestInstallA3SkillAuthoredInHatchSource(t *testing.T) {
 
 	required := []string{
 		"gh label create AGENT",
-		"thinking...",
+		"working...",
 		"uses: grafana/a3@v1",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
@@ -45,6 +45,10 @@ func TestInstallA3SkillAuthoredInHatchSource(t *testing.T) {
 		if !strings.Contains(source, want) {
 			t.Fatalf("install-a3 source missing %q", want)
 		}
+	}
+
+	if strings.Contains(source, "thinking...") {
+		t.Fatalf("install-a3 source still mentions the old thinking label")
 	}
 }
 

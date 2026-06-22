@@ -392,7 +392,7 @@ func TestAgentWorkflowHandlesAgentPullRequestComments(t *testing.T) {
 	required := []string{
 		"issue_comment:",
 		"types: [created]",
-		"Run agent on labelled issue or agent PR comment",
+		"Run agent on labelled issue, labelled PR, or agent PR comment",
 		"PR_COMMENT_BODY: ${{ github.event.comment.body }}",
 		"PR_COMMENT_URL: ${{ github.event.comment.html_url }}",
 		"github.event.issue.pull_request",
@@ -412,6 +412,49 @@ func TestAgentWorkflowHandlesAgentPullRequestComments(t *testing.T) {
 	}
 }
 
+func TestAgentWorkflowBabysitsAgentPullRequestLabelEvents(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+
+	required := []string{
+		"pull_request:",
+		"types: [labeled]",
+		"Run agent on labelled issue, labelled PR, or agent PR comment",
+		"PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}",
+		"PULL_REQUEST_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}",
+		"if [ \"$EVENT_NAME\" = \"pull_request\" ]; then",
+		"Pull request #${PR_NUMBER} was labelled ${AGENT_ISSUE_LABEL}; babysitting checks.",
+		"Skipping PR label event because label ${EVENT_LABEL_NAME} does not match ${AGENT_ISSUE_LABEL}.",
+		"run_mode=pr-label",
+		"pr-${PR_NUMBER}-label",
+		"Select labelled pull request for babysitting",
+		"steps.pull-request-label.outputs.pr_url",
+		"steps.pull-request-label.outputs.pr_url != ''",
+		"steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url || steps.pull-request-label.outputs.pr_url",
+		"steps.issue-filter.outputs.run_mode != 'pr-label'",
+		"Babysit labelled pull request checks",
+		"steps.issue-filter.outputs.run_mode == 'pr-label' && steps.pull-request-label.outputs.pr_url != ''",
+		"gh pr checks \"$pr_url\" --json bucket,name,workflow,state",
+		"select(.workflow != $agentWorkflow)",
+		"bucket == \"fail\" or .bucket == \"cancel\"",
+		"bucket == \"pending\"",
+		"No non-agent PR checks found for ${pr_url}.",
+		"All non-agent PR checks passed for ${pr_url}.",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("agent workflow missing PR-label detail %q", want)
+		}
+	}
+
+	script := workflowStepRunScript(t, content, "agent", "Babysit labelled pull request checks")
+	cmd := exec.Command("bash", "-n")
+	cmd.Stdin = strings.NewReader(script)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("labelled PR babysitting script has invalid shell syntax: %v\n%s", err, output)
+	}
+}
+
 func TestAgentWorkflowUsesDirectJobLogLinksInStatusAndFailureComments(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
@@ -420,6 +463,7 @@ func TestAgentWorkflowUsesDirectJobLogLinksInStatusAndFailureComments(t *testing
 		"Resolve run log URL",
 		"RUN_LOG_URL",
 		"repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs",
+		"select(.name == \\\"Run agent on labelled issue, labelled PR, or agent PR comment\\\")",
 		"html_url",
 		"Run: [agent job](%s)",
 		"printf 'Logs: %s\\n' \"${RUN_LOG_URL}\"",

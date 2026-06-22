@@ -477,15 +477,61 @@ func TestDocsIndexCoversFocusedProjectGuide(t *testing.T) {
 	}
 }
 
-func TestDocsIndexPutsPackageAPIBeforeGuideList(t *testing.T) {
+func TestDocsIndexPutsGoAPIBeforeGuideList(t *testing.T) {
 	content := readFile(t, "docs/index.md")
 
-	api := indexOrFatal(t, content, "## Package API")
+	api := indexOrFatal(t, content, "## Go API")
 	guides := indexOrFatal(t, content, "## Focused References")
 
 	if api > guides {
-		t.Fatalf("docs index should put package API content before focused reference links")
+		t.Fatalf("docs index should put Go API content before focused reference links")
 	}
+}
+
+func TestDocsIndexLeadsWithGoAPIHighInFlow(t *testing.T) {
+	content := readFile(t, "docs/index.md")
+
+	install := indexOrFatal(t, content, "## Install The GitHub Action")
+	goAPI := indexOrFatal(t, content, "## Go API")
+	cli := indexOrFatal(t, content, "## CLI Usage")
+
+	if !(install < goAPI && goAPI < cli) {
+		t.Fatalf("docs index should present the Go API high in the flow, after the action install but before CLI usage")
+	}
+}
+
+func TestDocsIndexGoAPICoversCoreFeatures(t *testing.T) {
+	content := readFile(t, "docs/index.md")
+	section := goAPISection(t, content)
+
+	required := []string{
+		"go get github.com/grafana/a3/pkg/a3",
+		"client.Ask",
+		"Client.Start",
+		"Events()",
+		"RunHandler",
+		"Pool",
+		"independent prompts",
+		"EncodeConversation",
+		"Shutdown",
+		"Kill",
+	}
+	for _, want := range required {
+		if !strings.Contains(section, want) {
+			t.Fatalf("docs index Go API section missing %q", want)
+		}
+	}
+}
+
+func goAPISection(t *testing.T, content string) string {
+	t.Helper()
+
+	start := indexOrFatal(t, content, "## Go API")
+	rest := content[start+len("## Go API"):]
+	if next := strings.Index(rest, "\n## "); next >= 0 {
+		return rest[:next]
+	}
+	return rest
 }
 
 func TestPagesDocsUseAppleLikeTheme(t *testing.T) {

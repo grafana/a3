@@ -293,12 +293,14 @@ a3 ask --provider codex "Summarize this repository."
 a3 ask --provider codex --log-output "Summarize this repository."
 a3 ask --provider codex --output-log-dir /tmp/a3-logs "Capture provider logs."
 a3 task run .a3/tasks/autodev.yaml
+a3 providers
 a3 ps
 a3 kill <run-id> --hard
 ```
 
 `--log-output` writes provider stdout and stderr under the default temp
-directory. `--output-log-dir` sets the directory explicitly.
+directory. `--output-log-dir` sets the directory explicitly. `a3 providers`
+lists supported production provider CLIs found on the local machine.
 
 ## Go API
 
@@ -311,8 +313,10 @@ client.Start(ctx, a3.Request{Provider: a3.ProviderCodex, Prompt: "..."})
 Use `client.Ask` for one-shot prompts, `client.Start` when you need the event
 stream and lifecycle control, `a3.NewPool` for batches of independent prompts
 with bounded concurrency, and `Client.StartTask` to track a run as named
-background work. See [docs/api-lifecycle.md](docs/api-lifecycle.md) for the full
-`Client`, `Request`, `Run`, `Pool`, and `Result` reference.
+background work. Use `a3.DiscoverProviders(ctx)` to check which production
+provider CLIs are available before choosing one. See
+[docs/api-lifecycle.md](docs/api-lifecycle.md) for the full `Client`,
+`Request`, `Run`, `Pool`, and `Result` reference.
 
 For batch work, configure concurrency on the client and enqueue each prompt as
 its own independent agent call:

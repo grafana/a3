@@ -69,6 +69,29 @@ Key fields:
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
 | `TestEchoMode` | Test-only mode for the `testecho` provider. |
 
+## Provider Discovery
+
+Use `a3.DiscoverProviders(ctx)` to inspect which supported production provider
+CLIs are available before starting a run:
+
+```go
+providers, err := a3.DiscoverProviders(ctx)
+if err != nil {
+	return err
+}
+for _, provider := range providers {
+	fmt.Println(provider.Provider, provider.Available, provider.Command, provider.Path)
+}
+```
+
+Discovery returns Claude, Codex, Gemini, Qwen, and opencode in stable order. It
+does not include the test-only `testecho` provider. Missing executables are
+returned with `Available` set to `false`; they do not fail the whole call.
+
+The checked command respects the same executable overrides used for process
+startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`, and
+`A3_OPENCODE_BIN`.
+
 ## Start, Events, Send, Wait
 
 Use `Start` for streaming events or interactive input:

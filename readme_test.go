@@ -714,6 +714,80 @@ func TestPagesDocsDoNotDuplicateFrontMatterTitles(t *testing.T) {
 	}
 }
 
+func TestPackageA3ReadmeLeadsHighLevelThenDetail(t *testing.T) {
+	content := readFile(t, "pkg/a3/README.md")
+
+	title := indexOrFatal(t, content, "# a3")
+	overview := indexOrFatal(t, content, "## Overview")
+	quickStart := indexOrFatal(t, content, "## Quick start")
+	coreTypes := indexOrFatal(t, content, "## Core types")
+
+	if !(title < overview && overview < quickStart && quickStart < coreTypes) {
+		t.Fatalf("package README should read high level first (title, overview, quick start) before detailed core types")
+	}
+
+	// The overview section must explain the package before any code, and the
+	// detailed reference must come after the quick start.
+	for _, want := range []string{"coding agents", "github.com/grafana/a3/pkg/a3"} {
+		if !strings.Contains(content[overview:quickStart], want) {
+			t.Fatalf("package README overview missing high-level detail %q", want)
+		}
+	}
+}
+
+func TestPackageA3ReadmeCoversCoreAPI(t *testing.T) {
+	content := readFile(t, "pkg/a3/README.md")
+
+	required := []string{
+		"go get github.com/grafana/a3/pkg/a3",
+		"Client",
+		"Request",
+		"Run",
+		"Pool",
+		"Result",
+		"RunHandler",
+		"client.Ask",
+		"Client.Start",
+		"Events()",
+		"EncodeConversation",
+		"WithMaxConcurrent",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("package README missing core API detail %q", want)
+		}
+	}
+}
+
+func TestPackageA3HasPackageDocComment(t *testing.T) {
+	content := readFile(t, "pkg/a3/doc.go")
+
+	if !strings.HasPrefix(content, "// Package a3 ") {
+		t.Fatalf("pkg/a3/doc.go should start with a Go package doc comment for package a3")
+	}
+	if !strings.Contains(content, "\npackage a3\n") {
+		t.Fatalf("pkg/a3/doc.go should declare package a3")
+	}
+
+	// The package comment should explain the package high level and point at the
+	// richer README, mirroring the README's layered structure.
+	for _, want := range []string{"coding agents", "README"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("pkg/a3 package doc comment missing %q", want)
+		}
+	}
+}
+
+func TestDocsHomePageLinksToPackageReadmeNearTop(t *testing.T) {
+	content := readFile(t, "docs/index.md")
+
+	link := indexOrFatal(t, content, "pkg/a3/README.md")
+	contents := indexOrFatal(t, content, "## Contents")
+	if link > contents {
+		t.Fatalf("docs home page should link to the pkg/a3 README near the top, before the table of contents")
+	}
+}
+
 func indexOrFatal(t *testing.T, content, want string) int {
 	t.Helper()
 

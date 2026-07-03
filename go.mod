@@ -4,7 +4,7 @@ go 1.25.6
 
 require (
 	charm.land/bubbletea/v2 v2.0.7
-	charm.land/lipgloss/v2 v2.0.4
+	charm.land/lipgloss/v2 v2.0.5
 	github.com/creack/pty v1.1.24
 	github.com/grafana/sigil/sdks/go v0.26.0
 	github.com/hinshun/vt10x v0.0.0-20220301184237-5011da428d02

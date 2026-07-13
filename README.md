@@ -171,6 +171,22 @@ Use `install-provider-tools: all` when a workflow may choose among multiple
 providers. Use comma- or space-separated values such as
 `install-provider-tools: claude,codex` when you need a subset.
 
+### Capture Runs With Sigil
+
+Add `--sigil` to `a3 ask`/`a3 run`, `sigil: true` to a task file, or
+`sigil-wrap: true` to the action to run a provider under the
+[Sigil](https://github.com/grafana/sigil-sdk) launcher so the session is
+captured by Grafana AI Observability. a3 runs `sigil <agent> -- <the usual
+provider args>`, so it wraps `claude`, `codex`, and `opencode`. The launcher
+reads `SIGIL_*` credentials from the environment (or
+`~/.config/sigil/config.env`), so set those values in the job `env` block; the
+action installs the launcher and forwards `--sigil`. This is independent of the
+`sigil-enabled` telemetry export.
+
+Label runs with `--sigil-tags key=value,...` (`sigil_tags` in a task file,
+`sigil-tags` on the action) to filter captured sessions in Grafana AI
+Observability, for example `--sigil-tags "issue=123,cluster=cli"`.
+
 ## Customize The Run
 
 The action supports direct prompts, prompt files, and structured task files:

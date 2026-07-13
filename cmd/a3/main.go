@@ -652,6 +652,8 @@ type requestFlagValues struct {
 	promptFiles  []string
 	extraArgs    []string
 	testEchoBin  string
+	sigil        bool
+	sigilTags    string
 }
 
 func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
@@ -664,6 +666,8 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.conversation, "conversation", "", "conversation id")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
+	fs.BoolVar(&values.sigil, "sigil", false, "wrap the provider CLI with the sigil launcher so runs are captured by Grafana AI Observability")
+	fs.StringVar(&values.sigilTags, "sigil-tags", "", "comma-separated key=value tags forwarded to the sigil launcher for filtering (requires --sigil)")
 	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
 	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
 	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
@@ -693,6 +697,8 @@ func (v *requestFlagValues) request() a3.Request {
 		Workdir:      v.workdir,
 		ExtraArgs:    v.extraArgs,
 		TestEchoMode: v.mode,
+		Sigil:        v.sigil,
+		SigilTags:    splitSigilTags(v.sigilTags),
 	}
 	if v.outputLogDir != "" {
 		req.OutputLogDir = v.outputLogDir
@@ -703,6 +709,22 @@ func (v *requestFlagValues) request() a3.Request {
 		req.CommandPath = v.testEchoBin
 	}
 	return req
+}
+
+// splitSigilTags parses a comma-separated --sigil-tags value into trimmed
+// key=value entries, dropping empty segments. Format validation is left to
+// a3.BuildCommand so the error surfaces with the rest of the run setup.
+func splitSigilTags(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var tags []string
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			tags = append(tags, trimmed)
+		}
+	}
+	return tags
 }
 
 type promptValue struct {
@@ -887,6 +909,7 @@ func usage(w io.Writer) {
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
+  a3 ask --provider claude --sigil [--sigil-tags key=value,key2=value2] "prompt"
   a3 ps
   a3 kill <run-id> [--hard]
   a3 version

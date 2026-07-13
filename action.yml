@@ -73,6 +73,10 @@ inputs:
     description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, qwen, opencode, or all.
     required: false
     default: ""
+  install-browser:
+    description: Set true or chromium to install a headless browser and put the a3-screenshot helper on PATH so the agent can capture visual evidence.
+    required: false
+    default: ""
 outputs:
   mode:
     description: Execution mode used by the action, either prompt or task.
@@ -208,6 +212,47 @@ runs:
               ;;
           esac
         done
+
+    - name: Install headless browser
+      if: ${{ inputs.install-browser != '' && inputs.install-browser != 'false' }}
+      shell: bash
+      env:
+        A3_INSTALL_BROWSER: ${{ inputs.install-browser }}
+      run: |
+        set -euo pipefail
+
+        choice="$(printf '%s' "$A3_INSTALL_BROWSER" | tr '[:upper:]' '[:lower:]')"
+        case "$choice" in
+          true|1|yes|on|chromium|chrome)
+            ;;
+          *)
+            echo "unsupported install-browser value: $A3_INSTALL_BROWSER" >&2
+            echo "supported values: true, chromium" >&2
+            exit 2
+            ;;
+        esac
+
+        if command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1 || command -v google-chrome >/dev/null 2>&1; then
+          echo "a browser is already installed"
+        elif command -v apt-get >/dev/null 2>&1; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends chromium-browser \
+            || sudo apt-get install -y --no-install-recommends chromium
+        else
+          echo "no supported package manager to install a headless browser" >&2
+          exit 2
+        fi
+
+        # Put the a3-screenshot helper on PATH so the agent can capture visual
+        # evidence with the known-good CI flags instead of rediscovering them.
+        helper_src="${GITHUB_ACTION_PATH}/scripts/a3-screenshot"
+        if [ -f "$helper_src" ]; then
+          helper_dir="${RUNNER_TEMP:-/tmp}/a3-bin"
+          mkdir -p "$helper_dir"
+          cp "$helper_src" "$helper_dir/a3-screenshot"
+          chmod +x "$helper_dir/a3-screenshot"
+          echo "$helper_dir" >> "$GITHUB_PATH"
+        fi
 
     - name: Run grafana/a3 prompt or task
       id: run-a3

@@ -246,6 +246,38 @@ step already sets up Node/npm for the other CLIs. The upstream Codex CLI docs
 also document a standalone installer, which is a good option when installing
 Codex outside this action.
 
+## Screenshot evidence
+
+When an agent changes rendered UI it often needs to capture a screenshot, and
+headless Chromium is fiddly on CI: without `--no-sandbox` it aborts with a core
+dump, `/dev/shm` is too small so the renderer crashes, and the D-Bus session
+errors read like failures. Set `install-browser` to install a headless browser
+and put the `a3-screenshot` helper on `PATH`:
+
+```yaml
+- uses: grafana/a3@v1
+  with:
+    provider: claude
+    prompt-file: .a3/prompts/issue-agent.md
+    install-provider-tools: claude
+    install-browser: chromium
+```
+
+The agent then captures a shot in one call instead of rediscovering flags:
+
+```sh
+a3-screenshot --url http://localhost:8099/technology/ai-sdk \
+  --out "$SCREENSHOT_DIR/desktop.png" --width 1280 --height 800
+a3-screenshot --url http://localhost:8099/technology/ai-sdk \
+  --out "$SCREENSHOT_DIR/mobile.png" --width 390 --height 844
+```
+
+The helper discovers `chromium`, `chromium-browser`, `google-chrome`, or the
+binary in `A3_BROWSER`, applies the CI-safe flags, and captures the top of the
+page at the requested window size. Pass `--print-command` to preview the exact
+Chromium invocation without running it. Supported `install-browser` values are
+`true` and `chromium`.
+
 Provider authentication, API keys, secrets, and workflow permissions belong to
 the consuming repository. grafana/a3 does not sandbox the agent; the prompt,
 provider CLI, installed tools, and workflow token determine what the run can do.

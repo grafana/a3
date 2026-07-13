@@ -69,9 +69,50 @@ Supported fields:
 * `output_log_dir` (string) - the directory to write provider output logs to.
 * `args` (list of strings) - extra arguments passed through to the provider.
 * `env` (map) - environment variables set for the provider process.
+* `sigil` (bool) - wrap the provider CLI with the sigil launcher for Grafana AI
+  Observability capture. See [Sigil capture](#sigil-capture).
+* `sigil_tags` (list of strings) - `key=value` tags forwarded to the sigil
+  launcher so captured runs can be filtered. Requires `sigil: true`.
 
 `prompt_file: -` is not supported in task files because `a3 task run` does not
 reserve stdin for the initial prompt.
+
+## Sigil capture
+
+[Sigil](https://github.com/grafana/sigil-sdk) is Grafana AI Observability. Its
+`sigil` launcher runs an existing agent (Claude, Codex, opencode) and records
+the session — conversations, tool calls, and costs — to Grafana Cloud.
+
+a3 can run a provider under the launcher instead of invoking it directly. Set
+`--sigil` on `a3 ask`/`a3 run`, `sigil: true` in a task file, or `sigil-wrap:
+true` on the action. a3 then runs `sigil <agent> -- <the usual provider args>`,
+so wrapping only works for providers the launcher knows: `claude`, `codex`, and
+`opencode`.
+
+```sh
+a3 ask --provider claude --sigil "Summarize this repository."
+```
+
+Add `--sigil-tags` (comma-separated `key=value`, `sigil_tags` list in a task
+file, or `sigil-tags` on the action) to label a run. a3 forwards each as a
+sigil-side `--tag`, so the tags land on every captured generation and you can
+filter by them in Grafana AI Observability:
+
+```sh
+a3 ask --provider claude --sigil --sigil-tags "issue=123,cluster=cli" "Fix the bug."
+```
+
+The launcher reads its `SIGIL_*` credentials (`SIGIL_ENDPOINT`,
+`SIGIL_AUTH_TENANT_ID`, `SIGIL_AUTH_TOKEN`, `SIGIL_OTEL_EXPORTER_OTLP_ENDPOINT`,
+...) from the inherited process environment, falling back to
+`~/.config/sigil/config.env`. In a workflow, set those `SIGIL_*` values in the
+job `env` block; the action installs the launcher (pinned with `sigil-version`)
+and forwards `--sigil` to `a3 ask`. Set `A3_SIGIL_BIN` when the `sigil` binary is
+not on the default path.
+
+`sigil-wrap` is independent of the `sigil-enabled` telemetry export: the former
+runs the provider through the launcher, the latter builds a3 with the optional
+Sigil SDK to export a3's own run lifecycle.
 
 ## GitHub Action
 

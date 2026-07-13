@@ -1248,6 +1248,47 @@ func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
 	}
 }
 
+func TestRequestFlagsSigilWrap(t *testing.T) {
+	t.Parallel()
+
+	off, err := parseRequestForTest([]string{"--provider", "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.Sigil {
+		t.Fatal("Sigil = true without --sigil, want false")
+	}
+
+	on, err := parseRequestForTest([]string{"--provider", "claude", "--sigil"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !on.Sigil {
+		t.Fatal("Sigil = false with --sigil, want true")
+	}
+}
+
+func TestRequestFlagsSigilTags(t *testing.T) {
+	t.Parallel()
+
+	req, err := parseRequestForTest([]string{"--provider", "claude", "--sigil", "--sigil-tags", "project=hackathon, team=ai ,issue=42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"project=hackathon", "team=ai", "issue=42"}
+	if !reflect.DeepEqual(req.SigilTags, want) {
+		t.Fatalf("SigilTags = %#v, want %#v", req.SigilTags, want)
+	}
+
+	none, err := parseRequestForTest([]string{"--provider", "claude", "--sigil"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(none.SigilTags) != 0 {
+		t.Fatalf("SigilTags = %#v, want empty", none.SigilTags)
+	}
+}
+
 func TestCLIUsageListsSupportedProviders(t *testing.T) {
 	t.Parallel()
 	var stderr bytes.Buffer
@@ -1258,6 +1299,7 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 		"claude|codex|gemini|qwen|opencode|testecho",
 		"--gemini-<native-flag>",
 		"--qwen-<native-flag>",
+		"--sigil",
 	} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Fatalf("usage missing %q:\n%s", want, stderr.String())

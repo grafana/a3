@@ -7,6 +7,7 @@
 package a3
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -109,6 +110,107 @@ func TestBuildTestEchoCommand(t *testing.T) {
 	want := []string{"slow", "x"}
 	if spec.Path != "a3-testecho" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want a3-testecho %#v", spec.Path, spec.Args, want)
+	}
+}
+
+func TestBuildCommandWrapsWithSigil(t *testing.T) {
+	t.Parallel()
+	conv := EncodeConversation(map[string]string{"claude": "abc"})
+	tests := []struct {
+		name     string
+		req      Request
+		wantArgs []string
+	}{
+		{
+			name:     "claude forwards prompt, resume, and native flags after the separator",
+			req:      Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "sonnet"}, Env: []string{"SIGIL_ENDPOINT=x"}, Sigil: true},
+			wantArgs: []string{"claude", "--", "-p", "hello", "--resume", "abc", "--model", "sonnet"},
+		},
+		{
+			name:     "codex keeps the exec subcommand and trailing prompt",
+			req:      Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Sigil: true},
+			wantArgs: []string{"codex", "--", "exec", "hello"},
+		},
+		{
+			name:     "opencode keeps the run subcommand",
+			req:      Request{Provider: ProviderOpencode, CommandPath: "opencode", Prompt: "hi", Sigil: true},
+			wantArgs: []string{"opencode", "--", "run", "hi"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec, err := BuildCommand(tt.req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.Path != "sigil" {
+				t.Fatalf("Path = %q, want sigil", spec.Path)
+			}
+			if !reflect.DeepEqual(spec.Args, tt.wantArgs) {
+				t.Fatalf("Args = %#v, want %#v", spec.Args, tt.wantArgs)
+			}
+			if !reflect.DeepEqual(spec.Env, tt.req.Env) {
+				t.Fatalf("Env = %#v, want %#v", spec.Env, tt.req.Env)
+			}
+		})
+	}
+}
+
+func TestBuildCommandSigilForwardsTags(t *testing.T) {
+	t.Parallel()
+	spec, err := BuildCommand(Request{
+		Provider:    ProviderClaude,
+		CommandPath: "claude",
+		Prompt:      "hi",
+		Sigil:       true,
+		SigilTags:   []string{"project=hackathon", "team=ai"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Tags are sigil-side flags and must precede the `--` separator.
+	want := []string{"claude", "--tag", "project=hackathon", "--tag", "team=ai", "--", "-p", "hi"}
+	if !reflect.DeepEqual(spec.Args, want) {
+		t.Fatalf("Args = %#v, want %#v", spec.Args, want)
+	}
+}
+
+func TestBuildCommandSigilRejectsInvalidTag(t *testing.T) {
+	t.Parallel()
+	for _, tag := range []string{"noequals", "=novalue"} {
+		_, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", Sigil: true, SigilTags: []string{tag}})
+		if !errors.Is(err, ErrSigilInvalidTag) {
+			t.Fatalf("tag %q: err = %v, want ErrSigilInvalidTag", tag, err)
+		}
+	}
+}
+
+func TestBuildCommandSigilTagsRequireWrapping(t *testing.T) {
+	t.Parallel()
+	_, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", SigilTags: []string{"project=x"}})
+	if !errors.Is(err, ErrSigilTagsWithoutWrap) {
+		t.Fatalf("err = %v, want ErrSigilTagsWithoutWrap", err)
+	}
+}
+
+func TestBuildCommandSigilUsesBinOverride(t *testing.T) {
+	t.Setenv("A3_SIGIL_BIN", "/opt/bin/sigil")
+	spec, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", Sigil: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Path != "/opt/bin/sigil" {
+		t.Fatalf("Path = %q, want /opt/bin/sigil", spec.Path)
+	}
+}
+
+func TestBuildCommandSigilRejectsUnsupportedProvider(t *testing.T) {
+	t.Parallel()
+	for _, provider := range []Provider{ProviderGemini, ProviderQwen, ProviderTestEcho} {
+		_, err := BuildCommand(Request{Provider: provider, CommandPath: "x", Prompt: "hi", Sigil: true})
+		if !errors.Is(err, ErrSigilUnsupportedProvider) {
+			t.Fatalf("provider %s: err = %v, want ErrSigilUnsupportedProvider", provider, err)
+		}
 	}
 }
 

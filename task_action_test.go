@@ -101,8 +101,8 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"a3 provider still running after %ss",
 		"exit_status: %s",
 		"a3 task run --stream-output --output-log-dir \"$output_log_dir\" \"$task_file\"",
-		"a3 ask --stream-output --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" \"$prompt\"",
-		"a3 ask --stream-output --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" --prompt-file \"$prompt_file\"",
+		"a3 ask --stream-output \"${sigil_flag[@]}\" --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" \"$prompt\"",
+		"a3 ask --stream-output \"${sigil_flag[@]}\" --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" --prompt-file \"$prompt_file\"",
 	}
 
 	for _, want := range required {
@@ -217,6 +217,48 @@ func TestActionSupportsOptionalSigilWithoutSecretInputs(t *testing.T) {
 	}
 	if strings.Contains(content, "GOFLAGS") {
 		t.Fatalf("action.yml must not set global GOFLAGS")
+	}
+}
+
+func TestActionSupportsSigilLauncherWrapping(t *testing.T) {
+	content := readFile(t, "action.yml")
+	var metadata map[string]any
+	if err := yaml.Unmarshal([]byte(content), &metadata); err != nil {
+		t.Fatalf("parse action.yml: %v", err)
+	}
+	inputs, ok := metadata["inputs"].(map[string]any)
+	if !ok {
+		t.Fatalf("action.yml missing inputs map")
+	}
+	for _, input := range []string{"sigil-wrap", "sigil-version", "sigil-tags"} {
+		if _, ok := inputs[input]; !ok {
+			t.Fatalf("action.yml missing input %q", input)
+		}
+	}
+
+	sigilWrap, ok := inputs["sigil-wrap"].(map[string]any)
+	if !ok {
+		t.Fatalf("action.yml missing input %q", "sigil-wrap")
+	}
+	if sigilWrap["default"] != "false" {
+		t.Fatalf("sigil-wrap default = %v, want \"false\"", sigilWrap["default"])
+	}
+
+	required := []string{
+		"sigil-wrap:",
+		"sigil-version:",
+		"A3_SIGIL_WRAP: ${{ inputs.sigil-wrap }}",
+		"Install sigil launcher",
+		"github.com/grafana/sigil-sdk/plugins/sigil/cmd/sigil@${SIGIL_VERSION}",
+		"sigil_flag=(--sigil)",
+		"A3_SIGIL_TAGS: ${{ inputs.sigil-tags }}",
+		"sigil_flag+=(--sigil-tags \"$A3_SIGIL_TAGS\")",
+		"a3 ask --stream-output \"${sigil_flag[@]}\" --provider",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("action.yml missing %q", want)
+		}
 	}
 }
 

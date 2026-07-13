@@ -62,6 +62,39 @@ env:
 	}
 }
 
+func TestLoadTaskFileParsesSigilWrap(t *testing.T) {
+	t.Parallel()
+
+	on, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\nsigil: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !on.Sigil {
+		t.Fatal("Sigil = false with sigil: true, want true")
+	}
+
+	off, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.Sigil {
+		t.Fatal("Sigil = true without sigil field, want false")
+	}
+}
+
+func TestLoadTaskFileParsesSigilTags(t *testing.T) {
+	t.Parallel()
+
+	req, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\nsigil: true\nsigil_tags:\n  - project=hackathon\n  - team=ai\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"project=hackathon", "team=ai"}
+	if !reflect.DeepEqual(req.SigilTags, want) {
+		t.Fatalf("SigilTags = %#v, want %#v", req.SigilTags, want)
+	}
+}
+
 func TestLoadTaskFileUsesDefaultOutputLogDir(t *testing.T) {
 	t.Parallel()
 

@@ -214,8 +214,7 @@ func TestActionInstallsHeadlessBrowserAndScreenshotHelper(t *testing.T) {
 		"apt-get install -y --no-install-recommends chromium-browser",
 		// The helper must land on PATH so the agent can call it directly.
 		"scripts/a3-screenshot",
-		"a3-screenshot",
-		"$GITHUB_PATH",
+		"/usr/local/bin/a3-screenshot",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {

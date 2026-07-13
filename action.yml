@@ -243,15 +243,13 @@ runs:
           exit 2
         fi
 
-        # Put the a3-screenshot helper on PATH so the agent can capture visual
-        # evidence with the known-good CI flags instead of rediscovering them.
+        # Install the a3-screenshot helper into a directory already on PATH so
+        # the agent can capture visual evidence with the known-good CI flags
+        # instead of rediscovering them.
         helper_src="${GITHUB_ACTION_PATH}/scripts/a3-screenshot"
         if [ -f "$helper_src" ]; then
-          helper_dir="${RUNNER_TEMP:-/tmp}/a3-bin"
-          mkdir -p "$helper_dir"
-          cp "$helper_src" "$helper_dir/a3-screenshot"
-          chmod +x "$helper_dir/a3-screenshot"
-          echo "$helper_dir" >> "$GITHUB_PATH"
+          sudo cp "$helper_src" /usr/local/bin/a3-screenshot
+          sudo chmod +x /usr/local/bin/a3-screenshot
         fi
 
     - name: Run grafana/a3 prompt or task

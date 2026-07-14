@@ -69,8 +69,24 @@ inputs:
     description: Set true to include prompt input in Sigil export events. Prompt capture can record sensitive prompt content and is off by default.
     required: false
     default: "false"
+  sigil-wrap:
+    description: Set true to wrap the provider CLI with the sigil launcher (github.com/grafana/sigil-sdk) so runs are captured by Grafana AI Observability. Pass SIGIL_* credentials via workflow env. This is independent of the sigil-enabled telemetry export.
+    required: false
+    default: "false"
+  sigil-version:
+    description: Version of github.com/grafana/sigil-sdk/plugins/sigil/cmd/sigil to install when sigil-wrap is true.
+    required: false
+    default: latest
+  sigil-tags:
+    description: Comma-separated key=value tags forwarded to the sigil launcher when sigil-wrap is true, so captured runs can be filtered in Grafana AI Observability. For example, issue=123,cluster=cli.
+    required: false
+    default: ""
   install-provider-tools:
     description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, qwen, opencode, or all.
+    required: false
+    default: ""
+  install-browser:
+    description: Set true or chromium to install a headless browser and put the a3-screenshot helper on PATH so the agent can capture visual evidence.
     required: false
     default: ""
 outputs:
@@ -128,6 +144,15 @@ runs:
         else
           go install "${install_flags[@]}" "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
         fi
+
+    - name: Install sigil launcher
+      if: ${{ inputs.sigil-wrap == 'true' }}
+      shell: bash
+      env:
+        SIGIL_VERSION: ${{ inputs.sigil-version }}
+      run: |
+        set -euo pipefail
+        go install "github.com/grafana/sigil-sdk/plugins/sigil/cmd/sigil@${SIGIL_VERSION}"
 
     - name: Set up Node
       if: ${{ inputs.install-provider-tools != '' && inputs.install-provider-tools != 'false' }}
@@ -209,6 +234,45 @@ runs:
           esac
         done
 
+    - name: Install headless browser
+      if: ${{ inputs.install-browser != '' && inputs.install-browser != 'false' }}
+      shell: bash
+      env:
+        A3_INSTALL_BROWSER: ${{ inputs.install-browser }}
+      run: |
+        set -euo pipefail
+
+        choice="$(printf '%s' "$A3_INSTALL_BROWSER" | tr '[:upper:]' '[:lower:]')"
+        case "$choice" in
+          true|1|yes|on|chromium|chrome)
+            ;;
+          *)
+            echo "unsupported install-browser value: $A3_INSTALL_BROWSER" >&2
+            echo "supported values: true, chromium" >&2
+            exit 2
+            ;;
+        esac
+
+        if command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1 || command -v google-chrome >/dev/null 2>&1; then
+          echo "a browser is already installed"
+        elif command -v apt-get >/dev/null 2>&1; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends chromium-browser \
+            || sudo apt-get install -y --no-install-recommends chromium
+        else
+          echo "no supported package manager to install a headless browser" >&2
+          exit 2
+        fi
+
+        # Install the a3-screenshot helper into a directory already on PATH so
+        # the agent can capture visual evidence with the known-good CI flags
+        # instead of rediscovering them.
+        helper_src="${GITHUB_ACTION_PATH}/scripts/a3-screenshot"
+        if [ -f "$helper_src" ]; then
+          sudo cp "$helper_src" /usr/local/bin/a3-screenshot
+          sudo chmod +x /usr/local/bin/a3-screenshot
+        fi
+
     - name: Run grafana/a3 prompt or task
       id: run-a3
       shell: bash
@@ -227,8 +291,20 @@ runs:
         A3_SIGIL_TENANT_ID: ${{ inputs.sigil-tenant-id }}
         A3_SIGIL_BASIC_USER: ${{ inputs.sigil-basic-user }}
         A3_SIGIL_CAPTURE_PROMPT_INPUT: ${{ inputs.sigil-capture-prompt-input }}
+        A3_SIGIL_WRAP: ${{ inputs.sigil-wrap }}
+        A3_SIGIL_TAGS: ${{ inputs.sigil-tags }}
       run: |
         set -euo pipefail
+
+        sigil_flag=()
+        case "$(printf '%s' "$A3_SIGIL_WRAP" | tr '[:upper:]' '[:lower:]')" in
+          true|1|yes|on)
+            sigil_flag=(--sigil)
+            ;;
+        esac
+        if [ "${#sigil_flag[@]}" -gt 0 ] && [ -n "$A3_SIGIL_TAGS" ]; then
+          sigil_flag+=(--sigil-tags "$A3_SIGIL_TAGS")
+        fi
 
         output_log_dir="$A3_OUTPUT_LOG_DIR"
         if [ -z "$output_log_dir" ]; then
@@ -367,8 +443,8 @@ runs:
         write_action_outputs "prompt"
         log_request "prompt"
         if [ -n "$prompt_file" ]; then
-          run_a3 a3 ask --stream-output --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" --prompt-file "$prompt_file"
+          run_a3 a3 ask --stream-output "${sigil_flag[@]}" --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" --prompt-file "$prompt_file"
           exit 0
         fi
 
-        run_a3 a3 ask --stream-output --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" "$prompt"
+        run_a3 a3 ask --stream-output "${sigil_flag[@]}" --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" "$prompt"

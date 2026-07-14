@@ -100,6 +100,15 @@ Set `A3_STATE_DIR` to share run metadata across shells or test processes. Set
 `A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on the
 default path.
 
+Add `--sigil` (or `sigil: true` in a task file, `sigil-wrap: true` on the
+action) to run a provider under the [Sigil](https://github.com/grafana/sigil-sdk)
+launcher for Grafana AI Observability capture. a3 runs `sigil <agent> -- <args>`,
+so it works for `claude`, `codex`, and `opencode`. Add `--sigil-tags
+key=value,...` to label runs for filtering. The launcher reads `SIGIL_*`
+credentials from the environment (or `~/.config/sigil/config.env`); set
+`A3_SIGIL_BIN` when the `sigil` binary is not on the default path. See
+[Sigil capture](task-actions.md#sigil-capture).
+
 ## Focused References
 
 - [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Run`, `Pool`,

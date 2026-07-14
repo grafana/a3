@@ -15,6 +15,10 @@ Supported providers: Claude, Codex, Gemini, Qwen, opencode, and a test-only
 `testecho` provider. The public Go package is `github.com/grafana/a3/pkg/a3`;
 the CLI entry point is `cmd/a3`.
 
+New to the Go API? Start with the [`pkg/a3` package README](../pkg/a3/README.md)
+for a high-level tour of `Client`, `Request`, `Run`, and `Pool` before the
+detailed reference pages below.
+
 ## Contents
 
 - [Install the GitHub Action](#install-the-github-action) - pick up labelled

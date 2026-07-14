@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the a3 command-line interface and its request construction for provider-backed runs.
-// These tests exercise ask, run, task, ps, kill, version, prompt-file, flag parsing, streaming, and output-log behavior.
+// These tests exercise ask, run, task, providers, ps, kill, version, prompt-file, flag parsing, streaming, and output-log behavior.
 // The suite protects the user-facing CLI contract and provider passthrough semantics.
 
 package main
@@ -242,6 +242,43 @@ func TestCLIVersionUsesPackageVariable(t *testing.T) {
 	}
 	if stdout.String() != "a3 version 9.8.7-test\n" {
 		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if stderr.String() != "" {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
+	binDir := t.TempDir()
+	claudeBin := writeProviderExecutable(t, binDir, "claude")
+	codexBin := writeProviderExecutable(t, t.TempDir(), "codex-custom")
+
+	t.Setenv("PATH", binDir)
+	t.Setenv("A3_CLAUDE_BIN", "")
+	t.Setenv("A3_CODEX_BIN", codexBin)
+	t.Setenv("A3_GEMINI_BIN", "")
+	t.Setenv("A3_QWEN_BIN", "")
+	t.Setenv("A3_OPENCODE_BIN", "")
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"providers"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	want := strings.Join([]string{
+		"PROVIDER\tAVAILABLE\tCOMMAND\tPATH",
+		"claude\tyes\tclaude\t" + claudeBin,
+		"codex\tyes\t" + codexBin + "\t" + codexBin,
+		"gemini\tno\tgemini\t",
+		"qwen\tno\tqwen\t",
+		"opencode\tno\topencode\t",
+		"",
+	}, "\n")
+	if stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+	if strings.Contains(stdout.String(), "testecho") {
+		t.Fatalf("stdout includes testecho: %q", stdout.String())
 	}
 	if stderr.String() != "" {
 		t.Fatalf("stderr = %q", stderr.String())
@@ -1300,6 +1337,7 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 		"--gemini-<native-flag>",
 		"--qwen-<native-flag>",
 		"--sigil",
+		"a3 providers",
 	} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Fatalf("usage missing %q:\n%s", want, stderr.String())
@@ -1376,6 +1414,22 @@ func buildTestEcho(t *testing.T) string {
 		t.Fatalf("build testecho: %v\n%s", err, out)
 	}
 	return bin
+}
+
+func writeProviderExecutable(t *testing.T, dir, name string) string {
+	t.Helper()
+	path := filepath.Join(dir, providerExecutableName(name))
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func providerExecutableName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }
 
 func writeCLITaskFile(t *testing.T, body string) string {

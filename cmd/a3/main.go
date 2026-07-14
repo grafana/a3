@@ -99,6 +99,8 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 		return runInteractive(context.Background(), client, args[1:], stdout, stderr, stdin, cfg)
 	case "task":
 		return runTask(ctx, client, args[1:], stdout, stderr, cfg)
+	case "providers":
+		return runProviders(ctx, args[1:], stdout, stderr)
 	case "ps":
 		return runPS(stateDir, stdout, stderr)
 	case "kill":
@@ -606,6 +608,27 @@ func gracefulThenKill(run *a3.Run) {
 	}
 }
 
+func runProviders(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprintln(stderr, "providers accepts no arguments")
+		return 2
+	}
+	providers, err := a3.DiscoverProviders(ctx)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "PROVIDER\tAVAILABLE\tCOMMAND\tPATH")
+	for _, provider := range providers {
+		available := "no"
+		if provider.Available {
+			available = "yes"
+		}
+		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", provider.Provider, available, provider.Command, provider.Path)
+	}
+	return 0
+}
+
 func runPS(stateDir string, stdout, stderr io.Writer) int {
 	runs, err := a3.ListRuns(stateDir)
 	if err != nil {
@@ -910,6 +933,7 @@ func usage(w io.Writer) {
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
   a3 ask --provider claude --sigil [--sigil-tags key=value,key2=value2] "prompt"
+  a3 providers
   a3 ps
   a3 kill <run-id> [--hard]
   a3 version

@@ -133,6 +133,36 @@ a:hover {
   padding-top: 48px;
 }
 
+// The footer is intentionally minimal: a single Grafana AI logo linking to
+// grafana.ai, separated from the content by a hairline that follows the theme
+// border token so it reads in both colour schemes.
+.site-footer {
+  border-top: 1px solid var(--color-border);
+  border-bottom: 0;
+  padding: 32px 0;
+  text-align: center;
+}
+
+.footer-brand,
+.footer-brand:visited {
+  color: var(--color-muted-text);
+  display: inline-block;
+  opacity: 0.85;
+  transition: opacity 0.2s ease;
+}
+
+.footer-brand:hover {
+  color: var(--color-muted-text);
+  opacity: 1;
+  text-decoration: none;
+}
+
+.footer-logo {
+  display: block;
+  height: 28px;
+  width: auto;
+}
+
 // Apple frames content in soft, generously rounded cards that float on the
 // off-white page with only the faintest shadow.
 .post-content,

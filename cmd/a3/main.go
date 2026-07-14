@@ -874,7 +874,7 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 	parseArgs := make([]string, 0, len(args))
 	extraArgs := []string{}
 	for i := 0; i < len(args); i++ {
-		provider, nativeArg, flagName, hasValue := providerNativeArg(args[i])
+		provider, nativeArg, name, flagName, hasValue := providerNativeArg(args[i])
 		if provider == "" {
 			parseArgs = append(parseArgs, args[i])
 			continue
@@ -886,7 +886,12 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 		if hasValue || i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
 			continue
 		}
-		if i+2 >= len(args) {
+		// The next token is a candidate value. Consume it when a3 knows the
+		// flag takes a separate value, or when a later token remains to serve
+		// as the positional prompt. Otherwise reserve the final token as the
+		// prompt so an unrecognized boolean flag does not swallow it; the
+		// --provider-flag=value form forces a value for an unlisted flag.
+		if !nativeFlagTakesValue(provider, name) && i+2 >= len(args) {
 			continue
 		}
 		extraArgs = append(extraArgs, args[i+1])
@@ -895,7 +900,7 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 	return parseArgs, extraArgs, nil
 }
 
-func providerNativeArg(arg string) (a3.Provider, string, string, bool) {
+func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagName string, hasValue bool) {
 	flagPart, value, hasValue := strings.Cut(arg, "=")
 	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderGemini, a3.ProviderQwen, a3.ProviderOpencode} {
 		prefix := "--" + string(provider) + "-"
@@ -904,10 +909,29 @@ func providerNativeArg(arg string) (a3.Provider, string, string, bool) {
 			if hasValue {
 				nativeArg += "=" + value
 			}
-			return provider, nativeArg, flagPart, hasValue
+			return provider, nativeArg, name, flagPart, hasValue
 		}
 	}
-	return "", "", "", false
+	return "", "", "", "", false
+}
+
+// providerValueFlags lists native flags a3 knows take a separate value. For
+// these, a following non-flag token is consumed as the value even when it is
+// the final argument and no positional prompt follows. Flags not listed here
+// fall back to a conservative rule that reserves the final token as the
+// positional prompt, so an unrecognized boolean flag does not swallow it.
+var providerValueFlags = map[a3.Provider]map[string]bool{
+	a3.ProviderClaude:   {"model": true},
+	a3.ProviderCodex:    {"model": true},
+	a3.ProviderGemini:   {"model": true},
+	a3.ProviderQwen:     {"model": true},
+	a3.ProviderOpencode: {"model": true},
+}
+
+// nativeFlagTakesValue reports whether the provider's native flag is known to
+// take a separate value token.
+func nativeFlagTakesValue(provider a3.Provider, name string) bool {
+	return providerValueFlags[provider][name]
 }
 
 func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {

@@ -1136,6 +1136,21 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--model=gpt-5.5"}},
 		},
 		{
+			name: "codex known value without trailing prompt",
+			args: []string{"--provider", "codex", "--codex-model", "gpt-5.5"},
+			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--model", "gpt-5.5"}},
+		},
+		{
+			name: "claude known value without trailing prompt",
+			args: []string{"--provider", "claude", "--claude-model", "sonnet"},
+			want: a3.Request{Provider: a3.ProviderClaude, ExtraArgs: []string{"--model", "sonnet"}},
+		},
+		{
+			name: "codex unknown flag reserves final token as prompt",
+			args: []string{"--provider", "codex", "--codex-fast", "prompt"},
+			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--fast"}},
+		},
+		{
 			name: "claude model",
 			args: []string{"--provider", "claude", "--claude-model", "sonnet", "prompt"},
 			want: a3.Request{Provider: a3.ProviderClaude, ExtraArgs: []string{"--model", "sonnet"}},

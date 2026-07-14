@@ -158,6 +158,25 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 	}
 }
 
+func TestReadmeDoesNotDescribeMaintainedStatusIssue(t *testing.T) {
+	content := readFile(t, "README.md")
+
+	// The agent workflow no longer maintains a singleton update/status issue; it
+	// reacts to the issue and updates a single issue comment instead. Keep the
+	// documentation from claiming the removed behavior.
+	forbidden := []string{
+		"singleton status issue",
+		"singleton update issue",
+		"status issue",
+		"a3 agent update",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("README still describes a maintained update issue with %q", banned)
+		}
+	}
+}
+
 func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	providerNames := []string{
 		"Claude",

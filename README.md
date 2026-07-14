@@ -245,14 +245,14 @@ Opened PR #123 for this as part of the `agent-workflow-lifecycle` cluster.
 
 ## Progress reporting workflow
 
-The workflow now marks issue pickup with a reaction, tracks progress in a
-singleton status issue, rebases before pushing, and updates the issue comment as
-PR checks finish.
+The workflow marks issue pickup with a reaction, updates a single issue comment
+as the run progresses, rebases before pushing, and reports PR checks as they
+finish.
 
 ## Files to review
 
 - [.github/workflows/agent.yml](https://github.com/grafana/a3/blob/agent/issue-122/.github/workflows/agent.yml):
-  updates issue reactions, progress tracking, and PR check babysitting.
+  updates issue reactions, the issue comment, and PR check babysitting.
 - [ci_workflow_test.go](https://github.com/grafana/a3/blob/agent/issue-122/ci_workflow_test.go):
   covers the workflow contract.
 

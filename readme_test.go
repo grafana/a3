@@ -590,6 +590,48 @@ func goAPISection(t *testing.T, content string) string {
 	return rest
 }
 
+func TestPagesFooterLinksToGrafanaAILogo(t *testing.T) {
+	// Minima's default footer repeats the site title and prints the site
+	// description ("Documentation for running agent CLIs through one Go
+	// interface"), which reads as cluttered boilerplate. Override it with a
+	// clean footer whose only content is the Grafana AI logo linking to
+	// grafana.ai, matching the sibling grafana.ai project's footer.
+	footer := readFile(t, "docs/_includes/footer.html")
+
+	if !strings.Contains(footer, `href="https://grafana.ai"`) {
+		t.Fatalf("footer should link to grafana.ai")
+	}
+	if !strings.Contains(footer, "<svg") {
+		t.Fatalf("footer should render the Grafana AI logo as inline SVG")
+	}
+	if !strings.Contains(footer, "Grafana AI") {
+		t.Fatalf("footer should label the logo as Grafana AI")
+	}
+
+	// The cluttered minima boilerplate must be gone: no repeated site title
+	// heading and no site description paragraph.
+	for _, unwanted := range []string{
+		"site.description",
+		"footer-heading",
+		"site.title",
+	} {
+		if strings.Contains(footer, unwanted) {
+			t.Fatalf("footer should drop minima boilerplate %q", unwanted)
+		}
+	}
+}
+
+func TestPagesFooterStyleIsThemeAware(t *testing.T) {
+	stylesheet := readFile(t, "docs/assets/main.scss")
+
+	// The custom footer must style its brand link from the semantic theme
+	// tokens so the Grafana AI logo stays legible in both colour schemes.
+	rule := stylesheetRule(t, stylesheet, ".site-footer")
+	if !strings.Contains(rule, "var(--color-border)") {
+		t.Fatalf(".site-footer rule should draw its divider from the theme border token")
+	}
+}
+
 func TestPagesDocsUseAppleLikeTheme(t *testing.T) {
 	config := readFile(t, "docs/_config.yml")
 	if !strings.Contains(config, "theme: minima") {

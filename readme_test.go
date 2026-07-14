@@ -158,6 +158,25 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 	}
 }
 
+func TestReadmeDoesNotDescribeMaintainedStatusIssue(t *testing.T) {
+	content := readFile(t, "README.md")
+
+	// The agent workflow no longer maintains a singleton update/status issue; it
+	// reacts to the issue and updates a single issue comment instead. Keep the
+	// documentation from claiming the removed behavior.
+	forbidden := []string{
+		"singleton status issue",
+		"singleton update issue",
+		"status issue",
+		"a3 agent update",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("README still describes a maintained update issue with %q", banned)
+		}
+	}
+}
+
 func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	providerNames := []string{
 		"Claude",
@@ -659,9 +678,26 @@ func TestPagesDocsUseReadableWidthAndWeight(t *testing.T) {
 	}
 
 	body := stylesheetRule(t, stylesheet, "body")
-	for _, want := range []string{"font-size: 17px;", "font-weight: 450;"} {
+	for _, want := range []string{"font-size: 19px;", "font-weight: 450;"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("body rule missing %q", want)
+		}
+	}
+
+	// Readable body copy needs generous vertical rhythm and comfortable space
+	// between paragraphs, so the prose does not feel cramped.
+	paragraph := stylesheetRule(t, stylesheet, ".post-content p")
+	for _, want := range []string{"line-height: 1.75;", "margin-bottom: 24px;"} {
+		if !strings.Contains(paragraph, want) {
+			t.Fatalf("paragraph rule missing %q", want)
+		}
+	}
+
+	// The floating content cards get extra breathing room around the prose.
+	for _, selector := range []string{".post-content,\n.home"} {
+		rule := stylesheetRule(t, stylesheet, selector)
+		if !strings.Contains(rule, "padding: 56px;") {
+			t.Fatalf("%q rule should pad the content card with 56px, got %q", selector, rule)
 		}
 	}
 }

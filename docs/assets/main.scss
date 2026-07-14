@@ -72,8 +72,11 @@ body {
   // / "SF Pro Text" faces pick it up on non-Apple browsers that ship the font,
   // with a clean sans-serif fallback everywhere else.
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Helvetica, Arial, ui-sans-serif, system-ui, sans-serif;
-  font-size: 17px;
+  // Larger base type reads more comfortably on the documentation pages; the
+  // headings and cards below are sized relative to this baseline.
+  font-size: 19px;
   font-weight: 450;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   letter-spacing: -0.01em;
@@ -171,7 +174,7 @@ a:hover {
   border: 1px solid var(--color-border);
   border-radius: 18px;
   box-shadow: 0 4px 30px var(--color-surface-shadow);
-  padding: 48px;
+  padding: 56px;
 }
 
 // Apple's display typography: large, semibold, and tightly tracked. The home
@@ -205,7 +208,10 @@ a:hover {
 
 .post-content p {
   color: var(--color-body-text);
-  line-height: 1.6;
+  // Looser leading and clear spacing between paragraphs keep long-form docs
+  // easy to scan.
+  line-height: 1.75;
+  margin-bottom: 24px;
 }
 
 code {

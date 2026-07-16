@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: Pi's JSONL RPC transport and its integration with a3 run lifecycle handling.
+// These tests exercise prompt steering, settlement ordering, session capture, protocol failures, extension dialogs, and concurrent termination.
+// The suite protects canonical one-shot and interactive Pi execution without requiring live model calls.
+
 package a3
 
 import (

@@ -105,6 +105,27 @@ with it:
 | Gemini | `gemini` | `gemini` | Gemini CLI credentials |
 | Qwen | `qwen` | `qwen` | Qwen Code credentials |
 | opencode | `opencode` | `opencode` | opencode credentials |
+| Pi | `pi` | `pi` | Credentials for Pi's backing model provider |
+
+Pi selects its backing model provider through native flags. Prefix them with
+`pi` when passing them through a3, and explicitly choose whether to trust
+project-local Pi resources:
+
+```yaml
+provider: pi
+install-provider-tools: pi
+provider-args: |
+  --pi-provider
+  anthropic
+  --pi-model
+  claude-sonnet-4-5
+  --pi-no-approve
+```
+
+`--pi-no-approve` is the safer default for unattended runs: it ignores
+project-local Pi settings, extensions, packages, and resources. Use
+`--pi-approve` only after reviewing those resources; Pi extensions and packages
+execute arbitrary code with the workflow process's permissions.
 
 Use `install-provider-tools: all` when the workflow may choose from multiple
 providers, or a comma-separated subset such as

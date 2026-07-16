@@ -184,6 +184,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 		"Gemini",
 		"Qwen",
 		"opencode",
+		"Pi",
 	}
 
 	for _, file := range []string{"README.md", "docs/index.md"} {
@@ -198,6 +199,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	required := []string{
 		"A3_GEMINI_BIN",
 		"A3_QWEN_BIN",
+		"A3_PI_BIN",
 	}
 	files := []string{"docs/index.md"}
 	for _, file := range files {
@@ -221,6 +223,7 @@ func TestDocsLinkProviderAuthDocs(t *testing.T) {
 		"Gemini":   "https://github.com/google-gemini/gemini-cli",
 		"Qwen":     "https://github.com/QwenLM/qwen-code",
 		"opencode": "https://opencode.ai/docs",
+		"Pi":       "https://pi.dev/docs/latest/providers",
 	}
 
 	for _, file := range []string{"README.md", "docs/index.md"} {

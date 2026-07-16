@@ -176,6 +176,28 @@ func TestCLIAskReadsPromptFileFromStdin(t *testing.T) {
 	}
 }
 
+func TestCLIRunRejectsPiProvider(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"run", "--provider", "pi", "hello"},
+		&stdout,
+		&stderr,
+		strings.NewReader(""),
+		runConfig{stateDir: t.TempDir()},
+	)
+	if code != 2 {
+		t.Fatalf("code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "provider pi supports one-shot ask and task runs, not interactive run") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+	if stdout.String() != "" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
 func TestCLIRunReadsPromptFile(t *testing.T) {
 	mockCodex, cleanup := mockproc.New("codex")
 	defer cleanup()
@@ -259,6 +281,7 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 	t.Setenv("A3_GEMINI_BIN", "")
 	t.Setenv("A3_QWEN_BIN", "")
 	t.Setenv("A3_OPENCODE_BIN", "")
+	t.Setenv("A3_PI_BIN", "")
 
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"providers"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
@@ -272,6 +295,7 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 		"gemini\tno\tgemini\t",
 		"qwen\tno\tqwen\t",
 		"opencode\tno\topencode\t",
+		"pi\tno\tpi\t",
 		"",
 	}, "\n")
 	if stdout.String() != want {
@@ -1170,6 +1194,21 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 			args: []string{"--provider", "qwen", "--qwen-model=qwen3-coder-plus"},
 			want: a3.Request{Provider: a3.ProviderQwen, ExtraArgs: []string{"--model=qwen3-coder-plus"}},
 		},
+		{
+			name: "pi provider and model",
+			args: []string{"--provider", "pi", "--pi-provider", "anthropic", "--pi-model", "claude-sonnet-4-5", "prompt"},
+			want: a3.Request{Provider: a3.ProviderPi, ExtraArgs: []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}},
+		},
+		{
+			name: "pi session value without trailing prompt",
+			args: []string{"--provider", "pi", "--pi-session", "session-123"},
+			want: a3.Request{Provider: a3.ProviderPi, ExtraArgs: []string{"--session", "session-123"}},
+		},
+		{
+			name: "pi system prompt value without trailing prompt",
+			args: []string{"--provider", "pi", "--pi-system-prompt", "Be concise."},
+			want: a3.Request{Provider: a3.ProviderPi, ExtraArgs: []string{"--system-prompt", "Be concise."}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1251,6 +1290,11 @@ func TestRequestFlagsRejectProviderMismatchedNativeFlags(t *testing.T) {
 			name: "qwen flag with gemini",
 			args: []string{"--provider", "gemini", "--qwen-model", "qwen3-coder-plus"},
 			want: "--qwen-model requires --provider qwen",
+		},
+		{
+			name: "pi flag with codex",
+			args: []string{"--provider", "codex", "--pi-model", "claude-sonnet-4-5"},
+			want: "--pi-model requires --provider pi",
 		},
 	}
 	for _, tt := range tests {
@@ -1348,9 +1392,10 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 	usage(&stderr)
 
 	for _, want := range []string{
-		"claude|codex|gemini|qwen|opencode|testecho",
+		"claude|codex|gemini|qwen|opencode|pi|testecho",
 		"--gemini-<native-flag>",
 		"--qwen-<native-flag>",
+		"--pi-<native-flag>",
 		"--sigil",
 		"a3 providers",
 	} {

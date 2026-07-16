@@ -80,14 +80,14 @@ reserve stdin for the initial prompt.
 ## Sigil capture
 
 [Sigil](https://github.com/grafana/sigil-sdk) is Grafana AI Observability. Its
-`sigil` launcher runs an existing agent (Claude, Codex, opencode) and records
+`sigil` launcher runs an existing agent (Claude, Codex, opencode, Pi) and records
 the session — conversations, tool calls, and costs — to Grafana Cloud.
 
 a3 can run a provider under the launcher instead of invoking it directly. Set
 `--sigil` on `a3 ask`/`a3 run`, `sigil: true` in a task file, or `sigil-wrap:
 true` on the action. a3 then runs `sigil <agent> -- <the usual provider args>`,
-so wrapping only works for providers the launcher knows: `claude`, `codex`, and
-`opencode`.
+so wrapping only works for providers the launcher knows: `claude`, `codex`,
+`opencode`, and `pi`.
 
 ```sh
 a3 ask --provider claude --sigil "Summarize this repository."
@@ -281,11 +281,22 @@ supported values are:
 | `gemini` | Gemini CLI | `npm install --global @google/gemini-cli` | [Gemini CLI docs](https://developers.google.com/gemini-code-assist/docs/gemini-cli) |
 | `qwen` | Qwen Code | `npm install --global @qwen-code/qwen-code` | [Qwen Code docs](https://github.com/QwenLM/qwen-code) |
 | `opencode` | opencode | `npm install --global opencode-ai` | [opencode docs](https://opencode.ai/docs) |
+| `pi` | Pi | `npm install --global --ignore-scripts @earendil-works/pi-coding-agent` | [Pi provider docs](https://pi.dev/docs/latest/providers) |
 
 grafana/a3 installs the optional Codex CLI with npm because the provider tool
 step already sets up Node/npm for the other CLIs. The upstream Codex CLI docs
 also document a standalone installer, which is a good option when installing
-Codex outside this action.
+Codex outside this action. Pi's upstream install command uses
+`--ignore-scripts`; Pi does not require dependency lifecycle scripts for normal
+npm installs.
+
+Pi selects its backing model provider through its own native flags. Prefix
+those flags with `pi` when passing them through a3, for example
+`--pi-provider anthropic` and `--pi-model claude-sonnet-4-5`. Use
+`--pi-no-approve` as the explicit unattended default. Set `--pi-approve` only
+after reviewing project-local Pi resources; extensions and packages can execute
+arbitrary code with the workflow's permissions. Authentication comes from the
+selected backing provider, such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
 
 ## Screenshot evidence
 

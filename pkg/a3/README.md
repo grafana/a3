@@ -1,7 +1,7 @@
 # a3
 
 `github.com/grafana/a3/pkg/a3` is the public Go package behind a3. It runs CLI
-coding agents — Claude, Codex, Gemini, Qwen, and opencode — as child processes
+coding agents — Claude, Codex, Gemini, Qwen, opencode, and Pi — as child processes
 and gives you one small, uniform API to start them, stream their output, manage
 their lifecycle, and run batches of them concurrently.
 
@@ -81,13 +81,18 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 `Request` describes one invocation independently of any provider's flags:
 
 - `Provider` — one of `ProviderClaude`, `ProviderCodex`, `ProviderGemini`,
-  `ProviderQwen`, `ProviderOpencode`, or the test-only `ProviderTestEcho`.
+  `ProviderQwen`, `ProviderOpencode`, `ProviderPi`, or the test-only
+  `ProviderTestEcho`.
 - `Prompt` — the text sent to the agent.
 - `Workdir` — working directory for the process; defaults to the current
   directory.
 - `Conversation` — a `ConversationID` used to resume a prior provider session.
 - `ExtraArgs`, `Env`, `CommandPath`, `OutputLogDir` — provider-native flags,
   environment, an explicit binary path, and a directory for captured logs.
+
+Pi requests use the CLI's one-shot `--print` mode. Pi's JSONL RPC protocol is
+not normalized through `Run.Send`; use another provider for interactive runs or
+integrate Pi RPC directly when ongoing multi-turn input is required.
 
 ### Run and Result
 
@@ -153,7 +158,8 @@ The client records each run as JSON under its state directory. `ListRuns` and
 `ListTasks` read that state back — across processes — and `SignalRun` stops a run
 by id. Set `A3_STATE_DIR` to share run metadata across shells. Set
 `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
-`A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on `PATH`.
+`A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
+not on `PATH`.
 
 ## Related documentation
 

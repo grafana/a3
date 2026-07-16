@@ -87,6 +87,33 @@ func TestClientAskUsesMockProviderCommand(t *testing.T) {
 	}
 }
 
+func TestClientAskUsesMockPiCommand(t *testing.T) {
+	t.Parallel()
+
+	mockPi, cleanup := mockproc.New("pi")
+	defer cleanup()
+
+	mockPi.On(
+		mockproc.Args("Summarize this repository."),
+		mockproc.Flags("--print", "--provider", "anthropic", "--model", "claude-sonnet-4-5"),
+	).Reply("mocked pi\n")
+
+	c, clientCleanup := NewClient(WithStateDir(t.TempDir()))
+	defer clientCleanup()
+	result, err := c.Ask(context.Background(), Request{
+		Provider:    ProviderPi,
+		CommandPath: mockPi.Command,
+		Prompt:      "Summarize this repository.",
+		ExtraArgs:   []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "mocked pi\n" {
+		t.Fatalf("output = %q", result.Output)
+	}
+}
+
 func TestRealProcessStreamingOrder(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)

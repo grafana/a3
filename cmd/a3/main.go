@@ -530,6 +530,10 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 	}
 
 	req := flags.request()
+	if req.Provider == a3.ProviderPi {
+		fmt.Fprintln(stderr, "provider pi supports one-shot ask and task runs, not interactive run")
+		return 2
+	}
 	req.Prompt = prompts[0].Text
 	run, err := client.Start(ctx, req)
 	if err != nil {
@@ -902,7 +906,7 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 
 func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagName string, hasValue bool) {
 	flagPart, value, hasValue := strings.Cut(arg, "=")
-	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderGemini, a3.ProviderQwen, a3.ProviderOpencode} {
+	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderGemini, a3.ProviderQwen, a3.ProviderOpencode, a3.ProviderPi} {
 		prefix := "--" + string(provider) + "-"
 		if name, ok := strings.CutPrefix(flagPart, prefix); ok && name != "" {
 			nativeArg := "--" + name
@@ -926,6 +930,28 @@ var providerValueFlags = map[a3.Provider]map[string]bool{
 	a3.ProviderGemini:   {"model": true},
 	a3.ProviderQwen:     {"model": true},
 	a3.ProviderOpencode: {"model": true},
+	a3.ProviderPi: {
+		"api-key":              true,
+		"append-system-prompt": true,
+		"exclude-tools":        true,
+		"export":               true,
+		"extension":            true,
+		"fork":                 true,
+		"mode":                 true,
+		"model":                true,
+		"models":               true,
+		"name":                 true,
+		"prompt-template":      true,
+		"provider":             true,
+		"session":              true,
+		"session-dir":          true,
+		"session-id":           true,
+		"skill":                true,
+		"system-prompt":        true,
+		"theme":                true,
+		"thinking":             true,
+		"tools":                true,
+	},
 }
 
 // nativeFlagTakesValue reports whether the provider's native flag is known to
@@ -949,13 +975,14 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 ask --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
   a3 run --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
   a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
+  a3 ask --provider pi --pi-<native-flag> [value] "prompt"
   a3 ask --provider claude --sigil [--sigil-tags key=value,key2=value2] "prompt"
   a3 providers
   a3 ps

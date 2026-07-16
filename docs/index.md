@@ -11,7 +11,7 @@ coding agents through one CLI and Go API. Use the local CLI to run prompts,
 execute task files, or wire up GitHub Actions so a repository picks up issues
 and opens reviewable pull requests.
 
-Supported providers: Claude, Codex, Gemini, Qwen, opencode, and a test-only
+Supported providers: Claude, Codex, Gemini, Qwen, opencode, Pi, and a test-only
 `testecho` provider. The public Go package is `github.com/grafana/a3/pkg/a3`;
 the CLI entry point is `cmd/a3`.
 
@@ -78,7 +78,9 @@ a3 kill <run-id> --hard
 ```
 
 `ask` runs non-interactive and streams provider output; `run` starts an
-interactive session; `ps` lists recorded runs and `kill` stops one.
+interactive session; `ps` lists recorded runs and `kill` stops one. Pi support
+uses its one-shot `--print` mode through `ask` and task files; Pi's RPC mode is
+not normalized as an interactive `a3 run` session.
 `a3-testecho` is a deterministic test helper for local lifecycle checks without
 a real agent CLI.
 
@@ -94,16 +96,18 @@ auth docs to sign in or supply an API key before a run:
 - Gemini: [Gemini CLI auth](https://github.com/google-gemini/gemini-cli)
 - Qwen: [Qwen Code auth](https://github.com/QwenLM/qwen-code)
 - opencode: [opencode auth](https://opencode.ai/docs/providers/)
+- Pi: [Pi provider auth](https://pi.dev/docs/latest/providers); credentials come
+  from the backing model provider selected through Pi.
 
 Set `A3_STATE_DIR` to share run metadata across shells or test processes. Set
 `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
-`A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on the
-default path.
+`A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
+not on the default path.
 
 Add `--sigil` (or `sigil: true` in a task file, `sigil-wrap: true` on the
 action) to run a provider under the [Sigil](https://github.com/grafana/sigil-sdk)
 launcher for Grafana AI Observability capture. a3 runs `sigil <agent> -- <args>`,
-so it works for `claude`, `codex`, and `opencode`. Add `--sigil-tags
+so it works for `claude`, `codex`, `opencode`, and `pi`. Add `--sigil-tags
 key=value,...` to label runs for filtering. The launcher reads `SIGIL_*`
 credentials from the environment (or `~/.config/sigil/config.env`); set
 `A3_SIGIL_BIN` when the `sigil` binary is not on the default path. See

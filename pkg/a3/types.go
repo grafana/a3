@@ -14,6 +14,7 @@ const (
 	ProviderGemini   Provider = "gemini"
 	ProviderQwen     Provider = "qwen"
 	ProviderOpencode Provider = "opencode"
+	ProviderPi       Provider = "pi"
 	ProviderTestEcho Provider = "testecho"
 )
 

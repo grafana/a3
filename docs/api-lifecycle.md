@@ -60,7 +60,7 @@ Key fields:
 
 | Field | Purpose |
 | --- | --- |
-| `Provider` | One of `claude`, `codex`, `gemini`, `qwen`, `opencode`, or `testecho`. |
+| `Provider` | One of `claude`, `codex`, `gemini`, `qwen`, `opencode`, `pi`, or `testecho`. |
 | `Prompt` | Initial prompt or one-shot input. |
 | `Workdir` | Provider process working directory. |
 | `Conversation` | Encoded provider session values. |
@@ -84,13 +84,14 @@ for _, provider := range providers {
 }
 ```
 
-Discovery returns Claude, Codex, Gemini, Qwen, and opencode in stable order. It
-does not include the test-only `testecho` provider. Missing executables are
-returned with `Available` set to `false`; they do not fail the whole call.
+Discovery returns Claude, Codex, Gemini, Qwen, opencode, and Pi in stable
+order. It does not include the test-only `testecho` provider. Missing
+executables are returned with `Available` set to `false`; they do not fail the
+whole call.
 
 The checked command respects the same executable overrides used for process
-startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`, and
-`A3_OPENCODE_BIN`.
+startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
+`A3_OPENCODE_BIN`, and `A3_PI_BIN`.
 
 ## Start, Events, Send, Wait
 
@@ -149,7 +150,10 @@ fmt.Print(result.Output)
 
 `Ask` is layered on `Start` and `Wait`. For `testecho` echo mode it sends the
 prompt through stdin, since that helper is designed to exercise stdin/stdout
-behavior.
+behavior. Pi requests use its one-shot `--print` mode. Select Pi's backing model
+provider with native arguments such as `ExtraArgs: []string{"--provider",
+"anthropic", "--model", "claude-sonnet-4-5"}`; authentication comes from that
+backing provider.
 
 ## Pool
 

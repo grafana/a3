@@ -1,5 +1,5 @@
-// Package a3 runs CLI coding agents — Claude, Codex, Gemini, Qwen, and
-// opencode — as child processes behind one small, uniform Go API.
+// Package a3 runs CLI coding agents — Claude, Codex, Gemini, Qwen, opencode,
+// and Pi — as child processes behind one small, uniform Go API.
 //
 // At a high level you describe an invocation with a [Request] (which
 // [Provider] to run and what prompt to send) and hand it to a [Client]. The

@@ -301,15 +301,20 @@ a3 ps
 a3 kill <run-id> --hard
 ```
 
-Pi runs one-shot prompts through `pi --print`. Its native `--provider` selects
-the backing model provider, so pass it through as `--pi-provider`; credentials
-come from that provider. Use `--pi-no-approve` as the explicit unattended
-default. Add `--pi-approve` only after reviewing project-local Pi resources;
-extensions and packages can execute arbitrary code with the run's permissions.
+a3 communicates with Pi through its JSONL RPC mode for both `ask` and
+interactive `run` sessions. The initial prompt and later `Run.Send` messages use
+the same Pi process, and the resulting session ID is returned in
+`Result.Conversation`. Pi's native `--provider` selects the backing model
+provider, so pass it through as `--pi-provider`; credentials come from that
+provider. Use `--pi-no-approve` as the explicit unattended default. Add
+`--pi-approve` only after reviewing project-local Pi resources; extensions and
+packages can execute arbitrary code with the run's permissions.
 
 `--log-output` writes provider stdout and stderr under the default temp
-directory. `--output-log-dir` sets the directory explicitly. `a3 providers`
-lists supported production provider CLIs found on the local machine.
+directory. `--output-log-dir` sets the directory explicitly. Pi stdout logs
+contain raw RPC JSONL, including messages, tool calls and results, and extension
+payloads, so treat them as sensitive transcript data. `a3 providers` lists
+supported production provider CLIs found on the local machine.
 
 ## Go API
 

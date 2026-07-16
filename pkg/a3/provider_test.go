@@ -9,6 +9,7 @@ package a3
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -91,7 +92,7 @@ func TestBuildPiCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--print", "--session", "session-123", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hello"}
+	want := []string{"--mode", "rpc", "--session", "session-123", "--provider", "anthropic", "--model", "claude-sonnet-4-5"}
 	if spec.Path != "pi" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want pi %#v", spec.Path, spec.Args, want)
 	}
@@ -100,6 +101,17 @@ func TestBuildPiCommand(t *testing.T) {
 	}
 	if spec.Workdir != "/tmp/project" {
 		t.Fatalf("Workdir = %q, want /tmp/project", spec.Workdir)
+	}
+}
+
+func TestBuildPiCommandRejectsTransportOverrides(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{{"--mode", "json"}, {"--mode=print"}, {"--print"}, {"-p"}} {
+		_, err := BuildCommand(Request{Provider: ProviderPi, ExtraArgs: args})
+		if err == nil || !strings.Contains(err.Error(), "pi transport flag") {
+			t.Fatalf("args %q: err = %v, want pi transport flag error", args, err)
+		}
 	}
 }
 
@@ -185,9 +197,9 @@ func TestBuildCommandWrapsWithSigil(t *testing.T) {
 			wantArgs: []string{"opencode", "--", "run", "hi"},
 		},
 		{
-			name:     "pi keeps print mode and trailing prompt",
+			name:     "pi keeps rpc mode without prompt argv",
 			req:      Request{Provider: ProviderPi, CommandPath: "pi", Prompt: "hi", Sigil: true},
-			wantArgs: []string{"pi", "--", "--print", "hi"},
+			wantArgs: []string{"pi", "--", "--mode", "rpc"},
 		},
 	}
 	for _, tt := range tests {

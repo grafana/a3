@@ -169,16 +169,18 @@ func buildOpencodeCommand(req Request) (CommandSpec, error) {
 }
 
 func buildPiCommand(req Request) (CommandSpec, error) {
-	args := []string{"--print"}
+	for _, arg := range req.ExtraArgs {
+		if arg == "--mode" || strings.HasPrefix(arg, "--mode=") || arg == "--print" || strings.HasPrefix(arg, "--print=") || arg == "-p" {
+			return CommandSpec{}, fmt.Errorf("pi transport flag %q is managed by a3", arg)
+		}
+	}
+	args := []string{"--mode", "rpc"}
 	if conv, err := req.Conversation.Get(ProviderPi); err != nil {
 		return CommandSpec{}, err
 	} else if conv != "" {
 		args = append(args, "--session", conv)
 	}
 	args = append(args, req.ExtraArgs...)
-	if req.Prompt != "" {
-		args = append(args, req.Prompt)
-	}
 	return CommandSpec{Path: commandPath(req, "A3_PI_BIN", "pi"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
 }
 

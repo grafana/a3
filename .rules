@@ -548,8 +548,9 @@ with it:
 | opencode | `opencode` | `opencode` | opencode credentials |
 | Pi | `pi` | `pi` | Credentials for Pi's backing model provider |
 
-Pi selects its backing model provider through native flags. Prefix them with
-`pi` when passing them through a3, and explicitly choose whether to trust
+a3 uses Pi's JSONL RPC mode for both direct prompts and interactive runs. Pi
+selects its backing model provider through native flags. Prefix them with `pi`
+when passing them through a3, and explicitly choose whether to trust
 project-local Pi resources:
 
 ```yaml

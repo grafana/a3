@@ -90,9 +90,10 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 - `ExtraArgs`, `Env`, `CommandPath`, `OutputLogDir` — provider-native flags,
   environment, an explicit binary path, and a directory for captured logs.
 
-Pi requests use the CLI's one-shot `--print` mode. Pi's JSONL RPC protocol is
-not normalized through `Run.Send`; use another provider for interactive runs or
-integrate Pi RPC directly when ongoing multi-turn input is required.
+Pi requests use the CLI's JSONL RPC mode. `Client.Start` sends the initial
+prompt, later `Run.Send` calls steer the active Pi session, and `CloseInput`
+defers physical input closure until Pi settles and its session ID is captured in
+`Result.Conversation`. Use `Wait` to block until the process exits.
 
 ### Run and Result
 
@@ -105,7 +106,9 @@ more than a captured string:
 - `Shutdown(ctx)` asks the process to stop; `Kill(ctx)` forces it.
 
 `Result` is the final outcome: `Output`, `Stderr`, `ExitCode`, timing, the
-`Conversation` to resume from, and `OutputLogPaths` when log capture is on.
+`Conversation` to resume from, and `OutputLogPaths` when log capture is on. Pi
+stdout log files contain raw RPC JSONL, including transcript and tool data, even
+though `Result.Output` contains normalized assistant text.
 
 `client.Ask` is the convenience wrapper around this lifecycle: it starts a run,
 optionally sends the prompt on stdin, and waits for the `Result`.

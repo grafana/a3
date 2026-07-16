@@ -354,9 +354,10 @@ func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, s
 			return a3.Result{}, err
 		}
 	}
-	_ = run.CloseInput()
+	closeErr := run.CloseInput()
 
 	result, err := run.Wait(ctx)
+	err = errors.Join(closeErr, err)
 	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		killCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		killErr := run.Kill(killCtx)
@@ -530,10 +531,6 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 	}
 
 	req := flags.request()
-	if req.Provider == a3.ProviderPi {
-		fmt.Fprintln(stderr, "provider pi supports one-shot ask and task runs, not interactive run")
-		return 2
-	}
 	req.Prompt = prompts[0].Text
 	run, err := client.Start(ctx, req)
 	if err != nil {
@@ -976,7 +973,7 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
   a3 ask --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
+  a3 run --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
   a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]

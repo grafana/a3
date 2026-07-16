@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,11 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 2 && os.Args[1] == "--mode" && os.Args[2] == "rpc" {
+		piRPC()
+		return
+	}
+
 	mode := "echo"
 	if len(os.Args) > 1 {
 		mode = os.Args[1]
@@ -35,6 +41,44 @@ func main() {
 	default:
 		fmt.Fprintf(os.Stderr, "unknown testecho mode %q\n", mode)
 		os.Exit(2)
+	}
+}
+
+func piRPC() {
+	type command struct {
+		ID      string `json:"id"`
+		Type    string `json:"type"`
+		Message string `json:"message"`
+	}
+
+	encoder := json.NewEncoder(os.Stdout)
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		var cmd command
+		if err := json.Unmarshal(scanner.Bytes(), &cmd); err != nil {
+			_ = encoder.Encode(map[string]any{"type": "response", "command": "parse", "success": false, "error": err.Error()})
+			continue
+		}
+		switch cmd.Type {
+		case "prompt":
+			_ = encoder.Encode(map[string]any{"id": cmd.ID, "type": "response", "command": "prompt", "success": true})
+			_ = encoder.Encode(map[string]any{
+				"type": "message_end",
+				"message": map[string]any{
+					"role":    "assistant",
+					"content": []map[string]any{{"type": "text", "text": "rpc: " + cmd.Message}},
+				},
+			})
+			_ = encoder.Encode(map[string]any{"type": "agent_settled"})
+		case "get_state":
+			_ = encoder.Encode(map[string]any{
+				"id":      cmd.ID,
+				"type":    "response",
+				"command": "get_state",
+				"success": true,
+				"data":    map[string]any{"sessionId": "test-pi-session"},
+			})
+		}
 	}
 }
 

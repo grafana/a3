@@ -7,6 +7,7 @@
 // enforces a concurrency limit, and reports back. Use [Client.Ask] for one-shot
 // prompts, [Client.Start] for a live [Run] you can stream and control, and
 // [NewPool] to run batches of independent requests with bounded concurrency.
+// Pi uses its JSONL RPC mode for both one-shot and live runs.
 //
 // The pieces fit together in layers:
 //

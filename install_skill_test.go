@@ -36,6 +36,7 @@ func TestInstallA3SkillAuthoredInHatchSource(t *testing.T) {
 		"provider: pi",
 		"install-provider-tools: pi",
 		"--pi-provider",
+		"JSONL RPC",
 		"--pi-no-approve",
 		"execute arbitrary code",
 		"install-provider-tools: all",

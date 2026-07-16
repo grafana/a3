@@ -150,10 +150,13 @@ fmt.Print(result.Output)
 
 `Ask` is layered on `Start` and `Wait`. For `testecho` echo mode it sends the
 prompt through stdin, since that helper is designed to exercise stdin/stdout
-behavior. Pi requests use its one-shot `--print` mode. Select Pi's backing model
-provider with native arguments such as `ExtraArgs: []string{"--provider",
-"anthropic", "--model", "claude-sonnet-4-5"}`; authentication comes from that
-backing provider.
+behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, `Send` submits
+later messages with steering behavior, and `CloseInput` defers physical input
+closure until `agent_settled` and session capture. Use `Wait` to block until the
+Pi process exits and read its session ID from `Result.Conversation`.
+Select Pi's backing model provider with native arguments such as `ExtraArgs:
+[]string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}`;
+authentication comes from that backing provider.
 
 ## Pool
 
@@ -241,7 +244,10 @@ a3 ask --provider codex --prompt-file prompts/a.md --prompt-file prompts/b.md
 When `Request.OutputLogDir` is set, a3 records provider stdout and stderr to
 timestamped files and returns their paths in `Result.OutputLogPaths`. The CLI
 prints those paths after the run so raw provider output can be inspected outside
-the terminal log.
+the terminal log. For Pi, the stdout log contains raw RPC JSONL, including
+messages, tool calls and results, and extension payloads; treat it as sensitive
+transcript data even though `Result.Output` contains only normalized assistant
+text.
 
 ## Run Lifecycle Metadata
 

@@ -75,7 +75,9 @@ Supported fields:
   launcher so captured runs can be filtered. Requires `sigil: true`.
 
 `prompt_file: -` is not supported in task files because `a3 task run` does not
-reserve stdin for the initial prompt.
+reserve stdin for the initial prompt. Pi output logs contain raw RPC JSONL,
+including messages, tool calls and results, and extension payloads; handle them
+as sensitive transcript data.
 
 ## Sigil capture
 
@@ -290,8 +292,9 @@ Codex outside this action. Pi's upstream install command uses
 `--ignore-scripts`; Pi does not require dependency lifecycle scripts for normal
 npm installs.
 
-Pi selects its backing model provider through its own native flags. Prefix
-those flags with `pi` when passing them through a3, for example
+a3 runs Pi through its JSONL RPC mode. Pi selects its backing model provider
+through native flags; prefix those flags with `pi` when passing them through a3,
+for example
 `--pi-provider anthropic` and `--pi-model claude-sonnet-4-5`. Use
 `--pi-no-approve` as the explicit unattended default. Set `--pi-approve` only
 after reviewing project-local Pi resources; extensions and packages can execute

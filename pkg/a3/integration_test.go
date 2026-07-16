@@ -87,30 +87,30 @@ func TestClientAskUsesMockProviderCommand(t *testing.T) {
 	}
 }
 
-func TestClientAskUsesMockPiCommand(t *testing.T) {
+func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
 	t.Parallel()
 
-	mockPi, cleanup := mockproc.New("pi")
+	piRPC := buildTestEcho(t)
+	client, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-
-	mockPi.On(
-		mockproc.Args("Summarize this repository."),
-		mockproc.Flags("--print", "--provider", "anthropic", "--model", "claude-sonnet-4-5"),
-	).Reply("mocked pi\n")
-
-	c, clientCleanup := NewClient(WithStateDir(t.TempDir()))
-	defer clientCleanup()
-	result, err := c.Ask(context.Background(), Request{
+	result, err := client.Ask(context.Background(), Request{
 		Provider:    ProviderPi,
-		CommandPath: mockPi.Command,
+		CommandPath: piRPC,
 		Prompt:      "Summarize this repository.",
 		ExtraArgs:   []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Output != "mocked pi\n" {
+	if result.Output != "rpc: Summarize this repository.\n" {
 		t.Fatalf("output = %q", result.Output)
+	}
+	sessionID, err := result.Conversation.Get(ProviderPi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessionID != "test-pi-session" {
+		t.Fatalf("session = %q", sessionID)
 	}
 }
 

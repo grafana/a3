@@ -176,24 +176,21 @@ func TestCLIAskReadsPromptFileFromStdin(t *testing.T) {
 	}
 }
 
-func TestCLIRunRejectsPiProvider(t *testing.T) {
-	t.Parallel()
-
+func TestCLIRunSupportsPiRPCMultiTurn(t *testing.T) {
+	piRPC := buildTestEcho(t)
+	t.Setenv("A3_PI_BIN", piRPC)
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig(
-		[]string{"run", "--provider", "pi", "hello"},
+		[]string{"run", "--provider", "pi", "first"},
 		&stdout,
 		&stderr,
-		strings.NewReader(""),
+		strings.NewReader("second\n"),
 		runConfig{stateDir: t.TempDir()},
 	)
-	if code != 2 {
-		t.Fatalf("code = %d, want 2", code)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "provider pi supports one-shot ask and task runs, not interactive run") {
-		t.Fatalf("stderr = %q", stderr.String())
-	}
-	if stdout.String() != "" {
+	if stdout.String() != "rpc: first\nrpc: second\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }

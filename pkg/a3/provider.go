@@ -141,7 +141,7 @@ func buildCodexCommand(req Request) (CommandSpec, error) {
 	if conv, err := req.Conversation.Get(ProviderCodex); err != nil {
 		return CommandSpec{}, err
 	} else if conv != "" {
-		args = append(args, "--resume", conv)
+		args = append(args, "resume", conv)
 	}
 	args = append(args, req.ExtraArgs...)
 	if req.Prompt != "" {

@@ -32,7 +32,7 @@ func TestBuildCodexCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"exec", "--resume", "def", "--model", "gpt-5.5", "--json", "hello"}
+	want := []string{"exec", "resume", "def", "--model", "gpt-5.5", "--json", "hello"}
 	if spec.Path != "codex" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want codex %#v", spec.Path, spec.Args, want)
 	}

@@ -136,12 +136,18 @@ func buildClaudeCommand(req Request) (CommandSpec, error) {
 	return CommandSpec{Path: commandPath(req, "A3_CLAUDE_BIN", "claude"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
 }
 
+// buildCodexCommand builds `codex exec`, resuming through the `resume`
+// subcommand rather than a flag. Codex spells resume as
+// `codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]`, so the subcommand goes
+// directly after `exec`, native flags follow it, and the prompt stays last so
+// it lands in the second positional after the session id. This differs from
+// Claude, where resume is a `--resume <id>` flag.
 func buildCodexCommand(req Request) (CommandSpec, error) {
 	args := []string{"exec"}
 	if conv, err := req.Conversation.Get(ProviderCodex); err != nil {
 		return CommandSpec{}, err
 	} else if conv != "" {
-		args = append(args, "--resume", conv)
+		args = append(args, "resume", conv)
 	}
 	args = append(args, req.ExtraArgs...)
 	if req.Prompt != "" {

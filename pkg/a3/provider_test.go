@@ -25,16 +25,51 @@ func TestBuildClaudeCommand(t *testing.T) {
 	}
 }
 
+// TestBuildCodexCommand pins the Codex CLI grammar, which differs from Claude:
+// Claude resumes with a `--resume <id>` flag, while Codex resumes with a
+// `resume` subcommand that takes the session id and the prompt as positionals
+// (`codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]`). The subcommand has to
+// come directly after `exec`, and the prompt has to stay the last positional so
+// it lands after the session id.
 func TestBuildCodexCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeConversation(map[string]string{"codex": "def"})
-	spec, err := BuildCommand(Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "gpt-5.5", "--json"}})
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name string
+		req  Request
+		want []string
+	}{
+		{
+			name: "conversation resumes through the resume subcommand with native flags and a trailing prompt",
+			req:  Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Conversation: EncodeConversation(map[string]string{"codex": "def"}), ExtraArgs: []string{"--model", "gpt-5.5", "--json"}},
+			want: []string{"exec", "resume", "def", "--model", "gpt-5.5", "--json", "hello"},
+		},
+		{
+			name: "session id is the first positional and the prompt the second",
+			req:  Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Conversation: EncodeConversation(map[string]string{"codex": "def"})},
+			want: []string{"exec", "resume", "def", "hello"},
+		},
+		{
+			name: "resume without a prompt sends only the session id",
+			req:  Request{Provider: ProviderCodex, CommandPath: "codex", Conversation: EncodeConversation(map[string]string{"codex": "def"})},
+			want: []string{"exec", "resume", "def"},
+		},
+		{
+			name: "no codex conversation keeps the plain exec form",
+			req:  Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Conversation: EncodeConversation(map[string]string{"claude": "abc"}), ExtraArgs: []string{"--json"}},
+			want: []string{"exec", "--json", "hello"},
+		},
 	}
-	want := []string{"exec", "--resume", "def", "--model", "gpt-5.5", "--json", "hello"}
-	if spec.Path != "codex" || !reflect.DeepEqual(spec.Args, want) {
-		t.Fatalf("got %q %#v, want codex %#v", spec.Path, spec.Args, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			spec, err := BuildCommand(tt.req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.Path != "codex" || !reflect.DeepEqual(spec.Args, tt.want) {
+				t.Fatalf("got %q %#v, want codex %#v", spec.Path, spec.Args, tt.want)
+			}
+		})
 	}
 }
 
@@ -130,6 +165,11 @@ func TestBuildCommandWrapsWithSigil(t *testing.T) {
 			name:     "codex keeps the exec subcommand and trailing prompt",
 			req:      Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Sigil: true},
 			wantArgs: []string{"codex", "--", "exec", "hello"},
+		},
+		{
+			name:     "codex keeps the resume subcommand ahead of native flags",
+			req:      Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Conversation: EncodeConversation(map[string]string{"codex": "def"}), ExtraArgs: []string{"--json"}, Sigil: true},
+			wantArgs: []string{"codex", "--", "exec", "resume", "def", "--json", "hello"},
 		},
 		{
 			name:     "opencode keeps the run subcommand",

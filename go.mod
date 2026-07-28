@@ -3,7 +3,7 @@ module github.com/grafana/a3
 go 1.25.6
 
 require (
-	charm.land/bubbletea/v2 v2.0.7
+	charm.land/bubbletea/v2 v2.0.8
 	charm.land/lipgloss/v2 v2.0.5
 	github.com/creack/pty v1.1.24
 	github.com/grafana/sigil/sdks/go v0.0.0-20260402173009-b6936dff15e3

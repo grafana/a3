@@ -7,14 +7,35 @@
 package a3_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
+
+func TestRenovateIgnoresRetiredSigilModule(t *testing.T) {
+	data, err := os.ReadFile("renovate.json")
+	if err != nil {
+		t.Fatalf("read Renovate config: %v", err)
+	}
+
+	var config struct {
+		IgnoreDeps []string `json:"ignoreDeps"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatalf("parse Renovate config: %v", err)
+	}
+
+	const module = "github.com/grafana/sigil/sdks/go"
+	if !slices.Contains(config.IgnoreDeps, module) {
+		t.Fatalf("Renovate ignoreDeps missing retired module %q", module)
+	}
+}
 
 func TestGitHubActionsWorkflowRunsGoTestsOnPullRequests(t *testing.T) {
 	workflow, err := os.ReadFile(".github/workflows/test.yml")

@@ -5,9 +5,18 @@ Always use TDD. Start implementation work by writing or updating the failing
 test that describes the intended behavior, then make the smallest change needed
 to pass it, and keep the relevant test suite passing as the work evolves.
 
-Always use a git worktree for project work. Create task-specific worktrees for
-feature, fix, or documentation changes so parallel agent work stays isolated
-from the main checkout and from other in-progress branches.
+Isolate project work on its own git branch, and reach for a git worktree when it
+keeps parallel work apart. When you share one local checkout across several
+tasks, create a task-specific worktree outside the repository so feature, fix,
+and documentation branches stay isolated from the main checkout and from other
+in-progress branches. When you already have a dedicated or throwaway checkout for
+a single task, such as a CI job that owns the whole workspace, just work in it on
+a task branch instead of adding a worktree.
+
+Never create a git worktree nested inside the repository, for example under a
+tooling directory like `.claude/`. Git records the nested checkout as a gitlink
+rather than your real edits, which silently produces broken commits and pull
+requests.
 
 # 002 Conventional Commits
 
@@ -537,6 +546,28 @@ with it:
 | Gemini | `gemini` | `gemini` | Gemini CLI credentials |
 | Qwen | `qwen` | `qwen` | Qwen Code credentials |
 | opencode | `opencode` | `opencode` | opencode credentials |
+| Pi | `pi` | `pi` | Credentials for Pi's backing model provider |
+
+a3 uses Pi's JSONL RPC mode for both direct prompts and interactive runs. Pi
+selects its backing model provider through native flags. Prefix them with `pi`
+when passing them through a3, and explicitly choose whether to trust
+project-local Pi resources:
+
+```yaml
+provider: pi
+install-provider-tools: pi
+provider-args: |
+  --pi-provider
+  anthropic
+  --pi-model
+  claude-sonnet-4-5
+  --pi-no-approve
+```
+
+`--pi-no-approve` is the safer default for unattended runs: it ignores
+project-local Pi settings, extensions, packages, and resources. Use
+`--pi-approve` only after reviewing those resources; Pi extensions and packages
+execute arbitrary code with the workflow process's permissions.
 
 Use `install-provider-tools: all` when the workflow may choose from multiple
 providers, or a comma-separated subset such as

@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# a3-screenshot captures a headless screenshot of a URL with flags that work on
+# CI runners out of the box.
+#
+# Coding agents that need visual evidence for a change repeatedly rediscover the
+# same headless-Chromium incantation: without --no-sandbox Chromium aborts with
+# a core dump on GitHub-hosted runners, the D-Bus "Failed to connect to the bus"
+# noise looks like a failure, and /dev/shm is too small so rendering crashes.
+# This helper encodes the known-good flags once so the agent can capture a shot
+# in a single call instead of trial and error.
+#
+# Usage:
+#   a3-screenshot --url <url> --out <file.png> [--width N] [--height N]
+#                 [--wait-ms N] [--print-command]
+#
+# Environment:
+#   A3_BROWSER   Path to a Chromium/Chrome binary. When unset, the first of
+#                chromium, chromium-browser, google-chrome, google-chrome-stable
+#                on PATH is used.
+#
+# The screenshot captures the top of the page at the requested window size.
+# Full-page capture is not supported by the Chromium command line; scroll the
+# page with a fragment or dedicated route if you need lower content.
+
+set -euo pipefail
+
+url=""
+out=""
+width="1280"
+height="800"
+wait_ms="2000"
+print_command="false"
+
+die() {
+	echo "a3-screenshot: $*" >&2
+	exit 2
+}
+
+usage() {
+	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	--url)
+		url="${2:-}"
+		shift 2
+		;;
+	--out)
+		out="${2:-}"
+		shift 2
+		;;
+	--width)
+		width="${2:-}"
+		shift 2
+		;;
+	--height)
+		height="${2:-}"
+		shift 2
+		;;
+	--wait-ms)
+		wait_ms="${2:-}"
+		shift 2
+		;;
+	--print-command)
+		print_command="true"
+		shift
+		;;
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		die "unknown argument: $1"
+		;;
+	esac
+done
+
+if [ -z "$url" ]; then
+	die "--url is required"
+fi
+if [ -z "$out" ]; then
+	die "--out is required"
+fi
+
+find_browser() {
+	if [ -n "${A3_BROWSER:-}" ]; then
+		printf '%s' "$A3_BROWSER"
+		return 0
+	fi
+	local candidate
+	for candidate in chromium chromium-browser google-chrome google-chrome-stable; do
+		if command -v "$candidate" >/dev/null 2>&1; then
+			command -v "$candidate"
+			return 0
+		fi
+	done
+	return 1
+}
+
+browser="$(find_browser || true)"
+if [ -z "$browser" ]; then
+	if [ "$print_command" = "true" ]; then
+		# Keep the printed command useful even where no browser is installed.
+		browser="chromium"
+	else
+		die "no Chromium or Chrome binary found; set A3_BROWSER to a browser path"
+	fi
+fi
+
+# Flags that make headless Chromium reliable on CI runners:
+#   --no-sandbox            runners have no user namespace sandbox; without this
+#                           Chromium aborts with a core dump.
+#   --disable-dev-shm-usage the default /dev/shm is small on containers and
+#                           causes renderer crashes on larger pages.
+#   --headless=new          the current headless implementation.
+args=(
+	--headless=new
+	--no-sandbox
+	--disable-gpu
+	--disable-dev-shm-usage
+	--disable-software-rasterizer
+	--hide-scrollbars
+	--force-color-profile=srgb
+	--window-size="${width},${height}"
+	--virtual-time-budget="${wait_ms}"
+	--screenshot="${out}"
+	"${url}"
+)
+
+if [ "$print_command" = "true" ]; then
+	printf '%s' "$browser"
+	printf ' %s' "${args[@]}"
+	printf '\n'
+	exit 0
+fi
+
+mkdir -p "$(dirname "$out")"
+
+# Silence the harmless D-Bus session errors so they do not read as failures in
+# agent logs, and give Chromium a writable runtime dir.
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-/dev/null}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$(mktemp -d)}"
+
+"$browser" "${args[@]}"
+
+if [ ! -s "$out" ]; then
+	die "screenshot was not written to $out"
+fi
+
+echo "a3-screenshot: wrote $out (${width}x${height})"

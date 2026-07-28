@@ -60,7 +60,7 @@ Key fields:
 
 | Field | Purpose |
 | --- | --- |
-| `Provider` | One of `claude`, `codex`, `gemini`, `qwen`, `opencode`, or `testecho`. |
+| `Provider` | One of `claude`, `codex`, `gemini`, `qwen`, `opencode`, `pi`, or `testecho`. |
 | `Prompt` | Initial prompt or one-shot input. |
 | `Workdir` | Provider process working directory. |
 | `Conversation` | Encoded provider session values. |
@@ -68,6 +68,30 @@ Key fields:
 | `Env` | Extra environment entries appended to the process environment. |
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
 | `TestEchoMode` | Test-only mode for the `testecho` provider. |
+
+## Provider Discovery
+
+Use `a3.DiscoverProviders(ctx)` to inspect which supported production provider
+CLIs are available before starting a run:
+
+```go
+providers, err := a3.DiscoverProviders(ctx)
+if err != nil {
+	return err
+}
+for _, provider := range providers {
+	fmt.Println(provider.Provider, provider.Available, provider.Command, provider.Path)
+}
+```
+
+Discovery returns Claude, Codex, Gemini, Qwen, opencode, and Pi in stable
+order. It does not include the test-only `testecho` provider. Missing
+executables are returned with `Available` set to `false`; they do not fail the
+whole call.
+
+The checked command respects the same executable overrides used for process
+startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
+`A3_OPENCODE_BIN`, and `A3_PI_BIN`.
 
 ## Start, Events, Send, Wait
 
@@ -126,7 +150,13 @@ fmt.Print(result.Output)
 
 `Ask` is layered on `Start` and `Wait`. For `testecho` echo mode it sends the
 prompt through stdin, since that helper is designed to exercise stdin/stdout
-behavior.
+behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, `Send` submits
+later messages with steering behavior, and `CloseInput` defers physical input
+closure until `agent_settled` and session capture. Use `Wait` to block until the
+Pi process exits and read its session ID from `Result.Conversation`.
+Select Pi's backing model provider with native arguments such as `ExtraArgs:
+[]string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}`;
+authentication comes from that backing provider.
 
 ## Pool
 
@@ -214,7 +244,10 @@ a3 ask --provider codex --prompt-file prompts/a.md --prompt-file prompts/b.md
 When `Request.OutputLogDir` is set, a3 records provider stdout and stderr to
 timestamped files and returns their paths in `Result.OutputLogPaths`. The CLI
 prints those paths after the run so raw provider output can be inspected outside
-the terminal log.
+the terminal log. For Pi, the stdout log contains raw RPC JSONL, including
+messages, tool calls and results, and extension payloads; treat it as sensitive
+transcript data even though `Result.Output` contains only normalized assistant
+text.
 
 ## Run Lifecycle Metadata
 

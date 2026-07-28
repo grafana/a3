@@ -190,6 +190,55 @@ func TestStartContextCancellationKillsProcessGroup(t *testing.T) {
 	t.Fatalf("child process %d still exists", childPID)
 }
 
+func TestWaitReapsOrphanedProcessGroup(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("process groups are not supported on windows")
+	}
+
+	proc, err := Start(context.Background(), helperCommand("orphan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The orphan helper spawns a child that inherits stdout and then exits. The
+	// child keeps the write end open, so reading stdout only reaches EOF once
+	// Wait reaps the leftover process group.
+	type readResult struct {
+		data []byte
+		err  error
+	}
+	readCh := make(chan readResult, 1)
+	go func() {
+		data, err := io.ReadAll(proc.Stdout())
+		readCh <- readResult{data: data, err: err}
+	}()
+
+	if err := proc.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+
+	var childPID int
+	select {
+	case res := <-readCh:
+		if res.err != nil {
+			t.Fatalf("read stdout: %v", res.err)
+		}
+		childPID = parseChildPID(t, res.data)
+	case <-time.After(5 * time.Second):
+		t.Fatal("stdout did not reach EOF; orphaned process group was not reaped")
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if !processExists(childPID) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("orphaned child process %d still exists", childPID)
+}
+
 func TestRunnerFunc(t *testing.T) {
 	t.Parallel()
 
@@ -262,6 +311,16 @@ func TestHelperProcess(t *testing.T) {
 		}
 		fmt.Printf("child-pid: %d\n", cmd.Process.Pid)
 		<-sig
+	case "orphan":
+		cmd := exec.Command(os.Args[0], helperArgs("hang")...)
+		cmd.Env = append(os.Environ(), "CESS_HELPER_PROCESS=1")
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Printf("child-pid: %d\n", cmd.Process.Pid)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown helper mode %q\n", mode)
 		os.Exit(2)
@@ -300,6 +359,22 @@ func waitForChildPID(t *testing.T, stdout io.Reader) int {
 			t.Fatal("timed out waiting for child pid")
 		}
 	}
+}
+
+func parseChildPID(t *testing.T, out []byte) int {
+	t.Helper()
+	for _, line := range strings.Split(string(out), "\n") {
+		if !strings.HasPrefix(line, "child-pid: ") {
+			continue
+		}
+		pid, err := strconv.Atoi(strings.TrimPrefix(line, "child-pid: "))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pid
+	}
+	t.Fatalf("no child-pid line in output %q", out)
+	return 0
 }
 
 func processExists(pid int) bool {

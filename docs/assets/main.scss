@@ -72,8 +72,11 @@ body {
   // / "SF Pro Text" faces pick it up on non-Apple browsers that ship the font,
   // with a clean sans-serif fallback everywhere else.
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Helvetica, Arial, ui-sans-serif, system-ui, sans-serif;
-  font-size: 17px;
+  // Larger base type reads more comfortably on the documentation pages; the
+  // headings and cards below are sized relative to this baseline.
+  font-size: 19px;
   font-weight: 450;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   letter-spacing: -0.01em;
@@ -133,6 +136,36 @@ a:hover {
   padding-top: 48px;
 }
 
+// The footer is intentionally minimal: a single Grafana AI logo linking to
+// grafana.ai, separated from the content by a hairline that follows the theme
+// border token so it reads in both colour schemes.
+.site-footer {
+  border-top: 1px solid var(--color-border);
+  border-bottom: 0;
+  padding: 32px 0;
+  text-align: center;
+}
+
+.footer-brand,
+.footer-brand:visited {
+  color: var(--color-muted-text);
+  display: inline-block;
+  opacity: 0.85;
+  transition: opacity 0.2s ease;
+}
+
+.footer-brand:hover {
+  color: var(--color-muted-text);
+  opacity: 1;
+  text-decoration: none;
+}
+
+.footer-logo {
+  display: block;
+  height: 28px;
+  width: auto;
+}
+
 // Apple frames content in soft, generously rounded cards that float on the
 // off-white page with only the faintest shadow.
 .post-content,
@@ -141,7 +174,7 @@ a:hover {
   border: 1px solid var(--color-border);
   border-radius: 18px;
   box-shadow: 0 4px 30px var(--color-surface-shadow);
-  padding: 48px;
+  padding: 56px;
 }
 
 // Apple's display typography: large, semibold, and tightly tracked. The home
@@ -175,7 +208,10 @@ a:hover {
 
 .post-content p {
   color: var(--color-body-text);
-  line-height: 1.6;
+  // Looser leading and clear spacing between paragraphs keep long-form docs
+  // easy to scan.
+  line-height: 1.75;
+  margin-bottom: 24px;
 }
 
 code {

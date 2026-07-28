@@ -24,17 +24,20 @@ type Run struct {
 	handler   RunHandler
 	startedAt time.Time
 
-	events chan Event
-	done   chan struct{}
-	capWG  sync.WaitGroup
+	events       chan Event
+	done         chan struct{}
+	capWG        sync.WaitGroup
+	piRPC        *piRPCTransport
+	eventsClosed bool
 
-	mu       sync.Mutex
-	result   Result
-	waitErr  error
-	finished bool
-	runCtx   context.Context
-	stdout   bytes.Buffer
-	stderr   bytes.Buffer
+	mu          sync.Mutex
+	result      Result
+	waitErr     error
+	protocolErr error
+	finished    bool
+	runCtx      context.Context
+	stdout      bytes.Buffer
+	stderr      bytes.Buffer
 }
 
 func (c *Client) Start(ctx context.Context, req Request) (*Run, error) {
@@ -89,13 +92,25 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 		},
 	}
 	run.result.RunID = run.id
+	if req.Provider == ProviderPi {
+		run.piRPC = newPiRPCTransport(proc.Stdin(), run.emit, run.updatePiConversation, run.setProtocolError)
+	}
 	c.track(run)
 	run.startHandler(ctx, startedAt)
 	run.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", proc.PID(), proc.PGID())})
 	_ = writeRunState(c.StateDir, run, "running")
 	run.capWG.Add(2)
-	go run.capture(proc.Stdout(), EventStdout)
+	if run.piRPC != nil {
+		go run.capturePiRPC(proc.Stdout())
+	} else {
+		go run.capture(proc.Stdout(), EventStdout)
+	}
 	go run.capture(proc.Stderr(), EventStderr)
+	if run.piRPC != nil && req.Prompt != "" {
+		if err := run.Send(ctx, Message{Text: req.Prompt}); err != nil {
+			run.piRPC.fail(fmt.Errorf("send initial pi prompt: %w", err))
+		}
+	}
 	go run.wait()
 	return run, nil
 }
@@ -124,6 +139,14 @@ func (r *Run) Events() <-chan Event {
 
 func (r *Run) Send(ctx context.Context, msg Message) error {
 	select {
+	case <-r.done:
+		return errors.New("run is finished")
+	default:
+	}
+	if r.piRPC != nil {
+		return r.piRPC.Send(ctx, msg)
+	}
+	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	default:
@@ -133,6 +156,9 @@ func (r *Run) Send(ctx context.Context, msg Message) error {
 }
 
 func (r *Run) closeInput() error {
+	if r.piRPC != nil {
+		return r.piRPC.CloseInput()
+	}
 	return r.proc.Stdin().Close()
 }
 
@@ -176,16 +202,27 @@ func (r *Run) capture(reader interface{}, typ EventType) {
 	}
 }
 
+func (r *Run) capturePiRPC(reader interface{}) {
+	defer r.capWG.Done()
+	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
+		r.piRPC.Read(rd)
+	}
+}
+
 func (r *Run) wait() {
-	err := r.proc.Wait()
+	processErr := r.proc.Wait()
 	r.capWG.Wait()
+	if r.piRPC != nil && !r.piRPC.Completed() {
+		r.piRPC.fail(errors.New("unexpected pi rpc EOF before session state was captured"))
+	}
 	finishedAt := time.Now()
-	code := exitCodeFromError(err)
+	code := exitCodeFromError(processErr)
 	var outputLogPaths map[string]string
 	if logged, ok := r.proc.(interface{ OutputLogPaths() map[string]string }); ok {
 		outputLogPaths = logged.OutputLogPaths()
 	}
 	r.mu.Lock()
+	waitErr := errors.Join(processErr, r.protocolErr)
 	r.result.Output = r.stdout.String()
 	r.result.Stderr = r.stderr.String()
 	r.result.ExitCode = code
@@ -193,12 +230,12 @@ func (r *Run) wait() {
 	r.result.FinishedAt = finishedAt
 	r.result.Duration = runDuration(r.startedAt, finishedAt)
 	r.result.OutputLogPaths = outputLogPaths
-	r.waitErr = err
+	r.waitErr = waitErr
 	r.finished = true
 	result := r.result
 	r.mu.Unlock()
-	if err != nil {
-		r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=%d error=%v", code, err)})
+	if waitErr != nil {
+		r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=%d error=%v", code, waitErr)})
 	} else {
 		r.emit(Event{Type: EventExit, Time: finishedAt, Data: "exit=0"})
 	}
@@ -209,7 +246,26 @@ func (r *Run) wait() {
 		r.client.release()
 	}
 	close(r.done)
-	close(r.events)
+	r.closeEvents()
+}
+
+func (r *Run) updatePiConversation(sessionID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	conversation, err := r.result.Conversation.WithProvider(ProviderPi, sessionID)
+	if err != nil {
+		return err
+	}
+	r.result.Conversation = conversation
+	return nil
+}
+
+func (r *Run) setProtocolError(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.protocolErr == nil {
+		r.protocolErr = err
+	}
 }
 
 func runDuration(startedAt, finishedAt time.Time) time.Duration {
@@ -221,6 +277,10 @@ func runDuration(startedAt, finishedAt time.Time) time.Duration {
 
 func (r *Run) emit(ev Event) {
 	r.mu.Lock()
+	if r.eventsClosed {
+		r.mu.Unlock()
+		return
+	}
 	switch ev.Type {
 	case EventStdout:
 		r.stdout.WriteString(ev.Data)
@@ -229,12 +289,22 @@ func (r *Run) emit(ev Event) {
 		r.stderr.WriteString(ev.Data)
 		r.stderr.WriteByte('\n')
 	}
-	r.mu.Unlock()
 	select {
 	case r.events <- ev:
 	default:
 	}
+	r.mu.Unlock()
 	r.eventHandler(ev)
+}
+
+func (r *Run) closeEvents() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.eventsClosed {
+		return
+	}
+	r.eventsClosed = true
+	close(r.events)
 }
 
 func (r *Run) Err() error {

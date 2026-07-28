@@ -2,6 +2,7 @@ package a3
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -14,6 +15,7 @@ const (
 	ProviderGemini   Provider = "gemini"
 	ProviderQwen     Provider = "qwen"
 	ProviderOpencode Provider = "opencode"
+	ProviderPi       Provider = "pi"
 	ProviderTestEcho Provider = "testecho"
 )
 
@@ -27,6 +29,16 @@ type Request struct {
 	ExtraArgs    []string
 	Env          []string
 	OutputLogDir string
+
+	// Sigil runs the provider CLI under the sigil launcher
+	// (github.com/grafana/sigil-sdk) so the session is captured by Grafana AI
+	// Observability. Only providers the sigil launcher knows how to launch can
+	// be wrapped.
+	Sigil bool
+	// SigilTags are key=value tags forwarded to the sigil launcher as repeated
+	// --tag flags so every captured generation carries them for filtering.
+	// They require Sigil to be set.
+	SigilTags []string
 
 	// TestEchoMode selects the internal test echo behavior. It is ignored by
 	// production providers.
@@ -207,8 +219,9 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 			return Result{}, err
 		}
 	}
-	_ = run.closeInput()
-	return run.Wait(ctx)
+	closeErr := run.closeInput()
+	result, waitErr := run.Wait(ctx)
+	return result, errors.Join(closeErr, waitErr)
 }
 
 func askUsesStdin(req Request) bool {

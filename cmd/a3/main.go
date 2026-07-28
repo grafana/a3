@@ -99,6 +99,8 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 		return runInteractive(context.Background(), client, args[1:], stdout, stderr, stdin, cfg)
 	case "task":
 		return runTask(ctx, client, args[1:], stdout, stderr, cfg)
+	case "providers":
+		return runProviders(ctx, args[1:], stdout, stderr)
 	case "ps":
 		return runPS(stateDir, stdout, stderr)
 	case "kill":
@@ -352,9 +354,10 @@ func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, s
 			return a3.Result{}, err
 		}
 	}
-	_ = run.CloseInput()
+	closeErr := run.CloseInput()
 
 	result, err := run.Wait(ctx)
+	err = errors.Join(closeErr, err)
 	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		killCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		killErr := run.Kill(killCtx)
@@ -606,6 +609,27 @@ func gracefulThenKill(run *a3.Run) {
 	}
 }
 
+func runProviders(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprintln(stderr, "providers accepts no arguments")
+		return 2
+	}
+	providers, err := a3.DiscoverProviders(ctx)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "PROVIDER\tAVAILABLE\tCOMMAND\tPATH")
+	for _, provider := range providers {
+		available := "no"
+		if provider.Available {
+			available = "yes"
+		}
+		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", provider.Provider, available, provider.Command, provider.Path)
+	}
+	return 0
+}
+
 func runPS(stateDir string, stdout, stderr io.Writer) int {
 	runs, err := a3.ListRuns(stateDir)
 	if err != nil {
@@ -652,6 +676,8 @@ type requestFlagValues struct {
 	promptFiles  []string
 	extraArgs    []string
 	testEchoBin  string
+	sigil        bool
+	sigilTags    string
 }
 
 func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
@@ -664,6 +690,8 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.conversation, "conversation", "", "conversation id")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
+	fs.BoolVar(&values.sigil, "sigil", false, "wrap the provider CLI with the sigil launcher so runs are captured by Grafana AI Observability")
+	fs.StringVar(&values.sigilTags, "sigil-tags", "", "comma-separated key=value tags forwarded to the sigil launcher for filtering (requires --sigil)")
 	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
 	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
 	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
@@ -693,6 +721,8 @@ func (v *requestFlagValues) request() a3.Request {
 		Workdir:      v.workdir,
 		ExtraArgs:    v.extraArgs,
 		TestEchoMode: v.mode,
+		Sigil:        v.sigil,
+		SigilTags:    splitSigilTags(v.sigilTags),
 	}
 	if v.outputLogDir != "" {
 		req.OutputLogDir = v.outputLogDir
@@ -703,6 +733,22 @@ func (v *requestFlagValues) request() a3.Request {
 		req.CommandPath = v.testEchoBin
 	}
 	return req
+}
+
+// splitSigilTags parses a comma-separated --sigil-tags value into trimmed
+// key=value entries, dropping empty segments. Format validation is left to
+// a3.BuildCommand so the error surfaces with the rest of the run setup.
+func splitSigilTags(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var tags []string
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			tags = append(tags, trimmed)
+		}
+	}
+	return tags
 }
 
 type promptValue struct {
@@ -829,7 +875,7 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 	parseArgs := make([]string, 0, len(args))
 	extraArgs := []string{}
 	for i := 0; i < len(args); i++ {
-		provider, nativeArg, flagName, hasValue := providerNativeArg(args[i])
+		provider, nativeArg, name, flagName, hasValue := providerNativeArg(args[i])
 		if provider == "" {
 			parseArgs = append(parseArgs, args[i])
 			continue
@@ -837,11 +883,19 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 		if selected != provider {
 			return nil, nil, fmt.Errorf("%s requires --provider %s", flagName, provider)
 		}
+		if provider == a3.ProviderPi && (name == "mode" || name == "print") {
+			return nil, nil, fmt.Errorf("%s is managed by a3 and cannot be set", flagName)
+		}
 		extraArgs = append(extraArgs, nativeArg)
 		if hasValue || i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
 			continue
 		}
-		if i+2 >= len(args) {
+		// The next token is a candidate value. Consume it when a3 knows the
+		// flag takes a separate value, or when a later token remains to serve
+		// as the positional prompt. Otherwise reserve the final token as the
+		// prompt so an unrecognized boolean flag does not swallow it; the
+		// --provider-flag=value form forces a value for an unlisted flag.
+		if !nativeFlagTakesValue(provider, name) && i+2 >= len(args) {
 			continue
 		}
 		extraArgs = append(extraArgs, args[i+1])
@@ -850,19 +904,60 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 	return parseArgs, extraArgs, nil
 }
 
-func providerNativeArg(arg string) (a3.Provider, string, string, bool) {
+func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagName string, hasValue bool) {
 	flagPart, value, hasValue := strings.Cut(arg, "=")
-	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderGemini, a3.ProviderQwen, a3.ProviderOpencode} {
+	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderGemini, a3.ProviderQwen, a3.ProviderOpencode, a3.ProviderPi} {
 		prefix := "--" + string(provider) + "-"
 		if name, ok := strings.CutPrefix(flagPart, prefix); ok && name != "" {
 			nativeArg := "--" + name
 			if hasValue {
 				nativeArg += "=" + value
 			}
-			return provider, nativeArg, flagPart, hasValue
+			return provider, nativeArg, name, flagPart, hasValue
 		}
 	}
-	return "", "", "", false
+	return "", "", "", "", false
+}
+
+// providerValueFlags lists native flags a3 knows take a separate value. For
+// these, a following non-flag token is consumed as the value even when it is
+// the final argument and no positional prompt follows. Flags not listed here
+// fall back to a conservative rule that reserves the final token as the
+// positional prompt, so an unrecognized boolean flag does not swallow it.
+var providerValueFlags = map[a3.Provider]map[string]bool{
+	a3.ProviderClaude:   {"model": true},
+	a3.ProviderCodex:    {"model": true},
+	a3.ProviderGemini:   {"model": true},
+	a3.ProviderQwen:     {"model": true},
+	a3.ProviderOpencode: {"model": true},
+	a3.ProviderPi: {
+		"api-key":              true,
+		"append-system-prompt": true,
+		"exclude-tools":        true,
+		"export":               true,
+		"extension":            true,
+		"fork":                 true,
+		"mode":                 true,
+		"model":                true,
+		"models":               true,
+		"name":                 true,
+		"prompt-template":      true,
+		"provider":             true,
+		"session":              true,
+		"session-dir":          true,
+		"session-id":           true,
+		"skill":                true,
+		"system-prompt":        true,
+		"theme":                true,
+		"thinking":             true,
+		"tools":                true,
+	},
+}
+
+// nativeFlagTakesValue reports whether the provider's native flag is known to
+// take a separate value token.
+func nativeFlagTakesValue(provider a3.Provider, name string) bool {
+	return providerValueFlags[provider][name]
 }
 
 func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
@@ -880,13 +975,16 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|qwen|opencode|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
+  a3 ask --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
   a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
+  a3 ask --provider pi --pi-<native-flag> [value] "prompt"
+  a3 ask --provider claude --sigil [--sigil-tags key=value,key2=value2] "prompt"
+  a3 providers
   a3 ps
   a3 kill <run-id> [--hard]
   a3 version

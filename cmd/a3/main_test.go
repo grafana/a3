@@ -1308,6 +1308,38 @@ func TestRequestFlagsRejectProviderMismatchedNativeFlags(t *testing.T) {
 	}
 }
 
+func TestRequestFlagsRejectPiTransportNativeFlags(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "mode",
+			args: []string{"--provider", "pi", "--pi-mode", "json", "prompt"},
+			want: "--pi-mode is managed by a3 and cannot be set",
+		},
+		{
+			name: "print",
+			args: []string{"--provider", "pi", "--pi-print", "prompt"},
+			want: "--pi-print is managed by a3 and cannot be set",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := parseRequestForTest(tt.args)
+			if err == nil {
+				t.Fatal("err = nil, want transport flag error")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %q, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

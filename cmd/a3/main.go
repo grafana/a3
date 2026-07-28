@@ -883,6 +883,9 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 		if selected != provider {
 			return nil, nil, fmt.Errorf("%s requires --provider %s", flagName, provider)
 		}
+		if provider == a3.ProviderPi && (name == "mode" || name == "print") {
+			return nil, nil, fmt.Errorf("%s is managed by a3 and cannot be set", flagName)
+		}
 		extraArgs = append(extraArgs, nativeArg)
 		if hasValue || i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
 			continue

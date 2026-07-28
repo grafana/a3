@@ -6,7 +6,7 @@ require (
 	charm.land/bubbletea/v2 v2.0.8
 	charm.land/lipgloss/v2 v2.0.5
 	github.com/creack/pty v1.1.24
-	github.com/grafana/sigil/sdks/go v0.0.0-20260402173009-b6936dff15e3
+	github.com/grafana/sigil/sdks/go v0.32.0
 	github.com/hinshun/vt10x v0.0.0-20220301184237-5011da428d02
 	gopkg.in/yaml.v3 v3.0.1
 )

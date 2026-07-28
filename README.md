@@ -1,5 +1,13 @@
 # a3
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/a3-logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/a3-logo-light.png">
+    <img alt="a3 logo" src="docs/assets/a3-logo.png" width="320">
+  </picture>
+</p>
+
 > **Experimental.** a3 is an early greenfield experiment, not a
 > production-ready tool. APIs, CLI flags, and provider behavior will change as
 > the implementation evolves. Pin a version and expect breaking changes.

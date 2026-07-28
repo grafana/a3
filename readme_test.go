@@ -7,6 +7,7 @@
 package a3_test
 
 import (
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,95 @@ import (
 )
 
 const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
+
+func TestReadmeShowsThemeAwareTransparentLogo(t *testing.T) {
+	content := readFile(t, "README.md")
+	required := []string{
+		"<picture>",
+		`media="(prefers-color-scheme: dark)"`,
+		`srcset="docs/assets/a3-logo-dark.png"`,
+		`media="(prefers-color-scheme: light)"`,
+		`srcset="docs/assets/a3-logo-light.png"`,
+		`alt="a3 logo"`,
+		`width="320"`,
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("README logo presentation missing %q", want)
+		}
+	}
+
+	for _, path := range []string{
+		"docs/assets/a3-logo-dark.png",
+		"docs/assets/a3-logo-light.png",
+	} {
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatalf("open %s: %v", path, err)
+		}
+		logo, err := png.Decode(file)
+		closeErr := file.Close()
+		if err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		if closeErr != nil {
+			t.Fatalf("close %s: %v", path, closeErr)
+		}
+
+		bounds := logo.Bounds()
+		if bounds.Dx() != bounds.Dy() {
+			t.Fatalf("%s should use a square canvas, got %dx%d", path, bounds.Dx(), bounds.Dy())
+		}
+		for _, point := range []struct {
+			x int
+			y int
+		}{
+			{x: bounds.Min.X, y: bounds.Min.Y},
+			{x: bounds.Max.X - 1, y: bounds.Min.Y},
+			{x: bounds.Min.X, y: bounds.Max.Y - 1},
+			{x: bounds.Max.X - 1, y: bounds.Max.Y - 1},
+		} {
+			_, _, _, alpha := logo.At(point.x, point.y).RGBA()
+			if alpha != 0 {
+				t.Fatalf("%s should have transparent corners", path)
+			}
+		}
+	}
+}
+
+func TestLogoIncludesReusableIconSizes(t *testing.T) {
+	expectedSizes := map[string]int{
+		"docs/assets/a3-icon-32.png":  32,
+		"docs/assets/a3-icon-64.png":  64,
+		"docs/assets/a3-icon-128.png": 128,
+		"docs/assets/a3-icon-256.png": 256,
+		"docs/assets/a3-icon-512.png": 512,
+	}
+
+	for path, expectedSize := range expectedSizes {
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatalf("open %s: %v", path, err)
+		}
+		icon, err := png.Decode(file)
+		closeErr := file.Close()
+		if err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		if closeErr != nil {
+			t.Fatalf("close %s: %v", path, closeErr)
+		}
+
+		bounds := icon.Bounds()
+		if bounds.Dx() != expectedSize || bounds.Dy() != expectedSize {
+			t.Fatalf("%s should be %dx%d, got %dx%d", path, expectedSize, expectedSize, bounds.Dx(), bounds.Dy())
+		}
+		_, _, _, alpha := icon.At(bounds.Min.X, bounds.Min.Y).RGBA()
+		if alpha != 0 {
+			t.Fatalf("%s should have a transparent background", path)
+		}
+	}
+}
 
 func TestReadmeLeadsWithGitHubActionInstallGuide(t *testing.T) {
 	readme, err := os.ReadFile("README.md")

@@ -184,6 +184,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 		"Gemini",
 		"Qwen",
 		"opencode",
+		"Pi",
 	}
 
 	for _, file := range []string{"README.md", "docs/index.md"} {
@@ -198,6 +199,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	required := []string{
 		"A3_GEMINI_BIN",
 		"A3_QWEN_BIN",
+		"A3_PI_BIN",
 	}
 	files := []string{"docs/index.md"}
 	for _, file := range files {
@@ -206,6 +208,27 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 			if !strings.Contains(content, want) {
 				t.Fatalf("%s missing supported provider detail %q", file, want)
 			}
+		}
+	}
+}
+
+func TestDocsDescribePiRPCExecution(t *testing.T) {
+	for _, file := range []string{"README.md", "docs/index.md", "docs/api-lifecycle.md", "pkg/a3/README.md"} {
+		content := readFile(t, file)
+		if !strings.Contains(content, "JSONL RPC") {
+			t.Fatalf("%s does not describe Pi JSONL RPC execution", file)
+		}
+		if strings.Contains(content, "Pi requests use the CLI's one-shot `--print` mode") || strings.Contains(content, "Pi runs one-shot prompts through `pi --print`") {
+			t.Fatalf("%s still describes the retired Pi --print transport", file)
+		}
+	}
+}
+
+func TestDocsWarnThatPiOutputLogsContainRawRPCData(t *testing.T) {
+	for _, file := range []string{"README.md", "docs/api-lifecycle.md", "docs/task-actions.md", "pkg/a3/README.md"} {
+		content := readFile(t, file)
+		if !strings.Contains(content, "raw RPC JSONL") {
+			t.Fatalf("%s does not describe sensitive Pi RPC output logs", file)
 		}
 	}
 }
@@ -221,6 +244,7 @@ func TestDocsLinkProviderAuthDocs(t *testing.T) {
 		"Gemini":   "https://github.com/google-gemini/gemini-cli",
 		"Qwen":     "https://github.com/QwenLM/qwen-code",
 		"opencode": "https://opencode.ai/docs",
+		"Pi":       "https://pi.dev/docs/latest/providers",
 	}
 
 	for _, file := range []string{"README.md", "docs/index.md"} {

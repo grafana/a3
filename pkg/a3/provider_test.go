@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: provider command construction for supported a3 provider integrations.
-// These tests exercise Claude, Codex, opencode, Gemini, Qwen, testecho, environment overrides, and explicit command paths.
+// These tests exercise Claude, Codex, opencode, Gemini, Qwen, Pi, testecho, environment overrides, and explicit command paths.
 // The suite protects provider CLI invocation contracts and native flag routing.
 
 package a3
@@ -9,6 +9,7 @@ package a3
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -76,6 +77,65 @@ func TestBuildQwenCommand(t *testing.T) {
 	}
 }
 
+func TestBuildPiCommand(t *testing.T) {
+	t.Parallel()
+	conv := EncodeConversation(map[string]string{"pi": "session-123", "codex": "keep"})
+	spec, err := BuildCommand(Request{
+		Provider:     ProviderPi,
+		CommandPath:  "pi",
+		Prompt:       "hello",
+		Conversation: conv,
+		ExtraArgs:    []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
+		Env:          []string{"ANTHROPIC_API_KEY=test"},
+		Workdir:      "/tmp/project",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--mode", "rpc", "--session", "session-123", "--provider", "anthropic", "--model", "claude-sonnet-4-5"}
+	if spec.Path != "pi" || !reflect.DeepEqual(spec.Args, want) {
+		t.Fatalf("got %q %#v, want pi %#v", spec.Path, spec.Args, want)
+	}
+	if !reflect.DeepEqual(spec.Env, []string{"ANTHROPIC_API_KEY=test"}) {
+		t.Fatalf("Env = %#v", spec.Env)
+	}
+	if spec.Workdir != "/tmp/project" {
+		t.Fatalf("Workdir = %q, want /tmp/project", spec.Workdir)
+	}
+}
+
+func TestBuildPiCommandRejectsTransportOverrides(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{{"--mode", "json"}, {"--mode=print"}, {"--print"}, {"-p"}} {
+		_, err := BuildCommand(Request{Provider: ProviderPi, ExtraArgs: args})
+		if err == nil || !strings.Contains(err.Error(), "pi transport flag") {
+			t.Fatalf("args %q: err = %v, want pi transport flag error", args, err)
+		}
+	}
+}
+
+func TestBuildPiCommandRejectsInvalidConversation(t *testing.T) {
+	t.Parallel()
+
+	_, err := BuildCommand(Request{Provider: ProviderPi, Conversation: "%not-base64"})
+	if !errors.Is(err, ErrInvalidConversationID) {
+		t.Fatalf("err = %v, want ErrInvalidConversationID", err)
+	}
+}
+
+func TestBuildPiCommandUsesEnvOverride(t *testing.T) {
+	t.Setenv("A3_PI_BIN", "/opt/bin/pi")
+
+	spec, err := BuildCommand(Request{Provider: ProviderPi})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Path != "/opt/bin/pi" {
+		t.Fatalf("Path = %q, want /opt/bin/pi", spec.Path)
+	}
+}
+
 func TestBuildGeminiAndQwenCommandsUseEnvOverrides(t *testing.T) {
 	t.Setenv("A3_GEMINI_BIN", "/opt/bin/gemini")
 	t.Setenv("A3_QWEN_BIN", "/opt/bin/qwen")
@@ -135,6 +195,11 @@ func TestBuildCommandWrapsWithSigil(t *testing.T) {
 			name:     "opencode keeps the run subcommand",
 			req:      Request{Provider: ProviderOpencode, CommandPath: "opencode", Prompt: "hi", Sigil: true},
 			wantArgs: []string{"opencode", "--", "run", "hi"},
+		},
+		{
+			name:     "pi keeps rpc mode without prompt argv",
+			req:      Request{Provider: ProviderPi, CommandPath: "pi", Prompt: "hi", Sigil: true},
+			wantArgs: []string{"pi", "--", "--mode", "rpc"},
 		},
 	}
 	for _, tt := range tests {

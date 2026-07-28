@@ -156,6 +156,10 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"npm install --global @google/gemini-cli",
 		"npm install --global @qwen-code/qwen-code",
 		"npm install --global opencode-ai",
+		"npm install --global --ignore-scripts @earendil-works/pi-coding-agent",
+		"tools[pi]=1",
+		"pi|pi-coding-agent",
+		"for tool in claude codex gemini qwen opencode pi",
 		"task-file cannot be combined with provider, prompt, prompt-file, or provider-args",
 		"prompt and prompt-file inputs are mutually exclusive",
 		"provider input is required when using prompt or prompt-file",
@@ -471,6 +475,8 @@ func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 		"Gemini CLI",
 		"Qwen Code",
 		"opencode",
+		"Pi",
+		"@earendil-works/pi-coding-agent",
 		"Provider authentication, API keys, secrets, and workflow permissions",
 		"sigil-capture-prompt-input",
 		"Prompt capture can record sensitive prompt content",
@@ -484,6 +490,7 @@ func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 		"https://developers.google.com/gemini-code-assist/docs/gemini-cli",
 		"https://github.com/QwenLM/qwen-code",
 		"https://opencode.ai/docs",
+		"https://pi.dev/docs/latest/providers",
 	}
 
 	for _, want := range required {

@@ -2,6 +2,7 @@ package a3
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -14,6 +15,7 @@ const (
 	ProviderGemini   Provider = "gemini"
 	ProviderQwen     Provider = "qwen"
 	ProviderOpencode Provider = "opencode"
+	ProviderPi       Provider = "pi"
 	ProviderTestEcho Provider = "testecho"
 )
 
@@ -217,8 +219,9 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 			return Result{}, err
 		}
 	}
-	_ = run.closeInput()
-	return run.Wait(ctx)
+	closeErr := run.closeInput()
+	result, waitErr := run.Wait(ctx)
+	return result, errors.Join(closeErr, waitErr)
 }
 
 func askUsesStdin(req Request) bool {

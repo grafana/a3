@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"syscall"
@@ -70,7 +71,7 @@ func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
 	if got := fake.last.stdin.String(); got != "question\n" {
 		t.Fatalf("stdin = %q", got)
 	}
-	if !fake.last.stdinClosed {
+	if !fake.last.stdin.Closed() {
 		t.Fatal("stdin was not closed")
 	}
 }
@@ -95,7 +96,7 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 	if got := fake.last.stdin.String(); got != "" {
 		t.Fatalf("stdin = %q, want empty because prompt is passed as args", got)
 	}
-	if !fake.last.stdinClosed {
+	if !fake.last.stdin.Closed() {
 		t.Fatal("stdin was not closed")
 	}
 }
@@ -248,6 +249,178 @@ func TestClientStartWritesOutputLogs(t *testing.T) {
 	}
 }
 
+func TestPiRPCRunLifecycle(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	conversation := EncodeConversation(map[string]string{"codex": "keep-codex"})
+	run, err := client.Start(context.Background(), Request{
+		Provider:     ProviderPi,
+		Prompt:       "first prompt",
+		Conversation: conversation,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.last
+	commands := waitForRPCCommands(t, process.stdin, 1)
+	if commands[0]["type"] != "prompt" || commands[0]["message"] != "first prompt" {
+		t.Fatalf("initial command = %#v", commands[0])
+	}
+	firstID, _ := commands[0]["id"].(string)
+	process.stdout.WriteString(`{"id":"` + firstID + `","type":"response","command":"prompt","success":true}` + "\n")
+
+	if err := run.Send(context.Background(), Message{Text: "change direction"}); err != nil {
+		t.Fatal(err)
+	}
+	commands = waitForRPCCommands(t, process.stdin, 2)
+	if commands[1]["message"] != "change direction" || commands[1]["streamingBehavior"] != "steer" {
+		t.Fatalf("steering command = %#v", commands[1])
+	}
+	secondID, _ := commands[1]["id"].(string)
+	process.stdout.WriteString(`{"id":"` + secondID + `","type":"response","command":"prompt","success":true}` + "\n")
+	if err := run.CloseInput(); err != nil {
+		t.Fatal(err)
+	}
+	if process.stdin.Closed() {
+		t.Fatal("stdin closed before settlement")
+	}
+
+	process.stdout.WriteString("{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"completed\"}]}}\n")
+	process.stdout.WriteString("{\"type\":\"agent_settled\"}\n")
+	commands = waitForRPCCommands(t, process.stdin, 3)
+	stateID, _ := commands[2]["id"].(string)
+	process.stdout.WriteString(`{"id":"` + stateID + `","type":"response","command":"get_state","success":true,"data":{"sessionId":"pi-session"}}` + "\n")
+	waitForClosedStdin(t, process.stdin)
+	process.finish(nil)
+
+	result, err := run.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "completed\n" {
+		t.Fatalf("output = %q", result.Output)
+	}
+	values, err := result.Conversation.Values()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantValues := map[string]string{"codex": "keep-codex", "pi": "pi-session"}
+	if !reflect.DeepEqual(values, wantValues) {
+		t.Fatalf("conversation = %#v, want %#v", values, wantValues)
+	}
+}
+
+func TestRunIgnoresEventsAfterEventStreamCloses(t *testing.T) {
+	t.Parallel()
+
+	run := &Run{events: make(chan Event, 1)}
+	run.closeEvents()
+	run.emit(Event{Type: EventStderr, Data: "late write failure"})
+	if run.stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want late event ignored", run.stderr.String())
+	}
+}
+
+func TestPiRPCUnexpectedCleanExitFailsRun(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := client.Start(context.Background(), Request{Provider: ProviderPi, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.last
+	waitForRPCCommands(t, process.stdin, 1)
+	process.finish(nil)
+
+	_, err = run.Wait(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "unexpected pi rpc EOF") {
+		t.Fatalf("error = %v, want unexpected Pi RPC EOF", err)
+	}
+}
+
+func TestPiRPCUnexpectedProcessFailureTerminalizesTransport(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := client.Start(context.Background(), Request{Provider: ProviderPi, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.last
+	waitForRPCCommands(t, process.stdin, 1)
+	process.finish(errors.New("pi crashed"))
+
+	result, err := run.Wait(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "pi crashed") || !strings.Contains(err.Error(), "unexpected pi rpc EOF") {
+		t.Fatalf("error = %v, want process and protocol failures", err)
+	}
+	if !strings.Contains(result.Stderr, "unexpected pi rpc EOF") {
+		t.Fatalf("stderr = %q", result.Stderr)
+	}
+	if err := run.Send(context.Background(), Message{Text: "too late"}); err == nil {
+		t.Fatal("Send succeeded after failed run")
+	}
+}
+
+func TestPiRPCProtocolErrorFailsRun(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := client.Start(context.Background(), Request{Provider: ProviderPi, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.last
+	waitForRPCCommands(t, process.stdin, 1)
+	process.stdout.WriteString("not-json\n")
+	waitForClosedStdin(t, process.stdin)
+	process.finish(nil)
+
+	result, err := run.Wait(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "decode pi rpc line") {
+		t.Fatalf("error = %v", err)
+	}
+	if !strings.Contains(result.Stderr, "decode pi rpc line") {
+		t.Fatalf("stderr = %q", result.Stderr)
+	}
+}
+
+func waitForRPCCommands(t *testing.T, stdin *recordingWriteCloser, count int) []map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		text := stdin.String()
+		if strings.Count(text, "\n") >= count {
+			return decodeJSONLines(t, text)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %d RPC commands; stdin = %q", count, stdin.String())
+	return nil
+}
+
+func waitForClosedStdin(t *testing.T, stdin *recordingWriteCloser) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if stdin.Closed() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("timed out waiting for stdin close")
+}
+
 func hasLog(logs map[string]string, stream, data string) bool {
 	for name, got := range logs {
 		if strings.Contains(name, stream) && got == data {
@@ -280,7 +453,7 @@ func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (process,
 	p := &fakeProcess{
 		pid:    1000 + r.next,
 		pgid:   2000 + r.next,
-		stdin:  &bytes.Buffer{},
+		stdin:  &recordingWriteCloser{},
 		stdout: newBlockingBuffer(),
 		stderr: newBlockingBuffer(),
 		done:   make(chan error, 1),
@@ -304,27 +477,24 @@ func (r *fakeRunner) waitForProcess(t *testing.T) *fakeProcess {
 }
 
 type fakeProcess struct {
-	pid         int
-	pgid        int
-	stdin       *bytes.Buffer
-	stdinClosed bool
-	stdout      *blockingBuffer
-	stderr      *blockingBuffer
-	done        chan error
-	killCh      chan struct{}
-	spec        CommandSpec
-	signal      syscall.Signal
-	killed      bool
+	pid    int
+	pgid   int
+	stdin  *recordingWriteCloser
+	stdout *blockingBuffer
+	stderr *blockingBuffer
+	done   chan error
+	killCh chan struct{}
+	spec   CommandSpec
+	signal syscall.Signal
+	killed bool
 }
 
-func (p *fakeProcess) PID() int  { return p.pid }
-func (p *fakeProcess) PGID() int { return p.pgid }
-func (p *fakeProcess) Stdin() io.WriteCloser {
-	return trackedWriteCloser{Buffer: p.stdin, closed: &p.stdinClosed}
-}
-func (p *fakeProcess) Stdout() io.Reader { return p.stdout }
-func (p *fakeProcess) Stderr() io.Reader { return p.stderr }
-func (p *fakeProcess) Wait() error       { return <-p.done }
+func (p *fakeProcess) PID() int              { return p.pid }
+func (p *fakeProcess) PGID() int             { return p.pgid }
+func (p *fakeProcess) Stdin() io.WriteCloser { return p.stdin }
+func (p *fakeProcess) Stdout() io.Reader     { return p.stdout }
+func (p *fakeProcess) Stderr() io.Reader     { return p.stderr }
+func (p *fakeProcess) Wait() error           { return <-p.done }
 func (p *fakeProcess) Signal(sig os.Signal) error {
 	p.signal = sig.(syscall.Signal)
 	return nil
@@ -341,16 +511,6 @@ func (p *fakeProcess) finish(err error) {
 	p.stdout.Close()
 	p.stderr.Close()
 	p.done <- err
-}
-
-type trackedWriteCloser struct {
-	*bytes.Buffer
-	closed *bool
-}
-
-func (w trackedWriteCloser) Close() error {
-	*w.closed = true
-	return nil
 }
 
 type blockingBuffer struct {

@@ -166,6 +166,7 @@ CLI that should be installed for the run.
 | Gemini | `gemini` | `gemini` | Gemini CLI credentials | [Gemini CLI auth](https://github.com/google-gemini/gemini-cli) |
 | Qwen | `qwen` | `qwen` | Qwen Code credentials | [Qwen Code auth](https://github.com/QwenLM/qwen-code) |
 | opencode | `opencode` | `opencode` | opencode credentials | [opencode auth](https://opencode.ai/docs/providers/) |
+| Pi | `pi` | `pi` | Backing-provider credentials | [Pi provider auth](https://pi.dev/docs/latest/providers) |
 
 Use `install-provider-tools: all` when a workflow may choose among multiple
 providers. Use comma- or space-separated values such as
@@ -177,8 +178,8 @@ Add `--sigil` to `a3 ask`/`a3 run`, `sigil: true` to a task file, or
 `sigil-wrap: true` to the action to run a provider under the
 [Sigil](https://github.com/grafana/sigil-sdk) launcher so the session is
 captured by Grafana AI Observability. a3 runs `sigil <agent> -- <the usual
-provider args>`, so it wraps `claude`, `codex`, and `opencode`. The launcher
-reads `SIGIL_*` credentials from the environment (or
+provider args>`, so it wraps `claude`, `codex`, `opencode`, and `pi`. The
+launcher reads `SIGIL_*` credentials from the environment (or
 `~/.config/sigil/config.env`), so set those values in the job `env` block; the
 action installs the launcher and forwards `--sigil`. This is independent of the
 `sigil-enabled` telemetry export.
@@ -290,6 +291,8 @@ Run prompts and task files locally:
 
 ```sh
 a3 ask --provider codex "Summarize this repository."
+a3 ask --provider pi --pi-provider anthropic \
+  --pi-model claude-sonnet-4-5 "Summarize this repository."
 a3 ask --provider codex --log-output "Summarize this repository."
 a3 ask --provider codex --output-log-dir /tmp/a3-logs "Capture provider logs."
 a3 task run .a3/tasks/autodev.yaml
@@ -298,9 +301,20 @@ a3 ps
 a3 kill <run-id> --hard
 ```
 
+a3 communicates with Pi through its JSONL RPC mode for both `ask` and
+interactive `run` sessions. The initial prompt and later `Run.Send` messages use
+the same Pi process, and the resulting session ID is returned in
+`Result.Conversation`. Pi's native `--provider` selects the backing model
+provider, so pass it through as `--pi-provider`; credentials come from that
+provider. Use `--pi-no-approve` as the explicit unattended default. Add
+`--pi-approve` only after reviewing project-local Pi resources; extensions and
+packages can execute arbitrary code with the run's permissions.
+
 `--log-output` writes provider stdout and stderr under the default temp
-directory. `--output-log-dir` sets the directory explicitly. `a3 providers`
-lists supported production provider CLIs found on the local machine.
+directory. `--output-log-dir` sets the directory explicitly. Pi stdout logs
+contain raw RPC JSONL, including messages, tool calls and results, and extension
+payloads, so treat them as sensitive transcript data. `a3 providers` lists
+supported production provider CLIs found on the local machine.
 
 ## Go API
 

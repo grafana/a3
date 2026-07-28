@@ -26,6 +26,7 @@ var productionProviderExecutables = []providerExecutable{
 	{provider: ProviderGemini, envKey: "A3_GEMINI_BIN", command: "gemini"},
 	{provider: ProviderQwen, envKey: "A3_QWEN_BIN", command: "qwen"},
 	{provider: ProviderOpencode, envKey: "A3_OPENCODE_BIN", command: "opencode"},
+	{provider: ProviderPi, envKey: "A3_PI_BIN", command: "pi"},
 }
 
 // DiscoverProviders reports the availability of every supported production

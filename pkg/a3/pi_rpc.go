@@ -1,0 +1,384 @@
+package a3
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"time"
+)
+
+var errPiRPCInputClosed = errors.New("pi rpc input is closed")
+
+type piRPCTransport struct {
+	stdin              io.WriteCloser
+	emit               func(Event)
+	updateConversation func(string) error
+	setError           func(error)
+
+	writeMu sync.Mutex
+	mu      sync.Mutex
+	nextID  uint64
+
+	active                    bool
+	pendingPromptResponses    int
+	settledWhilePromptPending bool
+	closing                   bool
+	stateRequested            bool
+	stateRequestID            string
+	stdinClosed               bool
+	completed                 bool
+	failed                    error
+	failureRecorded           chan struct{}
+}
+
+func newPiRPCTransport(stdin io.WriteCloser, emit func(Event), updateConversation func(string) error, setError func(error)) *piRPCTransport {
+	return &piRPCTransport{
+		stdin:              stdin,
+		emit:               emit,
+		updateConversation: updateConversation,
+		setError:           setError,
+		failureRecorded:    make(chan struct{}),
+	}
+}
+
+func (p *piRPCTransport) Send(ctx context.Context, msg Message) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+
+	p.mu.Lock()
+	if p.failed != nil {
+		err := p.failed
+		p.mu.Unlock()
+		return err
+	}
+	if p.closing || p.stdinClosed {
+		p.mu.Unlock()
+		return errPiRPCInputClosed
+	}
+	id := p.nextRequestIDLocked()
+	p.active = true
+	p.pendingPromptResponses++
+	p.mu.Unlock()
+
+	command := struct {
+		ID                string `json:"id"`
+		Type              string `json:"type"`
+		Message           string `json:"message"`
+		StreamingBehavior string `json:"streamingBehavior"`
+	}{
+		ID:                id,
+		Type:              "prompt",
+		Message:           msg.Text,
+		StreamingBehavior: "steer",
+	}
+	if err := p.writeJSON(command); err != nil {
+		p.fail(fmt.Errorf("write pi rpc prompt: %w", err))
+		return err
+	}
+	return nil
+}
+
+func (p *piRPCTransport) CloseInput() error {
+	p.mu.Lock()
+	if p.failed != nil {
+		err := p.failed
+		p.mu.Unlock()
+		return err
+	}
+	if p.closing {
+		p.mu.Unlock()
+		return nil
+	}
+	p.closing = true
+	active := p.active || p.pendingPromptResponses > 0
+	p.mu.Unlock()
+	if active {
+		return nil
+	}
+	if err := p.requestState(); err != nil {
+		err = fmt.Errorf("request pi rpc state: %w", err)
+		p.fail(err)
+		return err
+	}
+	return nil
+}
+
+func (p *piRPCTransport) Read(input io.Reader) {
+	reader := bufio.NewReader(input)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			switch {
+			case errors.Is(err, io.EOF) && line == "":
+				return
+			case errors.Is(err, io.EOF):
+				p.fail(errors.New("read pi rpc stdout: unterminated JSONL record"))
+			default:
+				p.fail(fmt.Errorf("read pi rpc stdout: %w", err))
+			}
+			return
+		}
+		line = strings.TrimSuffix(line, "\n")
+		p.HandleLine(strings.TrimSuffix(line, "\r"))
+	}
+}
+
+func (p *piRPCTransport) HandleLine(line string) {
+	var envelope struct {
+		Type    string          `json:"type"`
+		ID      string          `json:"id"`
+		Command string          `json:"command"`
+		Success *bool           `json:"success"`
+		Error   string          `json:"error"`
+		Data    json.RawMessage `json:"data"`
+		Method  string          `json:"method"`
+		Message json.RawMessage `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(line), &envelope); err != nil {
+		p.fail(fmt.Errorf("decode pi rpc line: %w", err))
+		return
+	}
+
+	switch envelope.Type {
+	case "response":
+		p.handleResponse(envelope.ID, envelope.Command, envelope.Success, envelope.Error, envelope.Data)
+	case "agent_settled":
+		p.handleSettled()
+	case "message_end":
+		p.handleMessage(envelope.Message)
+	case "extension_ui_request":
+		p.handleUIRequest(envelope.ID, envelope.Method)
+	}
+}
+
+func (p *piRPCTransport) handleResponse(id, command string, success *bool, errorMessage string, data json.RawMessage) {
+	if success == nil {
+		p.fail(errors.New("decode pi rpc response: missing success"))
+		return
+	}
+
+	p.mu.Lock()
+	requestState := false
+	if command == "prompt" && p.pendingPromptResponses > 0 {
+		p.pendingPromptResponses--
+		if p.pendingPromptResponses == 0 && p.closing && p.settledWhilePromptPending {
+			p.settledWhilePromptPending = false
+			p.active = false
+			requestState = true
+		}
+	}
+	isStateResponse := command == "get_state" && p.stateRequested && id == p.stateRequestID
+	p.mu.Unlock()
+
+	if !*success {
+		if errorMessage == "" {
+			errorMessage = "command failed"
+		}
+		p.fail(fmt.Errorf("pi rpc %s: %s", command, errorMessage))
+		return
+	}
+	if requestState {
+		if err := p.requestState(); err != nil {
+			p.fail(fmt.Errorf("request pi rpc state: %w", err))
+		}
+		return
+	}
+	if !isStateResponse {
+		return
+	}
+
+	var state struct {
+		SessionID           string `json:"sessionId"`
+		IsStreaming         bool   `json:"isStreaming"`
+		PendingMessageCount int    `json:"pendingMessageCount"`
+	}
+	if err := json.Unmarshal(data, &state); err != nil {
+		p.fail(fmt.Errorf("decode pi rpc state: %w", err))
+		return
+	}
+
+	p.mu.Lock()
+	busy := state.IsStreaming || state.PendingMessageCount > 0 || p.active || p.pendingPromptResponses > 0
+	if busy {
+		p.stateRequested = false
+		p.active = true
+	}
+	p.mu.Unlock()
+	if busy {
+		return
+	}
+
+	if state.SessionID != "" {
+		if err := p.updateConversation(state.SessionID); err != nil {
+			p.fail(fmt.Errorf("update pi conversation: %w", err))
+			return
+		}
+	}
+	if err := p.closeStdin(); err != nil {
+		p.fail(fmt.Errorf("close pi rpc stdin: %w", err))
+		return
+	}
+	p.mu.Lock()
+	p.completed = true
+	p.mu.Unlock()
+}
+
+func (p *piRPCTransport) handleSettled() {
+	p.mu.Lock()
+	if p.pendingPromptResponses > 0 {
+		p.settledWhilePromptPending = true
+		p.mu.Unlock()
+		return
+	}
+	p.active = false
+	closing := p.closing
+	p.mu.Unlock()
+	if closing {
+		if err := p.requestState(); err != nil {
+			p.fail(fmt.Errorf("request pi rpc state: %w", err))
+		}
+	}
+}
+
+func (p *piRPCTransport) handleMessage(raw json.RawMessage) {
+	var message struct {
+		Role         string `json:"role"`
+		StopReason   string `json:"stopReason"`
+		ErrorMessage string `json:"errorMessage"`
+		Content      []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &message); err != nil {
+		p.fail(fmt.Errorf("decode pi rpc message: %w", err))
+		return
+	}
+	if message.Role != "assistant" {
+		return
+	}
+	if message.StopReason == "error" {
+		if message.ErrorMessage == "" {
+			message.ErrorMessage = "assistant generation failed"
+		}
+		p.fail(fmt.Errorf("pi rpc assistant: %s", message.ErrorMessage))
+		return
+	}
+	for _, block := range message.Content {
+		if block.Type != "text" || block.Text == "" {
+			continue
+		}
+		text := strings.TrimSuffix(block.Text, "\n")
+		for _, line := range strings.Split(text, "\n") {
+			p.emit(Event{Type: EventStdout, Time: time.Now(), Data: strings.TrimSuffix(line, "\r")})
+		}
+	}
+}
+
+func (p *piRPCTransport) handleUIRequest(id, method string) {
+	switch method {
+	case "select", "confirm", "input", "editor":
+		response := struct {
+			Type      string `json:"type"`
+			ID        string `json:"id"`
+			Cancelled bool   `json:"cancelled"`
+		}{Type: "extension_ui_response", ID: id, Cancelled: true}
+		if err := p.writeJSON(response); err != nil {
+			p.fail(fmt.Errorf("cancel pi rpc dialog: %w", err))
+		}
+	}
+}
+
+func (p *piRPCTransport) requestState() error {
+	p.mu.Lock()
+	if p.failed != nil {
+		err := p.failed
+		p.mu.Unlock()
+		return err
+	}
+	if p.stateRequested || p.stdinClosed {
+		p.mu.Unlock()
+		return nil
+	}
+	id := p.nextRequestIDLocked()
+	p.stateRequested = true
+	p.stateRequestID = id
+	p.mu.Unlock()
+
+	command := struct {
+		ID   string `json:"id"`
+		Type string `json:"type"`
+	}{ID: id, Type: "get_state"}
+	return p.writeJSON(command)
+}
+
+func (p *piRPCTransport) Completed() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.completed
+}
+
+func (p *piRPCTransport) nextRequestIDLocked() string {
+	p.nextID++
+	return fmt.Sprintf("a3-%d", p.nextID)
+}
+
+func (p *piRPCTransport) writeJSON(value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	p.mu.Lock()
+	closed := p.stdinClosed
+	p.mu.Unlock()
+	if closed {
+		return errPiRPCInputClosed
+	}
+	_, err = p.stdin.Write(data)
+	return err
+}
+
+func (p *piRPCTransport) closeStdin() error {
+	p.mu.Lock()
+	if p.stdinClosed {
+		p.mu.Unlock()
+		return nil
+	}
+	p.stdinClosed = true
+	p.mu.Unlock()
+
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	return p.stdin.Close()
+}
+
+func (p *piRPCTransport) fail(err error) {
+	p.mu.Lock()
+	if p.failed != nil {
+		recorded := p.failureRecorded
+		p.mu.Unlock()
+		<-recorded
+		return
+	}
+	p.failed = err
+	p.closing = true
+	recorded := p.failureRecorded
+	p.mu.Unlock()
+	defer close(recorded)
+
+	p.setError(err)
+	p.emit(Event{Type: EventStderr, Time: time.Now(), Data: err.Error()})
+	_ = p.closeStdin()
+}

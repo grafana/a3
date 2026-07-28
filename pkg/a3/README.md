@@ -1,7 +1,7 @@
 # a3
 
 `github.com/grafana/a3/pkg/a3` is the public Go package behind a3. It runs CLI
-coding agents — Claude, Codex, Gemini, Qwen, and opencode — as child processes
+coding agents — Claude, Codex, Gemini, Qwen, opencode, and Pi — as child processes
 and gives you one small, uniform API to start them, stream their output, manage
 their lifecycle, and run batches of them concurrently.
 
@@ -81,13 +81,19 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 `Request` describes one invocation independently of any provider's flags:
 
 - `Provider` — one of `ProviderClaude`, `ProviderCodex`, `ProviderGemini`,
-  `ProviderQwen`, `ProviderOpencode`, or the test-only `ProviderTestEcho`.
+  `ProviderQwen`, `ProviderOpencode`, `ProviderPi`, or the test-only
+  `ProviderTestEcho`.
 - `Prompt` — the text sent to the agent.
 - `Workdir` — working directory for the process; defaults to the current
   directory.
 - `Conversation` — a `ConversationID` used to resume a prior provider session.
 - `ExtraArgs`, `Env`, `CommandPath`, `OutputLogDir` — provider-native flags,
   environment, an explicit binary path, and a directory for captured logs.
+
+Pi requests use the CLI's JSONL RPC mode. `Client.Start` sends the initial
+prompt, later `Run.Send` calls steer the active Pi session, and `CloseInput`
+defers physical input closure until Pi settles and its session ID is captured in
+`Result.Conversation`. Use `Wait` to block until the process exits.
 
 ### Run and Result
 
@@ -100,7 +106,9 @@ more than a captured string:
 - `Shutdown(ctx)` asks the process to stop; `Kill(ctx)` forces it.
 
 `Result` is the final outcome: `Output`, `Stderr`, `ExitCode`, timing, the
-`Conversation` to resume from, and `OutputLogPaths` when log capture is on.
+`Conversation` to resume from, and `OutputLogPaths` when log capture is on. Pi
+stdout log files contain raw RPC JSONL, including transcript and tool data, even
+though `Result.Output` contains normalized assistant text.
 
 `client.Ask` is the convenience wrapper around this lifecycle: it starts a run,
 optionally sends the prompt on stdin, and waits for the `Result`.
@@ -153,7 +161,8 @@ The client records each run as JSON under its state directory. `ListRuns` and
 `ListTasks` read that state back — across processes — and `SignalRun` stops a run
 by id. Set `A3_STATE_DIR` to share run metadata across shells. Set
 `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
-`A3_OPENCODE_BIN`, or `A3_TESTECHO_BIN` when a provider binary is not on `PATH`.
+`A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
+not on `PATH`.
 
 ## Related documentation
 

@@ -60,6 +60,8 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 		return buildQwenCommand(req)
 	case ProviderOpencode:
 		return buildOpencodeCommand(req)
+	case ProviderPi:
+		return buildPiCommand(req)
 	case ProviderTestEcho:
 		return buildTestEchoCommand(req)
 	case "":
@@ -117,6 +119,8 @@ func sigilAgent(provider Provider) (string, bool) {
 		return "codex", true
 	case ProviderOpencode:
 		return "opencode", true
+	case ProviderPi:
+		return "pi", true
 	default:
 		return "", false
 	}
@@ -162,6 +166,22 @@ func buildOpencodeCommand(req Request) (CommandSpec, error) {
 		args = append(args, req.Prompt)
 	}
 	return CommandSpec{Path: commandPath(req, "A3_OPENCODE_BIN", "opencode"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
+}
+
+func buildPiCommand(req Request) (CommandSpec, error) {
+	for _, arg := range req.ExtraArgs {
+		if arg == "--mode" || strings.HasPrefix(arg, "--mode=") || arg == "--print" || strings.HasPrefix(arg, "--print=") || arg == "-p" {
+			return CommandSpec{}, fmt.Errorf("pi transport flag %q is managed by a3", arg)
+		}
+	}
+	args := []string{"--mode", "rpc"}
+	if conv, err := req.Conversation.Get(ProviderPi); err != nil {
+		return CommandSpec{}, err
+	} else if conv != "" {
+		args = append(args, "--session", conv)
+	}
+	args = append(args, req.ExtraArgs...)
+	return CommandSpec{Path: commandPath(req, "A3_PI_BIN", "pi"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
 }
 
 func buildGeminiCommand(req Request) (CommandSpec, error) {

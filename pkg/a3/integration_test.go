@@ -87,6 +87,33 @@ func TestClientAskUsesMockProviderCommand(t *testing.T) {
 	}
 }
 
+func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
+	t.Parallel()
+
+	piRPC := buildTestEcho(t)
+	client, cleanup := NewClient(WithStateDir(t.TempDir()))
+	defer cleanup()
+	result, err := client.Ask(context.Background(), Request{
+		Provider:    ProviderPi,
+		CommandPath: piRPC,
+		Prompt:      "Summarize this repository.",
+		ExtraArgs:   []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "rpc: Summarize this repository.\n" {
+		t.Fatalf("output = %q", result.Output)
+	}
+	sessionID, err := result.Conversation.Get(ProviderPi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessionID != "test-pi-session" {
+		t.Fatalf("session = %q", sessionID)
+	}
+}
+
 func TestRealProcessStreamingOrder(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)

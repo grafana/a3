@@ -82,7 +82,7 @@ inputs:
     required: false
     default: ""
   install-provider-tools:
-    description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, qwen, opencode, or all.
+    description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, qwen, opencode, pi, or all.
     required: false
     default: ""
   install-browser:
@@ -106,7 +106,7 @@ runs:
   using: composite
   steps:
     - name: Set up Go
-      uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
       with:
         go-version: ${{ inputs.go-version }}
 
@@ -156,7 +156,7 @@ runs:
 
     - name: Set up Node
       if: ${{ inputs.install-provider-tools != '' && inputs.install-provider-tools != 'false' }}
-      uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
       with:
         node-version: "22"
 
@@ -181,6 +181,7 @@ runs:
               tools[gemini]=1
               tools[qwen]=1
               tools[opencode]=1
+              tools[pi]=1
               ;;
             claude|claude-code)
               tools[claude]=1
@@ -197,9 +198,12 @@ runs:
             opencode|open-code)
               tools[opencode]=1
               ;;
+            pi|pi-coding-agent)
+              tools[pi]=1
+              ;;
             *)
               echo "unsupported provider CLI tool: $provider" >&2
-              echo "supported values: claude, codex, gemini, qwen, opencode, all" >&2
+              echo "supported values: claude, codex, gemini, qwen, opencode, pi, all" >&2
               exit 2
               ;;
           esac
@@ -210,7 +214,7 @@ runs:
           exit 0
         fi
 
-        for tool in claude codex gemini qwen opencode; do
+        for tool in claude codex gemini qwen opencode pi; do
           if [ -z "${tools[$tool]+x}" ]; then
             continue
           fi
@@ -230,6 +234,9 @@ runs:
               ;;
             opencode)
               npm install --global opencode-ai
+              ;;
+            pi)
+              npm install --global --ignore-scripts @earendil-works/pi-coding-agent
               ;;
           esac
         done

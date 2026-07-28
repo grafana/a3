@@ -1,8 +1,8 @@
 // Test overview:
 //
-// System under test: the Hatch-authored agent attribution rule and its generated outputs.
-// These tests exercise issue and pull request title suffix guidance, comment signature guidance, and marker spelling.
-// The suite protects generated agent instructions from inconsistent attribution requirements.
+// System under test: the Hatch-authored GitHub rules and their generated outputs.
+// These tests exercise issue and pull request attribution, pull request lifecycle guidance, and marker spelling.
+// The suite protects generated agent instructions from inconsistent GitHub requirements.
 
 package a3_test
 
@@ -91,6 +91,42 @@ func TestHatchRuleDiscouragesUnimportantFollowUpIssues(t *testing.T) {
 		for _, want := range []string{"follow-up issues", "very important"} {
 			if !strings.Contains(content, want) {
 				t.Fatalf("%s missing follow-up issue guidance %q", name, want)
+			}
+		}
+	}
+}
+
+func TestHatchRuleMovesFinishedPullRequestsOutOfDraft(t *testing.T) {
+	const heading = "# 006 Pull Request Lifecycle"
+
+	required := []string{
+		"only while work is still in progress",
+		"ready to merge",
+		"ready for review",
+		"Do not leave completed",
+	}
+	source := readFile(t, ".hatch/_rules/006-pull-request-lifecycle.md")
+	for _, want := range required {
+		if !strings.Contains(source, want) {
+			t.Fatalf("hatch rule source missing %q", want)
+		}
+	}
+
+	generated := []string{
+		"CLAUDE.md",
+		"AGENTS.md",
+		".rules",
+		".github/copilot-instructions.md",
+		".cursor/rules/006-pull-request-lifecycle.mdc",
+	}
+	for _, name := range generated {
+		content := readFile(t, name)
+		if !strings.Contains(content, heading) {
+			t.Fatalf("%s missing rule heading %q", name, heading)
+		}
+		for _, want := range required {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s missing pull request lifecycle guidance %q", name, want)
 			}
 		}
 	}

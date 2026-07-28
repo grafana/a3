@@ -38,6 +38,31 @@ func TestReadmeLeadsWithGitHubActionInstallGuide(t *testing.T) {
 	}
 }
 
+func TestReadmeIntroducesProjectAndLinksUseCases(t *testing.T) {
+	content := readFile(t, "README.md")
+	description := "a3 runs coding agents from GitHub Actions, a local CLI, or a Go API."
+	useCases := []string{
+		"[GitHub Actions](#install-the-github-action)",
+		"[CLI](#local-cli)",
+		"[Go API](#go-api)",
+	}
+
+	descriptionIndex := indexOrFatal(t, content, description)
+	useCasesIndex := indexOrFatal(t, content, "## Use Cases")
+	actionInstallIndex := indexOrFatal(t, content, "## Install The GitHub Action")
+	if !(descriptionIndex < useCasesIndex && useCasesIndex < actionInstallIndex) {
+		t.Fatalf("README should introduce a3, then link its use cases before the action guide")
+	}
+	for _, useCase := range useCases {
+		if !strings.Contains(content, useCase) {
+			t.Fatalf("README use cases missing link %q", useCase)
+		}
+	}
+	if strings.Contains(strings.ToLower(content[:useCasesIndex]), "experimental") {
+		t.Fatalf("README should not describe a3 as experimental")
+	}
+}
+
 func TestReadmeActionInstallGuideIsCopyable(t *testing.T) {
 	content := readFile(t, "README.md")
 	required := []string{

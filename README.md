@@ -1,12 +1,16 @@
 # a3
 
-> **Experimental.** a3 is an early greenfield experiment, not a
-> production-ready tool. APIs, CLI flags, and provider behavior will change as
-> the implementation evolves. Pin a version and expect breaking changes.
+a3 runs coding agents from GitHub Actions, a local CLI, or a Go API.
 
-a3 runs coding agents from a GitHub Action, local CLI, or Go API. The most common
-setup is issue-driven: add an `AGENT` label to an issue, let the GitHub Action
-start a provider such as Claude or Codex, and review the pull request it opens.
+## Use Cases
+
+- [GitHub Actions](#install-the-github-action)
+- [CLI](#local-cli)
+- [Go API](#go-api)
+
+The most common setup is issue-driven: add an `AGENT` label to an issue, let the
+GitHub Action start a provider such as Claude or Codex, and review the pull
+request it opens.
 
 ## Install The GitHub Action
 

@@ -24,6 +24,8 @@ type taskFile struct {
 	OutputLogDir string            `yaml:"output_log_dir"`
 	Args         []string          `yaml:"args"`
 	Env          map[string]string `yaml:"env"`
+	Sigil        bool              `yaml:"sigil"`
+	SigilTags    []string          `yaml:"sigil_tags"`
 }
 
 // LoadTaskFile reads a YAML task file and converts it to an A3 request.
@@ -65,6 +67,8 @@ func LoadTaskFileWithDefaults(path string, defaults TaskFileDefaults) (Request, 
 		ExtraArgs:    append([]string(nil), file.Args...),
 		Env:          taskEnv(file.Env),
 		OutputLogDir: outputLogDir,
+		Sigil:        file.Sigil,
+		SigilTags:    append([]string(nil), file.SigilTags...),
 	}, nil
 }
 

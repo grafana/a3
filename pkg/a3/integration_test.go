@@ -87,6 +87,33 @@ func TestClientAskUsesMockProviderCommand(t *testing.T) {
 	}
 }
 
+func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
+	t.Parallel()
+
+	piRPC := buildTestEcho(t)
+	client, cleanup := NewClient(WithStateDir(t.TempDir()))
+	defer cleanup()
+	result, err := client.Ask(context.Background(), Request{
+		Provider:    ProviderPi,
+		CommandPath: piRPC,
+		Prompt:      "Summarize this repository.",
+		ExtraArgs:   []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "rpc: Summarize this repository.\n" {
+		t.Fatalf("output = %q", result.Output)
+	}
+	sessionID, err := result.Conversation.Get(ProviderPi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessionID != "test-pi-session" {
+		t.Fatalf("session = %q", sessionID)
+	}
+}
+
 func TestRealProcessStreamingOrder(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
@@ -190,6 +217,40 @@ func TestClientCleanupKillsSpawnedChild(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("child process %d still exists after cleanup", childPID)
+}
+
+func TestRealProcessReapsOrphanAfterExit(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("process-group cleanup test is unix-specific")
+	}
+	bin := buildTestEcho(t)
+	c, cleanup := NewClient(WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "orphan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	childPID := waitForChildPID(t, run.Events())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	result, err := run.Wait(ctx)
+	if err != nil {
+		t.Fatalf("run.Wait returned %v; the orphaned grandchild kept stdout open", err)
+	}
+	if result.ExitCode != 0 {
+		t.Fatalf("exit code = %d, want 0", result.ExitCode)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !processExists(childPID) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("orphaned child process %d still exists", childPID)
 }
 
 func buildTestEcho(t *testing.T) string {

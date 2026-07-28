@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the a3 command-line interface and its request construction for provider-backed runs.
-// These tests exercise ask, run, task, ps, kill, version, prompt-file, flag parsing, streaming, and output-log behavior.
+// These tests exercise ask, run, task, providers, ps, kill, version, prompt-file, flag parsing, streaming, and output-log behavior.
 // The suite protects the user-facing CLI contract and provider passthrough semantics.
 
 package main
@@ -176,6 +176,25 @@ func TestCLIAskReadsPromptFileFromStdin(t *testing.T) {
 	}
 }
 
+func TestCLIRunSupportsPiRPCMultiTurn(t *testing.T) {
+	piRPC := buildTestEcho(t)
+	t.Setenv("A3_PI_BIN", piRPC)
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"run", "--provider", "pi", "first"},
+		&stdout,
+		&stderr,
+		strings.NewReader("second\n"),
+		runConfig{stateDir: t.TempDir()},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "rpc: first\nrpc: second\n" {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
 func TestCLIRunReadsPromptFile(t *testing.T) {
 	mockCodex, cleanup := mockproc.New("codex")
 	defer cleanup()
@@ -242,6 +261,45 @@ func TestCLIVersionUsesPackageVariable(t *testing.T) {
 	}
 	if stdout.String() != "a3 version 9.8.7-test\n" {
 		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if stderr.String() != "" {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
+	binDir := t.TempDir()
+	claudeBin := writeProviderExecutable(t, binDir, "claude")
+	codexBin := writeProviderExecutable(t, t.TempDir(), "codex-custom")
+
+	t.Setenv("PATH", binDir)
+	t.Setenv("A3_CLAUDE_BIN", "")
+	t.Setenv("A3_CODEX_BIN", codexBin)
+	t.Setenv("A3_GEMINI_BIN", "")
+	t.Setenv("A3_QWEN_BIN", "")
+	t.Setenv("A3_OPENCODE_BIN", "")
+	t.Setenv("A3_PI_BIN", "")
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"providers"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	want := strings.Join([]string{
+		"PROVIDER\tAVAILABLE\tCOMMAND\tPATH",
+		"claude\tyes\tclaude\t" + claudeBin,
+		"codex\tyes\t" + codexBin + "\t" + codexBin,
+		"gemini\tno\tgemini\t",
+		"qwen\tno\tqwen\t",
+		"opencode\tno\topencode\t",
+		"pi\tno\tpi\t",
+		"",
+	}, "\n")
+	if stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+	if strings.Contains(stdout.String(), "testecho") {
+		t.Fatalf("stdout includes testecho: %q", stdout.String())
 	}
 	if stderr.String() != "" {
 		t.Fatalf("stderr = %q", stderr.String())
@@ -1099,6 +1157,21 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--model=gpt-5.5"}},
 		},
 		{
+			name: "codex known value without trailing prompt",
+			args: []string{"--provider", "codex", "--codex-model", "gpt-5.5"},
+			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--model", "gpt-5.5"}},
+		},
+		{
+			name: "claude known value without trailing prompt",
+			args: []string{"--provider", "claude", "--claude-model", "sonnet"},
+			want: a3.Request{Provider: a3.ProviderClaude, ExtraArgs: []string{"--model", "sonnet"}},
+		},
+		{
+			name: "codex unknown flag reserves final token as prompt",
+			args: []string{"--provider", "codex", "--codex-fast", "prompt"},
+			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--fast"}},
+		},
+		{
 			name: "claude model",
 			args: []string{"--provider", "claude", "--claude-model", "sonnet", "prompt"},
 			want: a3.Request{Provider: a3.ProviderClaude, ExtraArgs: []string{"--model", "sonnet"}},
@@ -1117,6 +1190,21 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 			name: "qwen equals form",
 			args: []string{"--provider", "qwen", "--qwen-model=qwen3-coder-plus"},
 			want: a3.Request{Provider: a3.ProviderQwen, ExtraArgs: []string{"--model=qwen3-coder-plus"}},
+		},
+		{
+			name: "pi provider and model",
+			args: []string{"--provider", "pi", "--pi-provider", "anthropic", "--pi-model", "claude-sonnet-4-5", "prompt"},
+			want: a3.Request{Provider: a3.ProviderPi, ExtraArgs: []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}},
+		},
+		{
+			name: "pi session value without trailing prompt",
+			args: []string{"--provider", "pi", "--pi-session", "session-123"},
+			want: a3.Request{Provider: a3.ProviderPi, ExtraArgs: []string{"--session", "session-123"}},
+		},
+		{
+			name: "pi system prompt value without trailing prompt",
+			args: []string{"--provider", "pi", "--pi-system-prompt", "Be concise."},
+			want: a3.Request{Provider: a3.ProviderPi, ExtraArgs: []string{"--system-prompt", "Be concise."}},
 		},
 	}
 	for _, tt := range tests {
@@ -1200,6 +1288,11 @@ func TestRequestFlagsRejectProviderMismatchedNativeFlags(t *testing.T) {
 			args: []string{"--provider", "gemini", "--qwen-model", "qwen3-coder-plus"},
 			want: "--qwen-model requires --provider qwen",
 		},
+		{
+			name: "pi flag with codex",
+			args: []string{"--provider", "codex", "--pi-model", "claude-sonnet-4-5"},
+			want: "--pi-model requires --provider pi",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1207,6 +1300,38 @@ func TestRequestFlagsRejectProviderMismatchedNativeFlags(t *testing.T) {
 			_, err := parseRequestForTest(tt.args)
 			if err == nil {
 				t.Fatal("err = nil, want mismatch error")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %q, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestRequestFlagsRejectPiTransportNativeFlags(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "mode",
+			args: []string{"--provider", "pi", "--pi-mode", "json", "prompt"},
+			want: "--pi-mode is managed by a3 and cannot be set",
+		},
+		{
+			name: "print",
+			args: []string{"--provider", "pi", "--pi-print", "prompt"},
+			want: "--pi-print is managed by a3 and cannot be set",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := parseRequestForTest(tt.args)
+			if err == nil {
+				t.Fatal("err = nil, want transport flag error")
 			}
 			if !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("err = %q, want %q", err, tt.want)
@@ -1248,6 +1373,47 @@ func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
 	}
 }
 
+func TestRequestFlagsSigilWrap(t *testing.T) {
+	t.Parallel()
+
+	off, err := parseRequestForTest([]string{"--provider", "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.Sigil {
+		t.Fatal("Sigil = true without --sigil, want false")
+	}
+
+	on, err := parseRequestForTest([]string{"--provider", "claude", "--sigil"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !on.Sigil {
+		t.Fatal("Sigil = false with --sigil, want true")
+	}
+}
+
+func TestRequestFlagsSigilTags(t *testing.T) {
+	t.Parallel()
+
+	req, err := parseRequestForTest([]string{"--provider", "claude", "--sigil", "--sigil-tags", "project=hackathon, team=ai ,issue=42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"project=hackathon", "team=ai", "issue=42"}
+	if !reflect.DeepEqual(req.SigilTags, want) {
+		t.Fatalf("SigilTags = %#v, want %#v", req.SigilTags, want)
+	}
+
+	none, err := parseRequestForTest([]string{"--provider", "claude", "--sigil"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(none.SigilTags) != 0 {
+		t.Fatalf("SigilTags = %#v, want empty", none.SigilTags)
+	}
+}
+
 func TestCLIUsageListsSupportedProviders(t *testing.T) {
 	t.Parallel()
 	var stderr bytes.Buffer
@@ -1255,9 +1421,12 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 	usage(&stderr)
 
 	for _, want := range []string{
-		"claude|codex|gemini|qwen|opencode|testecho",
+		"claude|codex|gemini|qwen|opencode|pi|testecho",
 		"--gemini-<native-flag>",
 		"--qwen-<native-flag>",
+		"--pi-<native-flag>",
+		"--sigil",
+		"a3 providers",
 	} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Fatalf("usage missing %q:\n%s", want, stderr.String())
@@ -1334,6 +1503,22 @@ func buildTestEcho(t *testing.T) string {
 		t.Fatalf("build testecho: %v\n%s", err, out)
 	}
 	return bin
+}
+
+func writeProviderExecutable(t *testing.T, dir, name string) string {
+	t.Helper()
+	path := filepath.Join(dir, providerExecutableName(name))
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func providerExecutableName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }
 
 func writeCLITaskFile(t *testing.T, body string) string {

@@ -84,8 +84,22 @@ func (p *osProcess) Stdout() io.Reader     { return p.stdout }
 func (p *osProcess) Stderr() io.Reader     { return p.stderr }
 func (p *osProcess) Wait() error {
 	err := p.cmd.Wait()
+	p.reapGroup()
 	p.once.Do(func() { close(p.done) })
 	return err
+}
+
+// reapGroup kills any processes left in the child's process group once the
+// direct child has exited. Survivors are orphaned grandchildren, such as a dev
+// server the agent started and never stopped. They inherit the stdout and
+// stderr write ends, so leaving them alive keeps those pipes open, the output
+// readers never reach EOF, and the run hangs until an external timeout. Killing
+// the group closes the descriptors so the readers can finish.
+func (p *osProcess) reapGroup() {
+	if p.pgid <= 0 {
+		return
+	}
+	_ = syscall.Kill(-p.pgid, syscall.SIGKILL)
 }
 
 func (p *osProcess) watchContext(ctx context.Context) {

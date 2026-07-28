@@ -158,6 +158,25 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 	}
 }
 
+func TestReadmeDoesNotDescribeMaintainedStatusIssue(t *testing.T) {
+	content := readFile(t, "README.md")
+
+	// The agent workflow no longer maintains a singleton update/status issue; it
+	// reacts to the issue and updates a single issue comment instead. Keep the
+	// documentation from claiming the removed behavior.
+	forbidden := []string{
+		"singleton status issue",
+		"singleton update issue",
+		"status issue",
+		"a3 agent update",
+	}
+	for _, banned := range forbidden {
+		if strings.Contains(content, banned) {
+			t.Fatalf("README still describes a maintained update issue with %q", banned)
+		}
+	}
+}
+
 func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	providerNames := []string{
 		"Claude",
@@ -165,6 +184,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 		"Gemini",
 		"Qwen",
 		"opencode",
+		"Pi",
 	}
 
 	for _, file := range []string{"README.md", "docs/index.md"} {
@@ -179,6 +199,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	required := []string{
 		"A3_GEMINI_BIN",
 		"A3_QWEN_BIN",
+		"A3_PI_BIN",
 	}
 	files := []string{"docs/index.md"}
 	for _, file := range files {
@@ -187,6 +208,27 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 			if !strings.Contains(content, want) {
 				t.Fatalf("%s missing supported provider detail %q", file, want)
 			}
+		}
+	}
+}
+
+func TestDocsDescribePiRPCExecution(t *testing.T) {
+	for _, file := range []string{"README.md", "docs/index.md", "docs/api-lifecycle.md", "pkg/a3/README.md"} {
+		content := readFile(t, file)
+		if !strings.Contains(content, "JSONL RPC") {
+			t.Fatalf("%s does not describe Pi JSONL RPC execution", file)
+		}
+		if strings.Contains(content, "Pi requests use the CLI's one-shot `--print` mode") || strings.Contains(content, "Pi runs one-shot prompts through `pi --print`") {
+			t.Fatalf("%s still describes the retired Pi --print transport", file)
+		}
+	}
+}
+
+func TestDocsWarnThatPiOutputLogsContainRawRPCData(t *testing.T) {
+	for _, file := range []string{"README.md", "docs/api-lifecycle.md", "docs/task-actions.md", "pkg/a3/README.md"} {
+		content := readFile(t, file)
+		if !strings.Contains(content, "raw RPC JSONL") {
+			t.Fatalf("%s does not describe sensitive Pi RPC output logs", file)
 		}
 	}
 }
@@ -202,6 +244,7 @@ func TestDocsLinkProviderAuthDocs(t *testing.T) {
 		"Gemini":   "https://github.com/google-gemini/gemini-cli",
 		"Qwen":     "https://github.com/QwenLM/qwen-code",
 		"opencode": "https://opencode.ai/docs",
+		"Pi":       "https://pi.dev/docs/latest/providers",
 	}
 
 	for _, file := range []string{"README.md", "docs/index.md"} {
@@ -571,6 +614,48 @@ func goAPISection(t *testing.T, content string) string {
 	return rest
 }
 
+func TestPagesFooterLinksToGrafanaAILogo(t *testing.T) {
+	// Minima's default footer repeats the site title and prints the site
+	// description ("Documentation for running agent CLIs through one Go
+	// interface"), which reads as cluttered boilerplate. Override it with a
+	// clean footer whose only content is the Grafana AI logo linking to
+	// grafana.ai, matching the sibling grafana.ai project's footer.
+	footer := readFile(t, "docs/_includes/footer.html")
+
+	if !strings.Contains(footer, `href="https://grafana.ai"`) {
+		t.Fatalf("footer should link to grafana.ai")
+	}
+	if !strings.Contains(footer, "<svg") {
+		t.Fatalf("footer should render the Grafana AI logo as inline SVG")
+	}
+	if !strings.Contains(footer, "Grafana AI") {
+		t.Fatalf("footer should label the logo as Grafana AI")
+	}
+
+	// The cluttered minima boilerplate must be gone: no repeated site title
+	// heading and no site description paragraph.
+	for _, unwanted := range []string{
+		"site.description",
+		"footer-heading",
+		"site.title",
+	} {
+		if strings.Contains(footer, unwanted) {
+			t.Fatalf("footer should drop minima boilerplate %q", unwanted)
+		}
+	}
+}
+
+func TestPagesFooterStyleIsThemeAware(t *testing.T) {
+	stylesheet := readFile(t, "docs/assets/main.scss")
+
+	// The custom footer must style its brand link from the semantic theme
+	// tokens so the Grafana AI logo stays legible in both colour schemes.
+	rule := stylesheetRule(t, stylesheet, ".site-footer")
+	if !strings.Contains(rule, "var(--color-border)") {
+		t.Fatalf(".site-footer rule should draw its divider from the theme border token")
+	}
+}
+
 func TestPagesDocsUseAppleLikeTheme(t *testing.T) {
 	config := readFile(t, "docs/_config.yml")
 	if !strings.Contains(config, "theme: minima") {
@@ -617,9 +702,26 @@ func TestPagesDocsUseReadableWidthAndWeight(t *testing.T) {
 	}
 
 	body := stylesheetRule(t, stylesheet, "body")
-	for _, want := range []string{"font-size: 17px;", "font-weight: 450;"} {
+	for _, want := range []string{"font-size: 19px;", "font-weight: 450;"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("body rule missing %q", want)
+		}
+	}
+
+	// Readable body copy needs generous vertical rhythm and comfortable space
+	// between paragraphs, so the prose does not feel cramped.
+	paragraph := stylesheetRule(t, stylesheet, ".post-content p")
+	for _, want := range []string{"line-height: 1.75;", "margin-bottom: 24px;"} {
+		if !strings.Contains(paragraph, want) {
+			t.Fatalf("paragraph rule missing %q", want)
+		}
+	}
+
+	// The floating content cards get extra breathing room around the prose.
+	for _, selector := range []string{".post-content,\n.home"} {
+		rule := stylesheetRule(t, stylesheet, selector)
+		if !strings.Contains(rule, "padding: 56px;") {
+			t.Fatalf("%q rule should pad the content card with 56px, got %q", selector, rule)
 		}
 	}
 }
@@ -711,6 +813,80 @@ func TestPagesDocsDoNotDuplicateFrontMatterTitles(t *testing.T) {
 		if strings.EqualFold(title, heading) {
 			t.Fatalf("%s duplicates front matter title as first markdown heading %q", file, heading)
 		}
+	}
+}
+
+func TestPackageA3ReadmeLeadsHighLevelThenDetail(t *testing.T) {
+	content := readFile(t, "pkg/a3/README.md")
+
+	title := indexOrFatal(t, content, "# a3")
+	overview := indexOrFatal(t, content, "## Overview")
+	quickStart := indexOrFatal(t, content, "## Quick start")
+	coreTypes := indexOrFatal(t, content, "## Core types")
+
+	if !(title < overview && overview < quickStart && quickStart < coreTypes) {
+		t.Fatalf("package README should read high level first (title, overview, quick start) before detailed core types")
+	}
+
+	// The overview section must explain the package before any code, and the
+	// detailed reference must come after the quick start.
+	for _, want := range []string{"coding agents", "github.com/grafana/a3/pkg/a3"} {
+		if !strings.Contains(content[overview:quickStart], want) {
+			t.Fatalf("package README overview missing high-level detail %q", want)
+		}
+	}
+}
+
+func TestPackageA3ReadmeCoversCoreAPI(t *testing.T) {
+	content := readFile(t, "pkg/a3/README.md")
+
+	required := []string{
+		"go get github.com/grafana/a3/pkg/a3",
+		"Client",
+		"Request",
+		"Run",
+		"Pool",
+		"Result",
+		"RunHandler",
+		"client.Ask",
+		"Client.Start",
+		"Events()",
+		"EncodeConversation",
+		"WithMaxConcurrent",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("package README missing core API detail %q", want)
+		}
+	}
+}
+
+func TestPackageA3HasPackageDocComment(t *testing.T) {
+	content := readFile(t, "pkg/a3/doc.go")
+
+	if !strings.HasPrefix(content, "// Package a3 ") {
+		t.Fatalf("pkg/a3/doc.go should start with a Go package doc comment for package a3")
+	}
+	if !strings.Contains(content, "\npackage a3\n") {
+		t.Fatalf("pkg/a3/doc.go should declare package a3")
+	}
+
+	// The package comment should explain the package high level and point at the
+	// richer README, mirroring the README's layered structure.
+	for _, want := range []string{"coding agents", "README"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("pkg/a3 package doc comment missing %q", want)
+		}
+	}
+}
+
+func TestDocsHomePageLinksToPackageReadmeNearTop(t *testing.T) {
+	content := readFile(t, "docs/index.md")
+
+	link := indexOrFatal(t, content, "pkg/a3/README.md")
+	contents := indexOrFatal(t, content, "## Contents")
+	if link > contents {
+		t.Fatalf("docs home page should link to the pkg/a3 README near the top, before the table of contents")
 	}
 }
 

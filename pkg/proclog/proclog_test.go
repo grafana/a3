@@ -1,10 +1,10 @@
 // Test overview:
 //
-// System under test: cesslog capture and runner middleware for process IO logging.
+// System under test: proclog capture and runner middleware for process IO logging.
 // These tests exercise timestamped log files, safe filename generation, context cancellation, stream passthrough, and raw-log-only output.
 // The suite protects process log capture as an additive behavior that does not interfere with live streams.
 
-package cesslog
+package proclog
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grafana/a3/pkg/cess"
+	"github.com/grafana/a3/pkg/proc"
 )
 
 func TestCaptureWritesReaderToTimestampedLog(t *testing.T) {
@@ -32,7 +32,7 @@ func TestCaptureWritesReaderToTimestampedLog(t *testing.T) {
 
 	path, done, err := rec.Capture(context.Background(), Metadata{
 		Provider: "claude",
-		RunID:    "run_123",
+		ID:       "run_123",
 		PID:      1234,
 		PGID:     5678,
 		Stream:   "stdout",
@@ -79,7 +79,7 @@ func TestCaptureSanitizesUnsafeFilenameComponents(t *testing.T) {
 
 	path, done, err := rec.Capture(context.Background(), Metadata{
 		Provider: "../gh cli",
-		RunID:    "run/id?",
+		ID:       "chat/id?",
 		PID:      99,
 		PGID:     100,
 		Stream:   "std/err",
@@ -91,7 +91,7 @@ func TestCaptureSanitizesUnsafeFilenameComponents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, want := filepath.Base(path), "20260617T203040Z-..-gh-cli-run-id-pid99-pgid100-std-err.log"; got != want {
+	if got, want := filepath.Base(path), "20260617T203040Z-..-gh-cli-chat-id-pid99-pgid100-std-err.log"; got != want {
 		t.Fatalf("base = %q, want %q", got, want)
 	}
 }
@@ -134,15 +134,15 @@ func TestRunnerMiddlewarePassesThroughStreamsAndLogsThem(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	proc := &fakeProcess{
+	process := &fakeProcess{
 		stdout: io.NopCloser(strings.NewReader("out\n")),
 		stderr: io.NopCloser(strings.NewReader("err\n")),
 	}
-	runner := Wrap(cess.RunnerFunc(func(context.Context, cess.Command) (cess.Process, error) {
-		return proc, nil
+	runner := Wrap(proc.RunnerFunc(func(context.Context, proc.Command) (proc.Process, error) {
+		return process, nil
 	}), Recorder{Dir: dir})
 
-	got, err := runner.Start(context.Background(), cess.Command{Path: "testecho"})
+	got, err := runner.Start(context.Background(), proc.Command{Path: "testecho"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestCaptureWritesRawLogOnlyNoSummary(t *testing.T) {
 	pr, pw := io.Pipe()
 	path, done, err := rec.captureToWriter(context.Background(), Metadata{
 		Provider: "claude",
-		RunID:    "run_1",
+		ID:       "run_1",
 		PID:      1,
 		PGID:     2,
 		Stream:   "stdout",

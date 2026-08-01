@@ -1,6 +1,6 @@
 //go:build !unix
 
-package cess
+package proc
 
 import (
 	"context"

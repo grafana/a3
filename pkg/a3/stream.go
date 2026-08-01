@@ -15,12 +15,12 @@ type streamFragment struct {
 	complete bool
 }
 
-// Stream returns provider-neutral assistant text events for the run.
+// Stream returns provider-neutral assistant text events for the chat.
 //
 // The stream replays events that happened before the caller subscribed, emits
-// new events until the run finishes, and then closes. Canceling ctx stops this
-// subscriber only; it does not stop the run.
-func (r *Run) Stream(ctx context.Context) <-chan StreamEvent {
+// new events until the chat finishes, and then closes. Canceling ctx stops this
+// subscriber only; it does not stop the chat.
+func (r *Chat) Stream(ctx context.Context) <-chan StreamEvent {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -58,7 +58,7 @@ func (r *Run) Stream(ctx context.Context) <-chan StreamEvent {
 	return out
 }
 
-func (r *Run) appendStreamFromEvent(ev Event) {
+func (r *Chat) appendStreamFromEvent(ev Event) {
 	if ev.Type != EventStdout {
 		return
 	}
@@ -80,7 +80,7 @@ func (r *Run) appendStreamFromEvent(ev Event) {
 	}
 }
 
-func (r *Run) appendStreamDelta(id, delta string) {
+func (r *Chat) appendStreamDelta(id, delta string) {
 	if delta == "" {
 		return
 	}
@@ -90,7 +90,7 @@ func (r *Run) appendStreamDelta(id, delta string) {
 	r.appendStreamLocked(StreamEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
-func (r *Run) appendStreamText(id, text string) {
+func (r *Chat) appendStreamText(id, text string) {
 	if text == "" {
 		return
 	}
@@ -110,14 +110,14 @@ func (r *Run) appendStreamText(id, text string) {
 	r.appendStreamLocked(StreamEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
-func (r *Run) appendStreamLocked(event StreamEvent) {
+func (r *Chat) appendStreamLocked(event StreamEvent) {
 	r.streamEvents = append(r.streamEvents, event)
 	notify := r.streamNotify
 	r.streamNotify = make(chan struct{})
 	close(notify)
 }
 
-func (r *Run) closeStream() {
+func (r *Chat) closeStream() {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	if r.streamClosed {
@@ -129,7 +129,7 @@ func (r *Run) closeStream() {
 	close(notify)
 }
 
-func (r *Run) streamMessage() string {
+func (r *Chat) streamMessage() string {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	return r.streamText

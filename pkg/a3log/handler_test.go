@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: the a3log RunHandler that emits structured logs for run lifecycle events.
+// System under test: the a3log ChatHandler that emits structured logs for run lifecycle events.
 // These tests exercise lifecycle logging, provider metadata, output-log paths, elapsed timing, and default redaction of prompts and streams.
 // The suite protects useful operational logs without leaking sensitive request or response content.
 
@@ -23,7 +23,7 @@ import (
 	"github.com/grafana/a3/pkg/a3log"
 )
 
-func TestHandlerLogsRunLifecycle(t *testing.T) {
+func TestHandlerLogsChatLifecycle(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer
@@ -32,12 +32,12 @@ func TestHandlerLogsRunLifecycle(t *testing.T) {
 	}))
 	handler := a3log.NewHandler(logger)
 
-	var _ a3.RunHandler = handler
+	var _ a3.ChatHandler = handler
 
 	bin := buildTestEcho(t)
 	c, cleanup := a3.NewClient(
 		a3.WithStateDir(t.TempDir()),
-		a3.WithRunHandler(handler),
+		a3.WithHandler(handler),
 	)
 	defer cleanup()
 
@@ -51,24 +51,24 @@ func TestHandlerLogsRunLifecycle(t *testing.T) {
 	}
 
 	records := decodeRecords(t, logs.String())
-	assertRecord(t, records, "a3 run started", map[string]any{
-		"run_id":   result.RunID,
+	assertRecord(t, records, "a3 chat started", map[string]any{
+		"id":       result.ID,
 		"provider": string(a3.ProviderTestEcho),
 		"status":   "running",
 	})
-	assertRecord(t, records, "a3 run event", map[string]any{
-		"run_id":      result.RunID,
+	assertRecord(t, records, "a3 chat event", map[string]any{
+		"id":          result.ID,
 		"provider":    string(a3.ProviderTestEcho),
 		"event_type":  string(a3.EventStdout),
 		"event_bytes": float64(len("echo: hello")),
 	})
-	assertRecord(t, records, "a3 run event", map[string]any{
-		"run_id":     result.RunID,
+	assertRecord(t, records, "a3 chat event", map[string]any{
+		"id":         result.ID,
 		"provider":   string(a3.ProviderTestEcho),
 		"event_type": string(a3.EventExit),
 	})
-	assertRecord(t, records, "a3 run finished", map[string]any{
-		"run_id":       result.RunID,
+	assertRecord(t, records, "a3 chat finished", map[string]any{
+		"id":           result.ID,
 		"provider":     string(a3.ProviderTestEcho),
 		"status":       "succeeded",
 		"exit_code":    float64(0),
@@ -88,7 +88,7 @@ func TestHandlerDoesNotLogPromptOrStreamContentByDefault(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := a3.NewClient(
 		a3.WithStateDir(t.TempDir()),
-		a3.WithRunHandler(a3log.NewHandler(logger)),
+		a3.WithHandler(a3log.NewHandler(logger)),
 	)
 	defer cleanup()
 
@@ -117,8 +117,8 @@ func TestHandlerLogsRunFinishedTiming(t *testing.T) {
 
 	started := time.Date(2026, 2, 3, 4, 5, 6, 789123456, time.UTC)
 	finished := started.Add(2*time.Second + 345*time.Millisecond)
-	handler.RunFinished(context.Background(), a3.RunResult{
-		RunID:      "run_timing",
+	handler.Finished(context.Background(), a3.Result{
+		ID:         "chat_timing",
 		Provider:   a3.ProviderClaude,
 		ExitCode:   0,
 		StartedAt:  started,
@@ -127,8 +127,8 @@ func TestHandlerLogsRunFinishedTiming(t *testing.T) {
 	})
 
 	records := decodeRecords(t, logs.String())
-	assertRecord(t, records, "a3 run finished", map[string]any{
-		"run_id":      "run_timing",
+	assertRecord(t, records, "a3 chat finished", map[string]any{
+		"id":          "chat_timing",
 		"provider":    string(a3.ProviderClaude),
 		"started_at":  started.Format(time.RFC3339Nano),
 		"finished_at": finished.Format(time.RFC3339Nano),

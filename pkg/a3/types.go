@@ -30,7 +30,7 @@ const (
 	ProviderTestEcho Provider = "testecho"
 )
 
-// Request describes one coding-agent run.
+// Request describes one coding-agent chat.
 //
 // A Request is a snapshot: Start, Ask, Pool, and task loading copy the values
 // they need and do not observe later mutations. Prompt is the initial user
@@ -55,9 +55,8 @@ type Request struct {
 	// OutputLogDir enables raw stdout/stderr capture into timestamped log files.
 	OutputLogDir string
 
-	// O11y optionally runs the provider CLI under an agent observability
-	// launcher. Only providers the selected backend knows how to launch can be
-	// wrapped.
+	// O11y optionally runs the provider CLI under an agent o11y launcher. Only
+	// providers the selected backend knows how to launch can be wrapped.
 	O11y O11y
 
 	// TestEchoMode selects the internal test echo behavior. It is ignored by
@@ -65,22 +64,22 @@ type Request struct {
 	TestEchoMode string
 }
 
-// O11y configures optional wrapping through an agent observability launcher.
+// O11y configures optional wrapping through an agent o11y launcher.
 //
 // When Enabled is true, BuildCommand asks the selected Backend to launch the
 // provider and forwards the original provider arguments after `--`. Backends
 // only support providers they know how to start. Tags are backend-specific
-// key=value labels attached to the captured run.
+// key=value labels attached to the captured chat.
 type O11y struct {
 	// Enabled wraps the provider command with the selected o11y backend.
 	Enabled bool
 	// Backend selects the launcher integration. Empty means O11yGrafanaAgent.
 	Backend O11yBackend
-	// Tags are backend-specific key=value labels attached to the run.
+	// Tags are backend-specific key=value labels attached to the chat.
 	Tags []string
 }
 
-// O11yBackend identifies an observability launcher integration.
+// O11yBackend identifies an o11y launcher integration.
 //
 // The empty value means the default backend, currently O11yGrafanaAgent.
 type O11yBackend string
@@ -89,18 +88,6 @@ const (
 	// O11yGrafanaAgent runs providers through grafana/agento11y.
 	O11yGrafanaAgent O11yBackend = "grafana_agent"
 )
-
-// Message is input sent to a running provider.
-//
-// Send normalizes Text for the transport. For stdin-based providers this means
-// writing a trailing newline when one is missing. More keeps input open for
-// later Send calls; the zero value marks the message as the final input.
-type Message struct {
-	// Text is the user input to send to the active provider.
-	Text string
-	// More reports whether more input will be sent after this message.
-	More bool
-}
 
 // EventType classifies raw process lifecycle and stream events.
 type EventType string
@@ -116,7 +103,7 @@ const (
 	EventExit EventType = "exit"
 )
 
-// Event is a raw event emitted by a Run.
+// Event is a raw event emitted by a Chat.
 //
 // Stdout and Stderr events contain one decoded line of provider output in Data.
 // EventExit is emitted after the process has finished and buffers are settled.
@@ -132,7 +119,7 @@ type Event struct {
 // StreamEvent is the provider-neutral assistant stream view.
 //
 // Delta is the newly available assistant text. Text is the complete assistant
-// message accumulated so far for the run. Providers without native streaming
+// message accumulated so far for the chat. Providers without native streaming
 // still produce StreamEvents, usually one event per stdout line or one final
 // message, so callers can use the same API either way.
 type StreamEvent struct {
@@ -144,15 +131,18 @@ type StreamEvent struct {
 	Delta string
 }
 
-// Result is the settled outcome of a run.
+// Result is the settled outcome of a chat.
 //
 // Message is the provider-neutral assistant response assembled from Stream.
 // Output and Stderr preserve the raw captured process streams. ExitCode is
 // always populated once Wait returns, even when the returned error is non-nil.
 type Result struct {
-	// RunID is the a3-job-prefixed durable run identifier.
-	RunID string
-	// Provider is the provider used for the run.
+	// ID is the durable chat identifier.
+	//
+	// Chat IDs look like a3-chat-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the
+	// timestamp is UTC and the suffix is 12 lowercase hex characters.
+	ID string
+	// Provider is the provider used for the chat.
 	Provider Provider
 	// Message is the provider-neutral assistant reply assembled from Stream.
 	Message string
@@ -162,7 +152,7 @@ type Result struct {
 	Stderr string
 	// ExitCode is the process exit code, or -1 when no process code is available.
 	ExitCode int
-	// Conversation is the provider continuation state after the run.
+	// Conversation is the provider continuation state after the chat.
 	Conversation ConversationID
 	// StartedAt is when the provider process started.
 	StartedAt time.Time
@@ -174,37 +164,28 @@ type Result struct {
 	OutputLogPaths map[string]string
 }
 
-// Job is a running request returned by Start.
-type Job = Run
-
-// RunEvent is an event emitted during a run.
-type RunEvent = Event
-
-// RunResult is the final result delivered to a run handler.
-type RunResult = Result
-
-// RunHandler receives lifecycle callbacks for a3 runs. Implementations are
+// ChatHandler receives lifecycle callbacks for a3 chats. Implementations are
 // best-effort consumers such as logging, metrics, or telemetry handlers.
-type RunHandler interface {
-	// RunStarted is called once when a run starts. The returned context is
-	// passed to later callbacks for the same run.
-	RunStarted(context.Context, RunInfo) context.Context
-	// RunEvent is called for each lifecycle event emitted by the run.
-	RunEvent(context.Context, RunEvent)
-	// RunFinished is called once when the run has completed.
-	RunFinished(context.Context, RunResult)
+type ChatHandler interface {
+	// Started is called once when a chat starts. The returned context is
+	// passed to later callbacks for the same chat.
+	Started(context.Context, ChatInfo) context.Context
+	// Event is called for each lifecycle event emitted by the chat.
+	Event(context.Context, Event)
+	// Finished is called once when the chat has completed.
+	Finished(context.Context, Result)
 }
 
 // Client starts and tracks coding-agent subprocesses.
 //
-// A Client is safe for concurrent use. It owns every Run it starts until the
-// run finishes or the cleanup function returned by NewClient is called.
+// A Client is safe for concurrent use. It owns every Chat it starts until the
+// chat finishes or the cleanup function returned by NewClient is called.
 type Client struct {
-	// StateDir stores run state for ListRuns and SignalRun. Empty uses the
+	// StateDir stores chat state for ListChats and SignalChat. Empty uses the
 	// default user state directory.
 	StateDir string
 	runner   processRunner
-	handler  RunHandler
+	handler  ChatHandler
 
 	// maxConcurrent caps how many provider subprocesses may run at once.
 	// A value <= 0 means unlimited. sem is the counting semaphore enforcing
@@ -213,7 +194,7 @@ type Client struct {
 	sem           chan struct{}
 
 	mu      sync.Mutex
-	tracked map[*Run]struct{}
+	tracked map[*Chat]struct{}
 	cleaned bool
 }
 
@@ -222,7 +203,7 @@ type Client struct {
 // cleanup function is safe to call exactly once and is an idempotent no-op on
 // any subsequent call.
 func NewClient(opts ...Option) (*Client, func() error) {
-	c := &Client{maxConcurrent: 3, tracked: make(map[*Run]struct{})}
+	c := &Client{maxConcurrent: 3, tracked: make(map[*Chat]struct{})}
 	for _, opt := range opts {
 		opt(c)
 	}
@@ -235,19 +216,19 @@ func NewClient(opts ...Option) (*Client, func() error) {
 	return c, c.cleanup
 }
 
-// track registers a Run so the client owns its lifecycle until the Run
+// track registers a Chat so the client owns its lifecycle until the Chat
 // finishes naturally or cleanup tears it down.
-func (c *Client) track(run *Run) {
+func (c *Client) track(chat *Chat) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.tracked[run] = struct{}{}
+	c.tracked[chat] = struct{}{}
 }
 
-// untrack removes a Run once it has finished on its own.
-func (c *Client) untrack(run *Run) {
+// untrack removes a Chat once it has finished on its own.
+func (c *Client) untrack(chat *Chat) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.tracked, run)
+	delete(c.tracked, chat)
 }
 
 // release frees one concurrency slot. It is paired 1:1 with the acquire in
@@ -258,14 +239,14 @@ func (c *Client) release() {
 	}
 }
 
-// trackedCount reports how many Runs the client is still tracking.
+// trackedCount reports how many chats the client is still tracking.
 func (c *Client) trackedCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.tracked)
 }
 
-// cleanup kills every still-tracked Run and stops tracking it. It is safe to
+// cleanup kills every still-tracked Chat and stops tracking it. It is safe to
 // call more than once; calls after the first are no-ops.
 func (c *Client) cleanup() error {
 	c.mu.Lock()
@@ -274,15 +255,15 @@ func (c *Client) cleanup() error {
 		return nil
 	}
 	c.cleaned = true
-	runs := make([]*Run, 0, len(c.tracked))
-	for run := range c.tracked {
-		runs = append(runs, run)
+	chats := make([]*Chat, 0, len(c.tracked))
+	for chat := range c.tracked {
+		chats = append(chats, chat)
 	}
-	c.tracked = make(map[*Run]struct{})
+	c.tracked = make(map[*Chat]struct{})
 	c.mu.Unlock()
 
-	for _, run := range runs {
-		if err := run.Kill(context.Background()); err != nil {
+	for _, chat := range chats {
+		if err := chat.Kill(context.Background()); err != nil {
 			return err
 		}
 	}
@@ -292,7 +273,7 @@ func (c *Client) cleanup() error {
 // Option customizes a Client built by NewClient.
 type Option func(*Client)
 
-// WithStateDir stores run state in dir instead of the default user state
+// WithStateDir stores chat state in dir instead of the default user state
 // directory.
 func WithStateDir(dir string) Option {
 	return func(c *Client) { c.StateDir = dir }
@@ -304,9 +285,9 @@ func WithProcessRunner(r processRunner) Option {
 	return func(c *Client) { c.runner = r }
 }
 
-// WithRunHandler registers a best-effort run lifecycle handler. The option is
-// additive; pass it more than once to call multiple handlers for every run.
-func WithRunHandler(handler RunHandler) Option {
+// WithHandler registers a best-effort chat lifecycle handler. The option is
+// additive; pass it more than once to call multiple handlers for every chat.
+func WithHandler(handler ChatHandler) Option {
 	return func(c *Client) {
 		c.handler = MultiHandler(c.handler, handler)
 	}
@@ -319,24 +300,24 @@ func WithMaxConcurrent(n int) Option {
 	return func(c *Client) { c.maxConcurrent = n }
 }
 
-// Ask runs one request to completion and returns the final response.
+// Ask runs one request to completion and returns the final result.
 //
 // Use Start when the caller needs streaming output, interactive input, or
 // explicit stopping. Ask closes provider stdin after submitting the request.
 func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
-	run, err := c.Start(ctx, req)
+	chat, err := c.Start(ctx, req)
 	if err != nil {
 		return Result{}, err
 	}
-	msg := Message{}
+	prompt := ""
 	if askUsesStdin(req) {
-		msg.Text = req.Prompt
+		prompt = req.Prompt
 	}
-	if err := run.Send(ctx, msg); err != nil {
-		_ = run.Kill(context.Background())
+	if err := chat.SendAndClose(ctx, prompt); err != nil {
+		_ = chat.Kill(context.Background())
 		return Result{}, err
 	}
-	result, waitErr := run.Wait(ctx)
+	result, waitErr := chat.Wait(ctx)
 	return result, waitErr
 }
 

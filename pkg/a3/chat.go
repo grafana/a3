@@ -9,25 +9,25 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/grafana/a3/pkg/cess"
-	"github.com/grafana/a3/pkg/cesslog"
+	"github.com/grafana/a3/pkg/proc"
+	"github.com/grafana/a3/pkg/proclog"
 )
 
-// Run is a live provider subprocess.
+// Chat is a live provider subprocess.
 //
 // Callers can consume raw Events, provider-neutral Stream events, send input to
-// interactive providers, Stop the process, or Wait for the final Result. Run
+// interactive providers, Stop the process, or Wait for the final Result. Chat
 // methods are safe to call from multiple goroutines unless a provider-specific
 // transport documents otherwise.
-type Run struct {
+type Chat struct {
 	id        string
 	req       Request
 	spec      CommandSpec
-	proc      process
+	proc      proc.Process
 	stateDir  string
 	taskName  string
 	client    *Client
-	handler   RunHandler
+	handler   ChatHandler
 	startedAt time.Time
 
 	events       chan Event
@@ -49,21 +49,22 @@ type Run struct {
 	waitErr     error
 	protocolErr error
 	finished    bool
-	runCtx      context.Context
+	handlerCtx  context.Context
 	stdout      bytes.Buffer
 	stderr      bytes.Buffer
 }
 
-// Start launches a provider process and returns the live run.
+// Start launches a provider process and returns the live chat.
 //
-// The returned run has an a3-job-prefixed ID, starts streaming immediately, and
-// remains owned by the client until it exits or the client cleanup function
-// stops it.
-func (c *Client) Start(ctx context.Context, req Request) (*Run, error) {
+// The returned chat has an ID like a3-chat-YYYYMMDDTHHMMSS-xxxxxxxxxxxx,
+// where the timestamp is UTC and the suffix is 12 lowercase hex characters.
+// The chat starts streaming immediately and remains owned by the client until
+// it exits or the client cleanup function stops it.
+func (c *Client) Start(ctx context.Context, req Request) (*Chat, error) {
 	return c.start(ctx, req, "")
 }
 
-func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run, error) {
+func (c *Client) start(ctx context.Context, req Request, taskName string) (*Chat, error) {
 	spec, err := BuildCommand(req)
 	if err != nil {
 		return nil, err
@@ -75,29 +76,29 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 			return nil, ctx.Err()
 		}
 	}
-	proc, err := c.runner.StartProcess(ctx, spec)
+	process, err := c.runner.StartProcess(ctx, spec)
 	if err != nil {
 		c.release()
 		return nil, err
 	}
-	runID := newRunID()
+	chatID := newChatID()
 	if req.OutputLogDir != "" {
-		proc = cesslog.WrapProcess(ctx, cess.Command{
+		process = proclog.WrapProcess(ctx, proc.Command{
 			Path:    spec.Path,
 			Args:    spec.Args,
 			Env:     spec.Env,
 			Workdir: spec.Workdir,
-		}, proc, cesslog.Recorder{Dir: req.OutputLogDir}, cesslog.Metadata{
+		}, process, proclog.Recorder{Dir: req.OutputLogDir}, proclog.Metadata{
 			Provider: string(req.Provider),
-			RunID:    runID,
+			ID:       chatID,
 		})
 	}
 	startedAt := time.Now()
-	run := &Run{
-		id:           runID,
+	chat := &Chat{
+		id:           chatID,
 		req:          req,
 		spec:         spec,
-		proc:         proc,
+		proc:         process,
 		stateDir:     c.StateDir,
 		taskName:     taskName,
 		client:       c,
@@ -111,37 +112,40 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 			Conversation: req.Conversation,
 		},
 	}
-	run.result.RunID = run.id
+	chat.result.ID = chat.id
 	if req.Provider == ProviderPi {
-		run.piRPC = newPiRPCTransport(proc.Stdin(), run.emit, run.updatePiConversation, run.setProtocolError)
+		chat.piRPC = newPiRPCTransport(process.Stdin(), chat.emit, chat.updatePiConversation, chat.setProtocolError)
 	}
-	c.track(run)
-	run.startHandler(ctx, startedAt)
-	run.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", proc.PID(), proc.PGID())})
-	_ = writeRunState(c.StateDir, run, "running")
-	run.capWG.Add(2)
-	if run.piRPC != nil {
-		go run.capturePiRPC(proc.Stdout())
+	c.track(chat)
+	chat.startHandler(ctx, startedAt)
+	chat.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", process.PID(), process.PGID())})
+	_ = writeChatState(c.StateDir, chat, "running")
+	chat.capWG.Add(2)
+	if chat.piRPC != nil {
+		go chat.capturePiRPC(process.Stdout())
 	} else {
-		go run.capture(proc.Stdout(), EventStdout)
+		go chat.capture(process.Stdout(), EventStdout)
 	}
-	go run.capture(proc.Stderr(), EventStderr)
-	if run.piRPC != nil && req.Prompt != "" {
-		if err := run.Send(ctx, Message{Text: req.Prompt, More: true}); err != nil {
-			run.piRPC.fail(fmt.Errorf("send initial pi prompt: %w", err))
+	go chat.capture(process.Stderr(), EventStderr)
+	if chat.piRPC != nil && req.Prompt != "" {
+		if err := chat.Send(ctx, req.Prompt); err != nil {
+			chat.piRPC.fail(fmt.Errorf("send initial pi prompt: %w", err))
 		}
 	}
-	go run.wait()
-	return run, nil
+	go chat.wait()
+	return chat, nil
 }
 
-// ID returns the a3-job-prefixed durable run identifier.
-func (r *Run) ID() string {
+// ID returns the durable chat identifier.
+//
+// Chat IDs look like a3-chat-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the timestamp
+// is UTC and the suffix is 12 lowercase hex characters.
+func (r *Chat) ID() string {
 	return r.id
 }
 
 // PID returns the provider process ID, or 0 when no process is attached.
-func (r *Run) PID() int {
+func (r *Chat) PID() int {
 	if r.proc == nil {
 		return 0
 	}
@@ -149,7 +153,7 @@ func (r *Run) PID() int {
 }
 
 // PGID returns the provider process group ID, or 0 when no process is attached.
-func (r *Run) PGID() int {
+func (r *Chat) PGID() int {
 	if r.proc == nil {
 		return 0
 	}
@@ -158,41 +162,52 @@ func (r *Run) PGID() int {
 
 // Events returns the raw lifecycle and process-output event channel.
 //
-// The channel closes after the run exits and all captured output has been
+// The channel closes after the chat exits and all captured output has been
 // emitted. Prefer Stream for provider-neutral assistant text.
-func (r *Run) Events() <-chan Event {
+func (r *Chat) Events() <-chan Event {
 	return r.events
 }
 
-// Send writes one message to the active provider.
+// Send writes input to the active provider and leaves input open.
 //
-// For stdin-based providers, Text is normalized to end with a newline. Pi uses
-// its JSONL RPC transport and sends later messages as steering prompts. The
-// zero value for Message is a final empty message, closing provider input.
-func (r *Run) Send(ctx context.Context, msg Message) error {
+// For stdin-based providers, text is normalized to end with a newline. Pi uses
+// its JSONL RPC transport and sends later messages as steering prompts. Use
+// SendAndClose for the final input.
+func (r *Chat) Send(ctx context.Context, text string) error {
+	return r.send(ctx, text, false)
+}
+
+// SendAndClose writes the final input to the active provider and closes input.
+//
+// Pass an empty string to close input without sending more text.
+func (r *Chat) SendAndClose(ctx context.Context, text string) error {
+	return r.send(ctx, text, true)
+}
+
+func (r *Chat) send(ctx context.Context, text string, closeInput bool) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	select {
 	case <-r.done:
-		if msg.Text == "" && !msg.More {
+		if text == "" && closeInput {
 			return nil
 		}
-		return errors.New("run is finished")
+		return errors.New("chat is finished")
 	default:
 	}
 	r.inputMu.Lock()
 	defer r.inputMu.Unlock()
 	if r.inputClosed {
-		return errors.New("run input is closed")
+		return errors.New("chat input is closed")
 	}
 	if r.piRPC != nil {
-		if msg.Text != "" {
-			if err := r.piRPC.Send(ctx, msg); err != nil {
+		if text != "" {
+			if err := r.piRPC.Send(ctx, text); err != nil {
 				return err
 			}
 		}
-		if msg.More {
+		if !closeInput {
 			return nil
 		}
 		if err := r.piRPC.finishInput(); err != nil {
@@ -201,17 +216,17 @@ func (r *Run) Send(ctx context.Context, msg Message) error {
 		r.inputClosed = true
 		return nil
 	}
-	if msg.Text != "" {
+	if text != "" {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
 		}
-		if _, err := r.proc.Stdin().Write([]byte(normalizeInput(msg.Text))); err != nil {
+		if _, err := r.proc.Stdin().Write([]byte(normalizeInput(text))); err != nil {
 			return err
 		}
 	}
-	if msg.More {
+	if !closeInput {
 		return nil
 	}
 	if err := r.proc.Stdin().Close(); err != nil {
@@ -221,12 +236,12 @@ func (r *Run) Send(ctx context.Context, msg Message) error {
 	return nil
 }
 
-// Wait blocks until the run finishes or ctx is canceled.
+// Wait blocks until the chat finishes or ctx is canceled.
 //
 // Canceling ctx stops waiting only; it does not stop the provider process. The
-// returned response includes captured output and the assembled assistant
-// message when the run completes.
-func (r *Run) Wait(ctx context.Context) (Result, error) {
+// returned result includes captured output and the assembled assistant
+// message when the chat completes.
+func (r *Chat) Wait(ctx context.Context) (Result, error) {
 	if err := waitContext(ctx, r.done); err != nil {
 		return Result{}, err
 	}
@@ -238,7 +253,7 @@ func (r *Run) Wait(ctx context.Context) (Result, error) {
 // Shutdown asks the provider process to terminate gracefully and waits for it.
 //
 // Use Stop(false) unless the caller needs to control the wait context.
-func (r *Run) Shutdown(ctx context.Context) error {
+func (r *Chat) Shutdown(ctx context.Context) error {
 	if err := r.proc.Signal(syscall.SIGTERM); err != nil {
 		return err
 	}
@@ -251,7 +266,7 @@ func (r *Run) Shutdown(ctx context.Context) error {
 // Kill forces the provider process to terminate and waits for it.
 //
 // Use Stop(true) unless the caller needs to control the wait context.
-func (r *Run) Kill(ctx context.Context) error {
+func (r *Chat) Kill(ctx context.Context) error {
 	if err := r.proc.Kill(); err != nil {
 		return err
 	}
@@ -261,21 +276,21 @@ func (r *Run) Kill(ctx context.Context) error {
 	return nil
 }
 
-func (r *Run) capture(reader interface{}, typ EventType) {
+func (r *Chat) capture(reader interface{}, typ EventType) {
 	defer r.capWG.Done()
 	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
 		scanLines(rd, typ, r.emit)
 	}
 }
 
-func (r *Run) capturePiRPC(reader interface{}) {
+func (r *Chat) capturePiRPC(reader interface{}) {
 	defer r.capWG.Done()
 	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
 		r.piRPC.Read(rd)
 	}
 }
 
-func (r *Run) wait() {
+func (r *Chat) wait() {
 	processErr := r.proc.Wait()
 	r.capWG.Wait()
 	if r.piRPC != nil && !r.piRPC.Completed() {
@@ -295,7 +310,7 @@ func (r *Run) wait() {
 	r.result.ExitCode = code
 	r.result.StartedAt = r.startedAt
 	r.result.FinishedAt = finishedAt
-	r.result.Duration = runDuration(r.startedAt, finishedAt)
+	r.result.Duration = chatDuration(r.startedAt, finishedAt)
 	r.result.OutputLogPaths = outputLogPaths
 	r.waitErr = waitErr
 	r.finished = true
@@ -307,7 +322,7 @@ func (r *Run) wait() {
 		r.emit(Event{Type: EventExit, Time: finishedAt, Data: "exit=0"})
 	}
 	r.finishHandler(result)
-	_ = writeRunState(r.stateDir, r, "exited")
+	_ = writeChatState(r.stateDir, r, "exited")
 	if r.client != nil {
 		r.client.untrack(r)
 		r.client.release()
@@ -317,7 +332,7 @@ func (r *Run) wait() {
 	r.closeStream()
 }
 
-func (r *Run) updatePiConversation(sessionID string) error {
+func (r *Chat) updatePiConversation(sessionID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	conversation, err := r.result.Conversation.WithProvider(ProviderPi, sessionID)
@@ -328,7 +343,7 @@ func (r *Run) updatePiConversation(sessionID string) error {
 	return nil
 }
 
-func (r *Run) setProtocolError(err error) {
+func (r *Chat) setProtocolError(err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.protocolErr == nil {
@@ -336,14 +351,14 @@ func (r *Run) setProtocolError(err error) {
 	}
 }
 
-func runDuration(startedAt, finishedAt time.Time) time.Duration {
+func chatDuration(startedAt, finishedAt time.Time) time.Duration {
 	if startedAt.IsZero() || finishedAt.IsZero() || finishedAt.Before(startedAt) {
 		return 0
 	}
 	return finishedAt.Sub(startedAt)
 }
 
-func (r *Run) emit(ev Event) {
+func (r *Chat) emit(ev Event) {
 	r.mu.Lock()
 	if r.eventsClosed {
 		r.mu.Unlock()
@@ -366,7 +381,7 @@ func (r *Run) emit(ev Event) {
 	r.eventHandler(ev)
 }
 
-func (r *Run) closeEvents() {
+func (r *Chat) closeEvents() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.eventsClosed {
@@ -376,15 +391,15 @@ func (r *Run) closeEvents() {
 	close(r.events)
 }
 
-// Err returns the final run error after the run has finished.
+// Err returns the final chat error after the chat has finished.
 //
-// It returns an error while the run is still active. Non-zero provider exits
+// It returns an error while the chat is still active. Non-zero provider exits
 // are reported here and by Wait.
-func (r *Run) Err() error {
+func (r *Chat) Err() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.finished {
-		return errors.New("run still active")
+		return errors.New("chat still active")
 	}
 	return r.waitErr
 }
@@ -392,9 +407,9 @@ func (r *Run) Err() error {
 // Stop asks the provider process to finish and waits until it has exited.
 //
 // Stop(false) sends a graceful termination signal. Stop(true) forces the
-// process to quit. A completed run returns nil; otherwise the error reports a
+// process to quit. A completed chat returns nil; otherwise the error reports a
 // failed signal or kill request.
-func (r *Run) Stop(force bool) error {
+func (r *Chat) Stop(force bool) error {
 	select {
 	case <-r.done:
 		return nil
@@ -406,7 +421,7 @@ func (r *Run) Stop(force bool) error {
 	return r.Shutdown(context.Background())
 }
 
-func (r *Run) startHandler(ctx context.Context, startedAt time.Time) {
+func (r *Chat) startHandler(ctx context.Context, startedAt time.Time) {
 	if r.handler == nil {
 		return
 	}
@@ -414,7 +429,7 @@ func (r *Run) startHandler(ctx context.Context, startedAt time.Time) {
 		ctx = context.Background()
 	}
 	baseCtx := context.WithoutCancel(ctx)
-	info := RunInfo{
+	info := ChatInfo{
 		ID:              r.id,
 		Name:            r.taskName,
 		Provider:        r.req.Provider,
@@ -431,26 +446,26 @@ func (r *Run) startHandler(ctx context.Context, startedAt time.Time) {
 		Status:          "running",
 		Conversation:    r.req.Conversation,
 	}
-	r.runCtx = safeRunStarted(r.handler, baseCtx, info)
+	r.handlerCtx = safeStarted(r.handler, baseCtx, info)
 }
 
-func (r *Run) eventHandler(ev RunEvent) {
+func (r *Chat) eventHandler(ev Event) {
 	if r.handler == nil {
 		return
 	}
-	safeRunEvent(r.handler, r.handlerContext(), ev)
+	safeEvent(r.handler, r.handlerContext(), ev)
 }
 
-func (r *Run) finishHandler(result RunResult) {
+func (r *Chat) finishHandler(result Result) {
 	if r.handler == nil {
 		return
 	}
-	safeRunFinished(r.handler, r.handlerContext(), result)
+	safeFinished(r.handler, r.handlerContext(), result)
 }
 
-func (r *Run) handlerContext() context.Context {
-	if r.runCtx != nil {
-		return r.runCtx
+func (r *Chat) handlerContext() context.Context {
+	if r.handlerCtx != nil {
+		return r.handlerCtx
 	}
 	return context.Background()
 }

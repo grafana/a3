@@ -24,7 +24,7 @@ import (
 
 var version = "0.2.0"
 
-const runLifecycleLogFile = "a3-run-lifecycle.jsonl"
+const chatLifecycleLogFile = "a3-chat-lifecycle.jsonl"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Stdin))
@@ -67,7 +67,7 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	stateDir := cfg.stateDir
 	client, cleanup := a3.NewClient(
 		a3.WithStateDir(stateDir),
-		a3.WithRunHandler(newCLIRunLifecycleLogHandler(stderr)),
+		a3.WithHandler(newCLIChatLifecycleLogHandler(stderr)),
 	)
 	defer func() { _ = cleanup() }()
 	ctx := context.Background()
@@ -153,15 +153,15 @@ func runAskPool(ctx context.Context, client *a3.Client, req a3.Request, prompts 
 	}
 	defer pool.Close()
 
-	return runAskPoolJobs(ctx, pool, req, prompts, stdout, stderr)
+	return runAskPoolChats(ctx, pool, req, prompts, stdout, stderr)
 }
 
 type cliAskPool interface {
-	EnqueuePrompt(context.Context, a3.Request, string) (cliAskPoolJob, error)
+	EnqueuePrompt(context.Context, a3.Request, string) (cliAskPoolChat, error)
 	Close()
 }
 
-type cliAskPoolJob interface {
+type cliAskPoolChat interface {
 	Wait(context.Context) (a3.Result, error)
 }
 
@@ -177,7 +177,7 @@ func newCLIAskPool(client *a3.Client) (cliAskPool, error) {
 	return realCLIAskPool{pool: pool}, nil
 }
 
-func (p realCLIAskPool) EnqueuePrompt(ctx context.Context, req a3.Request, prompt string) (cliAskPoolJob, error) {
+func (p realCLIAskPool) EnqueuePrompt(ctx context.Context, req a3.Request, prompt string) (cliAskPoolChat, error) {
 	return p.pool.EnqueuePrompt(ctx, req, prompt)
 }
 
@@ -185,25 +185,25 @@ func (p realCLIAskPool) Close() {
 	p.pool.Close()
 }
 
-type queuedPromptJob struct {
+type queuedPromptChat struct {
 	source string
-	job    cliAskPoolJob
+	chat   cliAskPoolChat
 }
 
-type completedPromptJob struct {
-	queuedPromptJob
+type completedPromptChat struct {
+	queuedPromptChat
 	result a3.Result
 	err    error
 }
 
-func runAskPoolJobs(ctx context.Context, pool cliAskPool, req a3.Request, prompts []promptValue, stdout, stderr io.Writer) int {
-	completed := make(chan completedPromptJob, len(prompts))
+func runAskPoolChats(ctx context.Context, pool cliAskPool, req a3.Request, prompts []promptValue, stdout, stderr io.Writer) int {
+	completed := make(chan completedPromptChat, len(prompts))
 	outstanding := 0
 	next := 0
 	for next < len(prompts) || outstanding > 0 {
 		for next < len(prompts) {
 			prompt := prompts[next]
-			job, err := pool.EnqueuePrompt(ctx, req, prompt.Text)
+			chat, err := pool.EnqueuePrompt(ctx, req, prompt.Text)
 			if errors.Is(err, a3.ErrPoolQueueFull) {
 				if outstanding == 0 {
 					fmt.Fprintf(stderr, "enqueue prompt file %s: %v\n", prompt.Source, err)
@@ -216,7 +216,7 @@ func runAskPoolJobs(ctx context.Context, pool cliAskPool, req a3.Request, prompt
 				return 1
 			}
 			outstanding++
-			go waitQueuedPromptJob(ctx, queuedPromptJob{source: prompt.Source, job: job}, completed)
+			go waitQueuedPromptChat(ctx, queuedPromptChat{source: prompt.Source, chat: chat}, completed)
 			next++
 		}
 
@@ -241,12 +241,12 @@ func runAskPoolJobs(ctx context.Context, pool cliAskPool, req a3.Request, prompt
 	return 0
 }
 
-func waitQueuedPromptJob(ctx context.Context, job queuedPromptJob, completed chan<- completedPromptJob) {
-	result, err := job.job.Wait(ctx)
-	completed <- completedPromptJob{
-		queuedPromptJob: job,
-		result:          result,
-		err:             err,
+func waitQueuedPromptChat(ctx context.Context, chat queuedPromptChat, completed chan<- completedPromptChat) {
+	result, err := chat.chat.Wait(ctx)
+	completed <- completedPromptChat{
+		queuedPromptChat: chat,
+		result:           result,
+		err:              err,
 	}
 }
 
@@ -350,11 +350,11 @@ func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, s
 		}()
 	}
 
-	msg := a3.Message{}
+	prompt := ""
 	if cliAskUsesStdin(req) {
-		msg.Text = req.Prompt
+		prompt = req.Prompt
 	}
-	if err := run.Send(ctx, msg); err != nil {
+	if err := run.SendAndClose(ctx, prompt); err != nil {
 		_ = run.Stop(true)
 		close(waitDone)
 		if eventsDone != nil {
@@ -388,22 +388,22 @@ func requestWithCLIStreamingDefaults(req a3.Request, streamOutput bool) a3.Reque
 	return next
 }
 
-type cliRunLifecycleLogHandler struct {
+type cliChatLifecycleLogHandler struct {
 	stderr io.Writer
 }
 
-type cliRunLifecycleLogKey struct{}
+type cliChatLifecycleLogKey struct{}
 
-type cliRunLifecycleLog struct {
-	handler a3.RunHandler
+type cliChatLifecycleLog struct {
+	handler a3.ChatHandler
 	file    *os.File
 }
 
-func newCLIRunLifecycleLogHandler(stderr io.Writer) a3.RunHandler {
-	return cliRunLifecycleLogHandler{stderr: stderr}
+func newCLIChatLifecycleLogHandler(stderr io.Writer) a3.ChatHandler {
+	return cliChatLifecycleLogHandler{stderr: stderr}
 }
 
-func (h cliRunLifecycleLogHandler) RunStarted(ctx context.Context, info a3.RunInfo) context.Context {
+func (h cliChatLifecycleLogHandler) Started(ctx context.Context, info a3.ChatInfo) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -414,30 +414,30 @@ func (h cliRunLifecycleLogHandler) RunStarted(ctx context.Context, info a3.RunIn
 		h.warn("create lifecycle log dir: %v", err)
 		return ctx
 	}
-	path := filepath.Join(info.OutputLogDir, runLifecycleLogFile)
+	path := filepath.Join(info.OutputLogDir, chatLifecycleLogFile)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		h.warn("create lifecycle log: %v", err)
 		return ctx
 	}
-	log := &cliRunLifecycleLog{
+	log := &cliChatLifecycleLog{
 		handler: a3log.NewHandler(slog.New(slog.NewJSONHandler(file, nil))),
 		file:    file,
 	}
-	handlerCtx := log.handler.RunStarted(ctx, info)
-	return context.WithValue(handlerCtx, cliRunLifecycleLogKey{}, log)
+	handlerCtx := log.handler.Started(ctx, info)
+	return context.WithValue(handlerCtx, cliChatLifecycleLogKey{}, log)
 }
 
-func (h cliRunLifecycleLogHandler) RunEvent(ctx context.Context, event a3.RunEvent) {
-	log, ok := cliRunLifecycleLogFromContext(ctx)
+func (h cliChatLifecycleLogHandler) Event(ctx context.Context, event a3.Event) {
+	log, ok := cliChatLifecycleLogFromContext(ctx)
 	if !ok {
 		return
 	}
-	log.handler.RunEvent(ctx, event)
+	log.handler.Event(ctx, event)
 }
 
-func (h cliRunLifecycleLogHandler) RunFinished(ctx context.Context, result a3.RunResult) {
-	log, ok := cliRunLifecycleLogFromContext(ctx)
+func (h cliChatLifecycleLogHandler) Finished(ctx context.Context, result a3.Result) {
+	log, ok := cliChatLifecycleLogFromContext(ctx)
 	if !ok {
 		return
 	}
@@ -446,21 +446,21 @@ func (h cliRunLifecycleLogHandler) RunFinished(ctx context.Context, result a3.Ru
 			h.warn("close lifecycle log: %v", err)
 		}
 	}()
-	log.handler.RunFinished(ctx, result)
+	log.handler.Finished(ctx, result)
 }
 
-func (h cliRunLifecycleLogHandler) warn(format string, args ...any) {
+func (h cliChatLifecycleLogHandler) warn(format string, args ...any) {
 	if h.stderr == nil {
 		return
 	}
 	fmt.Fprintf(h.stderr, format+"\n", args...)
 }
 
-func cliRunLifecycleLogFromContext(ctx context.Context) (*cliRunLifecycleLog, bool) {
+func cliChatLifecycleLogFromContext(ctx context.Context) (*cliChatLifecycleLog, bool) {
 	if ctx == nil {
 		return nil, false
 	}
-	log, ok := ctx.Value(cliRunLifecycleLogKey{}).(*cliRunLifecycleLog)
+	log, ok := ctx.Value(cliChatLifecycleLogKey{}).(*cliChatLifecycleLog)
 	return log, ok
 }
 
@@ -580,7 +580,7 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 	return result.ExitCode
 }
 
-func handleInteractiveSignals(run *a3.Run, waitDone <-chan struct{}, cancelInput context.CancelFunc) {
+func handleInteractiveSignals(run *a3.Chat, waitDone <-chan struct{}, cancelInput context.CancelFunc) {
 	handleRunSignals(run, waitDone, cancelInput)
 }
 
@@ -645,12 +645,12 @@ func runProviders(ctx context.Context, args []string, stdout, stderr io.Writer) 
 }
 
 func runPS(stateDir string, stdout, stderr io.Writer) int {
-	runs, err := a3.ListRuns(stateDir)
+	runs, err := a3.ListChats(stateDir)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	fmt.Fprintln(stdout, "RUN ID\tPROVIDER\tWORKDIR\tSTARTED\tUPDATED\tPID\tPGID\tSTATUS\tCONVERSATION")
+	fmt.Fprintln(stdout, "CHAT ID\tPROVIDER\tWORKDIR\tSTARTED\tUPDATED\tPID\tPGID\tSTATUS\tCONVERSATION")
 	for _, run := range runs {
 		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
 			run.ID, run.Provider, run.Workdir,
@@ -668,10 +668,10 @@ func runKill(stateDir string, args []string, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "kill requires a run id")
+		fmt.Fprintln(stderr, "kill requires a chat id")
 		return 2
 	}
-	if err := a3.SignalRun(stateDir, fs.Arg(0), *hard); err != nil {
+	if err := a3.SignalChat(stateDir, fs.Arg(0), *hard); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -979,7 +979,7 @@ func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 	return providerValueFlags[provider][name]
 }
 
-func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
+func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Chat) {
 	sc := bufio.NewScanner(stdin)
 	for sc.Scan() {
 		select {
@@ -987,9 +987,13 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 			return
 		default:
 		}
-		_ = run.Send(ctx, a3.Message{Text: sc.Text(), More: true})
+		if err := run.Send(ctx, sc.Text()); err != nil {
+			return
+		}
 	}
-	_ = run.Send(ctx, a3.Message{})
+	if err := run.SendAndClose(ctx, ""); err != nil {
+		return
+	}
 }
 
 func usage(w io.Writer) {
@@ -1005,7 +1009,7 @@ func usage(w io.Writer) {
   a3 ask --provider claude --o11y [--o11y-tag key=value] "prompt"
   a3 providers
   a3 ps
-  a3 kill <run-id> [--hard]
+  a3 kill <chat-id> [--hard]
   a3 version
   a3 --version`))
 }

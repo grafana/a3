@@ -1,8 +1,8 @@
 // Test overview:
 //
-// System under test: RunHandler callbacks and handler composition during a3 run lifecycles.
+// System under test: ChatHandler callbacks and handler composition during a3 chat lifecycles.
 // These tests exercise lifecycle event ordering, additive context propagation, fan-out, per-handler context threading, and panic isolation.
-// The suite protects observability hooks from changing run behavior or breaking peer handlers.
+// The suite protects o11y hooks from changing chat behavior or breaking peer handlers.
 
 package a3
 
@@ -17,23 +17,23 @@ import (
 	"testing"
 )
 
-type runHandlerContextKey struct{}
+type chatHandlerContextKey struct{}
 
-func TestRunHandlerReceivesLifecycle(t *testing.T) {
+func TestChatHandlerReceivesLifecycle(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	handler := &recordingRunHandler{name: "primary"}
+	handler := &recordingChatHandler{name: "primary"}
 	c, cleanup := NewClient(
 		WithProcessRunner(fake),
 		WithStateDir(t.TempDir()),
-		WithRunHandler(handler),
+		WithHandler(handler),
 	)
 	defer cleanup()
 
 	workdir := t.TempDir()
 	conversation := EncodeConversation(map[string]string{"claude": "session-123"})
-	run, err := c.Start(context.Background(), Request{
+	chat, err := c.Start(context.Background(), Request{
 		Provider:     ProviderTestEcho,
 		Workdir:      workdir,
 		Conversation: conversation,
@@ -47,8 +47,8 @@ func TestRunHandlerReceivesLifecycle(t *testing.T) {
 		t.Fatalf("starts = %d, want 1", len(starts))
 	}
 	start := starts[0]
-	if start.ID != run.ID() {
-		t.Fatalf("start ID = %q, want %q", start.ID, run.ID())
+	if start.ID != chat.ID() {
+		t.Fatalf("start ID = %q, want %q", start.ID, chat.ID())
 	}
 	if start.Provider != ProviderTestEcho {
 		t.Fatalf("start Provider = %q, want %q", start.Provider, ProviderTestEcho)
@@ -73,7 +73,7 @@ func TestRunHandlerReceivesLifecycle(t *testing.T) {
 	fake.last.stderr.WriteString("err\n")
 	fake.last.finish(nil)
 
-	result, err := run.Wait(context.Background())
+	result, err := chat.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,48 +111,48 @@ func TestRunHandlerReceivesLifecycle(t *testing.T) {
 	}
 }
 
-func TestWithRunHandlerIsAdditive(t *testing.T) {
+func TestWithHandlerIsAdditive(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	first := &recordingRunHandler{name: "first"}
-	second := &recordingRunHandler{name: "second"}
+	first := &recordingChatHandler{name: "first"}
+	second := &recordingChatHandler{name: "second"}
 	c, cleanup := NewClient(
 		WithProcessRunner(fake),
 		WithStateDir(t.TempDir()),
-		WithRunHandler(first),
-		WithRunHandler(second),
+		WithHandler(first),
+		WithHandler(second),
 	)
 	defer cleanup()
 
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	chat, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fake.last.stdout.WriteString("answer\n")
 	fake.last.finish(nil)
-	if _, err := run.Wait(context.Background()); err != nil {
+	if _, err := chat.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	assertHandledRun(t, first, "first")
-	assertHandledRun(t, second, "second")
+	assertHandledChat(t, first, "first")
+	assertHandledChat(t, second, "second")
 }
 
-func TestRunHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing.T) {
+func TestChatHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing.T) {
 	t.Parallel()
 
 	stateDir := t.TempDir()
 	fake := newFakeRunner()
-	handler := &recordingRunHandler{name: "capture"}
+	handler := &recordingChatHandler{name: "capture"}
 	c, cleanup := NewClient(
 		WithProcessRunner(fake),
 		WithStateDir(stateDir),
-		WithRunHandler(handler),
+		WithHandler(handler),
 	)
 	defer cleanup()
 
-	run, err := c.Start(context.Background(), Request{
+	chat, err := c.Start(context.Background(), Request{
 		Provider:    ProviderClaude,
 		Prompt:      "summarize secret-token",
 		CommandPath: "/opt/a3/bin/claude",
@@ -181,7 +181,7 @@ func TestRunHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing
 		t.Fatalf("start ModelName = %q, want claude-sonnet", start.ModelName)
 	}
 
-	statePath := filepath.Join(stateDir, run.ID()+".json")
+	statePath := filepath.Join(stateDir, chat.ID()+".json")
 	stateBytes, err := os.ReadFile(statePath)
 	if err != nil {
 		t.Fatal(err)
@@ -189,21 +189,21 @@ func TestRunHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing
 	state := string(stateBytes)
 	for _, secret := range []string{"summarize secret-token", "arg-secret-token", "env-secret-token", "--model", "--flag"} {
 		if strings.Contains(state, secret) {
-			t.Fatalf("run state leaked %q: %s", secret, state)
+			t.Fatalf("chat state leaked %q: %s", secret, state)
 		}
 	}
 	if !strings.Contains(state, `"command_path": "/opt/a3/bin/claude"`) {
-		t.Fatalf("run state did not include command_path: %s", state)
+		t.Fatalf("chat state did not include command_path: %s", state)
 	}
 	if !strings.Contains(state, `"command_arg_count": 6`) {
-		t.Fatalf("run state did not include command_arg_count: %s", state)
+		t.Fatalf("chat state did not include command_arg_count: %s", state)
 	}
 	if !strings.Contains(state, `"model_name": "claude-sonnet"`) {
-		t.Fatalf("run state did not include model_name: %s", state)
+		t.Fatalf("chat state did not include model_name: %s", state)
 	}
 
 	fake.last.finish(nil)
-	if _, err := run.Wait(context.Background()); err != nil {
+	if _, err := chat.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -212,60 +212,60 @@ func TestMultiHandlerFansOutAndThreadsEachContext(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	first := &recordingRunHandler{name: "first"}
-	second := &recordingRunHandler{name: "second"}
+	first := &recordingChatHandler{name: "first"}
+	second := &recordingChatHandler{name: "second"}
 	c, cleanup := NewClient(
 		WithProcessRunner(fake),
 		WithStateDir(t.TempDir()),
-		WithRunHandler(MultiHandler(first, second)),
+		WithHandler(MultiHandler(first, second)),
 	)
 	defer cleanup()
 
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	chat, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fake.last.stdout.WriteString("answer\n")
 	fake.last.finish(nil)
-	if _, err := run.Wait(context.Background()); err != nil {
+	if _, err := chat.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	assertHandledRun(t, first, "first")
-	assertHandledRun(t, second, "second")
+	assertHandledChat(t, first, "first")
+	assertHandledChat(t, second, "second")
 }
 
-func TestRunHandlerPanicDoesNotAffectRunOrOtherHandlers(t *testing.T) {
+func TestChatHandlerPanicDoesNotAffectRunOrOtherHandlers(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	healthy := &recordingRunHandler{name: "healthy"}
+	healthy := &recordingChatHandler{name: "healthy"}
 	c, cleanup := NewClient(
 		WithProcessRunner(fake),
 		WithStateDir(t.TempDir()),
-		WithRunHandler(panickingRunHandler{}),
-		WithRunHandler(healthy),
+		WithHandler(panickingChatHandler{}),
+		WithHandler(healthy),
 	)
 	defer cleanup()
 
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	chat, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fake.last.stdout.WriteString("answer\n")
 	fake.last.finish(errors.New("boom"))
 
-	result, err := run.Wait(context.Background())
+	result, err := chat.Wait(context.Background())
 	if err == nil {
 		t.Fatal("Wait error = nil, want process error")
 	}
 	if result.ExitCode == 0 {
 		t.Fatalf("ExitCode = %d, want nonzero", result.ExitCode)
 	}
-	assertHandledRun(t, healthy, "healthy")
+	assertHandledChat(t, healthy, "healthy")
 }
 
-func assertHandledRun(t *testing.T, handler *recordingRunHandler, name string) {
+func assertHandledChat(t *testing.T, handler *recordingChatHandler, name string) {
 	t.Helper()
 
 	if got := len(handler.startsSnapshot()); got != 1 {
@@ -282,7 +282,7 @@ func assertHandledRun(t *testing.T, handler *recordingRunHandler, name string) {
 	}
 }
 
-func assertEvent(t *testing.T, events []RunEvent, typ EventType, dataContains string) {
+func assertEvent(t *testing.T, events []Event, typ EventType, dataContains string) {
 	t.Helper()
 
 	for _, event := range events {
@@ -310,76 +310,76 @@ func assertResultTiming(t *testing.T, result Result) {
 	}
 }
 
-type recordingRunHandler struct {
+type recordingChatHandler struct {
 	name string
 
 	mu            sync.Mutex
-	starts        []RunInfo
-	events        []RunEvent
-	finishes      []RunResult
+	starts        []ChatInfo
+	events        []Event
+	finishes      []Result
 	contextValues []string
 }
 
-func (h *recordingRunHandler) RunStarted(ctx context.Context, info RunInfo) context.Context {
+func (h *recordingChatHandler) Started(ctx context.Context, info ChatInfo) context.Context {
 	h.mu.Lock()
 	h.starts = append(h.starts, info)
 	h.mu.Unlock()
-	return context.WithValue(ctx, runHandlerContextKey{}, h.name)
+	return context.WithValue(ctx, chatHandlerContextKey{}, h.name)
 }
 
-func (h *recordingRunHandler) RunEvent(ctx context.Context, event RunEvent) {
+func (h *recordingChatHandler) Event(ctx context.Context, event Event) {
 	h.mu.Lock()
 	h.events = append(h.events, event)
 	h.contextValues = append(h.contextValues, contextValue(ctx))
 	h.mu.Unlock()
 }
 
-func (h *recordingRunHandler) RunFinished(ctx context.Context, result RunResult) {
+func (h *recordingChatHandler) Finished(ctx context.Context, result Result) {
 	h.mu.Lock()
 	h.finishes = append(h.finishes, result)
 	h.contextValues = append(h.contextValues, contextValue(ctx))
 	h.mu.Unlock()
 }
 
-func (h *recordingRunHandler) startsSnapshot() []RunInfo {
+func (h *recordingChatHandler) startsSnapshot() []ChatInfo {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return append([]RunInfo(nil), h.starts...)
+	return append([]ChatInfo(nil), h.starts...)
 }
 
-func (h *recordingRunHandler) eventsSnapshot() []RunEvent {
+func (h *recordingChatHandler) eventsSnapshot() []Event {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return append([]RunEvent(nil), h.events...)
+	return append([]Event(nil), h.events...)
 }
 
-func (h *recordingRunHandler) finishesSnapshot() []RunResult {
+func (h *recordingChatHandler) finishesSnapshot() []Result {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return append([]RunResult(nil), h.finishes...)
+	return append([]Result(nil), h.finishes...)
 }
 
-func (h *recordingRunHandler) contextValuesSnapshot() []string {
+func (h *recordingChatHandler) contextValuesSnapshot() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return append([]string(nil), h.contextValues...)
 }
 
-type panickingRunHandler struct{}
+type panickingChatHandler struct{}
 
-func (panickingRunHandler) RunStarted(context.Context, RunInfo) context.Context {
+func (panickingChatHandler) Started(context.Context, ChatInfo) context.Context {
 	panic("start")
 }
 
-func (panickingRunHandler) RunEvent(context.Context, RunEvent) {
+func (panickingChatHandler) Event(context.Context, Event) {
 	panic("event")
 }
 
-func (panickingRunHandler) RunFinished(context.Context, RunResult) {
+func (panickingChatHandler) Finished(context.Context, Result) {
 	panic("finish")
 }
 
 func contextValue(ctx context.Context) string {
-	value, _ := ctx.Value(runHandlerContextKey{}).(string)
+	value, _ := ctx.Value(chatHandlerContextKey{}).(string)
 	return value
 }

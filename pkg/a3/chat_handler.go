@@ -3,13 +3,13 @@ package a3
 import "context"
 
 type multiHandler struct {
-	handlers []RunHandler
+	handlers []ChatHandler
 }
 
-// MultiHandler fans run lifecycle callbacks out to each handler. Nil handlers
-// are ignored, and handler panics are isolated from the run and other handlers.
-func MultiHandler(handlers ...RunHandler) RunHandler {
-	filtered := make([]RunHandler, 0, len(handlers))
+// MultiHandler fans chat lifecycle callbacks out to each handler. Nil handlers
+// are ignored, and handler panics are isolated from the chat and other handlers.
+func MultiHandler(handlers ...ChatHandler) ChatHandler {
+	filtered := make([]ChatHandler, 0, len(handlers))
 	for _, handler := range handlers {
 		if handler == nil {
 			continue
@@ -30,37 +30,37 @@ func MultiHandler(handlers ...RunHandler) RunHandler {
 	}
 }
 
-func (h *multiHandler) RunStarted(ctx context.Context, info RunInfo) context.Context {
+func (h *multiHandler) Started(ctx context.Context, info ChatInfo) context.Context {
 	contexts := make([]context.Context, len(h.handlers))
 	for i, handler := range h.handlers {
-		contexts[i] = safeRunStarted(handler, ctx, info)
+		contexts[i] = safeStarted(handler, ctx, info)
 	}
 	return context.WithValue(ctx, h, contexts)
 }
 
-func (h *multiHandler) RunEvent(ctx context.Context, event RunEvent) {
+func (h *multiHandler) Event(ctx context.Context, event Event) {
 	contexts, _ := ctx.Value(h).([]context.Context)
 	for i, handler := range h.handlers {
 		handlerCtx := ctx
 		if i < len(contexts) && contexts[i] != nil {
 			handlerCtx = contexts[i]
 		}
-		safeRunEvent(handler, handlerCtx, event)
+		safeEvent(handler, handlerCtx, event)
 	}
 }
 
-func (h *multiHandler) RunFinished(ctx context.Context, result RunResult) {
+func (h *multiHandler) Finished(ctx context.Context, result Result) {
 	contexts, _ := ctx.Value(h).([]context.Context)
 	for i, handler := range h.handlers {
 		handlerCtx := ctx
 		if i < len(contexts) && contexts[i] != nil {
 			handlerCtx = contexts[i]
 		}
-		safeRunFinished(handler, handlerCtx, result)
+		safeFinished(handler, handlerCtx, result)
 	}
 }
 
-func safeRunStarted(handler RunHandler, ctx context.Context, info RunInfo) (handlerCtx context.Context) {
+func safeStarted(handler ChatHandler, ctx context.Context, info ChatInfo) (handlerCtx context.Context) {
 	if handler == nil {
 		return ctx
 	}
@@ -73,25 +73,25 @@ func safeRunStarted(handler RunHandler, ctx context.Context, info RunInfo) (hand
 			handlerCtx = ctx
 		}
 	}()
-	return handler.RunStarted(ctx, info)
+	return handler.Started(ctx, info)
 }
 
-func safeRunEvent(handler RunHandler, ctx context.Context, event RunEvent) {
+func safeEvent(handler ChatHandler, ctx context.Context, event Event) {
 	if handler == nil {
 		return
 	}
 	defer func() {
 		_ = recover()
 	}()
-	handler.RunEvent(ctx, event)
+	handler.Event(ctx, event)
 }
 
-func safeRunFinished(handler RunHandler, ctx context.Context, result RunResult) {
+func safeFinished(handler ChatHandler, ctx context.Context, result Result) {
 	if handler == nil {
 		return
 	}
 	defer func() {
 		_ = recover()
 	}()
-	handler.RunFinished(ctx, result)
+	handler.Finished(ctx, result)
 }

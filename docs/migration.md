@@ -13,57 +13,60 @@ provider-neutral assistant reply. `Output` and `Stderr` still contain raw proces
 streams.
 
 ```go
-response, err := client.Ask(ctx, a3.Request{
+result, err := client.Ask(ctx, a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   "Summarize this repository.",
 })
 if err != nil {
 	return err
 }
-fmt.Print(response.Message)
+fmt.Print(result.Message)
 ```
 
 Long-running calls should use `Start`, `Stream`, and `Wait`:
 
 ```go
-job, err := client.Start(ctx, req)
+chat, err := client.Start(ctx, req)
 if err != nil {
 	return err
 }
 
-for event := range job.Stream(ctx) {
+for event := range chat.Stream(ctx) {
 	fmt.Print(event.Delta)
 }
 
-response, err := job.Wait(ctx)
+result, err := chat.Wait(ctx)
 ```
 
-`Run.CloseInput` was removed. Use `Send` to mark whether input continues:
+`CloseInput` was removed. Use `Send` for input that may continue and
+`SendAndClose` for final input:
 
 ```go
-if err := job.Send(ctx, a3.Message{Text: "first", More: true}); err != nil {
+if err := chat.Send(ctx, "first"); err != nil {
 	return err
 }
-if err := job.Send(ctx, a3.Message{}); err != nil {
+if err := chat.SendAndClose(ctx, ""); err != nil {
 	return err
 }
 ```
 
 Providers without native streaming use the same API. They emit the assistant
-text a3 can observe and close the stream when the job is done.
+text a3 can observe and close the stream when the chat is done.
 
 Default provider-native stream events now use `StreamEvent.ID == "agent"`.
-Run IDs are prefixed with `a3-job-`, pool job IDs are strings prefixed with
-`a3-pool-`, and Pi RPC request IDs are prefixed with `a3-rpc-`.
+Chat IDs look like `a3-chat-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, with a UTC timestamp
+and 12 lowercase hex characters. Pool chat IDs look like `a3-pool-N`, where `N`
+is a pool-local decimal sequence. Pi RPC request IDs look like `a3-rpc-N`,
+where `N` is the transport-local decimal request sequence.
 
 Use `Stop(false)` for graceful stop and `Stop(true)` for forceful stop:
 
 ```go
-if err := job.Stop(false); err != nil {
+if err := chat.Stop(false); err != nil {
 	return err
 }
 
-if err := job.Stop(true); err != nil {
+if err := chat.Stop(true); err != nil {
 	return err
 }
 ```
@@ -87,6 +90,6 @@ Supported wrapped providers are `claude`, `codex`, `opencode`, and `pi`.
 ## Removed
 
 The build-tagged lifecycle exporter package was removed from the CLI/action
-path. Use the `RunHandler` interface for in-process lifecycle consumers, or use
+path. Use the `ChatHandler` interface for in-process lifecycle consumers, or use
 `agento11y` wrapping when provider sessions should be captured in Grafana Agent
 o11y.

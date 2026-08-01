@@ -16,7 +16,7 @@ Supported providers: Claude, Codex, Gemini, Qwen, opencode, Pi, and a test-only
 the CLI entry point is `cmd/a3`.
 
 New to the Go API? Start with the [`pkg/a3` package README](../pkg/a3/README.md)
-for a high-level tour of `Client`, `Request`, `Run`, and `Pool` before the
+for a high-level tour of `Client`, `Request`, `Chat`, and `Pool` before the
 detailed reference pages below.
 
 ## Contents
@@ -27,7 +27,7 @@ detailed reference pages below.
 - [CLI usage](#cli-usage) - install the binaries and run prompts from your
   shell.
 - [Providers](#providers) - supported agents, credentials, and run state.
-- [API and lifecycle](api-lifecycle.md) - `Client`, `Request`, `Run`, `Pool`,
+- [API and lifecycle](api-lifecycle.md) - `Client`, `Request`, `Chat`, `Pool`,
   events, and lifecycle hooks.
 - [Task files and GitHub Actions](task-actions.md) - `.a3/tasks/` files,
   `a3 task run`, action inputs, and optional agent o11y capture.
@@ -55,10 +55,10 @@ go get github.com/grafana/a3/pkg/a3
 ```
 
 The public package is `github.com/grafana/a3/pkg/a3`. Its main types are
-`Client`, `Request`, `Job`, `Result`, `StreamEvent`, `Pool`, `PoolJob`, and
-`Message`. Start with `client.Ask` for one-shot prompts, use `Client.Start` when
+`Client`, `Request`, `Chat`, `Result`, `StreamEvent`, `Pool`, and
+`PoolChat`. Start with `client.Ask` for one-shot prompts, use `Client.Start` when
 you need `Stream(ctx)`, interactive input, or `Stop(force)`, and attach a
-`RunHandler` for logging, metrics, or telemetry.
+`ChatHandler` for logging, metrics, or telemetry.
 
 Use `Pool` for batches of independent prompts with bounded concurrency, and use
 `EncodeConversation` when a later request should resume a provider session. See
@@ -76,7 +76,7 @@ go install ./cmd/a3-testecho
 a3 ask --provider codex "Summarize this repository."
 a3 run --provider claude "Help me refactor this package."
 a3 ps
-a3 kill <run-id> --hard
+a3 kill <chat-id> --hard
 ```
 
 `ask` runs non-interactive and streams provider output; `run` starts an
@@ -118,7 +118,7 @@ environment or `~/.config/agento11y/config.env`; set `A3_O11Y_BIN` when the
 
 ## Focused References
 
-- [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Run`, `Pool`,
+- [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Chat`, `Pool`,
   events, messages, results, lifecycle hooks, conversations, and cancellation.
 - [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
   `a3 task run`, action installation, optional agent o11y capture, and the autodev

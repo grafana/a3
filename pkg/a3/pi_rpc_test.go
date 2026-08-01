@@ -32,7 +32,7 @@ func TestPiRPCTransportWaitsForSettlementBeforeClosing(t *testing.T) {
 		func(err error) { protocolErr = err },
 	)
 
-	if err := transport.Send(context.Background(), Message{Text: "hello"}); err != nil {
+	if err := transport.Send(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
 	}
 	assertJSONLine(t, stdin.String(), map[string]any{
@@ -84,7 +84,7 @@ func TestPiRPCTransportDoesNotCloseForSettlementBeforePromptAcceptance(t *testin
 
 	stdin := &recordingWriteCloser{}
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
-	if err := transport.Send(context.Background(), Message{Text: "first"}); err != nil {
+	if err := transport.Send(context.Background(), "first"); err != nil {
 		t.Fatal(err)
 	}
 	commands := decodeJSONLines(t, stdin.String())
@@ -92,7 +92,7 @@ func TestPiRPCTransportDoesNotCloseForSettlementBeforePromptAcceptance(t *testin
 	transport.HandleLine(`{"id":"` + firstID + `","type":"response","command":"prompt","success":true}`)
 	transport.HandleLine(`{"type":"agent_settled"}`)
 
-	if err := transport.Send(context.Background(), Message{Text: "second"}); err != nil {
+	if err := transport.Send(context.Background(), "second"); err != nil {
 		t.Fatal(err)
 	}
 	transport.HandleLine(`{"type":"agent_settled"}`)
@@ -129,7 +129,7 @@ func TestPiRPCTransportRechecksBusyStateBeforeClosing(t *testing.T) {
 
 	stdin := &recordingWriteCloser{}
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
-	if err := transport.Send(context.Background(), Message{Text: "hello"}); err != nil {
+	if err := transport.Send(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
 	}
 	commands := decodeJSONLines(t, stdin.String())
@@ -159,7 +159,7 @@ func TestPiRPCTransportSendsMultiplePromptsAsSteering(t *testing.T) {
 	stdin := &recordingWriteCloser{}
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
 	for _, text := range []string{"first", "change direction"} {
-		if err := transport.Send(context.Background(), Message{Text: text}); err != nil {
+		if err := transport.Send(context.Background(), text); err != nil {
 			t.Fatal(err)
 		}
 	}

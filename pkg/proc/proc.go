@@ -1,5 +1,5 @@
-// Package cess starts subprocesses with captured standard streams.
-package cess
+// Package proc starts subprocesses with captured standard streams.
+package proc
 
 import (
 	"context"

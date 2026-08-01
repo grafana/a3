@@ -274,7 +274,7 @@ Closes #122
 
 - [Prompt files, task files, and GitHub Actions](docs/task-actions.md): action
   inputs, provider-tool installation, task YAML, and the autodev example.
-- [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Run`,
+- [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Chat`,
   `Pool`, streaming events, conversations, cancellation, and
   `Result.OutputLogPaths`.
 - [Development and testing](docs/development.md): test-first workflow, local
@@ -308,11 +308,11 @@ a3 ask --provider codex --output-log-dir /tmp/a3-logs "Capture provider logs."
 a3 task run .a3/tasks/autodev.yaml
 a3 providers
 a3 ps
-a3 kill <run-id> --hard
+a3 kill <chat-id> --hard
 ```
 
 a3 communicates with Pi through its JSONL RPC mode for both `ask` and
-interactive `run` sessions. The initial prompt and later `Run.Send` messages use
+interactive `run` sessions. The initial prompt and later `Chat.Send` messages use
 the same Pi process, and the resulting session ID is returned in
 `Result.Conversation`. Pi's native `--provider` selects the backing model
 provider, so pass it through as `--pi-provider`; credentials come from that
@@ -336,11 +336,11 @@ client.Start(ctx, a3.Request{Provider: a3.ProviderCodex, Prompt: "..."})
 
 Use `client.Ask` for one-shot prompts, `client.Start` when you need the event
 stream and lifecycle control, `a3.NewPool` for batches of independent prompts
-with bounded concurrency, and `Client.StartTask` to track a run as named
+with bounded concurrency, and `Client.StartTask` to track a chat as named
 background work. Use `a3.DiscoverProviders(ctx)` to check which production
 provider CLIs are available before choosing one. See
 [docs/api-lifecycle.md](docs/api-lifecycle.md) for the full `Client`,
-`Request`, `Run`, `Pool`, and `Result` reference.
+`Request`, `Chat`, `Pool`, and `Result` reference.
 
 For batch work, configure concurrency on the client and enqueue each prompt as
 its own independent agent call:
@@ -355,20 +355,20 @@ if err != nil {
 }
 defer pool.Close()
 
-jobs := make([]*a3.PoolJob, 0, len(files))
+chats := make([]*a3.PoolChat, 0, len(files))
 for _, path := range files {
-	job, err := pool.EnqueuePrompt(ctx, a3.Request{
+	chat, err := pool.EnqueuePrompt(ctx, a3.Request{
 		Provider: a3.ProviderCodex,
 		Workdir:  repoDir,
 	}, "Review "+path)
 	if err != nil {
 		log.Fatal(err)
 	}
-	jobs = append(jobs, job)
+	chats = append(chats, chat)
 }
 
-for _, job := range jobs {
-	result, err := job.Wait(ctx)
+for _, chat := range chats {
+	result, err := chat.Wait(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}

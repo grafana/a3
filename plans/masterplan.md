@@ -50,7 +50,7 @@ Use it to test:
   - Starts an interactive PTY-backed provider session.
 - `a3 ps`
   - Lists known runs: run ID, provider, workdir, started/updated time, PID/process group, status, conversation ID.
-- `a3 kill <run-id> [--hard]`
+- `a3 kill <chat-id> [--hard]`
   - Graceful by default; hard kill with `--hard`.
 - Signal behavior:
   - First `Ctrl+C` / `SIGINT`: initiate graceful shutdown for all child runs owned by the command, forward interrupt/termination to process groups, wait briefly, then exit cleanly if children stop.

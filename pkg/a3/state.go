@@ -9,18 +9,21 @@ import (
 	"time"
 )
 
-// RunInfo is the durable state snapshot a3 writes for a running or completed
+// ChatInfo is the durable state snapshot a3 writes for a running or completed
 // process.
 //
 // The CLI reads these records for `a3 ps` and `a3 kill`. Prompt and
 // OutputLogDir are intentionally omitted from JSON so state files do not store
 // prompt content or local logging policy.
-type RunInfo struct {
-	// ID is the a3-job-prefixed durable run identifier.
+type ChatInfo struct {
+	// ID is the durable chat identifier.
+	//
+	// Chat IDs look like a3-chat-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the
+	// timestamp is UTC and the suffix is 12 lowercase hex characters.
 	ID string `json:"id"`
 	// Name is the optional task name supplied through StartTask.
 	Name string `json:"name,omitempty"`
-	// Provider is the provider used by the run.
+	// Provider is the provider used by the chat.
 	Provider Provider `json:"provider"`
 	// ModelName is the explicit model parsed from provider args when known.
 	ModelName string `json:"model_name,omitempty"`
@@ -34,25 +37,25 @@ type RunInfo struct {
 	CommandPath string `json:"command_path,omitempty"`
 	// CommandArgCount is the number of provider arguments without storing them.
 	CommandArgCount int `json:"command_arg_count,omitempty"`
-	// StartedAt is when the run first entered state.
+	// StartedAt is when the chat first entered state.
 	StartedAt time.Time `json:"started_at"`
 	// UpdatedAt is when this state snapshot was last written.
 	UpdatedAt time.Time `json:"updated_at"`
 	// PID is the provider process ID.
 	PID int `json:"pid"`
-	// PGID is the provider process group ID used by SignalRun.
+	// PGID is the provider process group ID used by SignalChat.
 	PGID int `json:"pgid"`
 	// Status is the persisted lifecycle status, such as running or exited.
 	Status string `json:"status"`
-	// Conversation is the provider continuation state recorded for the run.
+	// Conversation is the provider continuation state recorded for the chat.
 	Conversation ConversationID `json:"conversation"`
 }
 
-// ListRuns reads persisted run state from stateDir.
+// ListChats reads persisted chat state from stateDir.
 //
 // Empty stateDir uses the default user state directory. Missing state
-// directories are treated as an empty run list.
-func ListRuns(stateDir string) ([]RunInfo, error) {
+// directories are treated as an empty chat list.
+func ListChats(stateDir string) ([]ChatInfo, error) {
 	if stateDir == "" {
 		stateDir = defaultStateDir()
 	}
@@ -63,7 +66,7 @@ func ListRuns(stateDir string) ([]RunInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]RunInfo, 0, len(entries))
+	out := make([]ChatInfo, 0, len(entries))
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
@@ -72,7 +75,7 @@ func ListRuns(stateDir string) ([]RunInfo, error) {
 		if err != nil {
 			return nil, err
 		}
-		var info RunInfo
+		var info ChatInfo
 		if err := json.Unmarshal(b, &info); err != nil {
 			return nil, err
 		}
@@ -81,31 +84,31 @@ func ListRuns(stateDir string) ([]RunInfo, error) {
 	return out, nil
 }
 
-// SignalRun sends a graceful or forceful signal to a persisted run by ID.
+// SignalChat sends a graceful or forceful signal to a persisted chat by ID.
 //
 // When hard is false it signals the process group gracefully. When hard is true
 // it kills the process group. os.ErrNotExist is returned when id is unknown.
-func SignalRun(stateDir, id string, hard bool) error {
-	runs, err := ListRuns(stateDir)
+func SignalChat(stateDir, id string, hard bool) error {
+	chats, err := ListChats(stateDir)
 	if err != nil {
 		return err
 	}
-	for _, run := range runs {
-		if run.ID != id {
+	for _, chat := range chats {
+		if chat.ID != id {
 			continue
 		}
-		if run.PGID <= 0 {
-			return errors.New("run has no process group")
+		if chat.PGID <= 0 {
+			return errors.New("chat has no process group")
 		}
 		if hard {
-			return killProcessGroup(run.PGID)
+			return killProcessGroup(chat.PGID)
 		}
-		return signalProcessGroup(run.PGID)
+		return signalProcessGroup(chat.PGID)
 	}
 	return os.ErrNotExist
 }
 
-func writeRunState(stateDir string, r *Run, status string) error {
+func writeChatState(stateDir string, r *Chat, status string) error {
 	if stateDir == "" {
 		stateDir = defaultStateDir()
 	}
@@ -116,12 +119,12 @@ func writeRunState(stateDir string, r *Run, status string) error {
 	started := now
 	path := filepath.Join(stateDir, r.id+".json")
 	if b, err := os.ReadFile(path); err == nil {
-		var existing RunInfo
+		var existing ChatInfo
 		if json.Unmarshal(b, &existing) == nil && !existing.StartedAt.IsZero() {
 			started = existing.StartedAt
 		}
 	}
-	info := RunInfo{
+	info := ChatInfo{
 		ID:              r.id,
 		Name:            r.taskName,
 		Provider:        r.req.Provider,
@@ -143,7 +146,7 @@ func writeRunState(stateDir string, r *Run, status string) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
-func (r *Run) modelName() string {
+func (r *Chat) modelName() string {
 	return explicitModelNameFromArgs(r.req.ExtraArgs)
 }
 

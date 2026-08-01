@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-// PoolMaxQueueSize is the hard limit on queued jobs waiting for a worker.
+// PoolMaxQueueSize is the hard limit on queued chats waiting for a worker.
 const PoolMaxQueueSize = 1000
 
 var (
@@ -19,14 +19,14 @@ var (
 // Pool queues independent requests and runs them through a Client.
 //
 // Workers are started once in NewPool and match the client's max concurrency.
-// Each job clears conversation state before it runs, so pooled prompts do not
+// Each chat clears conversation state before it runs, so pooled prompts do not
 // accidentally resume or overwrite one another's sessions.
 type Pool struct {
 	client *Client
 
 	mu     sync.Mutex
 	cond   *sync.Cond
-	queue  []*PoolJob
+	queue  []*PoolChat
 	closed bool
 	nextID int64
 
@@ -54,14 +54,14 @@ func NewPool(client *Client) (*Pool, error) {
 	return p, nil
 }
 
-// Enqueue adds a request to the pool and returns a job that can be waited on.
+// Enqueue adds a request to the pool and returns a chat that can be waited on.
 // It returns ErrPoolQueueFull when the waiting queue has reached its configured
 // limit.
-func (p *Pool) Enqueue(ctx context.Context, req Request) (*PoolJob, error) {
+func (p *Pool) Enqueue(ctx context.Context, req Request) (*PoolChat, error) {
 	return p.enqueue(ctx, independentPoolRequest(req))
 }
 
-func (p *Pool) enqueue(ctx context.Context, req Request) (*PoolJob, error) {
+func (p *Pool) enqueue(ctx context.Context, req Request) (*PoolChat, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -80,20 +80,20 @@ func (p *Pool) enqueue(ctx context.Context, req Request) (*PoolJob, error) {
 		return nil, ErrPoolQueueFull
 	}
 	p.nextID++
-	job := &PoolJob{
-		id:      newPoolJobID(p.nextID),
+	chat := &PoolChat{
+		id:      newPoolChatID(p.nextID),
 		request: req,
 		ctx:     ctx,
 		done:    make(chan struct{}),
 	}
-	p.queue = append(p.queue, job)
+	p.queue = append(p.queue, chat)
 	p.cond.Signal()
-	return job, nil
+	return chat, nil
 }
 
 // EnqueuePrompt copies base, sets its prompt, and enqueues it. It returns
 // ErrPoolQueueFull when the waiting queue has reached its configured limit.
-func (p *Pool) EnqueuePrompt(ctx context.Context, base Request, prompt string) (*PoolJob, error) {
+func (p *Pool) EnqueuePrompt(ctx context.Context, base Request, prompt string) (*PoolChat, error) {
 	req := independentPoolRequest(base)
 	req.Prompt = prompt
 	return p.enqueue(ctx, req)
@@ -113,15 +113,15 @@ func (p *Pool) Close() {
 func (p *Pool) worker() {
 	defer p.wg.Done()
 	for {
-		job := p.next()
-		if job == nil {
+		chat := p.next()
+		if chat == nil {
 			return
 		}
-		job.run(p.client)
+		chat.run(p.client)
 	}
 }
 
-func (p *Pool) next() *PoolJob {
+func (p *Pool) next() *PoolChat {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for len(p.queue) == 0 && !p.closed {
@@ -130,17 +130,17 @@ func (p *Pool) next() *PoolJob {
 	if len(p.queue) == 0 {
 		return nil
 	}
-	job := p.queue[0]
+	chat := p.queue[0]
 	p.queue[0] = nil
 	p.queue = p.queue[1:]
-	return job
+	return chat
 }
 
-// PoolJob is one queued pool request.
+// PoolChat is one queued pool request.
 //
-// A job may be waiting in the queue, actively running, or finished. Done closes
-// exactly once when the job result has been recorded.
-type PoolJob struct {
+// A chat may be waiting in the queue, actively running, or finished. Done closes
+// exactly once when the chat result has been recorded.
+type PoolChat struct {
 	id      string
 	request Request
 	ctx     context.Context
@@ -150,58 +150,59 @@ type PoolJob struct {
 	err    error
 }
 
-// ID returns the pool-assigned job identifier.
+// ID returns the pool-assigned chat identifier.
 //
-// Pool job IDs are strings like a3-pool-1. They are unique within one Pool, but
-// they are not durable run IDs and are not written to state.
-func (j *PoolJob) ID() string {
-	return j.id
+// Pool chat IDs look like a3-pool-N, where N is a pool-local decimal sequence.
+// They are unique within one Pool, but they are not durable chat IDs and are
+// not written to state.
+func (c *PoolChat) ID() string {
+	return c.id
 }
 
-// Request returns the request snapshot submitted for this job.
-func (j *PoolJob) Request() Request {
-	return independentPoolRequest(j.request)
+// Request returns the request snapshot submitted for this chat.
+func (c *PoolChat) Request() Request {
+	return independentPoolRequest(c.request)
 }
 
-// Done is closed when the job finishes.
-func (j *PoolJob) Done() <-chan struct{} {
-	return j.done
+// Done is closed when the chat finishes.
+func (c *PoolChat) Done() <-chan struct{} {
+	return c.done
 }
 
-// Wait blocks until the job has finished or ctx is canceled.
+// Wait blocks until the chat has finished or ctx is canceled.
 //
 // Canceling ctx stops waiting only. Cancel the context passed to Enqueue to
 // cancel queued or running pool work.
-func (j *PoolJob) Wait(ctx context.Context) (Result, error) {
+func (c *PoolChat) Wait(ctx context.Context) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	select {
-	case <-j.done:
-		return j.result, j.err
+	case <-c.done:
+		return c.result, c.err
 	case <-ctx.Done():
 		return Result{}, ctx.Err()
 	}
 }
 
-func (j *PoolJob) run(client *Client) {
+func (c *PoolChat) run(client *Client) {
 	select {
-	case <-j.ctx.Done():
-		j.finish(Result{}, j.ctx.Err())
+	case <-c.ctx.Done():
+		c.finish(Result{}, c.ctx.Err())
 		return
 	default:
 	}
-	result, err := client.Ask(j.ctx, j.request)
-	j.finish(result, err)
+	result, err := client.Ask(c.ctx, c.request)
+	c.finish(result, err)
 }
 
-func (j *PoolJob) finish(result Result, err error) {
-	j.result = result
-	j.err = err
-	close(j.done)
+func (c *PoolChat) finish(result Result, err error) {
+	c.result = result
+	c.err = err
+	close(c.done)
 }
 
-// independentPoolRequest snapshots a request for a pool job. Pool jobs must
+// independentPoolRequest snapshots a request for a pool chat. Pool chats must
 // never share provider context, so the conversation ID is intentionally cleared.
 func independentPoolRequest(req Request) Request {
 	req.Conversation = ""

@@ -1,4 +1,4 @@
-// Package a3log provides slog-based lifecycle logging for a3 runs.
+// Package a3log provides slog-based lifecycle logging for a3 chats.
 package a3log
 
 import (
@@ -8,14 +8,14 @@ import (
 	"github.com/grafana/a3/pkg/a3"
 )
 
-var _ a3.RunHandler = (*Handler)(nil)
+var _ a3.ChatHandler = (*Handler)(nil)
 
-// Handler logs a3 run lifecycle callbacks with the standard library slog API.
+// Handler logs a3 chat lifecycle callbacks with the standard library slog API.
 type Handler struct {
 	logger *slog.Logger
 }
 
-// NewHandler returns a dependency-light a3 run handler that writes structured
+// NewHandler returns a dependency-light a3 chat handler that writes structured
 // lifecycle logs. Prompt, stdout, and stderr content are not logged by default.
 func NewHandler(logger *slog.Logger) *Handler {
 	if logger == nil {
@@ -24,19 +24,19 @@ func NewHandler(logger *slog.Logger) *Handler {
 	return &Handler{logger: logger}
 }
 
-// RunStarted logs the run metadata and returns a context carrying stable run
-// identity for later RunEvent callbacks.
-func (h *Handler) RunStarted(ctx context.Context, info a3.RunInfo) context.Context {
+// Started logs the chat metadata and returns a context carrying stable chat
+// identity for later Event callbacks.
+func (h *Handler) Started(ctx context.Context, info a3.ChatInfo) context.Context {
 	ctx = logContext(ctx)
-	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 run started", startAttrs(info)...)
+	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 chat started", startAttrs(info)...)
 	return context.WithValue(ctx, runKey{}, runMeta{
 		ID:       info.ID,
 		Provider: info.Provider,
 	})
 }
 
-// RunEvent logs event metadata without logging raw event data.
-func (h *Handler) RunEvent(ctx context.Context, event a3.RunEvent) {
+// Event logs event metadata without logging raw event data.
+func (h *Handler) Event(ctx context.Context, event a3.Event) {
 	ctx = logContext(ctx)
 	attrs := runAttrs(metaFromContext(ctx))
 	attrs = append(attrs,
@@ -44,15 +44,15 @@ func (h *Handler) RunEvent(ctx context.Context, event a3.RunEvent) {
 		slog.Time("event_time", event.Time),
 		slog.Int("event_bytes", len(event.Data)),
 	)
-	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 run event", attrs...)
+	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 chat event", attrs...)
 }
 
-// RunFinished logs the final run result without logging raw output content.
-func (h *Handler) RunFinished(ctx context.Context, result a3.RunResult) {
+// Finished logs the final chat result without logging raw output content.
+func (h *Handler) Finished(ctx context.Context, result a3.Result) {
 	ctx = logContext(ctx)
 	meta := metaFromContext(ctx)
-	if result.RunID != "" {
-		meta.ID = result.RunID
+	if result.ID != "" {
+		meta.ID = result.ID
 	}
 	if result.Provider != "" {
 		meta.Provider = result.Provider
@@ -83,7 +83,7 @@ func (h *Handler) RunFinished(ctx context.Context, result a3.RunResult) {
 	if len(result.OutputLogPaths) > 0 {
 		attrs = append(attrs, slog.Any("output_log_paths", result.OutputLogPaths))
 	}
-	h.logger.LogAttrs(ctx, level, "a3 run finished", attrs...)
+	h.logger.LogAttrs(ctx, level, "a3 chat finished", attrs...)
 }
 
 type runKey struct{}
@@ -93,7 +93,7 @@ type runMeta struct {
 	Provider a3.Provider
 }
 
-func startAttrs(info a3.RunInfo) []slog.Attr {
+func startAttrs(info a3.ChatInfo) []slog.Attr {
 	attrs := runAttrs(runMeta{ID: info.ID, Provider: info.Provider})
 	attrs = append(attrs,
 		slog.String("status", info.Status),
@@ -115,7 +115,7 @@ func startAttrs(info a3.RunInfo) []slog.Attr {
 func runAttrs(meta runMeta) []slog.Attr {
 	attrs := make([]slog.Attr, 0, 2)
 	if meta.ID != "" {
-		attrs = append(attrs, slog.String("run_id", meta.ID))
+		attrs = append(attrs, slog.String("id", meta.ID))
 	}
 	if meta.Provider != "" {
 		attrs = append(attrs, slog.String("provider", string(meta.Provider)))

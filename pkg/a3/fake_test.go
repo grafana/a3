@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: Client and Run lifecycle behavior using an in-memory fake process runner.
+// System under test: Client and Chat lifecycle behavior using an in-memory fake process runner.
 // These tests exercise ask delegation, stdin handling, cancellation, concurrent run isolation, default workdirs, and output logs.
 // The suite protects core orchestration behavior without depending on real provider binaries.
 
@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/grafana/a3/pkg/proc"
 )
 
 func TestClientLifecycleWithFakeRunner(t *testing.T) {
@@ -31,12 +33,12 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	if run.ID() == "" {
-		t.Fatal("empty run id")
+		t.Fatal("empty chat id")
 	}
-	if !strings.HasPrefix(run.ID(), "a3-job-") {
-		t.Fatalf("run id = %q, want a3-job- prefix", run.ID())
+	if !strings.HasPrefix(run.ID(), "a3-chat-") {
+		t.Fatalf("chat id = %q, want a3-chat- prefix", run.ID())
 	}
-	if err := run.Send(context.Background(), Message{Text: "hello"}); err != nil {
+	if err := run.SendAndClose(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
 	}
 	fake.last.stdout.WriteString("out\n")
@@ -49,15 +51,15 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if result.Output != "out\n" || result.Stderr != "err\n" || result.ExitCode != 0 {
 		t.Fatalf("unexpected result: %#v", result)
 	}
-	if result.RunID != run.ID() {
-		t.Fatalf("result RunID = %q, want %q", result.RunID, run.ID())
+	if result.ID != run.ID() {
+		t.Fatalf("result ID = %q, want %q", result.ID, run.ID())
 	}
 	if got := fake.last.stdin.String(); got != "hello\n" {
 		t.Fatalf("stdin = %q", got)
 	}
 }
 
-func TestRunSendMoreControlsInputClosure(t *testing.T) {
+func TestRunSendAndCloseControlsInputClosure(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -67,14 +69,14 @@ func TestRunSendMoreControlsInputClosure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := run.Send(context.Background(), Message{Text: "first", More: true}); err != nil {
+	if err := run.Send(context.Background(), "first"); err != nil {
 		t.Fatal(err)
 	}
 	if fake.last.stdin.Closed() {
-		t.Fatal("stdin closed while message declared more input")
+		t.Fatal("stdin closed after Send")
 	}
 
-	if err := run.Send(context.Background(), Message{Text: "second"}); err != nil {
+	if err := run.SendAndClose(context.Background(), "second"); err != nil {
 		t.Fatal(err)
 	}
 	if !fake.last.stdin.Closed() {
@@ -89,14 +91,14 @@ func TestRunSendMoreControlsInputClosure(t *testing.T) {
 	}
 }
 
-func TestRunDoesNotExposeCloseInput(t *testing.T) {
+func TestChatDoesNotExposeCloseInput(t *testing.T) {
 	t.Parallel()
-	if _, ok := reflect.TypeOf(&Run{}).MethodByName("CloseInput"); ok {
-		t.Fatal("Run exposes CloseInput; use Send with Message.More instead")
+	if _, ok := reflect.TypeOf(&Chat{}).MethodByName("CloseInput"); ok {
+		t.Fatal("Chat exposes CloseInput; use SendAndClose instead")
 	}
 }
 
-func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
+func TestClientAskDelegatesToChatLifecycle(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -221,7 +223,7 @@ func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
 		t.Fatalf("Workdir = %q, want %q", fake.last.spec.Workdir, cwd)
 	}
 
-	runs, err := ListRuns(stateDir)
+	runs, err := ListChats(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,15 +288,15 @@ func TestClientStartWritesOutputLogs(t *testing.T) {
 	if !hasLog(logs, "stdout", "out\n") || !hasLog(logs, "stderr", "err\n") {
 		t.Fatalf("logs = %#v", logs)
 	}
-	if got := result.OutputLogPaths["stdout"]; got == "" || !strings.Contains(filepath.Base(got), result.RunID) {
-		t.Fatalf("stdout log path = %q, want path containing run id %q", got, result.RunID)
+	if got := result.OutputLogPaths["stdout"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
+		t.Fatalf("stdout log path = %q, want path containing chat id %q", got, result.ID)
 	}
-	if got := result.OutputLogPaths["stderr"]; got == "" || !strings.Contains(filepath.Base(got), result.RunID) {
-		t.Fatalf("stderr log path = %q, want path containing run id %q", got, result.RunID)
+	if got := result.OutputLogPaths["stderr"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
+		t.Fatalf("stderr log path = %q, want path containing chat id %q", got, result.ID)
 	}
 }
 
-func TestPiRPCRunLifecycle(t *testing.T) {
+func TestPiRPCChatLifecycle(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -317,7 +319,7 @@ func TestPiRPCRunLifecycle(t *testing.T) {
 	firstID, _ := commands[0]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + firstID + `","type":"response","command":"prompt","success":true}` + "\n")
 
-	if err := run.Send(context.Background(), Message{Text: "change direction", More: true}); err != nil {
+	if err := run.Send(context.Background(), "change direction"); err != nil {
 		t.Fatal(err)
 	}
 	commands = waitForRPCCommands(t, process.stdin, 2)
@@ -326,7 +328,7 @@ func TestPiRPCRunLifecycle(t *testing.T) {
 	}
 	secondID, _ := commands[1]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + secondID + `","type":"response","command":"prompt","success":true}` + "\n")
-	if err := run.Send(context.Background(), Message{}); err != nil {
+	if err := run.SendAndClose(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if process.stdin.Closed() {
@@ -361,7 +363,7 @@ func TestPiRPCRunLifecycle(t *testing.T) {
 func TestRunIgnoresEventsAfterEventStreamCloses(t *testing.T) {
 	t.Parallel()
 
-	run := &Run{events: make(chan Event, 1)}
+	run := &Chat{events: make(chan Event, 1)}
 	run.closeEvents()
 	run.emit(Event{Type: EventStderr, Data: "late write failure"})
 	if run.stderr.Len() != 0 {
@@ -410,7 +412,7 @@ func TestPiRPCUnexpectedProcessFailureTerminalizesTransport(t *testing.T) {
 	if !strings.Contains(result.Stderr, "unexpected pi rpc EOF") {
 		t.Fatalf("stderr = %q", result.Stderr)
 	}
-	if err := run.Send(context.Background(), Message{Text: "too late"}); err == nil {
+	if err := run.Send(context.Background(), "too late"); err == nil {
 		t.Fatal("Send succeeded after failed run")
 	}
 }
@@ -487,7 +489,7 @@ func newFakeRunner() *fakeRunner {
 	return &fakeRunner{started: make(chan *fakeProcess, 16)}
 }
 
-func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (process, error) {
+func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (proc.Process, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.failNext > 0 {

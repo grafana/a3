@@ -46,7 +46,7 @@ func newPiRPCTransport(stdin io.WriteCloser, emit func(Event), updateConversatio
 	}
 }
 
-func (p *piRPCTransport) Send(ctx context.Context, msg Message) error {
+func (p *piRPCTransport) Send(ctx context.Context, text string) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -76,7 +76,7 @@ func (p *piRPCTransport) Send(ctx context.Context, msg Message) error {
 	}{
 		ID:                id,
 		Type:              "prompt",
-		Message:           msg.Text,
+		Message:           text,
 		StreamingBehavior: "steer",
 	}
 	if err := p.writeJSON(command); err != nil {

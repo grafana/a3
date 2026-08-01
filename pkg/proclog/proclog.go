@@ -1,6 +1,6 @@
-// Package cesslog records subprocess stdout and stderr while preserving live
+// Package proclog records subprocess stdout and stderr while preserving live
 // stream readers for callers.
-package cesslog
+package proclog
 
 import (
 	"context"
@@ -14,15 +14,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/grafana/a3/pkg/cess"
+	"github.com/grafana/a3/pkg/proc"
 )
 
 // Metadata names one captured process stream.
 type Metadata struct {
 	// Provider identifies the command or provider in the log filename.
 	Provider string
-	// RunID identifies the a3 run in the log filename.
-	RunID string
+	// ID identifies the a3 chat in the log filename. Chat IDs look like
+	// a3-chat-YYYYMMDDTHHMMSS-xxxxxxxxxxxx.
+	ID string
 	// PID is the process ID included in the log filename.
 	PID int
 	// PGID is the process group ID included in the log filename.
@@ -58,33 +59,33 @@ func (r Recorder) Capture(ctx context.Context, meta Metadata, reader io.Reader) 
 
 // Wrap returns a Runner that records stdout and stderr for every started
 // process.
-func Wrap(next cess.Runner, rec Recorder) cess.Runner {
-	return cess.RunnerFunc(func(ctx context.Context, spec cess.Command) (cess.Process, error) {
-		proc, err := next.Start(ctx, spec)
+func Wrap(next proc.Runner, rec Recorder) proc.Runner {
+	return proc.RunnerFunc(func(ctx context.Context, spec proc.Command) (proc.Process, error) {
+		process, err := next.Start(ctx, spec)
 		if err != nil {
 			return nil, err
 		}
-		return WrapProcess(ctx, spec, proc, rec, Metadata{Provider: commandName(spec.Path)}), nil
+		return WrapProcess(ctx, spec, process, rec, Metadata{Provider: commandName(spec.Path)}), nil
 	})
 }
 
-// WrapProcess records stdout and stderr from proc and passes the same bytes
+// WrapProcess records stdout and stderr from child and passes the same bytes
 // through to callers of Stdout and Stderr.
-func WrapProcess(ctx context.Context, spec cess.Command, proc cess.Process, rec Recorder, meta Metadata) cess.Process {
+func WrapProcess(ctx context.Context, spec proc.Command, child proc.Process, rec Recorder, meta Metadata) proc.Process {
 	if meta.Provider == "" {
 		meta.Provider = commandName(spec.Path)
 	}
-	meta.PID = proc.PID()
-	meta.PGID = proc.PGID()
+	meta.PID = child.PID()
+	meta.PGID = child.PGID()
 
-	p := &process{Process: proc, rec: rec, paths: map[string]string{}}
-	p.stdout = p.capture(ctx, meta, proc.Stdout(), "stdout")
-	p.stderr = p.capture(ctx, meta, proc.Stderr(), "stderr")
+	p := &process{Process: child, rec: rec, paths: map[string]string{}}
+	p.stdout = p.capture(ctx, meta, child.Stdout(), "stdout")
+	p.stderr = p.capture(ctx, meta, child.Stderr(), "stderr")
 	return p
 }
 
 type process struct {
-	cess.Process
+	proc.Process
 	rec    Recorder
 	stdout io.Reader
 	stderr io.Reader
@@ -212,7 +213,7 @@ func (r Recorder) filename(meta Metadata) string {
 	return fmt.Sprintf("%s-%s-%s-pid%d-pgid%d-%s.log",
 		now().UTC().Format("20060102T150405Z"),
 		slug(meta.Provider),
-		slug(meta.RunID),
+		slug(meta.ID),
 		meta.PID,
 		meta.PGID,
 		slug(meta.Stream),

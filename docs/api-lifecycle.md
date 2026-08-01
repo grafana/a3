@@ -328,9 +328,10 @@ if err := job.Stop(true); err != nil {
 
 `Stop(false)` sends the provider a graceful termination signal and waits for it
 to exit. `Stop(true)` forces termination and waits for exit. A completed job
-returns nil. Otherwise the error reports a failed signal, kill, or wait. The
-CLI maps the same behavior to interrupts: first Ctrl+C starts graceful
-shutdown, second Ctrl+C forces the run to quit.
+returns nil. Otherwise the error reports a failed signal or kill request. The
+agent's eventual non-zero exit status is returned by `Wait` or `Err`, not
+`Stop`. The CLI maps the same behavior to interrupts: first Ctrl+C starts
+graceful shutdown, second Ctrl+C forces the run to quit.
 
 `Shutdown` and `Kill` remain lower-level helpers for callers that need explicit
 contexts:

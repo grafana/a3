@@ -1,12 +1,20 @@
 # a3
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/a3-logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/a3-logo-light.png">
+    <img alt="a3 logo" src="docs/assets/a3-logo.png" width="320">
+  </picture>
+</p>
+
 a3 runs coding agents from GitHub Actions, a local CLI, or a Go API.
 
 ## Use Cases
 
-- [GitHub Actions](#install-the-github-action)
-- [CLI](#local-cli)
-- [Go API](#go-api)
+- [GitHub Actions](#install-the-github-action) — run coding agents from your GitHub workflow.
+- [CLI](#local-cli) — run and manage coding agents from your terminal.
+- [Go API](#go-api) — add coding agents to your Go programs.
 
 The most common setup is issue-driven: add an `AGENT` label to an issue, let the
 GitHub Action start a provider such as Claude or Codex, and review the pull

@@ -1,7 +1,7 @@
 // Test overview:
 //
-// System under test: Client cleanup tracking for active and completed a3 runs.
-// These tests exercise cleanup creation, tracked run teardown, finished-run skipping, and idempotent cleanup calls.
+// System under test: Client cleanup tracking for active and completed a3 chats.
+// These tests exercise cleanup creation, tracked chat teardown, finished-chat skipping, and idempotent cleanup calls.
 // The suite protects callers from leaked provider processes and unsafe repeated shutdown.
 
 package a3
@@ -59,7 +59,7 @@ func TestCleanupTearsDownTrackedRuns(t *testing.T) {
 	}
 
 	if got := c.trackedCount(); got != 0 {
-		t.Fatalf("tracked runs after cleanup = %d, want 0", got)
+		t.Fatalf("tracked chats after cleanup = %d, want 0", got)
 	}
 }
 
@@ -79,7 +79,7 @@ func TestCleanupSkipsFinishedRuns(t *testing.T) {
 	}
 
 	if got := c.trackedCount(); got != 0 {
-		t.Fatalf("tracked runs after natural completion = %d, want 0", got)
+		t.Fatalf("tracked chats after natural completion = %d, want 0", got)
 	}
 
 	if err := cleanup(); err != nil {

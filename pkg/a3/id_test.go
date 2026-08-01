@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: generated chat, pool chat, and Pi RPC request IDs.
+// These tests exercise the documented public ID formats and stable prefixes.
+// The suite protects external callers and persisted state from accidental ID shape changes.
+
 package a3
 
 import (

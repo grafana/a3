@@ -1,7 +1,7 @@
 // Test overview:
 //
-// System under test: provider-neutral streaming and stop behavior for a3 runs.
-// These tests exercise plain stdout fallback, provider JSON deltas, late stream subscribers, response message assembly, and Stop(force).
+// System under test: provider-neutral streaming and stop behavior for a3 chats.
+// These tests exercise plain stdout fallback, provider JSON deltas, late stream subscribers, result message assembly, and Stop(force).
 // The suite protects the streaming API contract from provider-specific output changes.
 
 package a3
@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-func TestRunStreamFallsBackToPlainStdout(t *testing.T) {
+func TestChatStreamFallsBackToPlainStdout(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -52,7 +52,7 @@ func TestRunStreamFallsBackToPlainStdout(t *testing.T) {
 	}
 }
 
-func TestRunStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testing.T) {
+func TestChatStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -89,7 +89,7 @@ func TestRunStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testing.T)
 	}
 }
 
-func TestRunStreamReplaysEventsToLateSubscribers(t *testing.T) {
+func TestChatStreamReplaysEventsToLateSubscribers(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -141,7 +141,7 @@ func TestClientAskReturnsResponseMessage(t *testing.T) {
 	}
 }
 
-func TestRunStopSignalsOrKills(t *testing.T) {
+func TestChatStopSignalsOrKills(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

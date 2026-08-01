@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: Client and Chat lifecycle behavior using an in-memory fake process runner.
-// These tests exercise ask delegation, stdin handling, cancellation, concurrent run isolation, default workdirs, and output logs.
+// These tests exercise ask delegation, stdin handling, cancellation, concurrent chat isolation, default workdirs, and output logs.
 // The suite protects core orchestration behavior without depending on real provider binaries.
 
 package a3
@@ -59,7 +59,7 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	}
 }
 
-func TestRunSendAndCloseControlsInputClosure(t *testing.T) {
+func TestChatSendAndCloseControlsInputClosure(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -148,7 +148,7 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 	}
 }
 
-func TestRunCancellationAndSignals(t *testing.T) {
+func TestChatCancellationAndSignals(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -360,7 +360,7 @@ func TestPiRPCChatLifecycle(t *testing.T) {
 	}
 }
 
-func TestRunIgnoresEventsAfterEventStreamCloses(t *testing.T) {
+func TestChatIgnoresEventsAfterEventStreamCloses(t *testing.T) {
 	t.Parallel()
 
 	run := &Chat{events: make(chan Event, 1)}

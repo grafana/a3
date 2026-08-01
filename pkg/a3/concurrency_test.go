@@ -2,7 +2,7 @@
 //
 // System under test: the Client max-concurrency limiter around provider process startup.
 // These tests exercise blocking behavior, cancellation while waiting, default limits, unlimited mode, and slot release on errors.
-// The suite protects run scheduling so concurrent agent work remains bounded without deadlocking callers.
+// The suite protects chat scheduling so concurrent agent work remains bounded without deadlocking callers.
 
 package a3
 

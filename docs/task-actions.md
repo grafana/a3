@@ -208,6 +208,15 @@ consumers do not need module download access to the grafana/a3 module. Set
 `source-dir` to override the install directory, or leave it empty to use the
 bundled source.
 
+Which a3 code that install produces depends on how the action is referenced. A
+consuming repository writes `uses: grafana/a3@v1`, so the bundled source is the
+`v1` ref and stays there until the workflow moves to another tag, SHA, or
+branch. The grafana/a3 repository dogfoods instead: its
+[agent workflow](https://github.com/grafana/a3/blob/main/.github/workflows/agent.yml)
+uses `uses: ./` with `source-dir: ${{ github.workspace }}`, so an
+`AGENT`-labelled issue there runs the default branch code that the job just
+checked out rather than any released version.
+
 Task YAML stays supported for compatibility and structured runs:
 
 ```text

@@ -166,6 +166,21 @@ The simple workflow above runs the prompt. A production workflow usually also
 commits edits, pushes a branch, opens a PR, links it back with `Closes #123`,
 and waits for checks before asking for review.
 
+### Which a3 Code Runs
+
+A repository that writes `uses: grafana/a3@v1` is pinned to the `v1` ref of the
+action, so a labelled issue runs that ref's code until the workflow moves to
+another tag, SHA, or branch. Pin a SHA when a run must be reproducible, or
+track a branch to pick up new a3 behavior as soon as it lands.
+
+This repository is the exception: it dogfoods itself. Its
+[.github/workflows/agent.yml](.github/workflows/agent.yml) refers to the action
+with `uses: ./` and passes `source-dir: ${{ github.workspace }}`, so the action
+installs `a3` with `go install ./cmd/a3` from the checked-out source instead of
+downloading a published module. An `AGENT`-labelled issue in grafana/a3
+therefore runs the current default branch code, including changes merged
+minutes earlier and never released as a tag.
+
 ## Choose A Provider
 
 Set `provider` to the agent you want and match `install-provider-tools` to the

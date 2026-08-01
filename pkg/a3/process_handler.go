@@ -3,13 +3,13 @@ package a3
 import "context"
 
 type multiHandler struct {
-	handlers []ChatHandler
+	handlers []ProcessHandler
 }
 
-// MultiHandler fans chat lifecycle callbacks out to each handler. Nil handlers
-// are ignored, and handler panics are isolated from the chat and other handlers.
-func MultiHandler(handlers ...ChatHandler) ChatHandler {
-	filtered := make([]ChatHandler, 0, len(handlers))
+// MultiHandler fans process lifecycle callbacks out to each handler. Nil handlers
+// are ignored, and handler panics are isolated from the process and other handlers.
+func MultiHandler(handlers ...ProcessHandler) ProcessHandler {
+	filtered := make([]ProcessHandler, 0, len(handlers))
 	for _, handler := range handlers {
 		if handler == nil {
 			continue
@@ -30,7 +30,7 @@ func MultiHandler(handlers ...ChatHandler) ChatHandler {
 	}
 }
 
-func (h *multiHandler) Started(ctx context.Context, info ChatInfo) context.Context {
+func (h *multiHandler) Started(ctx context.Context, info ProcessInfo) context.Context {
 	contexts := make([]context.Context, len(h.handlers))
 	for i, handler := range h.handlers {
 		contexts[i] = safeStarted(handler, ctx, info)
@@ -60,7 +60,7 @@ func (h *multiHandler) Finished(ctx context.Context, result Result) {
 	}
 }
 
-func safeStarted(handler ChatHandler, ctx context.Context, info ChatInfo) (handlerCtx context.Context) {
+func safeStarted(handler ProcessHandler, ctx context.Context, info ProcessInfo) (handlerCtx context.Context) {
 	if handler == nil {
 		return ctx
 	}
@@ -76,7 +76,7 @@ func safeStarted(handler ChatHandler, ctx context.Context, info ChatInfo) (handl
 	return handler.Started(ctx, info)
 }
 
-func safeEvent(handler ChatHandler, ctx context.Context, event Event) {
+func safeEvent(handler ProcessHandler, ctx context.Context, event Event) {
 	if handler == nil {
 		return
 	}
@@ -86,7 +86,7 @@ func safeEvent(handler ChatHandler, ctx context.Context, event Event) {
 	handler.Event(ctx, event)
 }
 
-func safeFinished(handler ChatHandler, ctx context.Context, result Result) {
+func safeFinished(handler ProcessHandler, ctx context.Context, result Result) {
 	if handler == nil {
 		return
 	}

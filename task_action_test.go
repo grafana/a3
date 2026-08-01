@@ -172,7 +172,7 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"provider=%s",
 		"output-log-dir=%s",
 		"execution-label=%s",
-		"execution_label=\"a3: ${provider} chat\"",
+		"execution_label=\"a3: ${provider} process\"",
 		"execution_label=\"a3: task run\"",
 		"::group::$execution_label",
 		"heartbeat_interval: 60s",

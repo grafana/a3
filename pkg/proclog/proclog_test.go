@@ -79,7 +79,7 @@ func TestCaptureSanitizesUnsafeFilenameComponents(t *testing.T) {
 
 	path, done, err := rec.Capture(context.Background(), Metadata{
 		Provider: "../gh cli",
-		ID:       "chat/id?",
+		ID:       "process/id?",
 		PID:      99,
 		PGID:     100,
 		Stream:   "std/err",
@@ -91,7 +91,7 @@ func TestCaptureSanitizesUnsafeFilenameComponents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, want := filepath.Base(path), "20260617T203040Z-..-gh-cli-chat-id-pid99-pgid100-std-err.log"; got != want {
+	if got, want := filepath.Base(path), "20260617T203040Z-..-gh-cli-process-id-pid99-pgid100-std-err.log"; got != want {
 		t.Fatalf("base = %q, want %q", got, want)
 	}
 }

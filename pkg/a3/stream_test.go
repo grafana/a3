@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: provider-neutral streaming and stop behavior for a3 chats.
+// System under test: provider-neutral streaming and stop behavior for a3 processes.
 // These tests exercise plain stdout fallback, provider JSON deltas, late stream subscribers, result message assembly, and Stop(force).
 // The suite protects the streaming API contract from provider-specific output changes.
 
@@ -15,19 +15,19 @@ import (
 	"time"
 )
 
-func TestChatStreamFallsBackToPlainStdout(t *testing.T) {
+func TestProcessStreamFallsBackToPlainStdout(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
 	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	chat, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	stream := chat.Stream(context.Background())
+	stream := process.Stream(context.Background())
 	fake.last.stdout.WriteString("hello\nworld\n")
 	fake.last.finish(nil)
 
@@ -40,7 +40,7 @@ func TestChatStreamFallsBackToPlainStdout(t *testing.T) {
 		t.Fatalf("events = %#v, want %#v", events, want)
 	}
 
-	result, err := chat.Wait(context.Background())
+	result, err := process.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,19 +52,19 @@ func TestChatStreamFallsBackToPlainStdout(t *testing.T) {
 	}
 }
 
-func TestChatStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testing.T) {
+func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
 	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	chat, err := client.Start(context.Background(), Request{Provider: ProviderClaude})
+	process, err := client.Start(context.Background(), Request{Provider: ProviderClaude})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	stream := chat.Stream(context.Background())
+	stream := process.Stream(context.Background())
 	fake.last.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}}` + "\n")
 	fake.last.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}}}` + "\n")
 	fake.last.stdout.WriteString(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}` + "\n")
@@ -80,7 +80,7 @@ func TestChatStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testing.T
 		t.Fatalf("events = %#v, want %#v", events, want)
 	}
 
-	result, err := chat.Wait(context.Background())
+	result, err := process.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,24 +89,24 @@ func TestChatStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testing.T
 	}
 }
 
-func TestChatStreamReplaysEventsToLateSubscribers(t *testing.T) {
+func TestProcessStreamReplaysEventsToLateSubscribers(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
 	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	chat, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fake.last.stdout.WriteString("ready\n")
 	fake.last.finish(nil)
-	if _, err := chat.Wait(context.Background()); err != nil {
+	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	events := collectStream(t, chat.Stream(context.Background()))
+	events := collectStream(t, process.Stream(context.Background()))
 	want := []StreamEvent{{ID: "stdout", Text: "ready\n", Delta: "ready\n"}}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events = %#v, want %#v", events, want)
@@ -141,7 +141,7 @@ func TestClientAskReturnsResponseMessage(t *testing.T) {
 	}
 }
 
-func TestChatStopSignalsOrKills(t *testing.T) {
+func TestProcessStopSignalsOrKills(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -161,14 +161,14 @@ func TestChatStopSignalsOrKills(t *testing.T) {
 			fake := newFakeRunner()
 			client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
 			defer cleanup()
-			chat, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+			process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			done := make(chan error, 1)
 			go func() {
-				done <- chat.Stop(tt.force)
+				done <- process.Stop(tt.force)
 			}()
 			if tt.wantKill {
 				select {

@@ -1,7 +1,7 @@
 // Test overview:
 //
-// System under test: Client and Chat lifecycle behavior using an in-memory fake process runner.
-// These tests exercise ask delegation, stdin handling, cancellation, concurrent chat isolation, default workdirs, and output logs.
+// System under test: Client and Process lifecycle behavior using an in-memory fake process runner.
+// These tests exercise ask delegation, stdin handling, cancellation, concurrent process isolation, default workdirs, and output logs.
 // The suite protects core orchestration behavior without depending on real provider binaries.
 
 package a3
@@ -33,10 +33,10 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	if run.ID() == "" {
-		t.Fatal("empty chat id")
+		t.Fatal("empty process id")
 	}
-	if !strings.HasPrefix(run.ID(), "a3-chat-") {
-		t.Fatalf("chat id = %q, want a3-chat- prefix", run.ID())
+	if !strings.HasPrefix(run.ID(), "a3-process-") {
+		t.Fatalf("process id = %q, want a3-process- prefix", run.ID())
 	}
 	if err := run.SendAndClose(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	}
 }
 
-func TestChatSendAndCloseControlsInputClosure(t *testing.T) {
+func TestProcessSendAndCloseControlsInputClosure(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -91,14 +91,14 @@ func TestChatSendAndCloseControlsInputClosure(t *testing.T) {
 	}
 }
 
-func TestChatDoesNotExposeCloseInput(t *testing.T) {
+func TestProcessDoesNotExposeCloseInput(t *testing.T) {
 	t.Parallel()
-	if _, ok := reflect.TypeOf(&Chat{}).MethodByName("CloseInput"); ok {
-		t.Fatal("Chat exposes CloseInput; use SendAndClose instead")
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("CloseInput"); ok {
+		t.Fatal("Process exposes CloseInput; use SendAndClose instead")
 	}
 }
 
-func TestClientAskDelegatesToChatLifecycle(t *testing.T) {
+func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -148,7 +148,7 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 	}
 }
 
-func TestChatCancellationAndSignals(t *testing.T) {
+func TestProcessCancellationAndSignals(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -223,7 +223,7 @@ func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
 		t.Fatalf("Workdir = %q, want %q", fake.last.spec.Workdir, cwd)
 	}
 
-	runs, err := ListChats(stateDir)
+	runs, err := ListProcesses(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,14 +289,14 @@ func TestClientStartWritesOutputLogs(t *testing.T) {
 		t.Fatalf("logs = %#v", logs)
 	}
 	if got := result.OutputLogPaths["stdout"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
-		t.Fatalf("stdout log path = %q, want path containing chat id %q", got, result.ID)
+		t.Fatalf("stdout log path = %q, want path containing process id %q", got, result.ID)
 	}
 	if got := result.OutputLogPaths["stderr"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
-		t.Fatalf("stderr log path = %q, want path containing chat id %q", got, result.ID)
+		t.Fatalf("stderr log path = %q, want path containing process id %q", got, result.ID)
 	}
 }
 
-func TestPiRPCChatLifecycle(t *testing.T) {
+func TestPiRPCProcessLifecycle(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -360,10 +360,10 @@ func TestPiRPCChatLifecycle(t *testing.T) {
 	}
 }
 
-func TestChatIgnoresEventsAfterEventStreamCloses(t *testing.T) {
+func TestProcessIgnoresEventsAfterEventStreamCloses(t *testing.T) {
 	t.Parallel()
 
-	run := &Chat{events: make(chan Event, 1)}
+	run := &Process{events: make(chan Event, 1)}
 	run.closeEvents()
 	run.emit(Event{Type: EventStderr, Data: "late write failure"})
 	if run.stderr.Len() != 0 {

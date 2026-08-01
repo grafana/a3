@@ -12,7 +12,7 @@ import (
 // value.
 //
 // The encoded form is safe to pass through CLI flags, task files, and JSON
-// state. Each provider owns only its own entry, so a chat can update one
+// state. Each provider owns only its own entry, so a process can update one
 // provider's token without discarding the others.
 type ConversationID string
 

@@ -121,7 +121,7 @@ func TestCLIAskPoolsMultiplePromptFiles(t *testing.T) {
 		t.Fatalf("stdout lines = %#v, want %#v in any order\nstdout: %q", gotLines, wantLines, stdout.String())
 	}
 
-	runs, err := a3.ListChats(stateDir)
+	runs, err := a3.ListProcesses(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestRunAskPoolPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := runAskPoolChats(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, &stdout, &stderr)
+	code := runAskPoolProcesses(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -177,12 +177,12 @@ func TestRunAskPoolPrintsPromptFilesAsTheyFinish(t *testing.T) {
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- runAskPoolChats(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, stdout, &stderr)
+		done <- runAskPoolProcesses(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, stdout, &stderr)
 	}()
 
-	first := pool.nextChat(t)
-	second := pool.nextChat(t)
-	third := pool.nextChat(t)
+	first := pool.nextProcess(t)
+	second := pool.nextProcess(t)
+	third := pool.nextProcess(t)
 
 	second.finish(a3.Result{Output: "out two\n"}, nil)
 	if got := stdout.nextLine(t); got != "out two" {
@@ -433,7 +433,7 @@ func TestCLIRequestWorkdir(t *testing.T) {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
 
-			runs, err := a3.ListChats(stateDir)
+			runs, err := a3.ListProcesses(stateDir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -503,7 +503,7 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	}
 }
 
-func TestCLIAskWritesChatLifecycleLogWithOutputLogDir(t *testing.T) {
+func TestCLIAskWritesProcessLifecycleLogWithOutputLogDir(t *testing.T) {
 	t.Parallel()
 
 	bin := buildTestEcho(t)
@@ -517,7 +517,7 @@ func TestCLIAskWritesChatLifecycleLogWithOutputLogDir(t *testing.T) {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
 
-	data, err := os.ReadFile(filepath.Join(logDir, "a3-chat-lifecycle.jsonl"))
+	data, err := os.ReadFile(filepath.Join(logDir, "a3-process-lifecycle.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,15 +526,15 @@ func TestCLIAskWritesChatLifecycleLogWithOutputLogDir(t *testing.T) {
 	}
 
 	records := decodeCLILogRecords(t, data)
-	assertCLILogRecord(t, records, "a3 chat started", map[string]any{
+	assertCLILogRecord(t, records, "a3 process started", map[string]any{
 		"provider": string(a3.ProviderTestEcho),
 		"status":   "running",
 	})
-	assertCLILogRecord(t, records, "a3 chat event", map[string]any{
+	assertCLILogRecord(t, records, "a3 process event", map[string]any{
 		"provider":   string(a3.ProviderTestEcho),
 		"event_type": string(a3.EventStdout),
 	})
-	assertCLILogRecord(t, records, "a3 chat finished", map[string]any{
+	assertCLILogRecord(t, records, "a3 process finished", map[string]any{
 		"provider":  string(a3.ProviderTestEcho),
 		"status":    "succeeded",
 		"exit_code": float64(0),
@@ -1529,7 +1529,7 @@ type recordingPromptPool struct {
 	maxSeen        int
 }
 
-func (p *recordingPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolChat, error) {
+func (p *recordingPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolProcess, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.outstanding >= p.maxOutstanding {
@@ -1539,17 +1539,17 @@ func (p *recordingPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, pro
 	if p.outstanding > p.maxSeen {
 		p.maxSeen = p.outstanding
 	}
-	return &recordingPromptChat{pool: p, prompt: prompt}, nil
+	return &recordingPromptProcess{pool: p, prompt: prompt}, nil
 }
 
 func (p *recordingPromptPool) Close() {}
 
-type recordingPromptChat struct {
+type recordingPromptProcess struct {
 	pool   *recordingPromptPool
 	prompt string
 }
 
-func (c *recordingPromptChat) Wait(context.Context) (a3.Result, error) {
+func (c *recordingPromptProcess) Wait(context.Context) (a3.Result, error) {
 	c.pool.mu.Lock()
 	c.pool.outstanding--
 	c.pool.mu.Unlock()
@@ -1557,43 +1557,43 @@ func (c *recordingPromptChat) Wait(context.Context) (a3.Result, error) {
 }
 
 type manualPromptPool struct {
-	chats chan *manualPromptChat
+	processes chan *manualPromptProcess
 }
 
 func newManualPromptPool() *manualPromptPool {
-	return &manualPromptPool{chats: make(chan *manualPromptChat, 16)}
+	return &manualPromptPool{processes: make(chan *manualPromptProcess, 16)}
 }
 
-func (p *manualPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolChat, error) {
-	chat := &manualPromptChat{
+func (p *manualPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolProcess, error) {
+	process := &manualPromptProcess{
 		prompt: prompt,
 		done:   make(chan struct{}),
 	}
-	p.chats <- chat
-	return chat, nil
+	p.processes <- process
+	return process, nil
 }
 
 func (p *manualPromptPool) Close() {}
 
-func (p *manualPromptPool) nextChat(t *testing.T) *manualPromptChat {
+func (p *manualPromptPool) nextProcess(t *testing.T) *manualPromptProcess {
 	t.Helper()
 	select {
-	case chat := <-p.chats:
-		return chat
+	case process := <-p.processes:
+		return process
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for prompt chat")
+		t.Fatal("timed out waiting for prompt process")
 		return nil
 	}
 }
 
-type manualPromptChat struct {
+type manualPromptProcess struct {
 	prompt string
 	done   chan struct{}
 	result a3.Result
 	err    error
 }
 
-func (c *manualPromptChat) Wait(ctx context.Context) (a3.Result, error) {
+func (c *manualPromptProcess) Wait(ctx context.Context) (a3.Result, error) {
 	select {
 	case <-c.done:
 		return c.result, c.err
@@ -1602,7 +1602,7 @@ func (c *manualPromptChat) Wait(ctx context.Context) (a3.Result, error) {
 	}
 }
 
-func (c *manualPromptChat) finish(result a3.Result, err error) {
+func (c *manualPromptProcess) finish(result a3.Result, err error) {
 	c.result = result
 	c.err = err
 	close(c.done)

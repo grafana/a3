@@ -15,12 +15,12 @@ type streamFragment struct {
 	complete bool
 }
 
-// Stream returns provider-neutral assistant text events for the chat.
+// Stream returns provider-neutral assistant text events for the process.
 //
 // The stream replays events that happened before the caller subscribed, emits
-// new events until the chat finishes, and then closes. Canceling ctx stops this
-// subscriber only; it does not stop the chat.
-func (r *Chat) Stream(ctx context.Context) <-chan StreamEvent {
+// new events until the process finishes, and then closes. Canceling ctx stops this
+// subscriber only; it does not stop the process.
+func (r *Process) Stream(ctx context.Context) <-chan StreamEvent {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -58,7 +58,7 @@ func (r *Chat) Stream(ctx context.Context) <-chan StreamEvent {
 	return out
 }
 
-func (r *Chat) appendStreamFromEvent(ev Event) {
+func (r *Process) appendStreamFromEvent(ev Event) {
 	if ev.Type != EventStdout {
 		return
 	}
@@ -80,7 +80,7 @@ func (r *Chat) appendStreamFromEvent(ev Event) {
 	}
 }
 
-func (r *Chat) appendStreamDelta(id, delta string) {
+func (r *Process) appendStreamDelta(id, delta string) {
 	if delta == "" {
 		return
 	}
@@ -90,7 +90,7 @@ func (r *Chat) appendStreamDelta(id, delta string) {
 	r.appendStreamLocked(StreamEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
-func (r *Chat) appendStreamText(id, text string) {
+func (r *Process) appendStreamText(id, text string) {
 	if text == "" {
 		return
 	}
@@ -110,14 +110,14 @@ func (r *Chat) appendStreamText(id, text string) {
 	r.appendStreamLocked(StreamEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
-func (r *Chat) appendStreamLocked(event StreamEvent) {
+func (r *Process) appendStreamLocked(event StreamEvent) {
 	r.streamEvents = append(r.streamEvents, event)
 	notify := r.streamNotify
 	r.streamNotify = make(chan struct{})
 	close(notify)
 }
 
-func (r *Chat) closeStream() {
+func (r *Process) closeStream() {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	if r.streamClosed {
@@ -129,7 +129,7 @@ func (r *Chat) closeStream() {
 	close(notify)
 }
 
-func (r *Chat) streamMessage() string {
+func (r *Process) streamMessage() string {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	return r.streamText

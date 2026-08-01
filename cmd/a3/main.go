@@ -24,7 +24,7 @@ import (
 
 var version = "0.2.0"
 
-const chatLifecycleLogFile = "a3-chat-lifecycle.jsonl"
+const processLifecycleLogFile = "a3-process-lifecycle.jsonl"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Stdin))
@@ -67,7 +67,7 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	stateDir := cfg.stateDir
 	client, cleanup := a3.NewClient(
 		a3.WithStateDir(stateDir),
-		a3.WithHandler(newCLIChatLifecycleLogHandler(stderr)),
+		a3.WithHandler(newCLIProcessLifecycleLogHandler(stderr)),
 	)
 	defer func() { _ = cleanup() }()
 	ctx := context.Background()
@@ -153,15 +153,15 @@ func runAskPool(ctx context.Context, client *a3.Client, req a3.Request, prompts 
 	}
 	defer pool.Close()
 
-	return runAskPoolChats(ctx, pool, req, prompts, stdout, stderr)
+	return runAskPoolProcesses(ctx, pool, req, prompts, stdout, stderr)
 }
 
 type cliAskPool interface {
-	EnqueuePrompt(context.Context, a3.Request, string) (cliAskPoolChat, error)
+	EnqueuePrompt(context.Context, a3.Request, string) (cliAskPoolProcess, error)
 	Close()
 }
 
-type cliAskPoolChat interface {
+type cliAskPoolProcess interface {
 	Wait(context.Context) (a3.Result, error)
 }
 
@@ -177,7 +177,7 @@ func newCLIAskPool(client *a3.Client) (cliAskPool, error) {
 	return realCLIAskPool{pool: pool}, nil
 }
 
-func (p realCLIAskPool) EnqueuePrompt(ctx context.Context, req a3.Request, prompt string) (cliAskPoolChat, error) {
+func (p realCLIAskPool) EnqueuePrompt(ctx context.Context, req a3.Request, prompt string) (cliAskPoolProcess, error) {
 	return p.pool.EnqueuePrompt(ctx, req, prompt)
 }
 
@@ -185,25 +185,25 @@ func (p realCLIAskPool) Close() {
 	p.pool.Close()
 }
 
-type queuedPromptChat struct {
-	source string
-	chat   cliAskPoolChat
+type queuedPromptProcess struct {
+	source  string
+	process cliAskPoolProcess
 }
 
-type completedPromptChat struct {
-	queuedPromptChat
+type completedPromptProcess struct {
+	queuedPromptProcess
 	result a3.Result
 	err    error
 }
 
-func runAskPoolChats(ctx context.Context, pool cliAskPool, req a3.Request, prompts []promptValue, stdout, stderr io.Writer) int {
-	completed := make(chan completedPromptChat, len(prompts))
+func runAskPoolProcesses(ctx context.Context, pool cliAskPool, req a3.Request, prompts []promptValue, stdout, stderr io.Writer) int {
+	completed := make(chan completedPromptProcess, len(prompts))
 	outstanding := 0
 	next := 0
 	for next < len(prompts) || outstanding > 0 {
 		for next < len(prompts) {
 			prompt := prompts[next]
-			chat, err := pool.EnqueuePrompt(ctx, req, prompt.Text)
+			process, err := pool.EnqueuePrompt(ctx, req, prompt.Text)
 			if errors.Is(err, a3.ErrPoolQueueFull) {
 				if outstanding == 0 {
 					fmt.Fprintf(stderr, "enqueue prompt file %s: %v\n", prompt.Source, err)
@@ -216,7 +216,7 @@ func runAskPoolChats(ctx context.Context, pool cliAskPool, req a3.Request, promp
 				return 1
 			}
 			outstanding++
-			go waitQueuedPromptChat(ctx, queuedPromptChat{source: prompt.Source, chat: chat}, completed)
+			go waitQueuedPromptProcess(ctx, queuedPromptProcess{source: prompt.Source, process: process}, completed)
 			next++
 		}
 
@@ -241,12 +241,12 @@ func runAskPoolChats(ctx context.Context, pool cliAskPool, req a3.Request, promp
 	return 0
 }
 
-func waitQueuedPromptChat(ctx context.Context, chat queuedPromptChat, completed chan<- completedPromptChat) {
-	result, err := chat.chat.Wait(ctx)
-	completed <- completedPromptChat{
-		queuedPromptChat: chat,
-		result:           result,
-		err:              err,
+func waitQueuedPromptProcess(ctx context.Context, process queuedPromptProcess, completed chan<- completedPromptProcess) {
+	result, err := process.process.Wait(ctx)
+	completed <- completedPromptProcess{
+		queuedPromptProcess: process,
+		result:              result,
+		err:                 err,
 	}
 }
 
@@ -388,22 +388,22 @@ func requestWithCLIStreamingDefaults(req a3.Request, streamOutput bool) a3.Reque
 	return next
 }
 
-type cliChatLifecycleLogHandler struct {
+type cliProcessLifecycleLogHandler struct {
 	stderr io.Writer
 }
 
-type cliChatLifecycleLogKey struct{}
+type cliProcessLifecycleLogKey struct{}
 
-type cliChatLifecycleLog struct {
-	handler a3.ChatHandler
+type cliProcessLifecycleLog struct {
+	handler a3.ProcessHandler
 	file    *os.File
 }
 
-func newCLIChatLifecycleLogHandler(stderr io.Writer) a3.ChatHandler {
-	return cliChatLifecycleLogHandler{stderr: stderr}
+func newCLIProcessLifecycleLogHandler(stderr io.Writer) a3.ProcessHandler {
+	return cliProcessLifecycleLogHandler{stderr: stderr}
 }
 
-func (h cliChatLifecycleLogHandler) Started(ctx context.Context, info a3.ChatInfo) context.Context {
+func (h cliProcessLifecycleLogHandler) Started(ctx context.Context, info a3.ProcessInfo) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -414,30 +414,30 @@ func (h cliChatLifecycleLogHandler) Started(ctx context.Context, info a3.ChatInf
 		h.warn("create lifecycle log dir: %v", err)
 		return ctx
 	}
-	path := filepath.Join(info.OutputLogDir, chatLifecycleLogFile)
+	path := filepath.Join(info.OutputLogDir, processLifecycleLogFile)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		h.warn("create lifecycle log: %v", err)
 		return ctx
 	}
-	log := &cliChatLifecycleLog{
+	log := &cliProcessLifecycleLog{
 		handler: a3log.NewHandler(slog.New(slog.NewJSONHandler(file, nil))),
 		file:    file,
 	}
 	handlerCtx := log.handler.Started(ctx, info)
-	return context.WithValue(handlerCtx, cliChatLifecycleLogKey{}, log)
+	return context.WithValue(handlerCtx, cliProcessLifecycleLogKey{}, log)
 }
 
-func (h cliChatLifecycleLogHandler) Event(ctx context.Context, event a3.Event) {
-	log, ok := cliChatLifecycleLogFromContext(ctx)
+func (h cliProcessLifecycleLogHandler) Event(ctx context.Context, event a3.Event) {
+	log, ok := cliProcessLifecycleLogFromContext(ctx)
 	if !ok {
 		return
 	}
 	log.handler.Event(ctx, event)
 }
 
-func (h cliChatLifecycleLogHandler) Finished(ctx context.Context, result a3.Result) {
-	log, ok := cliChatLifecycleLogFromContext(ctx)
+func (h cliProcessLifecycleLogHandler) Finished(ctx context.Context, result a3.Result) {
+	log, ok := cliProcessLifecycleLogFromContext(ctx)
 	if !ok {
 		return
 	}
@@ -449,18 +449,18 @@ func (h cliChatLifecycleLogHandler) Finished(ctx context.Context, result a3.Resu
 	log.handler.Finished(ctx, result)
 }
 
-func (h cliChatLifecycleLogHandler) warn(format string, args ...any) {
+func (h cliProcessLifecycleLogHandler) warn(format string, args ...any) {
 	if h.stderr == nil {
 		return
 	}
 	fmt.Fprintf(h.stderr, format+"\n", args...)
 }
 
-func cliChatLifecycleLogFromContext(ctx context.Context) (*cliChatLifecycleLog, bool) {
+func cliProcessLifecycleLogFromContext(ctx context.Context) (*cliProcessLifecycleLog, bool) {
 	if ctx == nil {
 		return nil, false
 	}
-	log, ok := ctx.Value(cliChatLifecycleLogKey{}).(*cliChatLifecycleLog)
+	log, ok := ctx.Value(cliProcessLifecycleLogKey{}).(*cliProcessLifecycleLog)
 	return log, ok
 }
 
@@ -580,7 +580,7 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 	return result.ExitCode
 }
 
-func handleInteractiveSignals(run *a3.Chat, waitDone <-chan struct{}, cancelInput context.CancelFunc) {
+func handleInteractiveSignals(run *a3.Process, waitDone <-chan struct{}, cancelInput context.CancelFunc) {
 	handleRunSignals(run, waitDone, cancelInput)
 }
 
@@ -645,12 +645,12 @@ func runProviders(ctx context.Context, args []string, stdout, stderr io.Writer) 
 }
 
 func runPS(stateDir string, stdout, stderr io.Writer) int {
-	runs, err := a3.ListChats(stateDir)
+	runs, err := a3.ListProcesses(stateDir)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	fmt.Fprintln(stdout, "CHAT ID\tPROVIDER\tWORKDIR\tSTARTED\tUPDATED\tPID\tPGID\tSTATUS\tCONVERSATION")
+	fmt.Fprintln(stdout, "PROCESS ID\tPROVIDER\tWORKDIR\tSTARTED\tUPDATED\tPID\tPGID\tSTATUS\tCONVERSATION")
 	for _, run := range runs {
 		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
 			run.ID, run.Provider, run.Workdir,
@@ -668,10 +668,10 @@ func runKill(stateDir string, args []string, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "kill requires a chat id")
+		fmt.Fprintln(stderr, "kill requires a process id")
 		return 2
 	}
-	if err := a3.SignalChat(stateDir, fs.Arg(0), *hard); err != nil {
+	if err := a3.SignalProcess(stateDir, fs.Arg(0), *hard); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -979,7 +979,7 @@ func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 	return providerValueFlags[provider][name]
 }
 
-func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Chat) {
+func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Process) {
 	sc := bufio.NewScanner(stdin)
 	for sc.Scan() {
 		select {
@@ -1009,7 +1009,7 @@ func usage(w io.Writer) {
   a3 ask --provider claude --o11y [--o11y-tag key=value] "prompt"
   a3 providers
   a3 ps
-  a3 kill <chat-id> [--hard]
+  a3 kill <process-id> [--hard]
   a3 version
   a3 --version`))
 }

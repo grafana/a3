@@ -3,7 +3,7 @@ title: API And Lifecycle
 ---
 
 The public package is `github.com/grafana/a3/pkg/a3`. Its central model is an
-independent `Chat` started by a `Client`.
+independent `Process` started by a `Client`.
 
 ## Client
 
@@ -35,10 +35,10 @@ client, cleanup := a3.NewClient(a3.WithHandler(handler))
 defer cleanup()
 ```
 
-`ChatHandler` is a small provider-neutral hook for best-effort consumers such as
+`ProcessHandler` is a small provider-neutral hook for best-effort consumers such as
 logging, metrics, or telemetry. It receives `Started`, `Event`, and
-`Finished` callbacks for each chat. `Started` may return a context that is
-passed to the later callbacks for that same chat. `WithHandler` is additive,
+`Finished` callbacks for each process. `Started` may return a context that is
+passed to the later callbacks for that same process. `WithHandler` is additive,
 so callers can pass it more than once to notify multiple handlers.
 
 ## Request
@@ -73,7 +73,7 @@ Key fields:
 ## Provider Discovery
 
 Use `a3.DiscoverProviders(ctx)` to inspect which supported production provider
-CLIs are available before starting a chat:
+CLIs are available before starting a process:
 
 ```go
 providers, err := a3.DiscoverProviders(ctx)
@@ -99,7 +99,7 @@ startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 Use `Start` for streaming assistant text or interactive input:
 
 ```go
-chat, err := client.Start(ctx, a3.Request{
+process, err := client.Start(ctx, a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   "Summarize this repository.",
 })
@@ -107,19 +107,19 @@ if err != nil {
 	return err
 }
 
-for event := range chat.Stream(ctx) {
+for event := range process.Stream(ctx) {
 	fmt.Print(event.Delta)
 }
 
-if err := chat.Send(ctx, "follow-up"); err != nil {
+if err := process.Send(ctx, "follow-up"); err != nil {
 	return err
 }
 
-if err := chat.SendAndClose(ctx, ""); err != nil {
+if err := process.SendAndClose(ctx, ""); err != nil {
 	return err
 }
 
-result, err := chat.Wait(ctx)
+result, err := process.Wait(ctx)
 ```
 
 `Stream(ctx)` yields provider-neutral `StreamEvent` values. `Delta` is the new
@@ -127,10 +127,10 @@ assistant text and `Text` is the complete assistant message accumulated so far.
 Provider-native assistant events use the logical stream ID `agent`; plain
 stdout fallback events use `stdout`.
 Providers without native streaming still use the same API; a3 emits one or more
-events from the output it can observe and closes the stream when the chat is
+events from the output it can observe and closes the stream when the process is
 done.
 
-`Chat.Events()` yields:
+`Process.Events()` yields:
 
 | Event | Meaning |
 | --- | --- |
@@ -146,7 +146,7 @@ unless you explicitly need stdout, stderr, or lifecycle events.
 `SendAndClose` writes final input and closes provider input; pass an empty
 string to close input without adding text. `Wait` blocks until the process exits
 or the context is canceled and returns the final `Result`. A canceled wait does
-not kill the process; call `Stop(false)` or `Stop(true)` to stop the chat.
+not kill the process; call `Stop(false)` or `Stop(true)` to stop the process.
 
 ## Ask
 
@@ -188,20 +188,20 @@ if err != nil {
 }
 defer pool.Close()
 
-chats := make([]*a3.PoolChat, 0, len(paths))
+processes := make([]*a3.PoolProcess, 0, len(paths))
 for _, path := range paths {
-	chat, err := pool.EnqueuePrompt(ctx, a3.Request{
+	process, err := pool.EnqueuePrompt(ctx, a3.Request{
 		Provider: a3.ProviderCodex,
 		Workdir:  repoDir,
 	}, "Review "+path)
 	if err != nil {
 		return err
 	}
-	chats = append(chats, chat)
+	processes = append(processes, process)
 }
 
-for _, chat := range chats {
-	result, err := chat.Wait(ctx)
+for _, process := range processes {
+	result, err := process.Wait(ctx)
 	if err != nil {
 		return err
 	}
@@ -209,31 +209,31 @@ for _, chat := range chats {
 }
 ```
 
-Waiting over the saved chats preserves submission order. If completion order is
-enough, keep that policy in user code with `PoolChat.Done`:
+Waiting over the saved processes preserves submission order. If completion order is
+enough, keep that policy in user code with `PoolProcess.Done`:
 
 ```go
-type completedChat struct {
-	Chat   *a3.PoolChat
+type completedProcess struct {
+	Process   *a3.PoolProcess
 	Result a3.Result
 	Err    error
 }
 
-func completedChats(ctx context.Context, chats ...*a3.PoolChat) <-chan completedChat {
-	out := make(chan completedChat, len(chats))
+func completedProcesses(ctx context.Context, processes ...*a3.PoolProcess) <-chan completedProcess {
+	out := make(chan completedProcess, len(processes))
 
 	var wg sync.WaitGroup
-	wg.Add(len(chats))
-	for _, chat := range chats {
-		go func(chat *a3.PoolChat) {
+	wg.Add(len(processes))
+	for _, process := range processes {
+		go func(process *a3.PoolProcess) {
 			defer wg.Done()
 			select {
-			case <-chat.Done():
-				result, err := chat.Wait(context.Background())
-				out <- completedChat{Chat: chat, Result: result, Err: err}
+			case <-process.Done():
+				result, err := process.Wait(context.Background())
+				out <- completedProcess{Process: process, Result: result, Err: err}
 			case <-ctx.Done():
 			}
-		}(chat)
+		}(process)
 	}
 
 	go func() {
@@ -248,23 +248,23 @@ func completedChats(ctx context.Context, chats ...*a3.PoolChat) <-chan completed
 default client limit is 3. `Pool` rejects clients configured with unlimited
 concurrency, because large queues need a finite active-agent cap.
 
-A pool accepts up to `PoolMaxQueueSize` queued chats waiting behind active
+A pool accepts up to `PoolMaxQueueSize` queued processes waiting behind active
 workers. `PoolMaxQueueSize` is 1000.
-`PoolChat.ID()` returns a pool-local string like `a3-pool-N`, where `N` is a
+`PoolProcess.ID()` returns a pool-local string like `a3-pool-N`, where `N` is a
 decimal sequence starting at 1 for each pool. It is useful for correlating
-queued work but is not persisted as chat state.
+queued work but is not persisted as process state.
 
-Every pool chat is independent: `Pool` copies submitted requests, clears `Request.Conversation`,
-and never resumes provider context from another chat.
-When a chat finishes or fails to start, its worker immediately claims the next
+Every pool process is independent: `Pool` copies submitted requests, clears `Request.Conversation`,
+and never resumes provider context from another process.
+When a process finishes or fails to start, its worker immediately claims the next
 queued prompt.
 
 `Enqueue` and `EnqueuePrompt` return `ErrPoolClosed` after `Close` has been
 called. When the waiting queue is full, calls to `Enqueue` or `EnqueuePrompt`
 return `ErrPoolQueueFull` immediately instead of blocking or starting another
-agent. `PoolChat.Wait` returns the provider result and error for that single
-prompt; canceling the wait context does not cancel the chat, but canceling the
-context passed to `Enqueue` cancels the chat before or during execution.
+agent. `PoolProcess.Wait` returns the provider result and error for that single
+prompt; canceling the wait context does not cancel the process, but canceling the
+context passed to `Enqueue` cancels the process before or during execution.
 
 The CLI uses the same mechanism when `a3 ask` receives multiple prompt files:
 
@@ -281,15 +281,15 @@ when it finishes, so output order is not guaranteed.
 
 | Field | Purpose |
 | --- | --- |
-| `ID` | A3-generated chat identifier like `a3-chat-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp is UTC and the suffix is 12 lowercase hex characters. |
-| `Provider` | Provider used by the chat. |
+| `ID` | A3-generated process identifier like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp is UTC and the suffix is 12 lowercase hex characters. |
+| `Provider` | Provider used by the process. |
 | `Message` | Provider-neutral assistant response assembled from `Stream`. |
 | `Output` | Captured stdout with line endings. |
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
 | `Conversation` | Conversation ID for the request. |
 | `StartedAt` | Time the provider process started. |
-| `FinishedAt` | Time the chat finished. |
+| `FinishedAt` | Time the process finished. |
 | `Duration` | Elapsed time from `StartedAt` to `FinishedAt`. |
 | `OutputLogPaths` | Output log file paths by stream when output logging is enabled. |
 
@@ -301,10 +301,10 @@ messages, tool calls and results, and extension payloads; treat it as sensitive
 transcript data even though `Result.Message` contains normalized assistant
 text.
 
-## Chat Lifecycle Metadata
+## Process Lifecycle Metadata
 
-`ChatInfo` is the start payload delivered to `ChatHandler.Started` and the
-shape persisted for `a3 ps`/state listing. It includes chat identifiers, task
+`ProcessInfo` is the start payload delivered to `ProcessHandler.Started` and the
+shape persisted for `a3 ps`/state listing. It includes process identifiers, task
 name, provider, workdir, process IDs, status, conversation, and start/update
 timestamps.
 
@@ -313,13 +313,13 @@ Safe capture fields include:
 | Field | Meaning |
 | --- | --- |
 | `ModelName` | Explicit model name parsed from provider model arguments when a3 can identify one. |
-| `CommandPath` | Provider executable path used for the chat. |
+| `CommandPath` | Provider executable path used for the process. |
 | `CommandArgCount` | Count of provider command arguments, without storing the full argument list. |
-| `OutputLogDir` | Directory requested for stdout/stderr log files, delivered to handlers but not persisted in chat state. |
+| `OutputLogDir` | Directory requested for stdout/stderr log files, delivered to handlers but not persisted in process state. |
 
-The prompt is available to in-process chat handlers for explicit opt-in uses,
-but it is not persisted in chat state. Full provider arguments and environment
-values are not stored in `ChatInfo`; a3 records the command path and argument
+The prompt is available to in-process process handlers for explicit opt-in uses,
+but it is not persisted in process state. Full provider arguments and environment
+values are not stored in `ProcessInfo`; a3 records the command path and argument
 count instead.
 
 ## Shutdown And Kill
@@ -327,21 +327,21 @@ count instead.
 Use `Stop` for the public API:
 
 ```go
-if err := chat.Stop(false); err != nil {
+if err := process.Stop(false); err != nil {
 	return err
 }
 
-if err := chat.Stop(true); err != nil {
+if err := process.Stop(true); err != nil {
 	return err
 }
 ```
 
 `Stop(false)` sends the provider a graceful termination signal and waits for it
-to exit. `Stop(true)` forces termination and waits for exit. A completed chat
+to exit. `Stop(true)` forces termination and waits for exit. A completed process
 returns nil. Otherwise the error reports a failed signal or kill request. The
 agent's eventual non-zero exit status is returned by `Wait` or `Err`, not
 `Stop`. The CLI maps the same behavior to interrupts: first Ctrl+C starts
-graceful shutdown, second Ctrl+C forces the chat to quit.
+graceful shutdown, second Ctrl+C forces the process to quit.
 
 `Shutdown` and `Kill` remain lower-level helpers for callers that need explicit
 contexts:
@@ -350,8 +350,8 @@ contexts:
 ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 defer cancel()
 
-if err := chat.Shutdown(ctx); err != nil {
-	_ = chat.Kill(context.Background())
+if err := process.Shutdown(ctx); err != nil {
+	_ = process.Kill(context.Background())
 }
 ```
 

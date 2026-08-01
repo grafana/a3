@@ -26,8 +26,8 @@ A few ideas anchor the rest of this document:
 
 - **`Client`** owns process tracking, the concurrency limit, and cleanup.
 - **`Request`** describes one agent invocation in a provider-independent way.
-- **`Chat`** is a single live invocation you can stream, message, wait on, and stop.
-- **`Result`** is the final outcome once a chat has exited.
+- **`Process`** is a single live invocation you can stream, message, wait on, and stop.
+- **`Result`** is the final outcome once a process has exited.
 - **`Pool`** queues many independent requests and runs them under the client's
   concurrency limit.
 
@@ -67,12 +67,12 @@ call exactly once.
 ### Client
 
 `NewClient(opts ...Option)` builds a `Client` and a `cleanup` function. The
-client tracks every chat it starts, enforces a concurrency cap (default 3), and
+client tracks every process it starts, enforces a concurrency cap (default 3), and
 fans lifecycle callbacks out to any registered handlers. Useful options:
 
 - `WithMaxConcurrent(n)` caps how many provider subprocesses run at once.
   `n <= 0` means unlimited. The default is 3.
-- `WithStateDir(dir)` controls where chat metadata is written.
+- `WithStateDir(dir)` controls where process metadata is written.
 - `WithHandler(h)` registers a best-effort lifecycle handler. It is additive,
   so call it more than once to attach several handlers.
 
@@ -93,24 +93,24 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
   `grafana/agento11y`.
 
 Pi requests use the CLI's JSONL RPC mode. `Client.Start` sends the initial
-prompt, later `Chat.Send` calls steer the active Pi session, and `Wait` returns
+prompt, later `Process.Send` calls steer the active Pi session, and `Wait` returns
 the session ID in `Result.Conversation`.
 
-### Chat and Result
+### Process and Result
 
-`Client.Start` returns a `*Chat`: a single live invocation. Use it when you need
+`Client.Start` returns a `*Process`: a single live invocation. Use it when you need
 more than a captured string:
 
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
 - `Events()` streams raw process `Event` values (`started`, `stdout`, `stderr`, `exit`).
 - `Send(ctx, text)` writes input and keeps the input stream open.
 - `SendAndClose(ctx, text)` writes the final input and closes the input stream.
-- `Wait(ctx)` blocks until the chat finishes and returns a `Result`.
+- `Wait(ctx)` blocks until the process finishes and returns a `Result`.
 - `Stop(false)` asks the process to stop; `Stop(true)` forces it.
 
 Use `SendAndClose(ctx, "")` to mark input complete without adding text.
 
-Chat IDs look like `a3-chat-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
+Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
 is UTC and the suffix is 12 lowercase hex characters. Provider-native assistant
 stream events use the logical stream ID `agent`; stdout fallback events use
 `stdout`.
@@ -120,14 +120,14 @@ stream events use the logical stream ID `agent`; stdout fallback events use
 stdout log files contain raw RPC JSONL, including transcript and tool data, even
 though `Result.Message` contains normalized assistant text.
 
-`client.Ask` is the convenience wrapper around this lifecycle: it starts a chat,
+`client.Ask` is the convenience wrapper around this lifecycle: it starts a process,
 optionally sends the prompt on stdin, and waits for the `Result`.
 
 ### Pool
 
 `NewPool(client)` queues independent requests and runs them through the client
 at its configured concurrency. The client must have a finite
-`WithMaxConcurrent` limit. Enqueue work and wait on each chat:
+`WithMaxConcurrent` limit. Enqueue work and wait on each process:
 
 ```go
 client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
@@ -139,20 +139,20 @@ if err != nil {
 }
 defer pool.Close()
 
-chat, err := pool.EnqueuePrompt(ctx, a3.Request{Provider: a3.ProviderCodex}, "Review main.go")
+process, err := pool.EnqueuePrompt(ctx, a3.Request{Provider: a3.ProviderCodex}, "Review main.go")
 if err != nil {
 	log.Fatal(err)
 }
-result, err := chat.Wait(ctx)
+result, err := process.Wait(ctx)
 ```
 
-Use `PoolChat.Done()` with `PoolChat.Wait()` when a batch can be handled in
+Use `PoolProcess.Done()` with `PoolProcess.Wait()` when a batch can be handled in
 completion order instead of submission order.
 
-Pool chat IDs look like `a3-pool-N`, where `N` is a pool-local decimal sequence.
+Pool process IDs look like `a3-pool-N`, where `N` is a pool-local decimal sequence.
 
-Each pool chat runs as its own independent agent call: the pool clears
-`Request.Conversation` so chats never share provider context. `Enqueue` and
+Each pool process runs as its own independent agent call: the pool clears
+`Request.Conversation` so processes never share provider context. `Enqueue` and
 `EnqueuePrompt` return `ErrPoolQueueFull` when the waiting queue is full and
 `ErrPoolClosed` after `Close`.
 
@@ -164,17 +164,17 @@ Provider sessions resume through an opaque `ConversationID`. Build one with
 `EncodeConversation`, or read the one returned on a `Result` and pass it back in
 the next `Request.Conversation` to continue where the agent left off.
 
-### Chat handlers
+### Process handlers
 
-A `ChatHandler` receives `Started`, `Event`, and `Finished` callbacks for
+A `ProcessHandler` receives `Started`, `Event`, and `Finished` callbacks for
 logging, metrics, or telemetry. Handlers are best-effort: panics are isolated
-from the chat, and `MultiHandler` fans callbacks out to several handlers at once.
+from the process, and `MultiHandler` fans callbacks out to several handlers at once.
 
-### Chat state and processes
+### Process state
 
-The client records each chat as JSON under its state directory. `ListChats` and
-`ListTasks` read that state back — across processes — and `SignalChat` stops a chat
-by id. Set `A3_STATE_DIR` to share chat metadata across shells. Set
+The client records each process as JSON under its state directory. `ListProcesses` and
+`ListTasks` read that state back — across processes — and `SignalProcess` stops a process
+by id. Set `A3_STATE_DIR` to share process metadata across shells. Set
 `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
 not on `PATH`.
@@ -182,7 +182,7 @@ not on `PATH`.
 ## Related documentation
 
 - [API and lifecycle](../../docs/api-lifecycle.md) — the full `Client`,
-  `Request`, `Chat`, `Pool`, and `Result` reference with lifecycle details.
+  `Request`, `Process`, `Pool`, and `Result` reference with lifecycle details.
 - [Documentation home page](../../docs/index.md) — the project overview, CLI
   usage, and GitHub Action setup.
 - [Repository README](../../README.md) — installing the GitHub Action and the

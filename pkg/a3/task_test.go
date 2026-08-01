@@ -2,7 +2,7 @@
 //
 // System under test: Client task execution across named task definitions and multiple agents.
 // These tests exercise task lifecycle recording, required task names, and running several agents from one task.
-// The suite protects task-level orchestration on top of the lower-level client chat API.
+// The suite protects task-level orchestration on top of the lower-level client process API.
 
 package a3
 

@@ -1,4 +1,4 @@
-// Package a3log provides slog-based lifecycle logging for a3 chats.
+// Package a3log provides slog-based lifecycle logging for a3 processes.
 package a3log
 
 import (
@@ -8,14 +8,14 @@ import (
 	"github.com/grafana/a3/pkg/a3"
 )
 
-var _ a3.ChatHandler = (*Handler)(nil)
+var _ a3.ProcessHandler = (*Handler)(nil)
 
-// Handler logs a3 chat lifecycle callbacks with the standard library slog API.
+// Handler logs a3 process lifecycle callbacks with the standard library slog API.
 type Handler struct {
 	logger *slog.Logger
 }
 
-// NewHandler returns a dependency-light a3 chat handler that writes structured
+// NewHandler returns a dependency-light a3 process handler that writes structured
 // lifecycle logs. Prompt, stdout, and stderr content are not logged by default.
 func NewHandler(logger *slog.Logger) *Handler {
 	if logger == nil {
@@ -24,11 +24,11 @@ func NewHandler(logger *slog.Logger) *Handler {
 	return &Handler{logger: logger}
 }
 
-// Started logs the chat metadata and returns a context carrying stable chat
+// Started logs the process metadata and returns a context carrying stable process
 // identity for later Event callbacks.
-func (h *Handler) Started(ctx context.Context, info a3.ChatInfo) context.Context {
+func (h *Handler) Started(ctx context.Context, info a3.ProcessInfo) context.Context {
 	ctx = logContext(ctx)
-	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 chat started", startAttrs(info)...)
+	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 process started", startAttrs(info)...)
 	return context.WithValue(ctx, runKey{}, runMeta{
 		ID:       info.ID,
 		Provider: info.Provider,
@@ -44,10 +44,10 @@ func (h *Handler) Event(ctx context.Context, event a3.Event) {
 		slog.Time("event_time", event.Time),
 		slog.Int("event_bytes", len(event.Data)),
 	)
-	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 chat event", attrs...)
+	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 process event", attrs...)
 }
 
-// Finished logs the final chat result without logging raw output content.
+// Finished logs the final process result without logging raw output content.
 func (h *Handler) Finished(ctx context.Context, result a3.Result) {
 	ctx = logContext(ctx)
 	meta := metaFromContext(ctx)
@@ -83,7 +83,7 @@ func (h *Handler) Finished(ctx context.Context, result a3.Result) {
 	if len(result.OutputLogPaths) > 0 {
 		attrs = append(attrs, slog.Any("output_log_paths", result.OutputLogPaths))
 	}
-	h.logger.LogAttrs(ctx, level, "a3 chat finished", attrs...)
+	h.logger.LogAttrs(ctx, level, "a3 process finished", attrs...)
 }
 
 type runKey struct{}
@@ -93,7 +93,7 @@ type runMeta struct {
 	Provider a3.Provider
 }
 
-func startAttrs(info a3.ChatInfo) []slog.Attr {
+func startAttrs(info a3.ProcessInfo) []slog.Attr {
 	attrs := runAttrs(runMeta{ID: info.ID, Provider: info.Provider})
 	attrs = append(attrs,
 		slog.String("status", info.Status),

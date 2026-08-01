@@ -391,7 +391,7 @@ runs:
           exit 2
         fi
 
-        execution_label="a3: ${provider} chat"
+        execution_label="a3: ${provider} process"
         write_action_outputs "prompt"
         log_request "prompt"
         if [ -n "$prompt_file" ]; then

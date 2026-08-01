@@ -7,12 +7,12 @@ import (
 	"time"
 )
 
-// TaskRequest starts a named chat.
+// TaskRequest starts a named process.
 //
-// Names are persisted in chat state so callers can list and distinguish chats
+// Names are persisted in process state so callers can list and distinguish processes
 // that came from task orchestration rather than one-off requests.
 type TaskRequest struct {
-	// Name is the task label persisted in chat state.
+	// Name is the task label persisted in process state.
 	Name string
 	// Request is the provider request to run under Name.
 	Request Request
@@ -20,20 +20,20 @@ type TaskRequest struct {
 
 // Task is a named running request.
 //
-// It embeds Chat, so streaming, sending input, waiting, and stopping all use the
-// same methods as ordinary chats.
+// It embeds Process, so streaming, sending input, waiting, and stopping all use the
+// same methods as ordinary processes.
 type Task struct {
-	// Chat is the live provider process for this task.
-	*Chat
+	// Process is the live provider process for this task.
+	*Process
 }
 
 // TaskInfo is the persisted summary returned by ListTasks.
 //
-// It mirrors ChatInfo but only includes chats started through StartTask.
+// It mirrors ProcessInfo but only includes processes started through StartTask.
 type TaskInfo struct {
-	// ID is the durable chat identifier.
+	// ID is the durable process identifier.
 	//
-	// Chat IDs look like a3-chat-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the
+	// Process IDs look like a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the
 	// timestamp is UTC and the suffix is 12 lowercase hex characters.
 	ID string `json:"id"`
 	// Name is the task label supplied to StartTask.
@@ -56,41 +56,41 @@ type TaskInfo struct {
 	Conversation ConversationID `json:"conversation"`
 }
 
-// StartTask starts a named request and persists the task name in chat state.
+// StartTask starts a named request and persists the task name in process state.
 func (c *Client) StartTask(ctx context.Context, req TaskRequest) (*Task, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return nil, errors.New("task name is required")
 	}
-	chat, err := c.start(ctx, req.Request, name)
+	process, err := c.start(ctx, req.Request, name)
 	if err != nil {
 		return nil, err
 	}
-	return &Task{Chat: chat}, nil
+	return &Task{Process: process}, nil
 }
 
-// ListTasks reads persisted state for chats started through StartTask.
+// ListTasks reads persisted state for processes started through StartTask.
 func ListTasks(stateDir string) ([]TaskInfo, error) {
-	chats, err := ListChats(stateDir)
+	processes, err := ListProcesses(stateDir)
 	if err != nil {
 		return nil, err
 	}
-	tasks := make([]TaskInfo, 0, len(chats))
-	for _, chat := range chats {
-		if chat.Name == "" {
+	tasks := make([]TaskInfo, 0, len(processes))
+	for _, process := range processes {
+		if process.Name == "" {
 			continue
 		}
 		tasks = append(tasks, TaskInfo{
-			ID:           chat.ID,
-			Name:         chat.Name,
-			Provider:     chat.Provider,
-			Workdir:      chat.Workdir,
-			StartedAt:    chat.StartedAt,
-			UpdatedAt:    chat.UpdatedAt,
-			PID:          chat.PID,
-			PGID:         chat.PGID,
-			Status:       chat.Status,
-			Conversation: chat.Conversation,
+			ID:           process.ID,
+			Name:         process.Name,
+			Provider:     process.Provider,
+			Workdir:      process.Workdir,
+			StartedAt:    process.StartedAt,
+			UpdatedAt:    process.UpdatedAt,
+			PID:          process.PID,
+			PGID:         process.PGID,
+			Status:       process.Status,
+			Conversation: process.Conversation,
 		})
 	}
 	return tasks, nil

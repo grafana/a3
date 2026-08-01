@@ -56,9 +56,9 @@ go get github.com/grafana/a3/pkg/a3
 
 The public package is `github.com/grafana/a3/pkg/a3`. Its main types are
 `Client`, `Request`, `Process`, `Result`, `StreamEvent`, `Pool`, and
-`PoolProcess`. Start with `client.Ask` for one-shot prompts, use `Client.Start` when
-you need `Stream(ctx)`, interactive input, or `Stop(force)`, and attach a
-`ProcessHandler` for logging, metrics, or telemetry.
+`PoolProcess`. Start with `client.Ask` for one-shot prompts, use `Client.Start`
+when you need `Stream(ctx)`, `SendPartial`/final `Send` input, or `Stop(force)`,
+and attach a `ProcessHandler` for logging, metrics, or telemetry.
 
 Use `Pool` for batches of independent prompts with bounded concurrency, and use
 `EncodeConversation` when a later request should resume a provider session. See

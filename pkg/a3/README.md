@@ -93,8 +93,8 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
   `grafana/agento11y`.
 
 Pi requests use the CLI's JSONL RPC mode. `Client.Start` sends the initial
-prompt, later `Process.Send` calls steer the active Pi session, and `Wait` returns
-the session ID in `Result.Conversation`.
+prompt, later `Process.SendPartial` or final `Process.Send` calls steer the
+active Pi session, and `Wait` returns the session ID in `Result.Conversation`.
 
 ### Process and Result
 
@@ -102,12 +102,21 @@ the session ID in `Result.Conversation`.
 more than a captured string:
 
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
-- `Send(ctx, text)` writes input and keeps the input stream open.
-- `Close()` closes the input stream without sending more text.
+- `SendPartial(ctx, text)` writes input and keeps the input stream open.
+- `Send(ctx, text)` writes final input and closes the input stream.
 - `Wait(ctx)` blocks until the process finishes and returns a `Result`.
 - `Stop(false)` asks the process to stop; `Stop(true)` forces it.
 
-Use `Close()` to mark input complete without adding text.
+Use `Send(ctx, "")` to mark input complete without adding text.
+
+```go
+if err := process.SendPartial(ctx, "first"); err != nil {
+	return err
+}
+if err := process.Send(ctx, "last"); err != nil {
+	return err
+}
+```
 
 Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
 is UTC and the suffix is 12 lowercase hex characters. Provider-native assistant

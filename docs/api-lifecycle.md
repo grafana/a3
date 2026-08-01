@@ -96,7 +96,7 @@ The checked command respects the same executable overrides used for process
 startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, and `A3_PI_BIN`.
 
-## Start, Stream, Send, Wait
+## Start, Stream, SendPartial, Send, Wait
 
 Use `Start` for streaming assistant text or interactive input:
 
@@ -117,11 +117,11 @@ go func() {
 	}
 }()
 
-if err := process.Send(ctx, "follow-up"); err != nil {
+if err := process.SendPartial(ctx, "Focus on the public API."); err != nil {
 	return err
 }
 
-if err := process.Close(); err != nil {
+if err := process.Send(ctx, "Call out migration risks."); err != nil {
 	return err
 }
 
@@ -129,7 +129,7 @@ result, err := process.Wait(ctx)
 <-streamDone
 ```
 
-Consume `Stream(ctx)` concurrently when you also need to call `Send`, `Close`,
+Consume `Stream(ctx)` concurrently when you also need to call `SendPartial`, `Send`,
 `Wait`, or `Stop`; ranging the stream inline blocks until the process is done.
 
 `Stream(ctx)` yields provider-neutral `StreamEvent` values. `Delta` is the new
@@ -140,11 +140,11 @@ Providers without native streaming still use the same API; a3 emits one or more
 events from the output it can observe and closes the stream when the process is
 done.
 
-`Send` writes normalized input and leaves provider input open for later calls.
-`Close` closes provider input without sending more text. `Wait` blocks until the
-process exits or the context is canceled and returns the final `Result`. A
-canceled wait does not kill the process; call `Stop(false)` or `Stop(true)` to
-stop the process.
+`SendPartial` writes normalized input and leaves provider input open for later
+calls. `Send` writes the final input and closes provider input; pass an empty
+string to close input without adding text. `Wait` blocks until the process exits
+or the context is canceled and returns the final `Result`. A canceled wait does
+not kill the process; call `Stop(false)` or `Stop(true)` to stop the process.
 
 ## Ask
 
@@ -164,9 +164,9 @@ fmt.Print(result.Message)
 
 `Ask` is layered on `Start` and `Wait`. For `testecho` echo mode it sends the
 prompt through stdin, since that helper is designed to exercise stdin/stdout
-behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, `Send` submits
-later messages with steering behavior, and `Wait` returns the session ID in
-`Result.Conversation`.
+behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, `SendPartial`
+submits later messages with steering behavior, final `Send` marks input
+complete, and `Wait` returns the session ID in `Result.Conversation`.
 Select Pi's backing model provider with native arguments such as `ExtraArgs:
 []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}`;
 authentication comes from that backing provider.

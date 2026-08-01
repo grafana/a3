@@ -41,9 +41,6 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if err := run.Send(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
 	}
-	if err := run.Close(); err != nil {
-		t.Fatal(err)
-	}
 	fake.last.stdout.WriteString("out\n")
 	fake.last.stderr.WriteString("err\n")
 	fake.last.finish(nil)
@@ -62,7 +59,7 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	}
 }
 
-func TestProcessCloseControlsInputClosure(t *testing.T) {
+func TestProcessSendPartialControlsInputClosure(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -72,27 +69,24 @@ func TestProcessCloseControlsInputClosure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := run.Send(context.Background(), "first"); err != nil {
+	if err := run.SendPartial(context.Background(), "first"); err != nil {
 		t.Fatal(err)
 	}
 	if fake.last.stdin.Closed() {
-		t.Fatal("stdin closed after Send")
+		t.Fatal("stdin closed after SendPartial")
 	}
 
 	if err := run.Send(context.Background(), "second"); err != nil {
 		t.Fatal(err)
 	}
-	if err := run.Close(); err != nil {
-		t.Fatal(err)
-	}
 	if !fake.last.stdin.Closed() {
 		t.Fatal("stdin remains open after final message")
 	}
-	if err := run.Close(); err != nil {
-		t.Fatalf("second Close error = %v", err)
-	}
 	if err := run.Send(context.Background(), "third"); err == nil || err.Error() != "process input is closed" {
-		t.Fatalf("Send after Close error = %v, want process input is closed", err)
+		t.Fatalf("Send after final Send error = %v, want process input is closed", err)
+	}
+	if err := run.Send(context.Background(), ""); err != nil {
+		t.Fatalf("empty Send after final Send error = %v", err)
 	}
 	if got := fake.last.stdin.String(); got != "first\nsecond\n" {
 		t.Fatalf("stdin = %q", got)
@@ -106,13 +100,16 @@ func TestProcessCloseControlsInputClosure(t *testing.T) {
 func TestProcessDoesNotExposeRemovedInputMethods(t *testing.T) {
 	t.Parallel()
 	if _, ok := reflect.TypeOf(&Process{}).MethodByName("CloseInput"); ok {
-		t.Fatal("Process exposes CloseInput; use Close instead")
+		t.Fatal("Process exposes CloseInput; use Send for final input instead")
 	}
 	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendAndClose"); ok {
-		t.Fatal("Process exposes SendAndClose; use Send then Close instead")
+		t.Fatal("Process exposes SendAndClose; use Send for final input instead")
 	}
-	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Close"); !ok {
-		t.Fatal("Process does not expose Close")
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Close"); ok {
+		t.Fatal("Process exposes Close; use Send for final input instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendPartial"); !ok {
+		t.Fatal("Process does not expose SendPartial")
 	}
 }
 
@@ -353,9 +350,6 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	}
 	secondID, _ := commands[1]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + secondID + `","type":"response","command":"prompt","success":true}` + "\n")
-	if err := run.Close(); err != nil {
-		t.Fatal(err)
-	}
 	if process.stdin.Closed() {
 		t.Fatal("stdin closed before settlement")
 	}

@@ -313,13 +313,7 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 	if askUsesStdin(req) {
 		prompt = req.Prompt
 	}
-	if prompt != "" {
-		if err := process.Send(ctx, prompt); err != nil {
-			_ = process.Kill(context.Background())
-			return Result{}, err
-		}
-	}
-	if err := process.Close(); err != nil {
+	if err := process.Send(ctx, prompt); err != nil {
 		_ = process.Kill(context.Background())
 		return Result{}, err
 	}

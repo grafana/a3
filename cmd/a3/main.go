@@ -356,17 +356,7 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 	if cliAskUsesStdin(req) {
 		prompt = req.Prompt
 	}
-	if prompt != "" {
-		if err := run.Send(ctx, prompt); err != nil {
-			_ = run.Stop(true)
-			close(waitDone)
-			if eventsDone != nil {
-				<-eventsDone
-			}
-			return a3.Result{}, err
-		}
-	}
-	if err := run.Close(); err != nil {
+	if err := run.Send(ctx, prompt); err != nil {
 		_ = run.Stop(true)
 		close(waitDone)
 		if eventsDone != nil {
@@ -999,11 +989,11 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Process) {
 			return
 		default:
 		}
-		if err := run.Send(ctx, sc.Text()); err != nil {
+		if err := run.SendPartial(ctx, sc.Text()); err != nil {
 			return
 		}
 	}
-	if err := run.Close(); err != nil {
+	if err := run.Send(ctx, ""); err != nil {
 		return
 	}
 }

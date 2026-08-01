@@ -312,10 +312,11 @@ a3 kill <process-id> --hard
 ```
 
 a3 communicates with Pi through its JSONL RPC mode for both `ask` and
-interactive `run` sessions. The initial prompt and later `Process.Send` messages use
-the same Pi process, and the resulting session ID is returned in
-`Result.Conversation`. Pi's native `--provider` selects the backing model
-provider, so pass it through as `--pi-provider`; credentials come from that
+interactive `run` sessions. The initial prompt and later `Process.SendPartial`
+or final `Process.Send` messages use the same Pi process, and the resulting
+session ID is returned in `Result.Conversation`. Pi's native `--provider`
+selects the backing model provider, so pass it through as `--pi-provider`;
+credentials come from that
 provider. Use `--pi-no-approve` as the explicit unattended default. Add
 `--pi-approve` only after reviewing project-local Pi resources; extensions and
 packages can execute arbitrary code with the run's permissions.
@@ -331,10 +332,34 @@ supported production provider CLIs found on the local machine.
 The public package is `github.com/grafana/a3/pkg/a3`.
 
 ```go
-client.Start(ctx, a3.Request{Provider: a3.ProviderCodex, Prompt: "..."})
+process, err := client.Start(ctx, a3.Request{
+	Provider: a3.ProviderCodex,
+	Prompt:   "Summarize this repository.",
+})
+if err != nil {
+	return err
+}
+
+streamDone := make(chan struct{})
+go func() {
+	defer close(streamDone)
+	for event := range process.Stream(ctx) {
+		fmt.Print(event.Delta)
+	}
+}()
+
+if err := process.SendPartial(ctx, "Focus on the public API."); err != nil {
+	return err
+}
+if err := process.Send(ctx, "Call out migration risks."); err != nil {
+	return err
+}
+
+result, err := process.Wait(ctx)
+<-streamDone
 ```
 
-Use `client.Ask` for one-shot prompts, `client.Start` when you need the event
+Use `client.Ask` for one-shot prompts, `client.Start` when you need the assistant
 stream and lifecycle control, `a3.NewPool` for batches of independent prompts
 with bounded concurrency, and `Client.StartTask` to track a process as named
 background work. Use `a3.DiscoverProviders(ctx)` to check which production

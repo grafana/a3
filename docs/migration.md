@@ -23,7 +23,7 @@ if err != nil {
 fmt.Print(result.Message)
 ```
 
-Long-running calls should use `Start`, `Stream`, and `Wait`:
+Long-running calls should use `Start`, `Stream`, final `Send`, and `Wait`:
 
 ```go
 process, err := client.Start(ctx, req)
@@ -39,7 +39,11 @@ go func() {
 	}
 }()
 
-if err := process.Close(); err != nil {
+if err := process.SendPartial(ctx, "first"); err != nil {
+	return err
+}
+
+if err := process.Send(ctx, "last"); err != nil {
 	return err
 }
 
@@ -47,14 +51,14 @@ result, err := process.Wait(ctx)
 <-streamDone
 ```
 
-`CloseInput` and `SendAndClose` were removed. Use `Send` for input and `Close`
-to mark input complete:
+`CloseInput`, `SendAndClose`, and `Close` were removed. Use `SendPartial` for
+input that may continue and `Send` for final input:
 
 ```go
-if err := process.Send(ctx, "first"); err != nil {
+if err := process.SendPartial(ctx, "first"); err != nil {
 	return err
 }
-if err := process.Close(); err != nil {
+if err := process.Send(ctx, "last"); err != nil {
 	return err
 }
 ```

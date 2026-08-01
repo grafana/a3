@@ -111,7 +111,11 @@ for event := range job.Stream(ctx) {
 	fmt.Print(event.Delta)
 }
 
-if err := job.Send(ctx, a3.Message{Text: "follow-up"}); err != nil {
+if err := job.Send(ctx, a3.Message{Text: "follow-up", More: true}); err != nil {
+	return err
+}
+
+if err := job.Send(ctx, a3.Message{}); err != nil {
 	return err
 }
 
@@ -138,10 +142,11 @@ done.
 `Events()` is the raw process stream. Prefer `Stream(ctx)` for assistant text
 unless you explicitly need stdout, stderr, or lifecycle events.
 
-`Send` writes normalized line input to the provider stdin. `Wait` blocks until
-the process exits or the context is canceled and returns the final `Response`.
-A canceled wait does not kill the process; call `Stop(false)` or `Stop(true)` to
-stop the job.
+`Send` writes normalized input to the provider. Set `Message.More` when more
+input will follow; send the zero `Message{}` to mark input complete without
+adding text. `Wait` blocks until the process exits or the context is canceled
+and returns the final `Response`. A canceled wait does not kill the process;
+call `Stop(false)` or `Stop(true)` to stop the job.
 
 ## Ask
 

@@ -82,7 +82,8 @@ a3 kill <run-id> --hard
 `ask` runs non-interactive and streams provider output; `run` starts an
 interactive session; `ps` lists recorded runs and `kill` stops one. Pi uses one
 JSONL RPC process for the initial prompt and later interactive messages, and a3
-captures the Pi session ID when input closes so a later request can resume it.
+captures the Pi session ID when final input is sent so a later request can
+resume it.
 `a3-testecho` is a deterministic test helper for local lifecycle checks without
 a real agent CLI.
 

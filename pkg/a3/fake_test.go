@@ -57,6 +57,45 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	}
 }
 
+func TestRunSendMoreControlsInputClosure(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := run.Send(context.Background(), Message{Text: "first", More: true}); err != nil {
+		t.Fatal(err)
+	}
+	if fake.last.stdin.Closed() {
+		t.Fatal("stdin closed while message declared more input")
+	}
+
+	if err := run.Send(context.Background(), Message{Text: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if !fake.last.stdin.Closed() {
+		t.Fatal("stdin remains open after final message")
+	}
+	if got := fake.last.stdin.String(); got != "first\nsecond\n" {
+		t.Fatalf("stdin = %q", got)
+	}
+	fake.last.finish(nil)
+	if _, err := run.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunDoesNotExposeCloseInput(t *testing.T) {
+	t.Parallel()
+	if _, ok := reflect.TypeOf(&Run{}).MethodByName("CloseInput"); ok {
+		t.Fatal("Run exposes CloseInput; use Send with Message.More instead")
+	}
+}
+
 func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
@@ -278,7 +317,7 @@ func TestPiRPCRunLifecycle(t *testing.T) {
 	firstID, _ := commands[0]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + firstID + `","type":"response","command":"prompt","success":true}` + "\n")
 
-	if err := run.Send(context.Background(), Message{Text: "change direction"}); err != nil {
+	if err := run.Send(context.Background(), Message{Text: "change direction", More: true}); err != nil {
 		t.Fatal(err)
 	}
 	commands = waitForRPCCommands(t, process.stdin, 2)
@@ -287,7 +326,7 @@ func TestPiRPCRunLifecycle(t *testing.T) {
 	}
 	secondID, _ := commands[1]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + secondID + `","type":"response","command":"prompt","success":true}` + "\n")
-	if err := run.CloseInput(); err != nil {
+	if err := run.Send(context.Background(), Message{}); err != nil {
 		t.Fatal(err)
 	}
 	if process.stdin.Closed() {

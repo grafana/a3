@@ -103,9 +103,11 @@ more than a captured string:
 
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
 - `Events()` streams raw process `Event` values (`started`, `stdout`, `stderr`, `exit`).
-- `Send(ctx, Message{...})` writes to the agent's stdin for interactive use.
+- `Send(ctx, Message{...})` writes input; `More` keeps the input stream open.
 - `Wait(ctx)` blocks until the run finishes and returns a `Response`.
 - `Stop(false)` asks the process to stop; `Stop(true)` forces it.
+
+Send `Message{}` to mark input complete without adding text.
 
 Run IDs are durable strings with an `a3-job-` prefix. Provider-native assistant
 stream events use the logical stream ID `agent`; stdout fallback events use

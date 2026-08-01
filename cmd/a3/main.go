@@ -350,21 +350,21 @@ func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, s
 		}()
 	}
 
+	msg := a3.Message{}
 	if cliAskUsesStdin(req) {
-		if err := run.Send(ctx, a3.Message{Text: req.Prompt}); err != nil {
-			_ = run.Stop(true)
-			close(waitDone)
-			if eventsDone != nil {
-				<-eventsDone
-			}
-			return a3.Result{}, err
-		}
+		msg.Text = req.Prompt
 	}
-	closeErr := run.CloseInput()
+	if err := run.Send(ctx, msg); err != nil {
+		_ = run.Stop(true)
+		close(waitDone)
+		if eventsDone != nil {
+			<-eventsDone
+		}
+		return a3.Result{}, err
+	}
 
 	result, err := run.Wait(ctx)
 	close(waitDone)
-	err = errors.Join(closeErr, err)
 	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		if killErr := run.Stop(true); killErr != nil {
 			return result, err
@@ -987,9 +987,9 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Run) {
 			return
 		default:
 		}
-		_ = run.Send(ctx, a3.Message{Text: sc.Text()})
+		_ = run.Send(ctx, a3.Message{Text: sc.Text(), More: true})
 	}
-	_ = run.CloseInput()
+	_ = run.Send(ctx, a3.Message{})
 }
 
 func usage(w io.Writer) {

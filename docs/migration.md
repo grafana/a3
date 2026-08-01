@@ -38,6 +38,17 @@ for event := range job.Stream(ctx) {
 response, err := job.Wait(ctx)
 ```
 
+`Run.CloseInput` was removed. Use `Send` to mark whether input continues:
+
+```go
+if err := job.Send(ctx, a3.Message{Text: "first", More: true}); err != nil {
+	return err
+}
+if err := job.Send(ctx, a3.Message{}); err != nil {
+	return err
+}
+```
+
 Providers without native streaming use the same API. They emit the assistant
 text a3 can observe and close the stream when the job is done.
 

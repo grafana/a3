@@ -2,7 +2,6 @@ package a3
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
 )
@@ -94,10 +93,13 @@ const (
 // Message is input sent to a running provider.
 //
 // Send normalizes Text for the transport. For stdin-based providers this means
-// writing a trailing newline when one is missing.
+// writing a trailing newline when one is missing. More keeps input open for
+// later Send calls; the zero value marks the message as the final input.
 type Message struct {
 	// Text is the user input to send to the active provider.
 	Text string
+	// More reports whether more input will be sent after this message.
+	More bool
 }
 
 // EventType classifies raw process lifecycle and stream events.
@@ -329,15 +331,16 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	msg := Message{}
 	if askUsesStdin(req) {
-		if err := run.Send(ctx, Message{Text: req.Prompt}); err != nil {
-			_ = run.Kill(context.Background())
-			return Result{}, err
-		}
+		msg.Text = req.Prompt
 	}
-	closeErr := run.closeInput()
+	if err := run.Send(ctx, msg); err != nil {
+		_ = run.Kill(context.Background())
+		return Result{}, err
+	}
 	result, waitErr := run.Wait(ctx)
-	return result, errors.Join(closeErr, waitErr)
+	return result, waitErr
 }
 
 func askUsesStdin(req Request) bool {

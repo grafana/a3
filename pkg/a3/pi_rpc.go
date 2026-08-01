@@ -86,7 +86,7 @@ func (p *piRPCTransport) Send(ctx context.Context, msg Message) error {
 	return nil
 }
 
-func (p *piRPCTransport) CloseInput() error {
+func (p *piRPCTransport) finishInput() error {
 	p.mu.Lock()
 	if p.failed != nil {
 		err := p.failed

@@ -35,6 +35,8 @@ type Run struct {
 	capWG        sync.WaitGroup
 	piRPC        *piRPCTransport
 	eventsClosed bool
+	inputMu      sync.Mutex
+	inputClosed  bool
 
 	streamMu     sync.Mutex
 	streamEvents []StreamEvent
@@ -125,7 +127,7 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 	}
 	go run.capture(proc.Stderr(), EventStderr)
 	if run.piRPC != nil && req.Prompt != "" {
-		if err := run.Send(ctx, Message{Text: req.Prompt}); err != nil {
+		if err := run.Send(ctx, Message{Text: req.Prompt, More: true}); err != nil {
 			run.piRPC.fail(fmt.Errorf("send initial pi prompt: %w", err))
 		}
 	}
@@ -165,38 +167,58 @@ func (r *Run) Events() <-chan Event {
 // Send writes one message to the active provider.
 //
 // For stdin-based providers, Text is normalized to end with a newline. Pi uses
-// its JSONL RPC transport and sends later messages as steering prompts.
+// its JSONL RPC transport and sends later messages as steering prompts. The
+// zero value for Message is a final empty message, closing provider input.
 func (r *Run) Send(ctx context.Context, msg Message) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	select {
 	case <-r.done:
+		if msg.Text == "" && !msg.More {
+			return nil
+		}
 		return errors.New("run is finished")
 	default:
 	}
+	r.inputMu.Lock()
+	defer r.inputMu.Unlock()
+	if r.inputClosed {
+		return errors.New("run input is closed")
+	}
 	if r.piRPC != nil {
-		return r.piRPC.Send(ctx, msg)
+		if msg.Text != "" {
+			if err := r.piRPC.Send(ctx, msg); err != nil {
+				return err
+			}
+		}
+		if msg.More {
+			return nil
+		}
+		if err := r.piRPC.finishInput(); err != nil {
+			return err
+		}
+		r.inputClosed = true
+		return nil
 	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if msg.Text != "" {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		if _, err := r.proc.Stdin().Write([]byte(normalizeInput(msg.Text))); err != nil {
+			return err
+		}
 	}
-	_, err := r.proc.Stdin().Write([]byte(normalizeInput(msg.Text)))
-	return err
-}
-
-func (r *Run) closeInput() error {
-	if r.piRPC != nil {
-		return r.piRPC.CloseInput()
+	if msg.More {
+		return nil
 	}
-	return r.proc.Stdin().Close()
-}
-
-// CloseInput closes the provider input stream.
-//
-// It is used by CLI flows that forward stdin until EOF. Most callers should use
-// Ask for one-shot requests or Stop when they want to end a running job.
-func (r *Run) CloseInput() error {
-	return r.closeInput()
+	if err := r.proc.Stdin().Close(); err != nil {
+		return err
+	}
+	r.inputClosed = true
+	return nil
 }
 
 // Wait blocks until the run finishes or ctx is canceled.

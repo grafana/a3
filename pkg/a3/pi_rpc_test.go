@@ -46,7 +46,7 @@ func TestPiRPCTransportWaitsForSettlementBeforeClosing(t *testing.T) {
 	}
 	transport.HandleLine(`{"id":"` + promptID + `","type":"response","command":"prompt","success":true}`)
 
-	if err := transport.CloseInput(); err != nil {
+	if err := transport.finishInput(); err != nil {
 		t.Fatal(err)
 	}
 	if stdin.Closed() {
@@ -96,7 +96,7 @@ func TestPiRPCTransportDoesNotCloseForSettlementBeforePromptAcceptance(t *testin
 		t.Fatal(err)
 	}
 	transport.HandleLine(`{"type":"agent_settled"}`)
-	if err := transport.CloseInput(); err != nil {
+	if err := transport.finishInput(); err != nil {
 		t.Fatal(err)
 	}
 	if got := decodeJSONLines(t, stdin.String()); len(got) != 2 {
@@ -135,7 +135,7 @@ func TestPiRPCTransportRechecksBusyStateBeforeClosing(t *testing.T) {
 	commands := decodeJSONLines(t, stdin.String())
 	promptID, _ := commands[0]["id"].(string)
 	transport.HandleLine(`{"id":"` + promptID + `","type":"response","command":"prompt","success":true}`)
-	if err := transport.CloseInput(); err != nil {
+	if err := transport.finishInput(); err != nil {
 		t.Fatal(err)
 	}
 	transport.HandleLine(`{"type":"agent_settled"}`)
@@ -276,9 +276,9 @@ func TestPiRPCTransportRecordsStateRequestWriteFailure(t *testing.T) {
 	stdin := &recordingWriteCloser{writeErr: wantErr}
 	var gotErr error
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(err error) { gotErr = err })
-	err := transport.CloseInput()
+	err := transport.finishInput()
 	if !errors.Is(err, wantErr) {
-		t.Fatalf("CloseInput error = %v, want %v", err, wantErr)
+		t.Fatalf("finishInput error = %v, want %v", err, wantErr)
 	}
 	if !errors.Is(gotErr, wantErr) {
 		t.Fatalf("protocol error = %v, want %v", gotErr, wantErr)
@@ -331,7 +331,7 @@ func TestPiRPCTransportPreservesConversationUpdateErrors(t *testing.T) {
 	wantErr := errors.New("update conversation")
 	var gotErr error
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return wantErr }, func(err error) { gotErr = err })
-	if err := transport.CloseInput(); err != nil {
+	if err := transport.finishInput(); err != nil {
 		t.Fatal(err)
 	}
 	lines := decodeJSONLines(t, stdin.String())

@@ -8,8 +8,15 @@ import (
 	"strings"
 )
 
+// ConversationID stores provider-specific continuation tokens in one portable
+// value.
+//
+// The encoded form is safe to pass through CLI flags, task files, and JSON
+// state. Each provider owns only its own entry, so a run can update one
+// provider's token without discarding the others.
 type ConversationID string
 
+// ErrInvalidConversationID reports malformed encoded conversation state.
 var ErrInvalidConversationID = errors.New("invalid conversation id")
 
 func EncodeConversation(values map[string]string) ConversationID {

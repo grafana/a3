@@ -16,8 +16,11 @@ var (
 	ErrPoolQueueFull = errors.New("a3: pool queue full")
 )
 
-// Pool queues independent requests and runs them through a Client using the
-// Client's max concurrency as the active-agent limit.
+// Pool queues independent requests and runs them through a Client.
+//
+// Workers are started once in NewPool and match the client's max concurrency.
+// Each job clears conversation state before it runs, so pooled prompts do not
+// accidentally resume or overwrite one another's sessions.
 type Pool struct {
 	client *Client
 
@@ -131,6 +134,9 @@ func (p *Pool) next() *PoolJob {
 }
 
 // PoolJob is one queued pool request.
+//
+// A job may be waiting in the queue, actively running, or finished. Done closes
+// exactly once when the job result has been recorded.
 type PoolJob struct {
 	id      int64
 	request Request

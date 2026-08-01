@@ -149,7 +149,7 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"using: composite",
 		"actions/setup-go",
 		"actions/setup-node",
-		"go install \"${install_flags[@]}\" \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
+		"go install \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
 		"Install provider CLI tools",
 		"npm install --global @anthropic-ai/claude-code",
 		"npm install --global @openai/codex",
@@ -179,8 +179,8 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"a3 provider still running after %ss",
 		"exit_status: %s",
 		"a3 task run --stream-output --output-log-dir \"$output_log_dir\" \"$task_file\"",
-		"a3 ask --stream-output \"${sigil_flag[@]}\" --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" \"$prompt\"",
-		"a3 ask --stream-output \"${sigil_flag[@]}\" --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" --prompt-file \"$prompt_file\"",
+		"a3 ask --stream-output \"${o11y_flags[@]}\" --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" \"$prompt\"",
+		"a3 ask --stream-output \"${o11y_flags[@]}\" --provider \"$provider\" --output-log-dir \"$output_log_dir\" \"${provider_args[@]}\" --prompt-file \"$prompt_file\"",
 	}
 
 	for _, want := range required {
@@ -264,9 +264,9 @@ func TestActionInstallsFromBundledActionSource(t *testing.T) {
 		"install_dir=\"${A3_SOURCE_DIR}\"",
 		"[ -d \"${GITHUB_ACTION_PATH}/cmd/a3\" ]",
 		"install_dir=\"$GITHUB_ACTION_PATH\"",
-		"go install \"${install_flags[@]}\" ./cmd/a3",
+		"go install ./cmd/a3",
 		// The network install remains only as a last-resort fallback.
-		"go install \"${install_flags[@]}\" \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
+		"go install \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -275,7 +275,7 @@ func TestActionInstallsFromBundledActionSource(t *testing.T) {
 	}
 }
 
-func TestActionSupportsOptionalSigilWithoutSecretInputs(t *testing.T) {
+func TestActionSupportsO11yLauncherWrapping(t *testing.T) {
 	content := readFile(t, "action.yml")
 	var metadata map[string]any
 	if err := yaml.Unmarshal([]byte(content), &metadata); err != nil {
@@ -285,90 +285,30 @@ func TestActionSupportsOptionalSigilWithoutSecretInputs(t *testing.T) {
 	if !ok {
 		t.Fatalf("action.yml missing inputs map")
 	}
-
-	for _, input := range []string{
-		"sigil-enabled",
-		"sigil-endpoint",
-		"sigil-protocol",
-		"sigil-insecure",
-		"sigil-auth-mode",
-		"sigil-tenant-id",
-		"sigil-basic-user",
-		"sigil-capture-prompt-input",
-	} {
-		if _, ok := inputs[input]; !ok {
-			t.Fatalf("action.yml missing input %q", input)
-		}
-	}
-	for _, input := range []string{
-		"sigil-bearer-token",
-		"sigil-basic-password",
-		"A3_SIGIL_BEARER_TOKEN",
-		"A3_SIGIL_BASIC_PASSWORD",
-	} {
-		if _, ok := inputs[input]; ok {
-			t.Fatalf("action.yml exposes secret input %q", input)
-		}
-	}
-
-	required := []string{
-		"A3_SIGIL_ENABLED: ${{ inputs.sigil-enabled }}",
-		"A3_SIGIL_ENDPOINT: ${{ inputs.sigil-endpoint }}",
-		"A3_SIGIL_PROTOCOL: ${{ inputs.sigil-protocol }}",
-		"A3_SIGIL_INSECURE: ${{ inputs.sigil-insecure }}",
-		"A3_SIGIL_AUTH_MODE: ${{ inputs.sigil-auth-mode }}",
-		"A3_SIGIL_TENANT_ID: ${{ inputs.sigil-tenant-id }}",
-		"A3_SIGIL_BASIC_USER: ${{ inputs.sigil-basic-user }}",
-		"A3_SIGIL_CAPTURE_PROMPT_INPUT: ${{ inputs.sigil-capture-prompt-input }}",
-		"install_flags=(-tags a3sigil)",
-		"go install \"${install_flags[@]}\" ./cmd/a3",
-		"go install \"${install_flags[@]}\" \"github.com/grafana/a3/cmd/a3@${A3_VERSION}\"",
-		"Users pass A3_SIGIL_BEARER_TOKEN or A3_SIGIL_BASIC_PASSWORD via workflow env or secrets.",
-	}
-	for _, want := range required {
-		if !strings.Contains(content, want) {
-			t.Fatalf("action.yml missing %q", want)
-		}
-	}
-	if strings.Contains(content, "GOFLAGS") {
-		t.Fatalf("action.yml must not set global GOFLAGS")
-	}
-}
-
-func TestActionSupportsSigilLauncherWrapping(t *testing.T) {
-	content := readFile(t, "action.yml")
-	var metadata map[string]any
-	if err := yaml.Unmarshal([]byte(content), &metadata); err != nil {
-		t.Fatalf("parse action.yml: %v", err)
-	}
-	inputs, ok := metadata["inputs"].(map[string]any)
-	if !ok {
-		t.Fatalf("action.yml missing inputs map")
-	}
-	for _, input := range []string{"sigil-wrap", "sigil-version", "sigil-tags"} {
+	for _, input := range []string{"o11y", "o11y-version", "o11y-tags"} {
 		if _, ok := inputs[input]; !ok {
 			t.Fatalf("action.yml missing input %q", input)
 		}
 	}
 
-	sigilWrap, ok := inputs["sigil-wrap"].(map[string]any)
+	o11y, ok := inputs["o11y"].(map[string]any)
 	if !ok {
-		t.Fatalf("action.yml missing input %q", "sigil-wrap")
+		t.Fatalf("action.yml missing input %q", "o11y")
 	}
-	if sigilWrap["default"] != "false" {
-		t.Fatalf("sigil-wrap default = %v, want \"false\"", sigilWrap["default"])
+	if o11y["default"] != "false" {
+		t.Fatalf("o11y default = %v, want \"false\"", o11y["default"])
 	}
 
 	required := []string{
-		"sigil-wrap:",
-		"sigil-version:",
-		"A3_SIGIL_WRAP: ${{ inputs.sigil-wrap }}",
-		"Install sigil launcher",
-		"github.com/grafana/sigil-sdk/plugins/sigil/cmd/sigil@${SIGIL_VERSION}",
-		"sigil_flag=(--sigil)",
-		"A3_SIGIL_TAGS: ${{ inputs.sigil-tags }}",
-		"sigil_flag+=(--sigil-tags \"$A3_SIGIL_TAGS\")",
-		"a3 ask --stream-output \"${sigil_flag[@]}\" --provider",
+		"o11y:",
+		"o11y-version:",
+		"A3_O11Y: ${{ inputs.o11y }}",
+		"Install agento11y launcher",
+		"github.com/grafana/agento11y/plugins/agento11y/cmd/agento11y@${AGENTO11Y_VERSION}",
+		"o11y_flags=(--o11y)",
+		"A3_O11Y_TAGS: ${{ inputs.o11y-tags }}",
+		"o11y_flags+=(--o11y-tag \"$A3_O11Y_TAGS\")",
+		"a3 ask --stream-output \"${o11y_flags[@]}\" --provider",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -478,9 +418,9 @@ func TestTaskRunnerDocsDocumentActionProviderToolsAndLinks(t *testing.T) {
 		"Pi",
 		"@earendil-works/pi-coding-agent",
 		"Provider authentication, API keys, secrets, and workflow permissions",
-		"sigil-capture-prompt-input",
-		"Prompt capture can record sensitive prompt content",
-		"off by default",
+		"Agent o11y capture",
+		"o11y: true",
+		"agento11y",
 		"stream-json",
 		"verbose partial messages",
 		"https://fuzzy-carnival-p3vw26j.pages.github.io/",

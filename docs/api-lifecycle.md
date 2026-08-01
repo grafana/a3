@@ -67,6 +67,7 @@ Key fields:
 | `ExtraArgs` | Native provider arguments appended after A3 command construction. |
 | `Env` | Extra environment entries appended to the process environment. |
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
+| `O11y` | Optional launcher wrapping for agent observability capture. |
 | `TestEchoMode` | Test-only mode for the `testecho` provider. |
 
 ## Provider Discovery
@@ -93,12 +94,12 @@ The checked command respects the same executable overrides used for process
 startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, and `A3_PI_BIN`.
 
-## Start, Events, Send, Wait
+## Start, Stream, Send, Wait
 
-Use `Start` for streaming events or interactive input:
+Use `Start` for streaming assistant text or interactive input:
 
 ```go
-run, err := client.Start(ctx, a3.Request{
+job, err := client.Start(ctx, a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   "Summarize this repository.",
 })
@@ -106,18 +107,22 @@ if err != nil {
 	return err
 }
 
-go func() {
-	for event := range run.Events() {
-		fmt.Println(event.Type, event.Data)
-	}
-}()
+for event := range job.Stream(ctx) {
+	fmt.Print(event.Delta)
+}
 
-if err := run.Send(ctx, a3.Message{Text: "follow-up"}); err != nil {
+if err := job.Send(ctx, a3.Message{Text: "follow-up"}); err != nil {
 	return err
 }
 
-result, err := run.Wait(ctx)
+response, err := job.Wait(ctx)
 ```
+
+`Stream(ctx)` yields provider-neutral `StreamEvent` values. `Delta` is the new
+assistant text and `Text` is the complete assistant message accumulated so far.
+Providers without native streaming still use the same API; a3 emits one or more
+events from the output it can observe and closes the stream when the job is
+done.
 
 `Run.Events()` yields:
 
@@ -128,16 +133,20 @@ result, err := run.Wait(ctx)
 | `stderr` | One captured stderr line. |
 | `exit` | Process exited; data includes exit details. |
 
+`Events()` is the raw process stream. Prefer `Stream(ctx)` for assistant text
+unless you explicitly need stdout, stderr, or lifecycle events.
+
 `Send` writes normalized line input to the provider stdin. `Wait` blocks until
-the process exits or the context is canceled. A canceled wait does not kill the
-process; call `Shutdown` or `Kill` to stop the run.
+the process exits or the context is canceled and returns the final `Response`.
+A canceled wait does not kill the process; call `Stop(false)` or `Stop(true)` to
+stop the job.
 
 ## Ask
 
 Use `Ask` for a one-shot request:
 
 ```go
-result, err := client.Ask(ctx, a3.Request{
+response, err := client.Ask(ctx, a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   "Summarize this repository.",
 })
@@ -145,15 +154,14 @@ if err != nil {
 	return err
 }
 
-fmt.Print(result.Output)
+fmt.Print(response.Message)
 ```
 
 `Ask` is layered on `Start` and `Wait`. For `testecho` echo mode it sends the
 prompt through stdin, since that helper is designed to exercise stdin/stdout
 behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, `Send` submits
-later messages with steering behavior, and `CloseInput` defers physical input
-closure until `agent_settled` and session capture. Use `Wait` to block until the
-Pi process exits and read its session ID from `Result.Conversation`.
+later messages with steering behavior, and `Wait` returns the session ID in
+`Response.Conversation`.
 Select Pi's backing model provider with native arguments such as `ExtraArgs:
 []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}`;
 authentication comes from that backing provider.
@@ -257,14 +265,15 @@ a3 ask --provider codex --prompt-file prompts/a.md --prompt-file prompts/b.md
 Repeated prompt files are independent agent calls. The CLI prints each result
 when it finishes, so output order is not guaranteed.
 
-## Result
+## Response
 
-`a3.Result` contains:
+`a3.Response` contains:
 
 | Field | Purpose |
 | --- | --- |
 | `RunID` | A3-generated run identifier. |
 | `Provider` | Provider used by the run. |
+| `Message` | Provider-neutral assistant response assembled from `Stream`. |
 | `Output` | Captured stdout with line endings. |
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
@@ -279,7 +288,7 @@ timestamped files and returns their paths in `Result.OutputLogPaths`. The CLI
 prints those paths after the run so raw provider output can be inspected outside
 the terminal log. For Pi, the stdout log contains raw RPC JSONL, including
 messages, tool calls and results, and extension payloads; treat it as sensitive
-transcript data even though `Result.Output` contains only normalized assistant
+transcript data even though `Response.Message` contains normalized assistant
 text.
 
 ## Run Lifecycle Metadata
@@ -305,7 +314,20 @@ count instead.
 
 ## Shutdown And Kill
 
-Try graceful shutdown first:
+Use `Stop` for the public API:
+
+```go
+_ = job.Stop(false) // graceful
+_ = job.Stop(true)  // forceful
+```
+
+`Stop(false)` sends the provider a graceful termination signal and waits for it
+to exit. `Stop(true)` forces termination and waits for exit. The CLI maps the
+same behavior to interrupts: first Ctrl+C starts graceful shutdown, second
+Ctrl+C forces the run to quit.
+
+`Shutdown` and `Kill` remain lower-level helpers for callers that need explicit
+contexts:
 
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

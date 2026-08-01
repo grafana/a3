@@ -7,6 +7,11 @@ import (
 	"strings"
 )
 
+// CommandSpec is the exact process command a Request resolves to.
+//
+// Path is the executable a3 starts. Args exclude argv[0]. Env entries are
+// KEY=value additions passed to the child process, and Workdir is the child
+// process working directory.
 type CommandSpec struct {
 	Path    string
 	Args    []string
@@ -16,15 +21,18 @@ type CommandSpec struct {
 
 var (
 	ErrUnknownProvider = errors.New("unknown provider")
-	// ErrSigilUnsupportedProvider is returned when Request.Sigil is set for a
-	// provider the sigil launcher cannot wrap.
-	ErrSigilUnsupportedProvider = errors.New("sigil cannot wrap provider")
-	// ErrSigilInvalidTag is returned when a Request.SigilTags entry is not a
+	// ErrUnknownO11yBackend is returned when Request.O11y names a backend a3
+	// does not know how to launch.
+	ErrUnknownO11yBackend = errors.New("unknown o11y backend")
+	// ErrO11yUnsupportedProvider is returned when Request.O11y is enabled for a
+	// provider the selected backend cannot wrap.
+	ErrO11yUnsupportedProvider = errors.New("o11y backend cannot wrap provider")
+	// ErrO11yInvalidTag is returned when a Request.O11y.Tags entry is not a
 	// key=value pair with a non-empty key.
-	ErrSigilInvalidTag = errors.New("invalid sigil tag")
-	// ErrSigilTagsWithoutWrap is returned when Request.SigilTags is set without
-	// Request.Sigil, so the tags would have nowhere to go.
-	ErrSigilTagsWithoutWrap = errors.New("sigil tags require sigil wrapping")
+	ErrO11yInvalidTag = errors.New("invalid o11y tag")
+	// ErrO11yTagsWithoutWrap is returned when Request.O11y.Tags is set without
+	// Request.O11y.Enabled, so the tags would have nowhere to go.
+	ErrO11yTagsWithoutWrap = errors.New("o11y tags require o11y wrapping")
 )
 
 func BuildCommand(req Request) (CommandSpec, error) {
@@ -35,15 +43,15 @@ func BuildCommand(req Request) (CommandSpec, error) {
 		}
 		req.Workdir = workdir
 	}
-	if len(req.SigilTags) > 0 && !req.Sigil {
-		return CommandSpec{}, ErrSigilTagsWithoutWrap
+	if len(req.O11y.Tags) > 0 && !req.O11y.Enabled {
+		return CommandSpec{}, ErrO11yTagsWithoutWrap
 	}
 	spec, err := buildProviderCommand(req)
 	if err != nil {
 		return CommandSpec{}, err
 	}
-	if req.Sigil {
-		return wrapWithSigil(spec, req.Provider, req.SigilTags)
+	if req.O11y.Enabled {
+		return wrapWithO11y(spec, req.Provider, req.O11y)
 	}
 	return spec, nil
 }
@@ -71,47 +79,52 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 	}
 }
 
-// wrapWithSigil rewrites a provider command to run under the sigil launcher so
-// the session is captured by Grafana AI Observability. The sigil launcher
-// launches the underlying agent itself, so the agent binary path is replaced
-// by the sigil binary and the original arguments are forwarded after the `--`
-// separator sigil requires. sigil reads its SIGIL_* credentials from the
-// inherited process environment (and ~/.config/sigil/config.env as a
-// fallback), so no extra env plumbing is needed here.
-func wrapWithSigil(spec CommandSpec, provider Provider, tags []string) (CommandSpec, error) {
-	agent, ok := sigilAgent(provider)
-	if !ok {
-		return CommandSpec{}, fmt.Errorf("%w: %s", ErrSigilUnsupportedProvider, provider)
+// wrapWithO11y rewrites a provider command to run under the selected o11y
+// launcher. The launcher starts the underlying agent itself, so the agent
+// binary path is replaced and the original arguments are forwarded after the
+// `--` separator.
+func wrapWithO11y(spec CommandSpec, provider Provider, cfg O11y) (CommandSpec, error) {
+	backend := cfg.Backend
+	if backend == "" {
+		backend = O11yGrafanaAgent
 	}
-	args := make([]string, 0, len(spec.Args)+2+2*len(tags))
+	if backend != O11yGrafanaAgent {
+		return CommandSpec{}, fmt.Errorf("%w: %s", ErrUnknownO11yBackend, backend)
+	}
+
+	agent, ok := grafanaAgentO11yAgent(provider)
+	if !ok {
+		return CommandSpec{}, fmt.Errorf("%w: %s", ErrO11yUnsupportedProvider, provider)
+	}
+	args := make([]string, 0, len(spec.Args)+2+2*len(cfg.Tags))
 	args = append(args, agent)
-	for _, tag := range tags {
-		if !validSigilTag(tag) {
-			return CommandSpec{}, fmt.Errorf("%w: %q (want key=value)", ErrSigilInvalidTag, tag)
+	for _, tag := range cfg.Tags {
+		if !validO11yTag(tag) {
+			return CommandSpec{}, fmt.Errorf("%w: %q (want key=value)", ErrO11yInvalidTag, tag)
 		}
 		args = append(args, "--tag", tag)
 	}
 	args = append(args, "--")
 	args = append(args, spec.Args...)
 	return CommandSpec{
-		Path:    envOrDefault("A3_SIGIL_BIN", "sigil"),
+		Path:    envOrDefault("A3_O11Y_BIN", "agento11y"),
 		Args:    args,
 		Env:     spec.Env,
 		Workdir: spec.Workdir,
 	}, nil
 }
 
-// validSigilTag reports whether tag is a key=value pair with a non-empty key.
-// The value may be empty, matching the sigil launcher's own tag parser.
-func validSigilTag(tag string) bool {
+// validO11yTag reports whether tag is a key=value pair with a non-empty key.
+// The value may be empty, matching the launcher tag parser.
+func validO11yTag(tag string) bool {
 	key, _, ok := strings.Cut(tag, "=")
 	return ok && strings.TrimSpace(key) != ""
 }
 
-// sigilAgent maps an a3 provider to the sigil launcher agent name. The sigil
-// launcher only knows a fixed set of agents; providers it cannot launch return
-// ok=false.
-func sigilAgent(provider Provider) (string, bool) {
+// grafanaAgentO11yAgent maps an a3 provider to the grafana/agento11y launcher
+// agent name. The backend only knows a fixed set of agents; providers it cannot
+// launch return ok=false.
+func grafanaAgentO11yAgent(provider Provider) (string, bool) {
 	switch provider {
 	case ProviderClaude:
 		return "claude", true

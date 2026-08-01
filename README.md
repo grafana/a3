@@ -184,21 +184,19 @@ Use `install-provider-tools: all` when a workflow may choose among multiple
 providers. Use comma- or space-separated values such as
 `install-provider-tools: claude,codex` when you need a subset.
 
-### Capture Runs With Sigil
+### Capture Runs With Agent o11y
 
-Add `--sigil` to `a3 ask`/`a3 run`, `sigil: true` to a task file, or
-`sigil-wrap: true` to the action to run a provider under the
-[Sigil](https://github.com/grafana/sigil-sdk) launcher so the session is
-captured by Grafana AI Observability. a3 runs `sigil <agent> -- <the usual
-provider args>`, so it wraps `claude`, `codex`, `opencode`, and `pi`. The
-launcher reads `SIGIL_*` credentials from the environment (or
-`~/.config/sigil/config.env`), so set those values in the job `env` block; the
-action installs the launcher and forwards `--sigil`. This is independent of the
-`sigil-enabled` telemetry export.
+Add `--o11y` to `a3 ask`/`a3 run`, `o11y: true` to a task file, or
+`o11y: true` to the action to run a provider under the
+[agento11y](https://github.com/grafana/agento11y) launcher. a3 runs
+`agento11y <agent> -- <the usual provider args>`, so it wraps `claude`,
+`codex`, `opencode`, and `pi`. The launcher reads `AGENTO11Y_*` credentials from
+the environment or `~/.config/agento11y/config.env`; the action installs the
+launcher and forwards `--o11y`.
 
-Label runs with `--sigil-tags key=value,...` (`sigil_tags` in a task file,
-`sigil-tags` on the action) to filter captured sessions in Grafana AI
-Observability, for example `--sigil-tags "issue=123,cluster=cli"`.
+Label runs with repeatable `--o11y-tag key=value` (`o11y_tags` in a task file,
+`o11y-tags` on the action), for example
+`--o11y-tag issue=123 --o11y-tag cluster=cli`.
 
 ## Customize The Run
 
@@ -278,7 +276,7 @@ Closes #122
   inputs, provider-tool installation, task YAML, and the autodev example.
 - [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Run`,
   `Pool`, streaming events, conversations, cancellation, and
-  `Result.OutputLogPaths`.
+  `Response.OutputLogPaths`.
 - [Development and testing](docs/development.md): test-first workflow, local
   commands, generated docs, and release notes for contributors.
 - [GitHub Pages documentation](https://fuzzy-carnival-p3vw26j.pages.github.io/):

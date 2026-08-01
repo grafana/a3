@@ -69,52 +69,48 @@ Supported fields:
 * `output_log_dir` (string) - the directory to write provider output logs to.
 * `args` (list of strings) - extra arguments passed through to the provider.
 * `env` (map) - environment variables set for the provider process.
-* `sigil` (bool) - wrap the provider CLI with the sigil launcher for Grafana AI
-  Observability capture. See [Sigil capture](#sigil-capture).
-* `sigil_tags` (list of strings) - `key=value` tags forwarded to the sigil
-  launcher so captured runs can be filtered. Requires `sigil: true`.
+* `o11y` (bool) - wrap the provider CLI with the agent o11y launcher. See
+  [Agent o11y capture](#agent-o11y-capture).
+* `o11y_backend` (string) - optional o11y backend. The default is
+  `grafana_agent`.
+* `o11y_tags` (list of strings) - `key=value` tags forwarded to the launcher so
+  captured runs can be filtered. Requires `o11y: true`.
 
 `prompt_file: -` is not supported in task files because `a3 task run` does not
 reserve stdin for the initial prompt. Pi output logs contain raw RPC JSONL,
 including messages, tool calls and results, and extension payloads; handle them
 as sensitive transcript data.
 
-## Sigil capture
+## Agent o11y capture
 
-[Sigil](https://github.com/grafana/sigil-sdk) is Grafana AI Observability. Its
-`sigil` launcher runs an existing agent (Claude, Codex, opencode, Pi) and records
-the session — conversations, tool calls, and costs — to Grafana Cloud.
+The `grafana_agent` o11y backend uses
+[grafana/agento11y](https://github.com/grafana/agento11y). Its `agento11y`
+launcher runs an existing agent (Claude, Codex, opencode, Pi) and records the
+session to Grafana Cloud.
 
 a3 can run a provider under the launcher instead of invoking it directly. Set
-`--sigil` on `a3 ask`/`a3 run`, `sigil: true` in a task file, or `sigil-wrap:
-true` on the action. a3 then runs `sigil <agent> -- <the usual provider args>`,
-so wrapping only works for providers the launcher knows: `claude`, `codex`,
+`--o11y` on `a3 ask`/`a3 run`, `o11y: true` in a task file, or `o11y: true` on
+the action. a3 then runs `agento11y <agent> -- <the usual provider args>`, so
+wrapping only works for providers the launcher knows: `claude`, `codex`,
 `opencode`, and `pi`.
 
 ```sh
-a3 ask --provider claude --sigil "Summarize this repository."
+a3 ask --provider claude --o11y "Summarize this repository."
 ```
 
-Add `--sigil-tags` (comma-separated `key=value`, `sigil_tags` list in a task
-file, or `sigil-tags` on the action) to label a run. a3 forwards each as a
-sigil-side `--tag`, so the tags land on every captured generation and you can
-filter by them in Grafana AI Observability:
+Add repeatable `--o11y-tag` values (`o11y_tags` list in a task file, or
+`o11y-tags` on the action) to label a run. a3 forwards each as a launcher-side
+`--tag`:
 
 ```sh
-a3 ask --provider claude --sigil --sigil-tags "issue=123,cluster=cli" "Fix the bug."
+a3 ask --provider claude --o11y --o11y-tag issue=123 --o11y-tag cluster=cli "Fix the bug."
 ```
 
-The launcher reads its `SIGIL_*` credentials (`SIGIL_ENDPOINT`,
-`SIGIL_AUTH_TENANT_ID`, `SIGIL_AUTH_TOKEN`, `SIGIL_OTEL_EXPORTER_OTLP_ENDPOINT`,
-...) from the inherited process environment, falling back to
-`~/.config/sigil/config.env`. In a workflow, set those `SIGIL_*` values in the
-job `env` block; the action installs the launcher (pinned with `sigil-version`)
-and forwards `--sigil` to `a3 ask`. Set `A3_SIGIL_BIN` when the `sigil` binary is
-not on the default path.
-
-`sigil-wrap` is independent of the `sigil-enabled` telemetry export: the former
-runs the provider through the launcher, the latter builds a3 with the optional
-Sigil SDK to export a3's own run lifecycle.
+The launcher reads its `AGENTO11Y_*` credentials from the inherited process
+environment, falling back to `~/.config/agento11y/config.env`. In a workflow,
+set those values in the job `env` block; the action installs the launcher
+(pinned with `o11y-version`) and forwards `--o11y` to `a3 ask`. Set
+`A3_O11Y_BIN` when the `agento11y` binary is not on the default path.
 
 ## GitHub Action
 
@@ -344,27 +340,9 @@ in the job log. For Claude Code, `a3 ask --stream-output` requests
 `stream-json` output with verbose partial messages by default so long-running
 Claude runs expose turn and token events as they happen.
 
-Optional Sigil export is off by default. Set `sigil-enabled: "true"` to install
-`a3` with the `a3sigil` build tag and enable the Sigil lifecycle handler. A
-local CLI build needs the same tag:
-
-```sh
-go install -tags a3sigil ./cmd/a3
-```
-
-Use action inputs only for non-secret export settings such as `sigil-endpoint`,
-`sigil-protocol`, `sigil-insecure`, `sigil-auth-mode`, `sigil-tenant-id`,
-`sigil-basic-user`, or `sigil-capture-prompt-input`. Keep Sigil bearer tokens
-and basic passwords in workflow env/secrets as `A3_SIGIL_BEARER_TOKEN` or
-`A3_SIGIL_BASIC_PASSWORD`; they are not action inputs.
-
-Prompt capture can record sensitive prompt content and is off by default. Set
-`sigil-capture-prompt-input: "true"` in the action, or
-`A3_SIGIL_CAPTURE_PROMPT_INPUT=true` for the CLI, only when the workflow should
-export prompt text to Sigil. Even without prompt capture, Sigil export may
-include model, timing, exit-code, stderr-summary, result, and output-log-path
-metadata. a3 exports command path and argument count metadata without exposing
-the full provider argument list or environment values.
+Use the `o11y`, `o11y-version`, and `o11y-tags` action inputs when the provider
+run should be captured through `agento11y`. Pass `AGENTO11Y_*` credentials
+through workflow `env` or secrets, not action inputs.
 
 ## Autodev example
 

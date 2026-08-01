@@ -9,6 +9,12 @@ import (
 	"time"
 )
 
+// RunInfo is the durable state snapshot a3 writes for a running or completed
+// process.
+//
+// The CLI reads these records for `a3 ps` and `a3 kill`. Prompt and
+// OutputLogDir are intentionally omitted from JSON so state files do not store
+// prompt content or local logging policy.
 type RunInfo struct {
 	ID              string         `json:"id"`
 	Name            string         `json:"name,omitempty"`

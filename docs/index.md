@@ -30,7 +30,9 @@ detailed reference pages below.
 - [API and lifecycle](api-lifecycle.md) - `Client`, `Request`, `Run`, `Pool`,
   events, and lifecycle hooks.
 - [Task files and GitHub Actions](task-actions.md) - `.a3/tasks/` files,
-  `a3 task run`, action inputs, and optional Sigil export.
+  `a3 task run`, action inputs, and optional agent o11y capture.
+- [Migration guide](migration.md) - changes for the streaming API and o11y
+  launcher rename.
 - [Development and testing](development.md) - test-first workflow, local
   commands, and doc conventions.
 
@@ -44,7 +46,7 @@ lives in [`README.md`](../README.md).
 Reusable prompts belong under `.a3/prompts/`. Issue-specific runs use
 `.a3/prompts/issue-agent.md` so each generated PR body can describe the exact
 change. See [Task files and GitHub Actions](task-actions.md) for the full input
-reference, the autodev example, and optional Sigil export.
+reference, the autodev example, and optional agent o11y capture.
 
 ## Go API
 
@@ -53,9 +55,9 @@ go get github.com/grafana/a3/pkg/a3
 ```
 
 The public package is `github.com/grafana/a3/pkg/a3`. Its main types are
-`Client`, `Request`, `Run`, `Pool`, `PoolJob`, `Message`, and `Result`. Start
-with `client.Ask` for one-shot prompts, use `Client.Start` when you need
-streaming `Events()`, interactive input, `Shutdown`, or `Kill`, and attach a
+`Client`, `Request`, `Job`, `Response`, `StreamEvent`, `Pool`, `PoolJob`, and
+`Message`. Start with `client.Ask` for one-shot prompts, use `Client.Start` when
+you need `Stream(ctx)`, interactive input, or `Stop(force)`, and attach a
 `RunHandler` for logging, metrics, or telemetry.
 
 Use `Pool` for batches of independent prompts with bounded concurrency, and use
@@ -104,22 +106,23 @@ Set `A3_STATE_DIR` to share run metadata across shells or test processes. Set
 `A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
 not on the default path.
 
-Add `--sigil` (or `sigil: true` in a task file, `sigil-wrap: true` on the
-action) to run a provider under the [Sigil](https://github.com/grafana/sigil-sdk)
-launcher for Grafana AI Observability capture. a3 runs `sigil <agent> -- <args>`,
-so it works for `claude`, `codex`, `opencode`, and `pi`. Add `--sigil-tags
-key=value,...` to label runs for filtering. The launcher reads `SIGIL_*`
-credentials from the environment (or `~/.config/sigil/config.env`); set
-`A3_SIGIL_BIN` when the `sigil` binary is not on the default path. See
-[Sigil capture](task-actions.md#sigil-capture).
+Add `--o11y` (or `o11y: true` in a task file, `o11y: true` on the action) to
+run a provider under the [agento11y](https://github.com/grafana/agento11y)
+launcher. a3 runs `agento11y <agent> -- <args>`, so it works for `claude`,
+`codex`, `opencode`, and `pi`. Add repeatable `--o11y-tag key=value` values to
+label runs for filtering. The launcher reads `AGENTO11Y_*` credentials from the
+environment or `~/.config/agento11y/config.env`; set `A3_O11Y_BIN` when the
+`agento11y` binary is not on the default path. See
+[Agent o11y capture](task-actions.md#agent-o11y-capture).
 
 ## Focused References
 
 - [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Run`, `Pool`,
   events, messages, results, lifecycle hooks, conversations, and cancellation.
 - [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
-  `a3 task run`, action installation, optional Sigil export, and the autodev
+  `a3 task run`, action installation, optional agent o11y capture, and the autodev
   example.
+- [Migration guide](migration.md): API and configuration changes for `0.2.0`.
 - [Development and testing](development.md): test-first workflow, local
   commands, integration helpers, and doc conventions.
 

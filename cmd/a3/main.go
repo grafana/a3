@@ -22,7 +22,7 @@ import (
 	"github.com/grafana/a3/pkg/a3log"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
 
 const runLifecycleLogFile = "a3-run-lifecycle.jsonl"
 
@@ -43,19 +43,13 @@ type runConfig struct {
 	stateDir    string
 	testEchoBin string
 	color       bool
-	sigil       sigilRuntimeConfig
 }
 
 func runConfigFromEnv() (runConfig, error) {
-	sigil, err := sigilRuntimeConfigFromEnv(os.LookupEnv)
-	if err != nil {
-		return runConfig{}, err
-	}
 	return runConfig{
 		stateDir:    os.Getenv("A3_STATE_DIR"),
 		testEchoBin: os.Getenv("A3_TESTECHO_BIN"),
 		color:       colorEnabled(),
-		sigil:       sigil,
 	}, nil
 }
 
@@ -71,32 +65,18 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	}
 
 	stateDir := cfg.stateDir
-	sigilHandler, shutdownSigil, err := newSigilRunHandler(cfg.sigil)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
-	}
-	handler := a3.MultiHandler(
-		newCLIRunLifecycleLogHandler(stderr),
-		sigilHandler,
-	)
 	client, cleanup := a3.NewClient(
 		a3.WithStateDir(stateDir),
-		a3.WithRunHandler(handler),
+		a3.WithRunHandler(newCLIRunLifecycleLogHandler(stderr)),
 	)
-	if shutdownSigil != nil {
-		defer flushSigilOnExit(stderr, shutdownSigil)
-	}
 	defer func() { _ = cleanup() }()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx := context.Background()
 
 	switch args[0] {
 	case "ask":
 		return runAsk(ctx, client, args[1:], stdout, stderr, stdin, cfg)
 	case "run":
-		stop()
-		return runInteractive(context.Background(), client, args[1:], stdout, stderr, stdin, cfg)
+		return runInteractive(ctx, client, args[1:], stdout, stderr, stdin, cfg)
 	case "task":
 		return runTask(ctx, client, args[1:], stdout, stderr, cfg)
 	case "providers":
@@ -340,53 +320,60 @@ func colorEnabled() bool {
 
 func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, stderr io.Writer, streamOutput, rawOutput, color bool) (a3.Result, error) {
 	req = requestWithCLIStreamingDefaults(req, streamOutput)
-	if !streamOutput {
-		return client.Ask(ctx, req)
-	}
 
 	run, err := client.Start(ctx, req)
 	if err != nil {
 		return a3.Result{}, err
 	}
 
-	renderer := newStreamRenderer(stdout, rawOutput, !rawOutput && color)
-	renderer.Prompt(req.Prompt)
+	waitDone := make(chan struct{})
+	handleRunSignals(run, waitDone, nil)
 
-	eventsDone := make(chan struct{})
-	go func() {
-		defer close(eventsDone)
-		for ev := range run.Events() {
-			switch ev.Type {
-			case a3.EventStdout:
-				renderer.Line(ev)
-			case a3.EventStderr:
-				fmt.Fprintln(stderr, ev.Data)
+	var eventsDone <-chan struct{}
+	if streamOutput {
+		renderer := newStreamRenderer(stdout, rawOutput, !rawOutput && color)
+		renderer.Prompt(req.Prompt)
+
+		done := make(chan struct{})
+		eventsDone = done
+		go func() {
+			defer close(done)
+			for ev := range run.Events() {
+				switch ev.Type {
+				case a3.EventStdout:
+					renderer.Line(ev)
+				case a3.EventStderr:
+					fmt.Fprintln(stderr, ev.Data)
+				}
 			}
-		}
-		_ = renderer.Close()
-	}()
+			_ = renderer.Close()
+		}()
+	}
 
 	if cliAskUsesStdin(req) {
 		if err := run.Send(ctx, a3.Message{Text: req.Prompt}); err != nil {
-			_ = run.Kill(context.Background())
-			<-eventsDone
+			_ = run.Stop(true)
+			close(waitDone)
+			if eventsDone != nil {
+				<-eventsDone
+			}
 			return a3.Result{}, err
 		}
 	}
 	closeErr := run.CloseInput()
 
 	result, err := run.Wait(ctx)
+	close(waitDone)
 	err = errors.Join(closeErr, err)
 	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-		killCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		killErr := run.Kill(killCtx)
-		cancel()
-		if killErr != nil {
+		if killErr := run.Stop(true); killErr != nil {
 			return result, err
 		}
 		result, _ = run.Wait(context.Background())
 	}
-	<-eventsDone
+	if eventsDone != nil {
+		<-eventsDone
+	}
 	return result, err
 }
 
@@ -594,37 +581,45 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 }
 
 func handleInteractiveSignals(run *a3.Run, waitDone <-chan struct{}, cancelInput context.CancelFunc) {
+	handleRunSignals(run, waitDone, cancelInput)
+}
+
+type runStopper interface {
+	Stop(force bool) error
+}
+
+func handleRunSignals(run runStopper, waitDone <-chan struct{}, beforeGraceful func()) {
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 
-	var once sync.Once
 	go func() {
 		defer signal.Stop(sigCh)
-		gracefulStarted := false
-		for {
-			select {
-			case <-waitDone:
-				return
-			case <-sigCh:
-				if gracefulStarted {
-					_ = run.Kill(context.Background())
-					return
-				}
-				gracefulStarted = true
-				cancelInput()
-				once.Do(func() {
-					go gracefulThenKill(run)
-				})
-			}
-		}
+		handleRunSignalChannel(run, waitDone, sigCh, beforeGraceful)
 	}()
 }
 
-func gracefulThenKill(run *a3.Run) {
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := run.Shutdown(shutdownCtx); errors.Is(err, context.DeadlineExceeded) {
-		_ = run.Kill(context.Background())
+func handleRunSignalChannel(run runStopper, waitDone <-chan struct{}, sigCh <-chan os.Signal, beforeGraceful func()) {
+	var once sync.Once
+	gracefulStarted := false
+	for {
+		select {
+		case <-waitDone:
+			return
+		case <-sigCh:
+			if gracefulStarted {
+				_ = run.Stop(true)
+				return
+			}
+			gracefulStarted = true
+			if beforeGraceful != nil {
+				beforeGraceful()
+			}
+			once.Do(func() {
+				go func() {
+					_ = run.Stop(false)
+				}()
+			})
+		}
 	}
 }
 
@@ -695,8 +690,9 @@ type requestFlagValues struct {
 	promptFiles  []string
 	extraArgs    []string
 	testEchoBin  string
-	sigil        bool
-	sigilTags    string
+	o11y         bool
+	o11yBackend  string
+	o11yTags     []string
 }
 
 func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
@@ -709,8 +705,9 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.conversation, "conversation", "", "conversation id")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
-	fs.BoolVar(&values.sigil, "sigil", false, "wrap the provider CLI with the sigil launcher so runs are captured by Grafana AI Observability")
-	fs.StringVar(&values.sigilTags, "sigil-tags", "", "comma-separated key=value tags forwarded to the sigil launcher for filtering (requires --sigil)")
+	fs.BoolVar(&values.o11y, "o11y", false, "wrap the provider CLI with an agent o11y launcher")
+	fs.StringVar(&values.o11yBackend, "o11y-backend", "", "o11y backend to use when --o11y is set (default: grafana_agent)")
+	fs.Var(stringListFlag{values: &values.o11yTags}, "o11y-tag", "key=value tag forwarded to the o11y launcher; repeat for multiple tags")
 	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
 	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
 	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
@@ -740,8 +737,11 @@ func (v *requestFlagValues) request() a3.Request {
 		Workdir:      v.workdir,
 		ExtraArgs:    v.extraArgs,
 		TestEchoMode: v.mode,
-		Sigil:        v.sigil,
-		SigilTags:    splitSigilTags(v.sigilTags),
+		O11y: a3.O11y{
+			Enabled: v.o11y,
+			Backend: a3.O11yBackend(strings.TrimSpace(v.o11yBackend)),
+			Tags:    splitO11yTags(v.o11yTags),
+		},
 	}
 	if v.outputLogDir != "" {
 		req.OutputLogDir = v.outputLogDir
@@ -754,17 +754,17 @@ func (v *requestFlagValues) request() a3.Request {
 	return req
 }
 
-// splitSigilTags parses a comma-separated --sigil-tags value into trimmed
-// key=value entries, dropping empty segments. Format validation is left to
+// splitO11yTags parses repeatable --o11y-tag values into trimmed key=value
+// entries, accepting comma-separated values as a migration convenience.
+// Format validation is left to
 // a3.BuildCommand so the error surfaces with the rest of the run setup.
-func splitSigilTags(raw string) []string {
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
+func splitO11yTags(raw []string) []string {
 	var tags []string
-	for _, part := range strings.Split(raw, ",") {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			tags = append(tags, trimmed)
+	for _, value := range raw {
+		for _, part := range strings.Split(value, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				tags = append(tags, trimmed)
+			}
 		}
 	}
 	return tags
@@ -1002,7 +1002,7 @@ func usage(w io.Writer) {
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
   a3 ask --provider pi --pi-<native-flag> [value] "prompt"
-  a3 ask --provider claude --sigil [--sigil-tags key=value,key2=value2] "prompt"
+  a3 ask --provider claude --o11y [--o11y-tag key=value] "prompt"
   a3 providers
   a3 ps
   a3 kill <run-id> [--hard]

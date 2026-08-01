@@ -14,8 +14,8 @@ their lifecycle, and run batches of them concurrently.
 `github.com/grafana/a3/pkg/a3` hides the per-provider command line behind a
 single `Request`. You
 say which `Provider` to run and what `Prompt` to send; a3 builds the right
-command, launches the process, and reports back through a `Result` or a live
-event stream. Everything else — concurrency limits, run state on disk, lifecycle
+command, launches the process, and reports back through a `Response` or a live
+assistant stream. Everything else — concurrency limits, run state on disk, lifecycle
 hooks, conversation resumption — is layered on top of that core.
 
 Reach for this package when you want to drive coding agents from Go rather than
@@ -26,8 +26,8 @@ A few ideas anchor the rest of this document:
 
 - **`Client`** owns process tracking, the concurrency limit, and cleanup.
 - **`Request`** describes one agent invocation in a provider-independent way.
-- **`Run`** is a single live invocation you can stream, message, and stop.
-- **`Result`** is the final outcome once a run has exited.
+- **`Run`** is a single live invocation you can stream, message, wait on, and stop.
+- **`Response`** is the final outcome once a run has exited.
 - **`Pool`** queues many independent requests and runs them under the client's
   concurrency limit.
 
@@ -42,20 +42,20 @@ Install the package:
 go get github.com/grafana/a3/pkg/a3
 ```
 
-Run a one-shot prompt with `client.Ask` and read the captured output:
+Run a one-shot prompt with `client.Ask` and read the assistant message:
 
 ```go
 client, cleanup := a3.NewClient()
 defer cleanup()
 
-result, err := client.Ask(ctx, a3.Request{
+response, err := client.Ask(ctx, a3.Request{
 	Provider: a3.ProviderClaude,
 	Prompt:   "Summarize this repository.",
 })
 if err != nil {
 	log.Fatal(err)
 }
-fmt.Print(result.Output)
+fmt.Print(response.Message)
 ```
 
 `NewClient` returns the client and a `cleanup` function. Always `defer cleanup()`
@@ -89,29 +89,31 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 - `Conversation` — a `ConversationID` used to resume a prior provider session.
 - `ExtraArgs`, `Env`, `CommandPath`, `OutputLogDir` — provider-native flags,
   environment, an explicit binary path, and a directory for captured logs.
+- `O11y` — optional wrapping through an agent observability launcher such as
+  `grafana/agento11y`.
 
 Pi requests use the CLI's JSONL RPC mode. `Client.Start` sends the initial
-prompt, later `Run.Send` calls steer the active Pi session, and `CloseInput`
-defers physical input closure until Pi settles and its session ID is captured in
-`Result.Conversation`. Use `Wait` to block until the process exits.
+prompt, later `Run.Send` calls steer the active Pi session, and `Wait` returns
+the session ID in `Response.Conversation`.
 
-### Run and Result
+### Run and Response
 
 `Client.Start` returns a `*Run`: a single live invocation. Use it when you need
 more than a captured string:
 
-- `Events()` streams `Event` values (`started`, `stdout`, `stderr`, `exit`).
+- `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
+- `Events()` streams raw process `Event` values (`started`, `stdout`, `stderr`, `exit`).
 - `Send(ctx, Message{...})` writes to the agent's stdin for interactive use.
-- `Wait(ctx)` blocks until the run finishes and returns a `Result`.
-- `Shutdown(ctx)` asks the process to stop; `Kill(ctx)` forces it.
+- `Wait(ctx)` blocks until the run finishes and returns a `Response`.
+- `Stop(false)` asks the process to stop; `Stop(true)` forces it.
 
-`Result` is the final outcome: `Output`, `Stderr`, `ExitCode`, timing, the
+`Response` is the final outcome: `Message`, `Output`, `Stderr`, `ExitCode`, timing, the
 `Conversation` to resume from, and `OutputLogPaths` when log capture is on. Pi
 stdout log files contain raw RPC JSONL, including transcript and tool data, even
-though `Result.Output` contains normalized assistant text.
+though `Response.Message` contains normalized assistant text.
 
 `client.Ask` is the convenience wrapper around this lifecycle: it starts a run,
-optionally sends the prompt on stdin, and waits for the `Result`.
+optionally sends the prompt on stdin, and waits for the `Response`.
 
 ### Pool
 

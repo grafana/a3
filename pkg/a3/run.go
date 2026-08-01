@@ -13,6 +13,12 @@ import (
 	"github.com/grafana/a3/pkg/cesslog"
 )
 
+// Run is a live provider subprocess.
+//
+// Callers can consume raw Events, provider-neutral Stream events, send input to
+// interactive providers, Stop the process, or Wait for the final Response. Run
+// methods are safe to call from multiple goroutines unless a provider-specific
+// transport documents otherwise.
 type Run struct {
 	id        string
 	req       Request
@@ -29,6 +35,12 @@ type Run struct {
 	capWG        sync.WaitGroup
 	piRPC        *piRPCTransport
 	eventsClosed bool
+
+	streamMu     sync.Mutex
+	streamEvents []StreamEvent
+	streamNotify chan struct{}
+	streamClosed bool
+	streamText   string
 
 	mu          sync.Mutex
 	result      Result
@@ -75,17 +87,18 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 	}
 	startedAt := time.Now()
 	run := &Run{
-		id:        runID,
-		req:       req,
-		spec:      spec,
-		proc:      proc,
-		stateDir:  c.StateDir,
-		taskName:  taskName,
-		client:    c,
-		handler:   c.handler,
-		startedAt: startedAt,
-		events:    make(chan Event, 64),
-		done:      make(chan struct{}),
+		id:           runID,
+		req:          req,
+		spec:         spec,
+		proc:         proc,
+		stateDir:     c.StateDir,
+		taskName:     taskName,
+		client:       c,
+		handler:      c.handler,
+		startedAt:    startedAt,
+		events:       make(chan Event, 64),
+		done:         make(chan struct{}),
+		streamNotify: make(chan struct{}),
 		result: Result{
 			Provider:     req.Provider,
 			Conversation: req.Conversation,
@@ -223,6 +236,7 @@ func (r *Run) wait() {
 	}
 	r.mu.Lock()
 	waitErr := errors.Join(processErr, r.protocolErr)
+	r.result.Message = r.streamMessage()
 	r.result.Output = r.stdout.String()
 	r.result.Stderr = r.stderr.String()
 	r.result.ExitCode = code
@@ -247,6 +261,7 @@ func (r *Run) wait() {
 	}
 	close(r.done)
 	r.closeEvents()
+	r.closeStream()
 }
 
 func (r *Run) updatePiConversation(sessionID string) error {
@@ -294,6 +309,7 @@ func (r *Run) emit(ev Event) {
 	default:
 	}
 	r.mu.Unlock()
+	r.appendStreamFromEvent(ev)
 	r.eventHandler(ev)
 }
 
@@ -314,6 +330,18 @@ func (r *Run) Err() error {
 		return errors.New("run still active")
 	}
 	return r.waitErr
+}
+
+func (r *Run) Stop(force bool) error {
+	select {
+	case <-r.done:
+		return nil
+	default:
+	}
+	if force {
+		return r.Kill(context.Background())
+	}
+	return r.Shutdown(context.Background())
 }
 
 func (r *Run) startHandler(ctx context.Context, startedAt time.Time) {

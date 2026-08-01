@@ -115,15 +115,15 @@ optionally sends the prompt on stdin, and waits for the `Result`.
 
 ### Pool
 
-`NewPool(client, opts...)` queues independent requests and runs them through the
-client at its configured concurrency. The client must have a finite
+`NewPool(client)` queues independent requests and runs them through the client
+at its configured concurrency. The client must have a finite
 `WithMaxConcurrent` limit. Enqueue work and wait on each job:
 
 ```go
 client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
 defer cleanup()
 
-pool, err := a3.NewPool(client, a3.WithPoolMaxQueueSize(250))
+pool, err := a3.NewPool(client)
 if err != nil {
 	log.Fatal(err)
 }
@@ -135,6 +135,9 @@ if err != nil {
 }
 result, err := job.Wait(ctx)
 ```
+
+Use `PoolJob.Done()` with `PoolJob.Wait()` when a batch can be handled in
+completion order instead of submission order.
 
 Each pool job runs as its own independent agent call: the pool clears
 `Request.Conversation` so jobs never share provider context. `Enqueue` and

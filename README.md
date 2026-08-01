@@ -351,7 +351,7 @@ its own independent agent call:
 client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
 defer cleanup()
 
-pool, err := a3.NewPool(client, a3.WithPoolMaxQueueSize(250))
+pool, err := a3.NewPool(client)
 if err != nil {
 	log.Fatal(err)
 }
@@ -383,6 +383,9 @@ The CLI can use the same pool path by repeating `--prompt-file`:
 ```sh
 a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.md
 ```
+
+Repeated prompt files are independent agent calls. The CLI prints each result
+when it finishes, so output order is not guaranteed.
 
 When the pool's waiting queue is full, `Enqueue` and `EnqueuePrompt` return
 `a3.ErrPoolQueueFull` immediately.

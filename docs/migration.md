@@ -44,8 +44,13 @@ text a3 can observe and close the stream when the job is done.
 Use `Stop(false)` for graceful stop and `Stop(true)` for forceful stop:
 
 ```go
-_ = job.Stop(false)
-_ = job.Stop(true)
+if err := job.Stop(false); err != nil {
+	return err
+}
+
+if err := job.Stop(true); err != nil {
+	return err
+}
 ```
 
 `Shutdown(ctx)` and `Kill(ctx)` remain lower-level helpers when explicit wait

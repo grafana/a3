@@ -332,6 +332,11 @@ func (r *Run) Err() error {
 	return r.waitErr
 }
 
+// Stop asks the provider process to finish and waits until it has exited.
+//
+// Stop(false) sends a graceful termination signal. Stop(true) forces the
+// process to quit. A completed run returns nil; otherwise the error reports a
+// failed signal, kill, or wait.
 func (r *Run) Stop(force bool) error {
 	select {
 	case <-r.done:

@@ -102,7 +102,6 @@ the session ID in `Result.Conversation`.
 more than a captured string:
 
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
-- `Events()` streams raw process `Event` values (`started`, `stdout`, `stderr`, `exit`).
 - `Send(ctx, text)` writes input and keeps the input stream open.
 - `Close()` closes the input stream without sending more text.
 - `Wait(ctx)` blocks until the process finishes and returns a `Result`.
@@ -169,6 +168,8 @@ the next `Request.Conversation` to continue where the agent left off.
 A `ProcessHandler` receives `Started`, `Event`, and `Finished` callbacks for
 logging, metrics, or telemetry. Handlers are best-effort: panics are isolated
 from the process, and `MultiHandler` fans callbacks out to several handlers at once.
+Raw stdout, stderr, and lifecycle events are available to handlers rather than
+through the `Process` control surface.
 
 ### Process state
 

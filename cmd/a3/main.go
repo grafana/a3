@@ -65,8 +65,10 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	}
 
 	stateDir := cfg.stateDir
+	eventTap := newCLIProcessEventTap()
 	client, cleanup := a3.NewClient(
 		a3.WithStateDir(stateDir),
+		a3.WithHandler(eventTap),
 		a3.WithHandler(newCLIProcessLifecycleLogHandler(stderr)),
 	)
 	defer func() { _ = cleanup() }()
@@ -74,11 +76,11 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 
 	switch args[0] {
 	case "ask":
-		return runAsk(ctx, client, args[1:], stdout, stderr, stdin, cfg)
+		return runAsk(ctx, client, eventTap, args[1:], stdout, stderr, stdin, cfg)
 	case "run":
-		return runInteractive(ctx, client, args[1:], stdout, stderr, stdin, cfg)
+		return runInteractive(ctx, client, eventTap, args[1:], stdout, stderr, stdin, cfg)
 	case "task":
-		return runTask(ctx, client, args[1:], stdout, stderr, cfg)
+		return runTask(ctx, client, eventTap, args[1:], stdout, stderr, cfg)
 	case "providers":
 		return runProviders(ctx, args[1:], stdout, stderr)
 	case "ps":
@@ -101,7 +103,7 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
+func runAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
 	fs := flag.NewFlagSet("ask", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	flags := requestFlags(fs, cfg)
@@ -126,7 +128,7 @@ func runAsk(ctx context.Context, client *a3.Client, args []string, stdout, stder
 	}
 
 	req.Prompt = prompts[0].Text
-	result, err := clientAsk(ctx, client, req, stdout, stderr, flags.streamOutput, flags.rawOutput, cfg.color)
+	result, err := clientAsk(ctx, client, eventTap, req, stdout, stderr, flags.streamOutput, flags.rawOutput, cfg.color)
 	if err != nil {
 		if !flags.streamOutput {
 			fmt.Fprint(stderr, result.Stderr)
@@ -250,21 +252,21 @@ func waitQueuedPromptProcess(ctx context.Context, process queuedPromptProcess, c
 	}
 }
 
-func runTask(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, cfg runConfig) int {
+func runTask(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap, args []string, stdout, stderr io.Writer, cfg runConfig) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "task requires subcommand run")
 		return 2
 	}
 	switch args[0] {
 	case "run":
-		return runTaskRun(ctx, client, args[1:], stdout, stderr, cfg)
+		return runTaskRun(ctx, client, eventTap, args[1:], stdout, stderr, cfg)
 	default:
 		fmt.Fprintf(stderr, "unknown task command %q\n", args[0])
 		return 2
 	}
 }
 
-func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, cfg runConfig) int {
+func runTaskRun(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap, args []string, stdout, stderr io.Writer, cfg runConfig) int {
 	fs := flag.NewFlagSet("task run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var outputLogDir string
@@ -291,7 +293,7 @@ func runTaskRun(ctx context.Context, client *a3.Client, args []string, stdout, s
 		req.CommandPath = cfg.testEchoBin
 	}
 
-	result, err := clientAsk(ctx, client, req, stdout, stderr, streamOutput, rawOutput, cfg.color)
+	result, err := clientAsk(ctx, client, eventTap, req, stdout, stderr, streamOutput, rawOutput, cfg.color)
 	if err != nil {
 		if !streamOutput {
 			fmt.Fprint(stderr, result.Stderr)
@@ -318,7 +320,7 @@ func colorEnabled() bool {
 	return !disabled
 }
 
-func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, stderr io.Writer, streamOutput, rawOutput, color bool) (a3.Result, error) {
+func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap, req a3.Request, stdout, stderr io.Writer, streamOutput, rawOutput, color bool) (a3.Result, error) {
 	req = requestWithCLIStreamingDefaults(req, streamOutput)
 
 	run, err := client.Start(ctx, req)
@@ -338,7 +340,7 @@ func clientAsk(ctx context.Context, client *a3.Client, req a3.Request, stdout, s
 		eventsDone = done
 		go func() {
 			defer close(done)
-			for ev := range run.Events() {
+			for ev := range eventTap.Subscribe(run.ID()) {
 				switch ev.Type {
 				case a3.EventStdout:
 					renderer.Line(ev)
@@ -527,7 +529,7 @@ func (f stringListFlag) String() string {
 	return strings.Join(*f.values, ",")
 }
 
-func runInteractive(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
+func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	flags := requestFlags(fs, cfg)
@@ -557,7 +559,7 @@ func runInteractive(ctx context.Context, client *a3.Client, args []string, stdou
 	eventsDone := make(chan struct{})
 	go func() {
 		defer close(eventsDone)
-		for ev := range run.Events() {
+		for ev := range eventTap.Subscribe(run.ID()) {
 			switch ev.Type {
 			case a3.EventStdout:
 				fmt.Fprintln(stdout, ev.Data)

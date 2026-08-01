@@ -116,6 +116,13 @@ func TestProcessDoesNotExposeRemovedInputMethods(t *testing.T) {
 	}
 }
 
+func TestProcessDoesNotExposeRawEvents(t *testing.T) {
+	t.Parallel()
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Events"); ok {
+		t.Fatal("Process exposes Events; use Stream or ProcessHandler instead")
+	}
+}
+
 func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()

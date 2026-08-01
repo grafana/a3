@@ -31,11 +31,20 @@ if err != nil {
 	return err
 }
 
-for event := range process.Stream(ctx) {
-	fmt.Print(event.Delta)
+streamDone := make(chan struct{})
+go func() {
+	defer close(streamDone)
+	for event := range process.Stream(ctx) {
+		fmt.Print(event.Delta)
+	}
+}()
+
+if err := process.Close(); err != nil {
+	return err
 }
 
 result, err := process.Wait(ctx)
+<-streamDone
 ```
 
 `CloseInput` and `SendAndClose` were removed. Use `Send` for input and `Close`

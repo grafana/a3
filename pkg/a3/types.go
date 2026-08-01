@@ -103,7 +103,7 @@ const (
 	EventExit EventType = "exit"
 )
 
-// Event is a raw event emitted by a Process.
+// Event is a raw lifecycle callback payload for ProcessHandler.
 //
 // Stdout and Stderr events contain one decoded line of provider output in Data.
 // EventExit is emitted after the process has finished and buffers are settled.

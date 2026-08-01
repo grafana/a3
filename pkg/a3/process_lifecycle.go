@@ -160,11 +160,7 @@ func (r *Process) PGID() int {
 	return r.proc.PGID()
 }
 
-// Events returns the raw lifecycle and process-output event channel.
-//
-// The channel closes after the process exits and all captured output has been
-// emitted. Prefer Stream for provider-neutral assistant text.
-func (r *Process) Events() <-chan Event {
+func (r *Process) eventStream() <-chan Event {
 	return r.events
 }
 

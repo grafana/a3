@@ -1012,7 +1012,7 @@ func TestPackageA3ReadmeCoversCoreAPI(t *testing.T) {
 		"ProcessHandler",
 		"client.Ask",
 		"Client.Start",
-		"Events()",
+		"Stream(ctx)",
 		"EncodeConversation",
 		"WithMaxConcurrent",
 	}

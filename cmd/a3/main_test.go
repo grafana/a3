@@ -948,13 +948,14 @@ func TestCLIKillKnownRun(t *testing.T) {
 	stateDir := t.TempDir()
 	cfg := runConfig{stateDir: stateDir, testEchoBin: bin}
 
-	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir))
+	eventTap := newCLIProcessEventTap()
+	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir), a3.WithHandler(eventTap))
 	defer cleanup()
 	run, err := client.Start(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForCLIOutput(t, run.Events(), "ready")
+	waitForCLIOutput(t, eventTap.Subscribe(run.ID()), "ready")
 
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"kill", run.ID()}, &stdout, &stderr, cfg)

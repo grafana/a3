@@ -40,6 +40,8 @@ logging, metrics, or telemetry. It receives `Started`, `Event`, and
 `Finished` callbacks for each process. `Started` may return a context that is
 passed to the later callbacks for that same process. `WithHandler` is additive,
 so callers can pass it more than once to notify multiple handlers.
+Raw stdout, stderr, and lifecycle events are available to handlers rather than
+through the `Process` control surface.
 
 ## Request
 
@@ -107,9 +109,13 @@ if err != nil {
 	return err
 }
 
-for event := range process.Stream(ctx) {
-	fmt.Print(event.Delta)
-}
+streamDone := make(chan struct{})
+go func() {
+	defer close(streamDone)
+	for event := range process.Stream(ctx) {
+		fmt.Print(event.Delta)
+	}
+}()
 
 if err := process.Send(ctx, "follow-up"); err != nil {
 	return err
@@ -120,7 +126,11 @@ if err := process.Close(); err != nil {
 }
 
 result, err := process.Wait(ctx)
+<-streamDone
 ```
+
+Consume `Stream(ctx)` concurrently when you also need to call `Send`, `Close`,
+`Wait`, or `Stop`; ranging the stream inline blocks until the process is done.
 
 `Stream(ctx)` yields provider-neutral `StreamEvent` values. `Delta` is the new
 assistant text and `Text` is the complete assistant message accumulated so far.
@@ -129,18 +139,6 @@ stdout fallback events use `stdout`.
 Providers without native streaming still use the same API; a3 emits one or more
 events from the output it can observe and closes the stream when the process is
 done.
-
-`Process.Events()` yields:
-
-| Event | Meaning |
-| --- | --- |
-| `started` | Process started; data includes PID and process group. |
-| `stdout` | One captured stdout line. |
-| `stderr` | One captured stderr line. |
-| `exit` | Process exited; data includes exit details. |
-
-`Events()` is the raw process stream. Prefer `Stream(ctx)` for assistant text
-unless you explicitly need stdout, stderr, or lifecycle events.
 
 `Send` writes normalized input and leaves provider input open for later calls.
 `Close` closes provider input without sending more text. `Wait` blocks until the

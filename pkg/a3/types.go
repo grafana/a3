@@ -2,6 +2,7 @@ package a3
 
 import (
 	"context"
+	"io"
 	"sync"
 	"time"
 )
@@ -313,7 +314,14 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 	if askUsesStdin(req) {
 		prompt = req.Prompt
 	}
-	if err := process.Send(ctx, prompt); err != nil {
+	input := process.Input()
+	if prompt != "" {
+		if _, err := io.WriteString(input, prompt); err != nil {
+			_ = process.Kill(context.Background())
+			return Result{}, err
+		}
+	}
+	if err := input.Close(); err != nil {
 		_ = process.Kill(context.Background())
 		return Result{}, err
 	}

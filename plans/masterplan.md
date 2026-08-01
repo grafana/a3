@@ -11,8 +11,7 @@ Use TDD throughout. First write failing tests for process lifecycle, signal hand
 - Public package `a3` exposes:
   - `Client.Start(ctx, Request) (*Process, error)`
   - `Process.Stream(ctx) <-chan StreamEvent`
-  - `Process.SendPartial(ctx, text) error`
-  - `Process.Send(ctx, text) error`
+  - `Process.Input() io.WriteCloser`
   - `Process.Wait(ctx) (Result, error)`
   - `Process.Stop(force) error`
   - `Client.Ask(ctx, Request) (Result, error)` layered on `Start`.

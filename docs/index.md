@@ -57,8 +57,8 @@ go get github.com/grafana/a3/pkg/a3
 The public package is `github.com/grafana/a3/pkg/a3`. Its main types are
 `Client`, `Request`, `Process`, `Result`, `StreamEvent`, `Pool`, and
 `PoolProcess`. Start with `client.Ask` for one-shot prompts, use `Client.Start`
-when you need `Stream(ctx)`, `SendPartial`/final `Send` input, or `Stop(force)`,
-and attach a `ProcessHandler` for logging, metrics, or telemetry.
+when you need `Stream(ctx)`, `Input()` writes, or `Stop(force)`, and attach a
+`ProcessHandler` for logging, metrics, or telemetry.
 
 Use `Pool` for batches of independent prompts with bounded concurrency, and use
 `EncodeConversation` when a later request should resume a provider session. See
@@ -81,9 +81,8 @@ a3 kill <process-id> --hard
 
 `ask` runs non-interactive and streams provider output; `run` starts an
 interactive session; `ps` lists recorded runs and `kill` stops one. Pi uses one
-JSONL RPC process for the initial prompt and later interactive messages, and a3
-captures the Pi session ID when final input is sent so a later request can
-resume it.
+JSONL RPC process for the initial prompt and later input writes, and a3 captures
+the Pi session ID after input is closed so a later request can resume it.
 `a3-testecho` is a deterministic test helper for local lifecycle checks without
 a real agent CLI.
 
@@ -119,7 +118,7 @@ environment or `~/.config/agento11y/config.env`; set `A3_O11Y_BIN` when the
 ## Focused References
 
 - [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Process`, `Pool`,
-  events, messages, results, lifecycle hooks, conversations, and cancellation.
+  streams, input, results, lifecycle hooks, conversations, and cancellation.
 - [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
   `a3 task run`, action installation, optional agent o11y capture, and the autodev
   example.

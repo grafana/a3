@@ -356,7 +356,18 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 	if cliAskUsesStdin(req) {
 		prompt = req.Prompt
 	}
-	if err := run.Send(ctx, prompt); err != nil {
+	input := run.Input()
+	if prompt != "" {
+		if _, err := io.WriteString(input, prompt); err != nil {
+			_ = run.Stop(true)
+			close(waitDone)
+			if eventsDone != nil {
+				<-eventsDone
+			}
+			return a3.Result{}, err
+		}
+	}
+	if err := input.Close(); err != nil {
 		_ = run.Stop(true)
 		close(waitDone)
 		if eventsDone != nil {
@@ -982,6 +993,7 @@ func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 }
 
 func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Process) {
+	input := run.Input()
 	sc := bufio.NewScanner(stdin)
 	for sc.Scan() {
 		select {
@@ -989,11 +1001,11 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Process) {
 			return
 		default:
 		}
-		if err := run.SendPartial(ctx, sc.Text()); err != nil {
+		if _, err := io.WriteString(input, sc.Text()); err != nil {
 			return
 		}
 	}
-	if err := run.Send(ctx, ""); err != nil {
+	if err := input.Close(); err != nil {
 		return
 	}
 }

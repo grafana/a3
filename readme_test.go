@@ -715,7 +715,7 @@ func TestDocsIndexGoAPICoversCoreFeatures(t *testing.T) {
 		"client.Ask",
 		"Client.Start",
 		"Stream(ctx)",
-		"SendPartial",
+		"Input()",
 		"ProcessHandler",
 		"Pool",
 		"independent prompts",
@@ -1014,7 +1014,7 @@ func TestPackageA3ReadmeCoversCoreAPI(t *testing.T) {
 		"client.Ask",
 		"Client.Start",
 		"Stream(ctx)",
-		"SendPartial",
+		"Input()",
 		"EncodeConversation",
 		"WithMaxConcurrent",
 	}

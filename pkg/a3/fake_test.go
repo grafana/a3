@@ -38,7 +38,10 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if !strings.HasPrefix(run.ID(), "a3-process-") {
 		t.Fatalf("process id = %q, want a3-process- prefix", run.ID())
 	}
-	if err := run.Send(context.Background(), "hello"); err != nil {
+	if _, err := io.WriteString(run.Input(), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Input().Close(); err != nil {
 		t.Fatal(err)
 	}
 	fake.last.stdout.WriteString("out\n")
@@ -59,7 +62,7 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	}
 }
 
-func TestProcessSendPartialControlsInputClosure(t *testing.T) {
+func TestProcessInputControlsInputClosure(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -69,24 +72,28 @@ func TestProcessSendPartialControlsInputClosure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := run.SendPartial(context.Background(), "first"); err != nil {
+	input := run.Input()
+	if _, err := io.WriteString(input, "first"); err != nil {
 		t.Fatal(err)
 	}
 	if fake.last.stdin.Closed() {
-		t.Fatal("stdin closed after SendPartial")
+		t.Fatal("stdin closed after input Write")
 	}
 
-	if err := run.Send(context.Background(), "second"); err != nil {
+	if _, err := io.WriteString(input, "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if !fake.last.stdin.Closed() {
 		t.Fatal("stdin remains open after final message")
 	}
-	if err := run.Send(context.Background(), "third"); err == nil || err.Error() != "process input is closed" {
-		t.Fatalf("Send after final Send error = %v, want process input is closed", err)
+	if err := input.Close(); err != nil {
+		t.Fatalf("second input Close error = %v", err)
 	}
-	if err := run.Send(context.Background(), ""); err != nil {
-		t.Fatalf("empty Send after final Send error = %v", err)
+	if _, err := io.WriteString(input, "third"); err == nil || err.Error() != "process input is closed" {
+		t.Fatalf("input Write after Close error = %v, want process input is closed", err)
 	}
 	if got := fake.last.stdin.String(); got != "first\nsecond\n" {
 		t.Fatalf("stdin = %q", got)
@@ -100,16 +107,22 @@ func TestProcessSendPartialControlsInputClosure(t *testing.T) {
 func TestProcessDoesNotExposeRemovedInputMethods(t *testing.T) {
 	t.Parallel()
 	if _, ok := reflect.TypeOf(&Process{}).MethodByName("CloseInput"); ok {
-		t.Fatal("Process exposes CloseInput; use Send for final input instead")
+		t.Fatal("Process exposes CloseInput; use Input().Close instead")
 	}
 	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendAndClose"); ok {
-		t.Fatal("Process exposes SendAndClose; use Send for final input instead")
+		t.Fatal("Process exposes SendAndClose; use Input().Write and Input().Close instead")
 	}
 	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Close"); ok {
-		t.Fatal("Process exposes Close; use Send for final input instead")
+		t.Fatal("Process exposes Close; use Input().Close instead")
 	}
-	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendPartial"); !ok {
-		t.Fatal("Process does not expose SendPartial")
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendPartial"); ok {
+		t.Fatal("Process exposes SendPartial; use Input().Write instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Send"); ok {
+		t.Fatal("Process exposes Send; use Input().Write and Input().Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Input"); !ok {
+		t.Fatal("Process does not expose Input")
 	}
 }
 
@@ -341,7 +354,8 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	firstID, _ := commands[0]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + firstID + `","type":"response","command":"prompt","success":true}` + "\n")
 
-	if err := run.Send(context.Background(), "change direction"); err != nil {
+	input := run.Input()
+	if _, err := io.WriteString(input, "change direction"); err != nil {
 		t.Fatal(err)
 	}
 	commands = waitForRPCCommands(t, process.stdin, 2)
@@ -352,6 +366,9 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	process.stdout.WriteString(`{"id":"` + secondID + `","type":"response","command":"prompt","success":true}` + "\n")
 	if process.stdin.Closed() {
 		t.Fatal("stdin closed before settlement")
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
 	}
 
 	process.stdout.WriteString("{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"completed\"}]}}\n")
@@ -431,8 +448,8 @@ func TestPiRPCUnexpectedProcessFailureTerminalizesTransport(t *testing.T) {
 	if !strings.Contains(result.Stderr, "unexpected pi rpc EOF") {
 		t.Fatalf("stderr = %q", result.Stderr)
 	}
-	if err := run.Send(context.Background(), "too late"); err == nil {
-		t.Fatal("Send succeeded after failed run")
+	if _, err := io.WriteString(run.Input(), "too late"); err == nil {
+		t.Fatal("input Write succeeded after failed run")
 	}
 }
 

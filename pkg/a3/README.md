@@ -26,7 +26,7 @@ A few ideas anchor the rest of this document:
 
 - **`Client`** owns process tracking, the concurrency limit, and cleanup.
 - **`Request`** describes one agent invocation in a provider-independent way.
-- **`Process`** is a single live invocation you can stream, message, wait on, and stop.
+- **`Process`** is a single live invocation you can stream, write input to, wait on, and stop.
 - **`Result`** is the final outcome once a process has exited.
 - **`Pool`** queues many independent requests and runs them under the client's
   concurrency limit.
@@ -93,27 +93,27 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
   `grafana/agento11y`.
 
 Pi requests use the CLI's JSONL RPC mode. `Client.Start` sends the initial
-prompt, later `Process.SendPartial` or final `Process.Send` calls steer the
-active Pi session, and `Wait` returns the session ID in `Result.Conversation`.
+prompt, later `Process.Input` writes steer the active Pi session, and `Wait`
+returns the session ID in `Result.Conversation`.
 
 ### Process and Result
 
-`Client.Start` returns a `*Process`: a single live invocation. Use it when you need
-more than a captured string:
+`Client.Start` returns a `*Process`: a single live invocation. Use it when you
+need more than a captured string:
 
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
-- `SendPartial(ctx, text)` writes input and keeps the input stream open.
-- `Send(ctx, text)` writes final input and closes the input stream.
+- `Input()` returns an `io.WriteCloser` for provider input.
 - `Wait(ctx)` blocks until the process finishes and returns a `Result`.
 - `Stop(false)` asks the process to stop; `Stop(true)` forces it.
 
-Use `Send(ctx, "")` to mark input complete without adding text.
+Close the input writer to mark input complete without stopping the process.
 
 ```go
-if err := process.SendPartial(ctx, "first"); err != nil {
+input := process.Input()
+if _, err := io.WriteString(input, "first"); err != nil {
 	return err
 }
-if err := process.Send(ctx, "last"); err != nil {
+if err := input.Close(); err != nil {
 	return err
 }
 ```

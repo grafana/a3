@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"syscall"
 	"time"
@@ -15,10 +16,11 @@ import (
 
 // Process is a live provider subprocess.
 //
-// Callers can consume raw Events, provider-neutral Stream events, send input to
-// interactive providers, Stop the process, or Wait for the final Result. Process
-// methods are safe to call from multiple goroutines unless a provider-specific
-// transport documents otherwise.
+// Callers can consume provider-neutral Stream events, write input to interactive
+// providers, Stop the process, or Wait for the final Result. Raw lifecycle
+// events are delivered through ProcessHandler. Process methods are safe to call
+// from multiple goroutines unless a provider-specific transport documents
+// otherwise.
 type Process struct {
 	id        string
 	req       Request
@@ -128,7 +130,7 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Proc
 	}
 	go process.capture(subprocess.Stderr(), EventStderr)
 	if process.piRPC != nil && req.Prompt != "" {
-		if err := process.SendPartial(ctx, req.Prompt); err != nil {
+		if err := process.writeInput(ctx, req.Prompt); err != nil {
 			process.piRPC.fail(fmt.Errorf("send initial pi prompt: %w", err))
 		}
 	}
@@ -164,67 +166,76 @@ func (r *Process) eventStream() <-chan Event {
 	return r.events
 }
 
-// SendPartial writes input to the active provider and leaves input open.
+// Input returns a writer for provider input.
 //
-// For stdin-based providers, text is normalized to end with a newline. Pi uses
-// its JSONL RPC transport and sends later messages as steering prompts.
-func (r *Process) SendPartial(ctx context.Context, text string) error {
-	return r.send(ctx, text, false)
+// Write sends input and leaves input open for later writes. Close marks input
+// complete without stopping the process. For stdin-based providers, each write
+// is normalized to end with a newline. Pi uses its JSONL RPC transport and sends
+// each write as a steering prompt.
+func (r *Process) Input() io.WriteCloser {
+	return processInput{process: r}
 }
 
-// Send writes the final input to the active provider and closes input.
-//
-// Pass an empty string to close input without sending more text.
-func (r *Process) Send(ctx context.Context, text string) error {
-	return r.send(ctx, text, true)
+type processInput struct {
+	process *Process
 }
 
-func (r *Process) send(ctx context.Context, text string, closeInput bool) error {
+func (i processInput) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if err := i.process.writeInput(context.Background(), string(p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (i processInput) Close() error {
+	return i.process.closeInput()
+}
+
+func (r *Process) writeInput(ctx context.Context, text string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	select {
 	case <-r.done:
-		if closeInput && text == "" {
-			return nil
-		}
 		return errors.New("process is finished")
 	default:
 	}
 	r.inputMu.Lock()
 	defer r.inputMu.Unlock()
 	if r.inputClosed {
-		if closeInput && text == "" {
-			return nil
-		}
 		return errors.New("process input is closed")
 	}
 	if r.piRPC != nil {
-		if text != "" {
-			if err := r.piRPC.Send(ctx, text); err != nil {
-				return err
-			}
-		}
-		if !closeInput {
-			return nil
-		}
+		return r.piRPC.Send(ctx, text)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	_, err := r.proc.Stdin().Write([]byte(normalizeInput(text)))
+	return err
+}
+
+func (r *Process) closeInput() error {
+	select {
+	case <-r.done:
+		return nil
+	default:
+	}
+	r.inputMu.Lock()
+	defer r.inputMu.Unlock()
+	if r.inputClosed {
+		return nil
+	}
+	if r.piRPC != nil {
 		if err := r.piRPC.finishInput(); err != nil {
 			return err
 		}
 		r.inputClosed = true
-		return nil
-	}
-	if text != "" {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		if _, err := r.proc.Stdin().Write([]byte(normalizeInput(text))); err != nil {
-			return err
-		}
-	}
-	if !closeInput {
 		return nil
 	}
 	if err := r.proc.Stdin().Close(); err != nil {

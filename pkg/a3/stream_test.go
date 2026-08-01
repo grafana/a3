@@ -188,9 +188,7 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 				}
 				return
 			}
-			if fake.last.signal != tt.wantSig {
-				t.Fatalf("signal = %v, want %v", fake.last.signal, tt.wantSig)
-			}
+			fake.last.waitForSignal(t, tt.wantSig)
 		})
 	}
 }

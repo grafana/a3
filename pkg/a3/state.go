@@ -137,13 +137,19 @@ func writeProcessState(stateDir string, r *Process, status string) error {
 		PID:             r.PID(),
 		PGID:            r.PGID(),
 		Status:          status,
-		Conversation:    r.req.Conversation,
+		Conversation:    r.stateConversation(),
 	}
 	b, err := json.MarshalIndent(info, "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(path, b, 0o644)
+}
+
+func (r *Process) stateConversation() ConversationID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.result.Conversation
 }
 
 func (r *Process) modelName() string {

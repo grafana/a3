@@ -204,9 +204,7 @@ func TestProcessCancellationAndSignals(t *testing.T) {
 	if err := run.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if fake.last.signal != syscall.SIGTERM {
-		t.Fatalf("signal = %v", fake.last.signal)
-	}
+	fake.last.waitForSignal(t, syscall.SIGTERM)
 }
 
 func TestConcurrentRunsAreIndependent(t *testing.T) {
@@ -334,8 +332,9 @@ func TestClientStartWritesOutputLogs(t *testing.T) {
 func TestPiRPCProcessLifecycle(t *testing.T) {
 	t.Parallel()
 
+	stateDir := t.TempDir()
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
 	defer cleanup()
 	conversation := EncodeConversation(map[string]string{"codex": "keep-codex"})
 	run, err := client.Start(context.Background(), Request{
@@ -393,6 +392,20 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	wantValues := map[string]string{"codex": "keep-codex", "pi": "pi-session"}
 	if !reflect.DeepEqual(values, wantValues) {
 		t.Fatalf("conversation = %#v, want %#v", values, wantValues)
+	}
+	processes, err := ListProcesses(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(processes) != 1 {
+		t.Fatalf("processes = %d, want 1", len(processes))
+	}
+	stateValues, err := processes[0].Conversation.Values()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(stateValues, wantValues) {
+		t.Fatalf("state conversation = %#v, want %#v", stateValues, wantValues)
 	}
 }
 
@@ -540,6 +553,7 @@ func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (proc.Pro
 		stdout: newBlockingBuffer(),
 		stderr: newBlockingBuffer(),
 		done:   make(chan error, 1),
+		sigCh:  make(chan syscall.Signal, 1),
 		killCh: make(chan struct{}, 1),
 		spec:   spec,
 	}
@@ -566,9 +580,9 @@ type fakeProcess struct {
 	stdout *blockingBuffer
 	stderr *blockingBuffer
 	done   chan error
+	sigCh  chan syscall.Signal
 	killCh chan struct{}
 	spec   CommandSpec
-	signal syscall.Signal
 	killed bool
 }
 
@@ -579,7 +593,11 @@ func (p *fakeProcess) Stdout() io.Reader     { return p.stdout }
 func (p *fakeProcess) Stderr() io.Reader     { return p.stderr }
 func (p *fakeProcess) Wait() error           { return <-p.done }
 func (p *fakeProcess) Signal(sig os.Signal) error {
-	p.signal = sig.(syscall.Signal)
+	signal := sig.(syscall.Signal)
+	select {
+	case p.sigCh <- signal:
+	default:
+	}
 	return nil
 }
 func (p *fakeProcess) Kill() error {
@@ -594,6 +612,18 @@ func (p *fakeProcess) finish(err error) {
 	p.stdout.Close()
 	p.stderr.Close()
 	p.done <- err
+}
+
+func (p *fakeProcess) waitForSignal(t *testing.T, want syscall.Signal) {
+	t.Helper()
+	select {
+	case got := <-p.sigCh:
+		if got != want {
+			t.Fatalf("signal = %v, want %v", got, want)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for signal %v", want)
+	}
 }
 
 type blockingBuffer struct {

@@ -1,20 +1,85 @@
 // Test overview:
 //
 // System under test: the README, generated documentation site, and GitHub Pages configuration.
-// These tests exercise install-first guidance, provider coverage, issue and PR flow examples, module references, focused docs pages, and theme CSS.
+// These tests exercise install-first guidance, provider coverage, issue and PR flow examples, module references, focused docs pages, published logo assets, and theme CSS.
 // The suite protects the public documentation contract for installing and operating a3.
 
 package a3_test
 
 import (
+	"flag"
+	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/grafana/a3/pkg/a3logo"
 )
 
 const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
+
+const logoAssetDir = "docs/assets"
+
+// regenerateLogo rewrites the published logo assets instead of asserting on
+// them, which is how a change to pkg/a3logo reaches docs/assets:
+//
+//	go test . -run TestLogoAssetsMatchGeneratedMark -regenerate-logo
+var regenerateLogo = flag.Bool("regenerate-logo", false, "rewrite docs/assets logo PNGs from pkg/a3logo")
+
+func TestLogoAssetsMatchGeneratedMark(t *testing.T) {
+	if *regenerateLogo {
+		if err := a3logo.WriteAssets(logoAssetDir); err != nil {
+			t.Fatalf("regenerate logo assets: %v", err)
+		}
+	}
+
+	for _, asset := range a3logo.Assets() {
+		t.Run(asset.Name, func(t *testing.T) {
+			want, err := a3logo.Render(asset.Size, asset.Theme)
+			if err != nil {
+				t.Fatalf("render %s: %v", asset.Name, err)
+			}
+			got := decodePNG(t, filepath.Join(logoAssetDir, asset.Name))
+
+			if got.Bounds() != want.Bounds() {
+				t.Fatalf("%s covers %v, the generator draws %v", asset.Name, got.Bounds(), want.Bounds())
+			}
+			// PNG stores straight alpha, so compare what the file can hold
+			// rather than the premultiplied pixels the renderer works in.
+			for y := want.Bounds().Min.Y; y < want.Bounds().Max.Y; y++ {
+				for x := want.Bounds().Min.X; x < want.Bounds().Max.X; x++ {
+					stored := color.NRGBAModel.Convert(got.At(x, y))
+					rendered := color.NRGBAModel.Convert(want.RGBAAt(x, y))
+					if stored != rendered {
+						t.Fatalf("%s differs from the generated mark at (%d,%d): got %v want %v\nregenerate with: go test . -run TestLogoAssetsMatchGeneratedMark -regenerate-logo",
+							asset.Name, x, y, stored, rendered)
+					}
+				}
+			}
+		})
+	}
+}
+
+func decodePNG(t *testing.T, path string) image.Image {
+	t.Helper()
+
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	decoded, err := png.Decode(file)
+	closeErr := file.Close()
+	if err != nil {
+		t.Fatalf("decode %s: %v", path, err)
+	}
+	if closeErr != nil {
+		t.Fatalf("close %s: %v", path, closeErr)
+	}
+	return decoded
+}
 
 func TestReadmeShowsThemeAwareTransparentLogo(t *testing.T) {
 	content := readFile(t, "README.md")
@@ -37,18 +102,7 @@ func TestReadmeShowsThemeAwareTransparentLogo(t *testing.T) {
 		"docs/assets/a3-logo-dark.png",
 		"docs/assets/a3-logo-light.png",
 	} {
-		file, err := os.Open(path)
-		if err != nil {
-			t.Fatalf("open %s: %v", path, err)
-		}
-		logo, err := png.Decode(file)
-		closeErr := file.Close()
-		if err != nil {
-			t.Fatalf("decode %s: %v", path, err)
-		}
-		if closeErr != nil {
-			t.Fatalf("close %s: %v", path, closeErr)
-		}
+		logo := decodePNG(t, path)
 
 		bounds := logo.Bounds()
 		if bounds.Dx() != bounds.Dy() {
@@ -81,18 +135,7 @@ func TestLogoIncludesReusableIconSizes(t *testing.T) {
 	}
 
 	for path, expectedSize := range expectedSizes {
-		file, err := os.Open(path)
-		if err != nil {
-			t.Fatalf("open %s: %v", path, err)
-		}
-		icon, err := png.Decode(file)
-		closeErr := file.Close()
-		if err != nil {
-			t.Fatalf("decode %s: %v", path, err)
-		}
-		if closeErr != nil {
-			t.Fatalf("close %s: %v", path, closeErr)
-		}
+		icon := decodePNG(t, path)
 
 		bounds := icon.Bounds()
 		if bounds.Dx() != expectedSize || bounds.Dy() != expectedSize {

@@ -303,7 +303,7 @@ func WithMaxConcurrent(n int) Option {
 // Ask runs one request to completion and returns the final result.
 //
 // Use Start when the caller needs streaming output, interactive input, or
-// explicit stopping. Ask closes provider stdin after submitting the request.
+// explicit stopping. Ask closes provider input after submitting the request.
 func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 	process, err := c.Start(ctx, req)
 	if err != nil {
@@ -313,7 +313,13 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 	if askUsesStdin(req) {
 		prompt = req.Prompt
 	}
-	if err := process.SendAndClose(ctx, prompt); err != nil {
+	if prompt != "" {
+		if err := process.Send(ctx, prompt); err != nil {
+			_ = process.Kill(context.Background())
+			return Result{}, err
+		}
+	}
+	if err := process.Close(); err != nil {
 		_ = process.Kill(context.Background())
 		return Result{}, err
 	}

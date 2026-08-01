@@ -38,7 +38,10 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if !strings.HasPrefix(run.ID(), "a3-process-") {
 		t.Fatalf("process id = %q, want a3-process- prefix", run.ID())
 	}
-	if err := run.SendAndClose(context.Background(), "hello"); err != nil {
+	if err := run.Send(context.Background(), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Close(); err != nil {
 		t.Fatal(err)
 	}
 	fake.last.stdout.WriteString("out\n")
@@ -59,7 +62,7 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	}
 }
 
-func TestProcessSendAndCloseControlsInputClosure(t *testing.T) {
+func TestProcessCloseControlsInputClosure(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -76,11 +79,20 @@ func TestProcessSendAndCloseControlsInputClosure(t *testing.T) {
 		t.Fatal("stdin closed after Send")
 	}
 
-	if err := run.SendAndClose(context.Background(), "second"); err != nil {
+	if err := run.Send(context.Background(), "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if !fake.last.stdin.Closed() {
 		t.Fatal("stdin remains open after final message")
+	}
+	if err := run.Close(); err != nil {
+		t.Fatalf("second Close error = %v", err)
+	}
+	if err := run.Send(context.Background(), "third"); err == nil || err.Error() != "process input is closed" {
+		t.Fatalf("Send after Close error = %v, want process input is closed", err)
 	}
 	if got := fake.last.stdin.String(); got != "first\nsecond\n" {
 		t.Fatalf("stdin = %q", got)
@@ -91,10 +103,16 @@ func TestProcessSendAndCloseControlsInputClosure(t *testing.T) {
 	}
 }
 
-func TestProcessDoesNotExposeCloseInput(t *testing.T) {
+func TestProcessDoesNotExposeRemovedInputMethods(t *testing.T) {
 	t.Parallel()
 	if _, ok := reflect.TypeOf(&Process{}).MethodByName("CloseInput"); ok {
-		t.Fatal("Process exposes CloseInput; use SendAndClose instead")
+		t.Fatal("Process exposes CloseInput; use Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendAndClose"); ok {
+		t.Fatal("Process exposes SendAndClose; use Send then Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Close"); !ok {
+		t.Fatal("Process does not expose Close")
 	}
 }
 
@@ -328,7 +346,7 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	}
 	secondID, _ := commands[1]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + secondID + `","type":"response","command":"prompt","success":true}` + "\n")
-	if err := run.SendAndClose(context.Background(), ""); err != nil {
+	if err := run.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if process.stdin.Closed() {

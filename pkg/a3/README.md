@@ -104,11 +104,11 @@ more than a captured string:
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
 - `Events()` streams raw process `Event` values (`started`, `stdout`, `stderr`, `exit`).
 - `Send(ctx, text)` writes input and keeps the input stream open.
-- `SendAndClose(ctx, text)` writes the final input and closes the input stream.
+- `Close()` closes the input stream without sending more text.
 - `Wait(ctx)` blocks until the process finishes and returns a `Result`.
 - `Stop(false)` asks the process to stop; `Stop(true)` forces it.
 
-Use `SendAndClose(ctx, "")` to mark input complete without adding text.
+Use `Close()` to mark input complete without adding text.
 
 Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
 is UTC and the suffix is 12 lowercase hex characters. Provider-native assistant

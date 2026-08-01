@@ -115,7 +115,7 @@ if err := process.Send(ctx, "follow-up"); err != nil {
 	return err
 }
 
-if err := process.SendAndClose(ctx, ""); err != nil {
+if err := process.Close(); err != nil {
 	return err
 }
 
@@ -143,10 +143,10 @@ done.
 unless you explicitly need stdout, stderr, or lifecycle events.
 
 `Send` writes normalized input and leaves provider input open for later calls.
-`SendAndClose` writes final input and closes provider input; pass an empty
-string to close input without adding text. `Wait` blocks until the process exits
-or the context is canceled and returns the final `Result`. A canceled wait does
-not kill the process; call `Stop(false)` or `Stop(true)` to stop the process.
+`Close` closes provider input without sending more text. `Wait` blocks until the
+process exits or the context is canceled and returns the final `Result`. A
+canceled wait does not kill the process; call `Stop(false)` or `Stop(true)` to
+stop the process.
 
 ## Ask
 

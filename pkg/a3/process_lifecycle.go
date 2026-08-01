@@ -171,28 +171,13 @@ func (r *Process) Events() <-chan Event {
 // Send writes input to the active provider and leaves input open.
 //
 // For stdin-based providers, text is normalized to end with a newline. Pi uses
-// its JSONL RPC transport and sends later messages as steering prompts. Use
-// SendAndClose for the final input.
+// its JSONL RPC transport and sends later messages as steering prompts.
 func (r *Process) Send(ctx context.Context, text string) error {
-	return r.send(ctx, text, false)
-}
-
-// SendAndClose writes the final input to the active provider and closes input.
-//
-// Pass an empty string to close input without sending more text.
-func (r *Process) SendAndClose(ctx context.Context, text string) error {
-	return r.send(ctx, text, true)
-}
-
-func (r *Process) send(ctx context.Context, text string, closeInput bool) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	select {
 	case <-r.done:
-		if text == "" && closeInput {
-			return nil
-		}
 		return errors.New("process is finished")
 	default:
 	}
@@ -202,31 +187,44 @@ func (r *Process) send(ctx context.Context, text string, closeInput bool) error 
 		return errors.New("process input is closed")
 	}
 	if r.piRPC != nil {
-		if text != "" {
-			if err := r.piRPC.Send(ctx, text); err != nil {
-				return err
-			}
-		}
-		if !closeInput {
+		if text == "" {
 			return nil
 		}
+		return r.piRPC.Send(ctx, text)
+	}
+	if text == "" {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	_, err := r.proc.Stdin().Write([]byte(normalizeInput(text)))
+	return err
+}
+
+// Close closes input to the active provider without stopping the process.
+//
+// Call Close after the final Send when the provider should finish reading
+// input. Close is idempotent, and calling it after the process has finished is a
+// no-op.
+func (r *Process) Close() error {
+	select {
+	case <-r.done:
+		return nil
+	default:
+	}
+	r.inputMu.Lock()
+	defer r.inputMu.Unlock()
+	if r.inputClosed {
+		return nil
+	}
+	if r.piRPC != nil {
 		if err := r.piRPC.finishInput(); err != nil {
 			return err
 		}
 		r.inputClosed = true
-		return nil
-	}
-	if text != "" {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		if _, err := r.proc.Stdin().Write([]byte(normalizeInput(text))); err != nil {
-			return err
-		}
-	}
-	if !closeInput {
 		return nil
 	}
 	if err := r.proc.Stdin().Close(); err != nil {

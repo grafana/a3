@@ -38,14 +38,14 @@ for event := range process.Stream(ctx) {
 result, err := process.Wait(ctx)
 ```
 
-`CloseInput` was removed. Use `Send` for input that may continue and
-`SendAndClose` for final input:
+`CloseInput` and `SendAndClose` were removed. Use `Send` for input and `Close`
+to mark input complete:
 
 ```go
 if err := process.Send(ctx, "first"); err != nil {
 	return err
 }
-if err := process.SendAndClose(ctx, ""); err != nil {
+if err := process.Close(); err != nil {
 	return err
 }
 ```

@@ -30,12 +30,18 @@ const (
 // Letter is one A in the mark, positioned in letter units where an A is one
 // unit tall.
 type Letter struct {
-	Left   float64
-	Top    float64
-	Width  float64
+	// Left is the x position in letter units.
+	Left float64
+	// Top is the y position in letter units.
+	Top float64
+	// Width is the letter width in letter units.
+	Width float64
+	// Height is the letter height in letter units.
 	Height float64
-	Start  color.RGBA // gradient colour at the top of the letter.
-	End    color.RGBA // gradient colour at the foot of the letter.
+	// Start is the gradient color at the top of the letter.
+	Start color.RGBA
+	// End is the gradient color at the foot of the letter.
+	End color.RGBA
 }
 
 const (

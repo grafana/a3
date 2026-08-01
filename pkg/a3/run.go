@@ -52,6 +52,11 @@ type Run struct {
 	stderr      bytes.Buffer
 }
 
+// Start launches a provider process and returns the live run.
+//
+// The returned run has an a3-job-prefixed ID, starts streaming immediately, and
+// remains owned by the client until it exits or the client cleanup function
+// stops it.
 func (c *Client) Start(ctx context.Context, req Request) (*Run, error) {
 	return c.start(ctx, req, "")
 }
@@ -128,10 +133,12 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Run,
 	return run, nil
 }
 
+// ID returns the a3-job-prefixed durable run identifier.
 func (r *Run) ID() string {
 	return r.id
 }
 
+// PID returns the provider process ID, or 0 when no process is attached.
 func (r *Run) PID() int {
 	if r.proc == nil {
 		return 0
@@ -139,6 +146,7 @@ func (r *Run) PID() int {
 	return r.proc.PID()
 }
 
+// PGID returns the provider process group ID, or 0 when no process is attached.
 func (r *Run) PGID() int {
 	if r.proc == nil {
 		return 0
@@ -146,10 +154,18 @@ func (r *Run) PGID() int {
 	return r.proc.PGID()
 }
 
+// Events returns the raw lifecycle and process-output event channel.
+//
+// The channel closes after the run exits and all captured output has been
+// emitted. Prefer Stream for provider-neutral assistant text.
 func (r *Run) Events() <-chan Event {
 	return r.events
 }
 
+// Send writes one message to the active provider.
+//
+// For stdin-based providers, Text is normalized to end with a newline. Pi uses
+// its JSONL RPC transport and sends later messages as steering prompts.
 func (r *Run) Send(ctx context.Context, msg Message) error {
 	select {
 	case <-r.done:
@@ -175,10 +191,19 @@ func (r *Run) closeInput() error {
 	return r.proc.Stdin().Close()
 }
 
+// CloseInput closes the provider input stream.
+//
+// It is used by CLI flows that forward stdin until EOF. Most callers should use
+// Ask for one-shot requests or Stop when they want to end a running job.
 func (r *Run) CloseInput() error {
 	return r.closeInput()
 }
 
+// Wait blocks until the run finishes or ctx is canceled.
+//
+// Canceling ctx stops waiting only; it does not stop the provider process. The
+// returned response includes captured output and the assembled assistant
+// message when the run completes.
 func (r *Run) Wait(ctx context.Context) (Result, error) {
 	if err := waitContext(ctx, r.done); err != nil {
 		return Result{}, err
@@ -188,6 +213,9 @@ func (r *Run) Wait(ctx context.Context) (Result, error) {
 	return r.result, r.waitErr
 }
 
+// Shutdown asks the provider process to terminate gracefully and waits for it.
+//
+// Use Stop(false) unless the caller needs to control the wait context.
 func (r *Run) Shutdown(ctx context.Context) error {
 	if err := r.proc.Signal(syscall.SIGTERM); err != nil {
 		return err
@@ -198,6 +226,9 @@ func (r *Run) Shutdown(ctx context.Context) error {
 	return nil
 }
 
+// Kill forces the provider process to terminate and waits for it.
+//
+// Use Stop(true) unless the caller needs to control the wait context.
 func (r *Run) Kill(ctx context.Context) error {
 	if err := r.proc.Kill(); err != nil {
 		return err
@@ -323,6 +354,10 @@ func (r *Run) closeEvents() {
 	close(r.events)
 }
 
+// Err returns the final run error after the run has finished.
+//
+// It returns an error while the run is still active. Non-zero provider exits
+// are reported here and by Wait.
 func (r *Run) Err() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

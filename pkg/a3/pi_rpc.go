@@ -328,7 +328,7 @@ func (p *piRPCTransport) Completed() bool {
 
 func (p *piRPCTransport) nextRequestIDLocked() string {
 	p.nextID++
-	return fmt.Sprintf("a3-%d", p.nextID)
+	return newPiRPCRequestID(p.nextID)
 }
 
 func (p *piRPCTransport) writeJSON(value any) error {

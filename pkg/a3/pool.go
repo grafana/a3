@@ -34,7 +34,10 @@ type Pool struct {
 }
 
 // NewPool starts a request pool using the client's configured max concurrency.
-// Configure the limit with WithMaxConcurrent when building the client.
+//
+// Configure the limit with WithMaxConcurrent when building the client. Clients
+// with unlimited concurrency are rejected because the pool queue needs a finite
+// worker count.
 func NewPool(client *Client) (*Pool, error) {
 	if client == nil {
 		return nil, errors.New("a3: pool client is nil")
@@ -78,7 +81,7 @@ func (p *Pool) enqueue(ctx context.Context, req Request) (*PoolJob, error) {
 	}
 	p.nextID++
 	job := &PoolJob{
-		id:      p.nextID,
+		id:      newPoolJobID(p.nextID),
 		request: req,
 		ctx:     ctx,
 		done:    make(chan struct{}),
@@ -138,7 +141,7 @@ func (p *Pool) next() *PoolJob {
 // A job may be waiting in the queue, actively running, or finished. Done closes
 // exactly once when the job result has been recorded.
 type PoolJob struct {
-	id      int64
+	id      string
 	request Request
 	ctx     context.Context
 	done    chan struct{}
@@ -148,7 +151,10 @@ type PoolJob struct {
 }
 
 // ID returns the pool-assigned job identifier.
-func (j *PoolJob) ID() int64 {
+//
+// Pool job IDs are strings like a3-pool-1. They are unique within one Pool, but
+// they are not durable run IDs and are not written to state.
+func (j *PoolJob) ID() string {
 	return j.id
 }
 
@@ -162,7 +168,10 @@ func (j *PoolJob) Done() <-chan struct{} {
 	return j.done
 }
 
-// Wait blocks until the job has finished or ctx is cancelled.
+// Wait blocks until the job has finished or ctx is canceled.
+//
+// Canceling ctx stops waiting only. Cancel the context passed to Enqueue to
+// cancel queued or running pool work.
 func (j *PoolJob) Wait(ctx context.Context) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()

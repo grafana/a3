@@ -41,6 +41,10 @@ response, err := job.Wait(ctx)
 Providers without native streaming use the same API. They emit the assistant
 text a3 can observe and close the stream when the job is done.
 
+Default provider-native stream events now use `StreamEvent.ID == "agent"`.
+Run IDs are prefixed with `a3-job-`, pool job IDs are strings prefixed with
+`a3-pool-`, and Pi RPC request IDs are prefixed with `a3-rpc-`.
+
 Use `Stop(false)` for graceful stop and `Stop(true)` for forceful stop:
 
 ```go
@@ -58,21 +62,8 @@ contexts are needed.
 
 ## Agent o11y
 
-The launcher integration was renamed to generic o11y terminology and now uses
+The launcher integration now uses generic o11y terminology and plugs into
 `grafana/agento11y`.
-
-| Before | After |
-| --- | --- |
-| `Request{Sigil: true}` | `Request{O11y: a3.O11y{Enabled: true}}` |
-| `SigilTags: []string{"issue=123"}` | `O11y: a3.O11y{Enabled: true, Tags: []string{"issue=123"}}` |
-| `--sigil` | `--o11y` |
-| `--sigil-tags issue=123,team=ai` | `--o11y-tag issue=123 --o11y-tag team=ai` |
-| `sigil: true` in task YAML | `o11y: true` |
-| `sigil_tags` in task YAML | `o11y_tags` |
-| `sigil-wrap: true` action input | `o11y: true` |
-| `sigil-version` action input | `o11y-version` |
-| `sigil-tags` action input | `o11y-tags` |
-| `A3_SIGIL_BIN` | `A3_O11Y_BIN` |
 
 The default backend is `grafana_agent`, which runs:
 

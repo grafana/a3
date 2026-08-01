@@ -1,3 +1,4 @@
+// Package a3log provides slog-based lifecycle logging for a3 runs.
 package a3log
 
 import (

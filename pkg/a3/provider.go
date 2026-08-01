@@ -13,13 +13,19 @@ import (
 // KEY=value additions passed to the child process, and Workdir is the child
 // process working directory.
 type CommandSpec struct {
-	Path    string
-	Args    []string
-	Env     []string
+	// Path is the executable path a3 starts.
+	Path string
+	// Args are command arguments excluding argv[0].
+	Args []string
+	// Env contains KEY=value additions for the child environment.
+	Env []string
+	// Workdir is the child process working directory.
 	Workdir string
 }
 
 var (
+	// ErrUnknownProvider is returned when Request.Provider is empty or not one
+	// of the supported provider constants.
 	ErrUnknownProvider = errors.New("unknown provider")
 	// ErrUnknownO11yBackend is returned when Request.O11y names a backend a3
 	// does not know how to launch.
@@ -35,6 +41,11 @@ var (
 	ErrO11yTagsWithoutWrap = errors.New("o11y tags require o11y wrapping")
 )
 
+// BuildCommand resolves a Request into the subprocess command a3 will start.
+//
+// Empty Workdir is resolved to the current working directory. Provider-native
+// arguments and environment additions are preserved, and enabled o11y wrapping
+// rewrites the command to launch through the selected backend.
 func BuildCommand(req Request) (CommandSpec, error) {
 	if req.Workdir == "" {
 		workdir, err := os.Getwd()
@@ -96,8 +107,7 @@ func wrapWithO11y(spec CommandSpec, provider Provider, cfg O11y) (CommandSpec, e
 	if !ok {
 		return CommandSpec{}, fmt.Errorf("%w: %s", ErrO11yUnsupportedProvider, provider)
 	}
-	args := make([]string, 0, len(spec.Args)+2+2*len(cfg.Tags))
-	args = append(args, agent)
+	args := []string{agent}
 	for _, tag := range cfg.Tags {
 		if !validO11yTag(tag) {
 			return CommandSpec{}, fmt.Errorf("%w: %q (want key=value)", ErrO11yInvalidTag, tag)

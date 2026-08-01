@@ -41,6 +41,9 @@ func TestPiRPCTransportWaitsForSettlementBeforeClosing(t *testing.T) {
 		"streamingBehavior": "steer",
 	})
 	promptID, _ := decodeJSONLines(t, stdin.String())[0]["id"].(string)
+	if !strings.HasPrefix(promptID, "a3-rpc-") {
+		t.Fatalf("prompt id = %q, want a3-rpc- prefix", promptID)
+	}
 	transport.HandleLine(`{"id":"` + promptID + `","type":"response","command":"prompt","success":true}`)
 
 	if err := transport.CloseInput(); err != nil {
@@ -57,6 +60,9 @@ func TestPiRPCTransportWaitsForSettlementBeforeClosing(t *testing.T) {
 		t.Fatalf("commands = %#v, want prompt then get_state", lines)
 	}
 	stateID, _ := lines[1]["id"].(string)
+	if !strings.HasPrefix(stateID, "a3-rpc-") {
+		t.Fatalf("state id = %q, want a3-rpc- prefix", stateID)
+	}
 	transport.HandleLine(`{"id":"` + stateID + `","type":"response","command":"get_state","success":true,"data":{"sessionId":"pi-session-1"}}`)
 
 	if !stdin.Closed() {

@@ -16,23 +16,42 @@ import (
 // OutputLogDir are intentionally omitted from JSON so state files do not store
 // prompt content or local logging policy.
 type RunInfo struct {
-	ID              string         `json:"id"`
-	Name            string         `json:"name,omitempty"`
-	Provider        Provider       `json:"provider"`
-	ModelName       string         `json:"model_name,omitempty"`
-	Prompt          string         `json:"-"`
-	Workdir         string         `json:"workdir"`
-	OutputLogDir    string         `json:"-"`
-	CommandPath     string         `json:"command_path,omitempty"`
-	CommandArgCount int            `json:"command_arg_count,omitempty"`
-	StartedAt       time.Time      `json:"started_at"`
-	UpdatedAt       time.Time      `json:"updated_at"`
-	PID             int            `json:"pid"`
-	PGID            int            `json:"pgid"`
-	Status          string         `json:"status"`
-	Conversation    ConversationID `json:"conversation"`
+	// ID is the a3-job-prefixed durable run identifier.
+	ID string `json:"id"`
+	// Name is the optional task name supplied through StartTask.
+	Name string `json:"name,omitempty"`
+	// Provider is the provider used by the run.
+	Provider Provider `json:"provider"`
+	// ModelName is the explicit model parsed from provider args when known.
+	ModelName string `json:"model_name,omitempty"`
+	// Prompt is available to in-process handlers but is never persisted.
+	Prompt string `json:"-"`
+	// Workdir is the provider process working directory.
+	Workdir string `json:"workdir"`
+	// OutputLogDir is available to handlers but is never persisted.
+	OutputLogDir string `json:"-"`
+	// CommandPath is the executable path used for the provider process.
+	CommandPath string `json:"command_path,omitempty"`
+	// CommandArgCount is the number of provider arguments without storing them.
+	CommandArgCount int `json:"command_arg_count,omitempty"`
+	// StartedAt is when the run first entered state.
+	StartedAt time.Time `json:"started_at"`
+	// UpdatedAt is when this state snapshot was last written.
+	UpdatedAt time.Time `json:"updated_at"`
+	// PID is the provider process ID.
+	PID int `json:"pid"`
+	// PGID is the provider process group ID used by SignalRun.
+	PGID int `json:"pgid"`
+	// Status is the persisted lifecycle status, such as running or exited.
+	Status string `json:"status"`
+	// Conversation is the provider continuation state recorded for the run.
+	Conversation ConversationID `json:"conversation"`
 }
 
+// ListRuns reads persisted run state from stateDir.
+//
+// Empty stateDir uses the default user state directory. Missing state
+// directories are treated as an empty run list.
 func ListRuns(stateDir string) ([]RunInfo, error) {
 	if stateDir == "" {
 		stateDir = defaultStateDir()
@@ -62,6 +81,10 @@ func ListRuns(stateDir string) ([]RunInfo, error) {
 	return out, nil
 }
 
+// SignalRun sends a graceful or forceful signal to a persisted run by ID.
+//
+// When hard is false it signals the process group gracefully. When hard is true
+// it kills the process group. os.ErrNotExist is returned when id is unknown.
 func SignalRun(stateDir, id string, hard bool) error {
 	runs, err := ListRuns(stateDir)
 	if err != nil {

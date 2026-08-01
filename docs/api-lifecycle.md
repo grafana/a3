@@ -120,6 +120,8 @@ response, err := job.Wait(ctx)
 
 `Stream(ctx)` yields provider-neutral `StreamEvent` values. `Delta` is the new
 assistant text and `Text` is the complete assistant message accumulated so far.
+Provider-native assistant events use the logical stream ID `agent`; plain
+stdout fallback events use `stdout`.
 Providers without native streaming still use the same API; a3 emits one or more
 events from the output it can observe and closes the stream when the job is
 done.
@@ -243,6 +245,8 @@ concurrency, because large queues need a finite active-agent cap.
 
 A pool accepts up to `PoolMaxQueueSize` queued jobs waiting behind active
 workers. `PoolMaxQueueSize` is 1000.
+`PoolJob.ID()` returns a pool-local string such as `a3-pool-1`; it is useful
+for correlating queued work but is not persisted as run state.
 
 Every pool job is independent: `Pool` copies submitted requests, clears `Request.Conversation`,
 and never resumes provider context from another job.
@@ -271,7 +275,7 @@ when it finishes, so output order is not guaranteed.
 
 | Field | Purpose |
 | --- | --- |
-| `RunID` | A3-generated run identifier. |
+| `RunID` | A3-generated run identifier such as `a3-job-20260801T203142-a1b2c3d4e5f6`. |
 | `Provider` | Provider used by the run. |
 | `Message` | Provider-neutral assistant response assembled from `Stream`. |
 | `Output` | Captured stdout with line endings. |

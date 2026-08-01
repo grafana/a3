@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const defaultStreamID = "assistant"
+const defaultStreamID = "agent"
 
 type streamFragment struct {
 	id       string
@@ -15,6 +15,11 @@ type streamFragment struct {
 	complete bool
 }
 
+// Stream returns provider-neutral assistant text events for the run.
+//
+// The stream replays events that happened before the caller subscribed, emits
+// new events until the run finishes, and then closes. Canceling ctx stops this
+// subscriber only; it does not stop the run.
 func (r *Run) Stream(ctx context.Context) <-chan StreamEvent {
 	if ctx == nil {
 		ctx = context.Background()

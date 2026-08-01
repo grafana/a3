@@ -33,6 +33,9 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if run.ID() == "" {
 		t.Fatal("empty run id")
 	}
+	if !strings.HasPrefix(run.ID(), "a3-job-") {
+		t.Fatalf("run id = %q, want a3-job- prefix", run.ID())
+	}
 	if err := run.Send(context.Background(), Message{Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +48,9 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	}
 	if result.Output != "out\n" || result.Stderr != "err\n" || result.ExitCode != 0 {
 		t.Fatalf("unexpected result: %#v", result)
+	}
+	if result.RunID != run.ID() {
+		t.Fatalf("result RunID = %q, want %q", result.RunID, run.ID())
 	}
 	if got := fake.last.stdin.String(); got != "hello\n" {
 		t.Fatalf("stdin = %q", got)

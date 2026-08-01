@@ -1,3 +1,5 @@
+// Package cesslog records subprocess stdout and stderr while preserving live
+// stream readers for callers.
 package cesslog
 
 import (
@@ -15,19 +17,31 @@ import (
 	"github.com/grafana/a3/pkg/cess"
 )
 
+// Metadata names one captured process stream.
 type Metadata struct {
+	// Provider identifies the command or provider in the log filename.
 	Provider string
-	RunID    string
-	PID      int
-	PGID     int
-	Stream   string
+	// RunID identifies the a3 run in the log filename.
+	RunID string
+	// PID is the process ID included in the log filename.
+	PID int
+	// PGID is the process group ID included in the log filename.
+	PGID int
+	// Stream is the stream name, usually stdout or stderr.
+	Stream string
 }
 
+// Recorder writes captured process streams to log files.
 type Recorder struct {
+	// Dir is the directory for log files. Empty uses os.TempDir.
 	Dir string
+	// Now supplies the timestamp used in filenames. Empty uses time.Now.
 	Now func() time.Time
 }
 
+// Capture copies reader into a new log file until EOF or ctx cancellation.
+//
+// It returns the log path and a done channel that receives the copy result.
 func (r Recorder) Capture(ctx context.Context, meta Metadata, reader io.Reader) (string, <-chan error, error) {
 	path, file, err := r.create(meta)
 	if err != nil {
@@ -42,6 +56,8 @@ func (r Recorder) Capture(ctx context.Context, meta Metadata, reader io.Reader) 
 	return path, done, nil
 }
 
+// Wrap returns a Runner that records stdout and stderr for every started
+// process.
 func Wrap(next cess.Runner, rec Recorder) cess.Runner {
 	return cess.RunnerFunc(func(ctx context.Context, spec cess.Command) (cess.Process, error) {
 		proc, err := next.Start(ctx, spec)
@@ -52,6 +68,8 @@ func Wrap(next cess.Runner, rec Recorder) cess.Runner {
 	})
 }
 
+// WrapProcess records stdout and stderr from proc and passes the same bytes
+// through to callers of Stdout and Stderr.
 func WrapProcess(ctx context.Context, spec cess.Command, proc cess.Process, rec Recorder, meta Metadata) cess.Process {
 	if meta.Provider == "" {
 		meta.Provider = commandName(spec.Path)

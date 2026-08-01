@@ -107,6 +107,10 @@ more than a captured string:
 - `Wait(ctx)` blocks until the run finishes and returns a `Response`.
 - `Stop(false)` asks the process to stop; `Stop(true)` forces it.
 
+Run IDs are durable strings with an `a3-job-` prefix. Provider-native assistant
+stream events use the logical stream ID `agent`; stdout fallback events use
+`stdout`.
+
 `Response` is the final outcome: `Message`, `Output`, `Stderr`, `ExitCode`, timing, the
 `Conversation` to resume from, and `OutputLogPaths` when log capture is on. Pi
 stdout log files contain raw RPC JSONL, including transcript and tool data, even
@@ -140,6 +144,8 @@ result, err := job.Wait(ctx)
 
 Use `PoolJob.Done()` with `PoolJob.Wait()` when a batch can be handled in
 completion order instead of submission order.
+
+Pool job IDs are pool-local strings with an `a3-pool-` prefix.
 
 Each pool job runs as its own independent agent call: the pool clears
 `Request.Conversation` so jobs never share provider context. `Enqueue` and

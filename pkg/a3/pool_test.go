@@ -44,6 +44,9 @@ func TestPoolProcessesQueuedRequestsWithClientMaxConcurrent(t *testing.T) {
 		if err != nil {
 			t.Fatalf("enqueue %d: %v", i, err)
 		}
+		if got, want := job.ID(), fmt.Sprintf("a3-pool-%d", i); got != want {
+			t.Fatalf("job ID = %q, want %q", got, want)
+		}
 		jobs = append(jobs, job)
 	}
 

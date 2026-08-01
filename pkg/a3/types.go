@@ -15,12 +15,19 @@ import (
 type Provider string
 
 const (
-	ProviderClaude   Provider = "claude"
-	ProviderCodex    Provider = "codex"
-	ProviderGemini   Provider = "gemini"
-	ProviderQwen     Provider = "qwen"
+	// ProviderClaude runs the Claude CLI.
+	ProviderClaude Provider = "claude"
+	// ProviderCodex runs the Codex CLI.
+	ProviderCodex Provider = "codex"
+	// ProviderGemini runs the Gemini CLI.
+	ProviderGemini Provider = "gemini"
+	// ProviderQwen runs the Qwen CLI.
+	ProviderQwen Provider = "qwen"
+	// ProviderOpencode runs the OpenCode CLI.
 	ProviderOpencode Provider = "opencode"
-	ProviderPi       Provider = "pi"
+	// ProviderPi runs Pi through its JSONL RPC transport.
+	ProviderPi Provider = "pi"
+	// ProviderTestEcho runs the internal deterministic echo helper.
 	ProviderTestEcho Provider = "testecho"
 )
 
@@ -31,14 +38,22 @@ const (
 // message. ExtraArgs are native provider arguments and are passed after the
 // arguments managed by a3.
 type Request struct {
+	// Provider selects the coding-agent CLI to run.
 	Provider Provider
-	Prompt   string
-	Workdir  string
+	// Prompt is the initial user message.
+	Prompt string
+	// Workdir is the child process working directory. Empty means the current
+	// process working directory at Start time.
+	Workdir string
 	// CommandPath overrides the provider executable path.
-	CommandPath  string
+	CommandPath string
+	// Conversation carries provider-specific continuation state.
 	Conversation ConversationID
-	ExtraArgs    []string
-	Env          []string
+	// ExtraArgs are provider-native arguments appended after a3-managed args.
+	ExtraArgs []string
+	// Env contains KEY=value additions for the child process environment.
+	Env []string
+	// OutputLogDir enables raw stdout/stderr capture into timestamped log files.
 	OutputLogDir string
 
 	// O11y optionally runs the provider CLI under an agent observability
@@ -58,9 +73,12 @@ type Request struct {
 // only support providers they know how to start. Tags are backend-specific
 // key=value labels attached to the captured run.
 type O11y struct {
+	// Enabled wraps the provider command with the selected o11y backend.
 	Enabled bool
+	// Backend selects the launcher integration. Empty means O11yGrafanaAgent.
 	Backend O11yBackend
-	Tags    []string
+	// Tags are backend-specific key=value labels attached to the run.
+	Tags []string
 }
 
 // O11yBackend identifies an observability launcher integration.
@@ -78,6 +96,7 @@ const (
 // Send normalizes Text for the transport. For stdin-based providers this means
 // writing a trailing newline when one is missing.
 type Message struct {
+	// Text is the user input to send to the active provider.
 	Text string
 }
 
@@ -85,10 +104,14 @@ type Message struct {
 type EventType string
 
 const (
+	// EventStarted is emitted after the provider process starts.
 	EventStarted EventType = "started"
-	EventStdout  EventType = "stdout"
-	EventStderr  EventType = "stderr"
-	EventExit    EventType = "exit"
+	// EventStdout contains one decoded stdout line.
+	EventStdout EventType = "stdout"
+	// EventStderr contains one decoded stderr line.
+	EventStderr EventType = "stderr"
+	// EventExit is emitted after the process exits and buffers are captured.
+	EventExit EventType = "exit"
 )
 
 // Event is a raw event emitted by a Run.
@@ -96,8 +119,11 @@ const (
 // Stdout and Stderr events contain one decoded line of provider output in Data.
 // EventExit is emitted after the process has finished and buffers are settled.
 type Event struct {
+	// Type classifies the lifecycle or stream event.
 	Type EventType
+	// Time is when a3 emitted the event.
 	Time time.Time
+	// Data is event-specific text, such as a stdout line or exit summary.
 	Data string
 }
 
@@ -108,8 +134,11 @@ type Event struct {
 // still produce StreamEvents, usually one event per stdout line or one final
 // message, so callers can use the same API either way.
 type StreamEvent struct {
-	ID    string
-	Text  string
+	// ID identifies the logical assistant stream that produced the text.
+	ID string
+	// Text is the full assistant message accumulated so far.
+	Text string
+	// Delta is the newly available assistant text for this event.
 	Delta string
 }
 
@@ -119,16 +148,27 @@ type StreamEvent struct {
 // Output and Stderr preserve the raw captured process streams. ExitCode is
 // always populated once Wait returns, even when the returned error is non-nil.
 type Result struct {
-	RunID          string
-	Provider       Provider
-	Message        string
-	Output         string
-	Stderr         string
-	ExitCode       int
-	Conversation   ConversationID
-	StartedAt      time.Time
-	FinishedAt     time.Time
-	Duration       time.Duration
+	// RunID is the a3-job-prefixed durable run identifier.
+	RunID string
+	// Provider is the provider used for the run.
+	Provider Provider
+	// Message is the provider-neutral assistant reply assembled from Stream.
+	Message string
+	// Output is the raw captured stdout, including line endings.
+	Output string
+	// Stderr is the raw captured stderr, including line endings.
+	Stderr string
+	// ExitCode is the process exit code, or -1 when no process code is available.
+	ExitCode int
+	// Conversation is the provider continuation state after the run.
+	Conversation ConversationID
+	// StartedAt is when the provider process started.
+	StartedAt time.Time
+	// FinishedAt is when the provider process and stream capture finished.
+	FinishedAt time.Time
+	// Duration is the elapsed time between StartedAt and FinishedAt.
+	Duration time.Duration
+	// OutputLogPaths maps stream names such as stdout and stderr to raw log files.
 	OutputLogPaths map[string]string
 }
 
@@ -161,6 +201,8 @@ type RunHandler interface {
 // A Client is safe for concurrent use. It owns every Run it starts until the
 // run finishes or the cleanup function returned by NewClient is called.
 type Client struct {
+	// StateDir stores run state for ListRuns and SignalRun. Empty uses the
+	// default user state directory.
 	StateDir string
 	runner   processRunner
 	handler  RunHandler
@@ -251,10 +293,14 @@ func (c *Client) cleanup() error {
 // Option customizes a Client built by NewClient.
 type Option func(*Client)
 
+// WithStateDir stores run state in dir instead of the default user state
+// directory.
 func WithStateDir(dir string) Option {
 	return func(c *Client) { c.StateDir = dir }
 }
 
+// WithProcessRunner replaces subprocess startup. It is mainly for tests and
+// alternate process supervisors inside this package.
 func WithProcessRunner(r processRunner) Option {
 	return func(c *Client) { c.runner = r }
 }
@@ -274,6 +320,10 @@ func WithMaxConcurrent(n int) Option {
 	return func(c *Client) { c.maxConcurrent = n }
 }
 
+// Ask runs one request to completion and returns the final response.
+//
+// Use Start when the caller needs streaming output, interactive input, or
+// explicit stopping. Ask closes provider stdin after submitting the request.
 func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 	run, err := c.Start(ctx, req)
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestRunStreamFallsBackToPlainStdout(t *testing.T) {
@@ -72,8 +73,8 @@ func TestRunStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testing.T)
 
 	events := collectStream(t, stream)
 	want := []StreamEvent{
-		{ID: "assistant", Text: "hel", Delta: "hel"},
-		{ID: "assistant", Text: "hello", Delta: "lo"},
+		{ID: "agent", Text: "hel", Delta: "hel"},
+		{ID: "agent", Text: "hello", Delta: "lo"},
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events = %#v, want %#v", events, want)
@@ -169,6 +170,13 @@ func TestRunStopSignalsOrKills(t *testing.T) {
 			go func() {
 				done <- job.Stop(tt.force)
 			}()
+			if tt.wantKill {
+				select {
+				case <-fake.last.killCh:
+				case <-time.After(time.Second):
+					t.Fatal("timed out waiting for kill")
+				}
+			}
 			fake.last.finish(tt.finishErr)
 			if err := <-done; err != nil && tt.finishErr == nil {
 				t.Fatal(err)

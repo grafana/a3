@@ -5,6 +5,15 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	providercmd "github.com/grafana/a3/pkg/a3/internal/providers"
+	"github.com/grafana/a3/pkg/a3/internal/providers/claude"
+	"github.com/grafana/a3/pkg/a3/internal/providers/codex"
+	"github.com/grafana/a3/pkg/a3/internal/providers/gemini"
+	"github.com/grafana/a3/pkg/a3/internal/providers/opencode"
+	"github.com/grafana/a3/pkg/a3/internal/providers/pi"
+	"github.com/grafana/a3/pkg/a3/internal/providers/qwen"
+	"github.com/grafana/a3/pkg/a3/internal/providers/testecho"
 )
 
 // CommandSpec is the exact process command a Request resolves to.
@@ -68,26 +77,51 @@ func BuildCommand(req Request) (CommandSpec, error) {
 }
 
 func buildProviderCommand(req Request) (CommandSpec, error) {
+	providerReq := internalProviderRequest(req)
 	switch req.Provider {
 	case ProviderClaude:
-		return buildClaudeCommand(req)
+		return publicCommandSpec(claude.Build(providerReq))
 	case ProviderCodex:
-		return buildCodexCommand(req)
+		return publicCommandSpec(codex.Build(providerReq))
 	case ProviderGemini:
-		return buildGeminiCommand(req)
+		return publicCommandSpec(gemini.Build(providerReq))
 	case ProviderQwen:
-		return buildQwenCommand(req)
+		return publicCommandSpec(qwen.Build(providerReq))
 	case ProviderOpencode:
-		return buildOpencodeCommand(req)
+		return publicCommandSpec(opencode.Build(providerReq))
 	case ProviderPi:
-		return buildPiCommand(req)
+		return publicCommandSpec(pi.Build(providerReq))
 	case ProviderTestEcho:
-		return buildTestEchoCommand(req)
+		return publicCommandSpec(testecho.Build(providerReq))
 	case "":
 		return CommandSpec{}, fmt.Errorf("%w: empty", ErrUnknownProvider)
 	default:
 		return CommandSpec{}, fmt.Errorf("%w: %s", ErrUnknownProvider, req.Provider)
 	}
+}
+
+func internalProviderRequest(req Request) providercmd.Request {
+	return providercmd.Request{
+		CommandPath:  req.CommandPath,
+		Prompt:       req.Prompt,
+		Workdir:      req.Workdir,
+		Conversation: func(provider string) (string, error) { return req.Conversation.Get(Provider(provider)) },
+		ExtraArgs:    req.ExtraArgs,
+		Env:          req.Env,
+		TestEchoMode: req.TestEchoMode,
+	}
+}
+
+func publicCommandSpec(spec providercmd.CommandSpec, err error) (CommandSpec, error) {
+	if err != nil {
+		return CommandSpec{}, err
+	}
+	return CommandSpec{
+		Path:    spec.Path,
+		Args:    spec.Args,
+		Env:     spec.Env,
+		Workdir: spec.Workdir,
+	}, nil
 }
 
 // wrapWithO11y rewrites a provider command to run under the selected o11y
@@ -147,104 +181,6 @@ func grafanaAgentO11yAgent(provider Provider) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-func buildClaudeCommand(req Request) (CommandSpec, error) {
-	args := []string{}
-	if req.Prompt != "" {
-		args = append(args, "-p", req.Prompt)
-	}
-	if conv, err := req.Conversation.Get(ProviderClaude); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "--resume", conv)
-	}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_CLAUDE_BIN", "claude"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildCodexCommand(req Request) (CommandSpec, error) {
-	args := []string{"exec"}
-	if conv, err := req.Conversation.Get(ProviderCodex); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "resume", conv)
-	}
-	args = append(args, req.ExtraArgs...)
-	if req.Prompt != "" {
-		args = append(args, req.Prompt)
-	}
-	return CommandSpec{Path: commandPath(req, "A3_CODEX_BIN", "codex"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildOpencodeCommand(req Request) (CommandSpec, error) {
-	args := []string{"run"}
-	if conv, err := req.Conversation.Get(ProviderOpencode); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "--session", conv)
-	}
-	args = append(args, req.ExtraArgs...)
-	if req.Prompt != "" {
-		args = append(args, req.Prompt)
-	}
-	return CommandSpec{Path: commandPath(req, "A3_OPENCODE_BIN", "opencode"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildPiCommand(req Request) (CommandSpec, error) {
-	for _, arg := range req.ExtraArgs {
-		if arg == "--mode" || strings.HasPrefix(arg, "--mode=") || arg == "--print" || strings.HasPrefix(arg, "--print=") || arg == "-p" {
-			return CommandSpec{}, fmt.Errorf("pi transport flag %q is managed by a3", arg)
-		}
-	}
-	args := []string{"--mode", "rpc"}
-	if conv, err := req.Conversation.Get(ProviderPi); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "--session", conv)
-	}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_PI_BIN", "pi"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildGeminiCommand(req Request) (CommandSpec, error) {
-	args := []string{}
-	if req.Prompt != "" {
-		args = append(args, "--prompt", req.Prompt)
-	}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_GEMINI_BIN", "gemini"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildQwenCommand(req Request) (CommandSpec, error) {
-	args := []string{}
-	if conv, err := req.Conversation.Get(ProviderQwen); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "--resume", conv)
-	}
-	if req.Prompt != "" {
-		args = append(args, "--prompt", req.Prompt)
-	}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_QWEN_BIN", "qwen"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildTestEchoCommand(req Request) (CommandSpec, error) {
-	mode := req.TestEchoMode
-	if mode == "" {
-		mode = "echo"
-	}
-	args := []string{mode}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_TESTECHO_BIN", "a3-testecho"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func commandPath(req Request, envKey, fallback string) string {
-	if req.CommandPath != "" {
-		return req.CommandPath
-	}
-	return envOrDefault(envKey, fallback)
 }
 
 func envOrDefault(key, fallback string) string {

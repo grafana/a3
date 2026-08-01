@@ -598,7 +598,6 @@ func TestAgentWorkflowPublishesRequiredGoTestsCheckOnAgentPullRequests(t *testin
 			t.Fatalf("agent workflow missing required Go tests check detail %q", want)
 		}
 	}
-
 	script := workflowStepRunScript(t, content, "agent", "Publish agent PR Go tests check")
 	cmd := exec.Command("bash", "-n")
 	cmd.Stdin = strings.NewReader(script)

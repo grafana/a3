@@ -219,6 +219,47 @@ func TestReadmeActionInstallGuideIsCopyable(t *testing.T) {
 	}
 }
 
+func TestDocsExplainWhichActionCodeVersionRuns(t *testing.T) {
+	// Two setups run different a3 code, and readers need to tell them apart:
+	// this repository dogfoods the checked-out action with `uses: ./` plus
+	// `source-dir: ${{ github.workspace }}`, so an AGENT-labelled issue here
+	// runs default-branch code, while consuming repositories stay pinned to
+	// whatever ref they put after `grafana/a3@`.
+	readme := readFile(t, "README.md")
+	readmeRequired := []string{
+		"uses: ./",
+		"source-dir: ${{ github.workspace }}",
+		"default branch",
+		"uses: grafana/a3@v1",
+		"pinned",
+	}
+	for _, want := range readmeRequired {
+		if !containsWords(readme, want) {
+			t.Fatalf("README does not explain which action code runs: missing %q", want)
+		}
+	}
+
+	labelStep := indexOrFatal(t, readme, "### 4/4: Label an issue")
+	sourceNote := indexOrFatal(t, readme, "source-dir: ${{ github.workspace }}")
+	providerChoice := indexOrFatal(t, readme, "## Choose A Provider")
+	if !(labelStep < sourceNote && sourceNote < providerChoice) {
+		t.Fatalf("README should explain the running action code inside the install guide, after the label step")
+	}
+
+	actions := readFile(t, "docs/task-actions.md")
+	actionsRequired := []string{
+		"uses: ./",
+		"source-dir: ${{ github.workspace }}",
+		"default branch",
+		"tag, SHA, or branch",
+	}
+	for _, want := range actionsRequired {
+		if !containsWords(actions, want) {
+			t.Fatalf("docs/task-actions.md does not explain which action code runs: missing %q", want)
+		}
+	}
+}
+
 func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
 	content := readFile(t, "README.md")
 

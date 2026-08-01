@@ -2,23 +2,22 @@
 
 ## Summary
 
-Build a greenfield Go module `github.com/grafana/a3` with package `a3`, CLI `cmd/a3`, and a test-only echo agent binary. A3 wraps Claude, Codex, opencode, and test agent processes behind one async-first API for starting, sending input to, observing, waiting on, and terminating long-running agent sessions.
+Build a greenfield Go module `github.com/grafana/a3` with package `a3`, CLI `cmd/a3`, and a test-only echo agent binary. A3 wraps Claude, Codex, opencode, and test agent processes behind one async-first API for starting, writing input to, observing, waiting on, and terminating long-running agent sessions.
 
 Use TDD throughout. First write failing tests for process lifecycle, signal handling, conversation IDs, provider command construction, and CLI behavior. Then implement the smallest code needed to pass.
 
 ## Key Interfaces And Behavior
 
 - Public package `a3` exposes:
-  - `Client.Start(ctx, Request) (*Run, error)`
-  - `Run.Events() <-chan Event`
-  - `Run.Send(ctx, Message) error`
-  - `Run.Wait(ctx) (Result, error)`
-  - `Run.Shutdown(ctx) error` for graceful termination
-  - `Run.Kill(ctx) error` for hard termination
+  - `Client.Start(ctx, Request) (*Process, error)`
+  - `Process.Stream(ctx) <-chan StreamEvent`
+  - `Process.Input() io.WriteCloser`
+  - `Process.Wait(ctx) (Result, error)`
+  - `Process.Stop(force) error`
   - `Client.Ask(ctx, Request) (Result, error)` layered on `Start`.
 - Providers are process adapters for `claude`, `codex`, `opencode`, and `testecho`.
 - Terminal backend is a Go PTY/process abstraction. It must track process groups so child subprocesses are not orphaned when A3 exits, is interrupted, or kills a run.
-- Multiple sub-agents are independent `Run` values. Upstream code can start and manage any number of same-provider or mixed-provider processes concurrently.
+- Multiple sub-agents are independent `Process` values. Upstream code can start and manage any number of same-provider or mixed-provider processes concurrently.
 - Conversation IDs are base64url-encoded URL query strings, for example `claude=abc&codex=def&opencode=ghi`; unknown provider keys are preserved.
 - User state dir stores active/known run metadata for `ps`, `kill`, diagnostics, and cleanup.
 
@@ -50,7 +49,7 @@ Use it to test:
   - Starts an interactive PTY-backed provider session.
 - `a3 ps`
   - Lists known runs: run ID, provider, workdir, started/updated time, PID/process group, status, conversation ID.
-- `a3 kill <run-id> [--hard]`
+- `a3 kill <process-id> [--hard]`
   - Graceful by default; hard kill with `--hard`.
 - Signal behavior:
   - First `Ctrl+C` / `SIGINT`: initiate graceful shutdown for all child runs owned by the command, forward interrupt/termination to process groups, wait briefly, then exit cleanly if children stop.

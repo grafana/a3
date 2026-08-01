@@ -11,10 +11,15 @@ import (
 type Action int
 
 const (
+	// Ignore means the line should not be rendered.
 	Ignore Action = iota
+	// Passthrough means the line was not recognized as Claude JSON.
 	Passthrough
+	// Assistant means the line contains assistant content blocks.
 	Assistant
+	// User means the line contains user-side content such as tool results.
 	User
+	// Result means the line contains final Claude result metadata.
 	Result
 )
 
@@ -22,43 +27,68 @@ const (
 type BlockType string
 
 const (
-	TextBlock       BlockType = "text"
-	ThinkingBlock   BlockType = "thinking"
-	ToolUseBlock    BlockType = "tool_use"
+	// TextBlock is ordinary natural-language text.
+	TextBlock BlockType = "text"
+	// ThinkingBlock is Claude thinking text when the provider emits it.
+	ThinkingBlock BlockType = "thinking"
+	// ToolUseBlock is a Claude tool-call request.
+	ToolUseBlock BlockType = "tool_use"
+	// ToolResultBlock is the user-side result of a tool call.
 	ToolResultBlock BlockType = "tool_result"
 )
 
 // Line is the parsed form of one provider stdout line.
 type Line struct {
+	// Action tells callers how to handle this line.
 	Action Action
+	// Blocks contains parsed assistant or user content blocks.
 	Blocks []Block
+	// Result contains final-run metadata when Action is Result.
 	Result ResultMetadata
 }
 
 // Block is one Claude content block from an assistant or user message.
 type Block struct {
-	Type      BlockType
-	ID        string
-	Text      string
-	Thinking  string
-	Name      string
-	Input     string
+	// Type is the Claude content block type.
+	Type BlockType
+	// ID is the provider block or tool-call identifier when present.
+	ID string
+	// Text is text content for text and tool-result blocks.
+	Text string
+	// Thinking is thinking content for thinking blocks.
+	Thinking string
+	// Name is the tool name for tool-use blocks.
+	Name string
+	// Input is compact JSON input for tool-use blocks.
+	Input string
+	// ToolUseID links a tool result back to its tool-use block.
 	ToolUseID string
-	IsError   bool
+	// IsError reports whether a tool result is an error.
+	IsError bool
 }
 
 // ResultMetadata is stable metadata from a Claude stream-json result line.
 type ResultMetadata struct {
-	Subtype       string
-	SessionID     string
-	Result        string
-	IsError       *bool
-	DurationMS    *int64
+	// Subtype is Claude's result subtype.
+	Subtype string
+	// SessionID is Claude's continuation session ID.
+	SessionID string
+	// Result is the final assistant text when Claude includes it.
+	Result string
+	// IsError preserves Claude's nullable is_error field.
+	IsError *bool
+	// DurationMS is Claude's total wall-clock duration in milliseconds.
+	DurationMS *int64
+	// DurationAPIMS is Claude's API time in milliseconds.
 	DurationAPIMS *int64
-	NumTurns      *int64
-	TotalCostUSD  *float64
-	Model         string
-	Usage         map[string]int64
+	// NumTurns is Claude's reported turn count.
+	NumTurns *int64
+	// TotalCostUSD is Claude's reported total cost in US dollars.
+	TotalCostUSD *float64
+	// Model is the model Claude reported for the run.
+	Model string
+	// Usage contains Claude token usage counters by provider field name.
+	Usage map[string]int64
 }
 
 // ParseLine parses one Claude stream-json line.

@@ -2,103 +2,191 @@ package a3
 
 import (
 	"context"
-	"errors"
+	"io"
 	"sync"
 	"time"
 )
 
+// Provider names the coding-agent CLI integration a request should run.
+//
+// Production providers map to real executables such as claude, codex, or pi.
+// ProviderTestEcho is reserved for tests and examples that need deterministic
+// local process behavior.
 type Provider string
 
 const (
-	ProviderClaude   Provider = "claude"
-	ProviderCodex    Provider = "codex"
-	ProviderGemini   Provider = "gemini"
-	ProviderQwen     Provider = "qwen"
+	// ProviderClaude runs the Claude CLI.
+	ProviderClaude Provider = "claude"
+	// ProviderCodex runs the Codex CLI.
+	ProviderCodex Provider = "codex"
+	// ProviderGemini runs the Gemini CLI.
+	ProviderGemini Provider = "gemini"
+	// ProviderQwen runs the Qwen CLI.
+	ProviderQwen Provider = "qwen"
+	// ProviderOpencode runs the OpenCode CLI.
 	ProviderOpencode Provider = "opencode"
-	ProviderPi       Provider = "pi"
+	// ProviderPi runs Pi through its JSONL RPC transport.
+	ProviderPi Provider = "pi"
+	// ProviderTestEcho runs the internal deterministic echo helper.
 	ProviderTestEcho Provider = "testecho"
 )
 
+// Request describes one coding-agent process.
+//
+// A Request is a snapshot: Start, Ask, Pool, and task loading copy the values
+// they need and do not observe later mutations. Prompt is the initial user
+// message. ExtraArgs are native provider arguments and are passed after the
+// arguments managed by a3.
 type Request struct {
+	// Provider selects the coding-agent CLI to run.
 	Provider Provider
-	Prompt   string
-	Workdir  string
+	// Prompt is the initial user message.
+	Prompt string
+	// Workdir is the child process working directory. Empty means the current
+	// process working directory at Start time.
+	Workdir string
 	// CommandPath overrides the provider executable path.
-	CommandPath  string
+	CommandPath string
+	// Conversation carries provider-specific continuation state.
 	Conversation ConversationID
-	ExtraArgs    []string
-	Env          []string
+	// ExtraArgs are provider-native arguments appended after a3-managed args.
+	ExtraArgs []string
+	// Env contains KEY=value additions for the child process environment.
+	Env []string
+	// OutputLogDir enables raw stdout/stderr capture into timestamped log files.
 	OutputLogDir string
 
-	// Sigil runs the provider CLI under the sigil launcher
-	// (github.com/grafana/sigil-sdk) so the session is captured by Grafana AI
-	// Observability. Only providers the sigil launcher knows how to launch can
-	// be wrapped.
-	Sigil bool
-	// SigilTags are key=value tags forwarded to the sigil launcher as repeated
-	// --tag flags so every captured generation carries them for filtering.
-	// They require Sigil to be set.
-	SigilTags []string
+	// O11y optionally runs the provider CLI under an agent o11y launcher. Only
+	// providers the selected backend knows how to launch can be wrapped.
+	O11y O11y
 
 	// TestEchoMode selects the internal test echo behavior. It is ignored by
 	// production providers.
 	TestEchoMode string
 }
 
-type Message struct {
-	Text string
+// O11y configures optional wrapping through an agent o11y launcher.
+//
+// When Enabled is true, BuildCommand asks the selected Backend to launch the
+// provider and forwards the original provider arguments after `--`. Backends
+// only support providers they know how to start. Tags are backend-specific
+// key=value labels attached to the captured process.
+type O11y struct {
+	// Enabled wraps the provider command with the selected o11y backend.
+	Enabled bool
+	// Backend selects the launcher integration. Empty means O11yGrafanaAgent.
+	Backend O11yBackend
+	// Tags are backend-specific key=value labels attached to the process.
+	Tags []string
 }
 
+// O11yBackend identifies an o11y launcher integration.
+//
+// The empty value means the default backend, currently O11yGrafanaAgent.
+type O11yBackend string
+
+const (
+	// O11yGrafanaAgent runs providers through grafana/agento11y.
+	O11yGrafanaAgent O11yBackend = "grafana_agent"
+)
+
+// EventType classifies raw process lifecycle and stream events.
 type EventType string
 
 const (
+	// EventStarted is emitted after the provider process starts.
 	EventStarted EventType = "started"
-	EventStdout  EventType = "stdout"
-	EventStderr  EventType = "stderr"
-	EventExit    EventType = "exit"
+	// EventStdout contains one decoded stdout line.
+	EventStdout EventType = "stdout"
+	// EventStderr contains one decoded stderr line.
+	EventStderr EventType = "stderr"
+	// EventExit is emitted after the process exits and buffers are captured.
+	EventExit EventType = "exit"
 )
 
+// Event is a raw lifecycle callback payload for ProcessHandler.
+//
+// Stdout and Stderr events contain one decoded line of provider output in Data.
+// EventExit is emitted after the process has finished and buffers are settled.
 type Event struct {
+	// Type classifies the lifecycle or stream event.
 	Type EventType
+	// Time is when a3 emitted the event.
 	Time time.Time
+	// Data is event-specific text, such as a stdout line or exit summary.
 	Data string
 }
 
+// StreamEvent is the provider-neutral assistant stream view.
+//
+// Delta is the newly available assistant text. Text is the complete assistant
+// message accumulated so far for the process. Providers without native streaming
+// still produce StreamEvents, usually one event per stdout line or one final
+// message, so callers can use the same API either way.
+type StreamEvent struct {
+	// ID identifies the logical assistant stream that produced the text.
+	ID string
+	// Text is the full assistant message accumulated so far.
+	Text string
+	// Delta is the newly available assistant text for this event.
+	Delta string
+}
+
+// Result is the settled outcome of a process.
+//
+// Message is the provider-neutral assistant response assembled from Stream.
+// Output and Stderr preserve the raw captured process streams. ExitCode is
+// always populated once Wait returns, even when the returned error is non-nil.
 type Result struct {
-	RunID          string
-	Provider       Provider
-	Output         string
-	Stderr         string
-	ExitCode       int
-	Conversation   ConversationID
-	StartedAt      time.Time
-	FinishedAt     time.Time
-	Duration       time.Duration
+	// ID is the durable process identifier.
+	//
+	// Process IDs look like a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the
+	// timestamp is UTC and the suffix is 12 lowercase hex characters.
+	ID string
+	// Provider is the provider used for the process.
+	Provider Provider
+	// Message is the provider-neutral assistant reply assembled from Stream.
+	Message string
+	// Output is the raw captured stdout, including line endings.
+	Output string
+	// Stderr is the raw captured stderr, including line endings.
+	Stderr string
+	// ExitCode is the process exit code, or -1 when no process code is available.
+	ExitCode int
+	// Conversation is the provider continuation state after the process.
+	Conversation ConversationID
+	// StartedAt is when the provider process started.
+	StartedAt time.Time
+	// FinishedAt is when the provider process and stream capture finished.
+	FinishedAt time.Time
+	// Duration is the elapsed time between StartedAt and FinishedAt.
+	Duration time.Duration
+	// OutputLogPaths maps stream names such as stdout and stderr to raw log files.
 	OutputLogPaths map[string]string
 }
 
-// RunEvent is an event emitted during a run.
-type RunEvent = Event
-
-// RunResult is the final result delivered to a run handler.
-type RunResult = Result
-
-// RunHandler receives lifecycle callbacks for a3 runs. Implementations are
+// ProcessHandler receives lifecycle callbacks for a3 processes. Implementations are
 // best-effort consumers such as logging, metrics, or telemetry handlers.
-type RunHandler interface {
-	// RunStarted is called once when a run starts. The returned context is
-	// passed to later callbacks for the same run.
-	RunStarted(context.Context, RunInfo) context.Context
-	// RunEvent is called for each lifecycle event emitted by the run.
-	RunEvent(context.Context, RunEvent)
-	// RunFinished is called once when the run has completed.
-	RunFinished(context.Context, RunResult)
+type ProcessHandler interface {
+	// Started is called once when a process starts. The returned context is
+	// passed to later callbacks for the same process.
+	Started(context.Context, ProcessInfo) context.Context
+	// Event is called for each lifecycle event emitted by the process.
+	Event(context.Context, Event)
+	// Finished is called once when the process has completed.
+	Finished(context.Context, Result)
 }
 
+// Client starts and tracks coding-agent subprocesses.
+//
+// A Client is safe for concurrent use. It owns every Process it starts until the
+// process finishes or the cleanup function returned by NewClient is called.
 type Client struct {
+	// StateDir stores process state for ListProcesses and SignalProcess. Empty uses the
+	// default user state directory.
 	StateDir string
 	runner   processRunner
-	handler  RunHandler
+	handler  ProcessHandler
 
 	// maxConcurrent caps how many provider subprocesses may run at once.
 	// A value <= 0 means unlimited. sem is the counting semaphore enforcing
@@ -107,7 +195,7 @@ type Client struct {
 	sem           chan struct{}
 
 	mu      sync.Mutex
-	tracked map[*Run]struct{}
+	tracked map[*Process]struct{}
 	cleaned bool
 }
 
@@ -116,7 +204,7 @@ type Client struct {
 // cleanup function is safe to call exactly once and is an idempotent no-op on
 // any subsequent call.
 func NewClient(opts ...Option) (*Client, func() error) {
-	c := &Client{maxConcurrent: 3, tracked: make(map[*Run]struct{})}
+	c := &Client{maxConcurrent: 3, tracked: make(map[*Process]struct{})}
 	for _, opt := range opts {
 		opt(c)
 	}
@@ -129,19 +217,19 @@ func NewClient(opts ...Option) (*Client, func() error) {
 	return c, c.cleanup
 }
 
-// track registers a Run so the client owns its lifecycle until the Run
+// track registers a Process so the client owns its lifecycle until the Process
 // finishes naturally or cleanup tears it down.
-func (c *Client) track(run *Run) {
+func (c *Client) track(process *Process) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.tracked[run] = struct{}{}
+	c.tracked[process] = struct{}{}
 }
 
-// untrack removes a Run once it has finished on its own.
-func (c *Client) untrack(run *Run) {
+// untrack removes a Process once it has finished on its own.
+func (c *Client) untrack(process *Process) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.tracked, run)
+	delete(c.tracked, process)
 }
 
 // release frees one concurrency slot. It is paired 1:1 with the acquire in
@@ -152,14 +240,14 @@ func (c *Client) release() {
 	}
 }
 
-// trackedCount reports how many Runs the client is still tracking.
+// trackedCount reports how many processes the client is still tracking.
 func (c *Client) trackedCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.tracked)
 }
 
-// cleanup kills every still-tracked Run and stops tracking it. It is safe to
+// cleanup kills every still-tracked Process and stops tracking it. It is safe to
 // call more than once; calls after the first are no-ops.
 func (c *Client) cleanup() error {
 	c.mu.Lock()
@@ -168,34 +256,39 @@ func (c *Client) cleanup() error {
 		return nil
 	}
 	c.cleaned = true
-	runs := make([]*Run, 0, len(c.tracked))
-	for run := range c.tracked {
-		runs = append(runs, run)
+	processes := make([]*Process, 0, len(c.tracked))
+	for process := range c.tracked {
+		processes = append(processes, process)
 	}
-	c.tracked = make(map[*Run]struct{})
+	c.tracked = make(map[*Process]struct{})
 	c.mu.Unlock()
 
-	for _, run := range runs {
-		if err := run.Kill(context.Background()); err != nil {
+	for _, process := range processes {
+		if err := process.Kill(context.Background()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// Option customizes a Client built by NewClient.
 type Option func(*Client)
 
+// WithStateDir stores process state in dir instead of the default user state
+// directory.
 func WithStateDir(dir string) Option {
 	return func(c *Client) { c.StateDir = dir }
 }
 
+// WithProcessRunner replaces subprocess startup. It is mainly for tests and
+// alternate process supervisors inside this package.
 func WithProcessRunner(r processRunner) Option {
 	return func(c *Client) { c.runner = r }
 }
 
-// WithRunHandler registers a best-effort run lifecycle handler. The option is
-// additive; pass it more than once to call multiple handlers for every run.
-func WithRunHandler(handler RunHandler) Option {
+// WithHandler registers a best-effort process lifecycle handler. The option is
+// additive; pass it more than once to call multiple handlers for every process.
+func WithHandler(handler ProcessHandler) Option {
 	return func(c *Client) {
 		c.handler = MultiHandler(c.handler, handler)
 	}
@@ -208,20 +301,32 @@ func WithMaxConcurrent(n int) Option {
 	return func(c *Client) { c.maxConcurrent = n }
 }
 
+// Ask runs one request to completion and returns the final result.
+//
+// Use Start when the caller needs streaming output, interactive input, or
+// explicit stopping. Ask closes provider input after submitting the request.
 func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
-	run, err := c.Start(ctx, req)
+	process, err := c.Start(ctx, req)
 	if err != nil {
 		return Result{}, err
 	}
+	prompt := ""
 	if askUsesStdin(req) {
-		if err := run.Send(ctx, Message{Text: req.Prompt}); err != nil {
-			_ = run.Kill(context.Background())
+		prompt = req.Prompt
+	}
+	input := process.Input()
+	if prompt != "" {
+		if _, err := io.WriteString(input, prompt); err != nil {
+			_ = process.Kill(context.Background())
 			return Result{}, err
 		}
 	}
-	closeErr := run.closeInput()
-	result, waitErr := run.Wait(ctx)
-	return result, errors.Join(closeErr, waitErr)
+	if err := input.Close(); err != nil {
+		_ = process.Kill(context.Background())
+		return Result{}, err
+	}
+	result, waitErr := process.Wait(ctx)
+	return result, waitErr
 }
 
 func askUsesStdin(req Request) bool {

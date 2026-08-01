@@ -32,6 +32,7 @@ type Mock struct {
 
 // Call records one invocation of the generated command.
 type Call struct {
+	// Args are the command arguments recorded for the invocation.
 	Args []string `json:"args"`
 }
 

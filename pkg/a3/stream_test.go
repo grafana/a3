@@ -1,0 +1,203 @@
+// Test overview:
+//
+// System under test: provider-neutral streaming and stop behavior for a3 processes.
+// These tests exercise plain stdout fallback, provider JSON deltas, late stream subscribers, result message assembly, and Stop(force).
+// The suite protects the streaming API contract from provider-specific output changes.
+
+package a3
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestProcessStreamFallsBackToPlainStdout(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+
+	process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stream := process.Stream(context.Background())
+	fake.last.stdout.WriteString("hello\nworld\n")
+	fake.last.finish(nil)
+
+	events := collectStream(t, stream)
+	want := []StreamEvent{
+		{ID: "stdout", Text: "hello\n", Delta: "hello\n"},
+		{ID: "stdout", Text: "hello\nworld\n", Delta: "world\n"},
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("events = %#v, want %#v", events, want)
+	}
+
+	result, err := process.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Message != "hello\nworld\n" {
+		t.Fatalf("Message = %q", result.Message)
+	}
+	if result.Output != "hello\nworld\n" {
+		t.Fatalf("Output = %q", result.Output)
+	}
+}
+
+func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+
+	process, err := client.Start(context.Background(), Request{Provider: ProviderClaude})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stream := process.Stream(context.Background())
+	fake.last.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}}` + "\n")
+	fake.last.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}}}` + "\n")
+	fake.last.stdout.WriteString(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}` + "\n")
+	fake.last.stdout.WriteString(`{"type":"result","subtype":"success","result":"hello"}` + "\n")
+	fake.last.finish(nil)
+
+	events := collectStream(t, stream)
+	want := []StreamEvent{
+		{ID: "agent", Text: "hel", Delta: "hel"},
+		{ID: "agent", Text: "hello", Delta: "lo"},
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("events = %#v, want %#v", events, want)
+	}
+
+	result, err := process.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Message != "hello" {
+		t.Fatalf("Message = %q", result.Message)
+	}
+}
+
+func TestProcessStreamReplaysEventsToLateSubscribers(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+
+	process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.last.stdout.WriteString("ready\n")
+	fake.last.finish(nil)
+	if _, err := process.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	events := collectStream(t, process.Stream(context.Background()))
+	want := []StreamEvent{{ID: "stdout", Text: "ready\n", Delta: "ready\n"}}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("events = %#v, want %#v", events, want)
+	}
+}
+
+func TestClientAskReturnsResponseMessage(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+
+	go func() {
+		p := fake.waitForProcess(t)
+		p.stdout.WriteString("answer\n")
+		p.finish(nil)
+	}()
+
+	result, err := client.Ask(context.Background(), Request{Provider: ProviderTestEcho, Prompt: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Message != "answer\n" {
+		t.Fatalf("Message = %q", result.Message)
+	}
+	if got := fake.last.stdin.String(); got != "question\n" {
+		t.Fatalf("stdin = %q", got)
+	}
+	if !fake.last.stdin.Closed() {
+		t.Fatal("stdin was not closed")
+	}
+}
+
+func TestProcessStopSignalsOrKills(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		force     bool
+		wantSig   syscall.Signal
+		wantKill  bool
+		finishErr error
+	}{
+		{name: "graceful", force: false, wantSig: syscall.SIGTERM},
+		{name: "force", force: true, wantKill: true, finishErr: errors.New("killed")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeRunner()
+			client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+			defer cleanup()
+			process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			done := make(chan error, 1)
+			go func() {
+				done <- process.Stop(tt.force)
+			}()
+			if tt.wantKill {
+				select {
+				case <-fake.last.killCh:
+				case <-time.After(time.Second):
+					t.Fatal("timed out waiting for kill")
+				}
+			}
+			fake.last.finish(tt.finishErr)
+			if err := <-done; err != nil && tt.finishErr == nil {
+				t.Fatal(err)
+			}
+
+			if tt.wantKill {
+				if !fake.last.killed {
+					t.Fatal("process was not killed")
+				}
+				return
+			}
+			fake.last.waitForSignal(t, tt.wantSig)
+		})
+	}
+}
+
+func collectStream(t *testing.T, stream <-chan StreamEvent) []StreamEvent {
+	t.Helper()
+	var events []StreamEvent
+	for event := range stream {
+		events = append(events, event)
+	}
+	return events
+}

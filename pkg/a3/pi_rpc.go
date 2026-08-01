@@ -46,7 +46,7 @@ func newPiRPCTransport(stdin io.WriteCloser, emit func(Event), updateConversatio
 	}
 }
 
-func (p *piRPCTransport) Send(ctx context.Context, msg Message) error {
+func (p *piRPCTransport) Send(ctx context.Context, text string) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -76,7 +76,7 @@ func (p *piRPCTransport) Send(ctx context.Context, msg Message) error {
 	}{
 		ID:                id,
 		Type:              "prompt",
-		Message:           msg.Text,
+		Message:           text,
 		StreamingBehavior: "steer",
 	}
 	if err := p.writeJSON(command); err != nil {
@@ -86,7 +86,7 @@ func (p *piRPCTransport) Send(ctx context.Context, msg Message) error {
 	return nil
 }
 
-func (p *piRPCTransport) CloseInput() error {
+func (p *piRPCTransport) finishInput() error {
 	p.mu.Lock()
 	if p.failed != nil {
 		err := p.failed
@@ -328,7 +328,7 @@ func (p *piRPCTransport) Completed() bool {
 
 func (p *piRPCTransport) nextRequestIDLocked() string {
 	p.nextID++
-	return fmt.Sprintf("a3-%d", p.nextID)
+	return newPiRPCRequestID(p.nextID)
 }
 
 func (p *piRPCTransport) writeJSON(value any) error {

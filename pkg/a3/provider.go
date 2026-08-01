@@ -5,28 +5,56 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	providercmd "github.com/grafana/a3/pkg/a3/internal/providers"
+	"github.com/grafana/a3/pkg/a3/internal/providers/claude"
+	"github.com/grafana/a3/pkg/a3/internal/providers/codex"
+	"github.com/grafana/a3/pkg/a3/internal/providers/gemini"
+	"github.com/grafana/a3/pkg/a3/internal/providers/opencode"
+	"github.com/grafana/a3/pkg/a3/internal/providers/pi"
+	"github.com/grafana/a3/pkg/a3/internal/providers/qwen"
+	"github.com/grafana/a3/pkg/a3/internal/providers/testecho"
 )
 
+// CommandSpec is the exact process command a Request resolves to.
+//
+// Path is the executable a3 starts. Args exclude argv[0]. Env entries are
+// KEY=value additions passed to the child process, and Workdir is the child
+// process working directory.
 type CommandSpec struct {
-	Path    string
-	Args    []string
-	Env     []string
+	// Path is the executable path a3 starts.
+	Path string
+	// Args are command arguments excluding argv[0].
+	Args []string
+	// Env contains KEY=value additions for the child environment.
+	Env []string
+	// Workdir is the child process working directory.
 	Workdir string
 }
 
 var (
+	// ErrUnknownProvider is returned when Request.Provider is empty or not one
+	// of the supported provider constants.
 	ErrUnknownProvider = errors.New("unknown provider")
-	// ErrSigilUnsupportedProvider is returned when Request.Sigil is set for a
-	// provider the sigil launcher cannot wrap.
-	ErrSigilUnsupportedProvider = errors.New("sigil cannot wrap provider")
-	// ErrSigilInvalidTag is returned when a Request.SigilTags entry is not a
+	// ErrUnknownO11yBackend is returned when Request.O11y names a backend a3
+	// does not know how to launch.
+	ErrUnknownO11yBackend = errors.New("unknown o11y backend")
+	// ErrO11yUnsupportedProvider is returned when Request.O11y is enabled for a
+	// provider the selected backend cannot wrap.
+	ErrO11yUnsupportedProvider = errors.New("o11y backend cannot wrap provider")
+	// ErrO11yInvalidTag is returned when a Request.O11y.Tags entry is not a
 	// key=value pair with a non-empty key.
-	ErrSigilInvalidTag = errors.New("invalid sigil tag")
-	// ErrSigilTagsWithoutWrap is returned when Request.SigilTags is set without
-	// Request.Sigil, so the tags would have nowhere to go.
-	ErrSigilTagsWithoutWrap = errors.New("sigil tags require sigil wrapping")
+	ErrO11yInvalidTag = errors.New("invalid o11y tag")
+	// ErrO11yTagsWithoutWrap is returned when Request.O11y.Tags is set without
+	// Request.O11y.Enabled, so the tags would have nowhere to go.
+	ErrO11yTagsWithoutWrap = errors.New("o11y tags require o11y wrapping")
 )
 
+// BuildCommand resolves a Request into the subprocess command a3 will start.
+//
+// Empty Workdir is resolved to the current working directory. Provider-native
+// arguments and environment additions are preserved, and enabled o11y wrapping
+// rewrites the command to launch through the selected backend.
 func BuildCommand(req Request) (CommandSpec, error) {
 	if req.Workdir == "" {
 		workdir, err := os.Getwd()
@@ -35,35 +63,36 @@ func BuildCommand(req Request) (CommandSpec, error) {
 		}
 		req.Workdir = workdir
 	}
-	if len(req.SigilTags) > 0 && !req.Sigil {
-		return CommandSpec{}, ErrSigilTagsWithoutWrap
+	if len(req.O11y.Tags) > 0 && !req.O11y.Enabled {
+		return CommandSpec{}, ErrO11yTagsWithoutWrap
 	}
 	spec, err := buildProviderCommand(req)
 	if err != nil {
 		return CommandSpec{}, err
 	}
-	if req.Sigil {
-		return wrapWithSigil(spec, req.Provider, req.SigilTags)
+	if req.O11y.Enabled {
+		return wrapWithO11y(spec, req.Provider, req.O11y)
 	}
 	return spec, nil
 }
 
 func buildProviderCommand(req Request) (CommandSpec, error) {
+	providerReq := internalProviderRequest(req)
 	switch req.Provider {
 	case ProviderClaude:
-		return buildClaudeCommand(req)
+		return publicCommandSpec(claude.Build(providerReq))
 	case ProviderCodex:
-		return buildCodexCommand(req)
+		return publicCommandSpec(codex.Build(providerReq))
 	case ProviderGemini:
-		return buildGeminiCommand(req)
+		return publicCommandSpec(gemini.Build(providerReq))
 	case ProviderQwen:
-		return buildQwenCommand(req)
+		return publicCommandSpec(qwen.Build(providerReq))
 	case ProviderOpencode:
-		return buildOpencodeCommand(req)
+		return publicCommandSpec(opencode.Build(providerReq))
 	case ProviderPi:
-		return buildPiCommand(req)
+		return publicCommandSpec(pi.Build(providerReq))
 	case ProviderTestEcho:
-		return buildTestEchoCommand(req)
+		return publicCommandSpec(testecho.Build(providerReq))
 	case "":
 		return CommandSpec{}, fmt.Errorf("%w: empty", ErrUnknownProvider)
 	default:
@@ -71,47 +100,75 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 	}
 }
 
-// wrapWithSigil rewrites a provider command to run under the sigil launcher so
-// the session is captured by Grafana AI Observability. The sigil launcher
-// launches the underlying agent itself, so the agent binary path is replaced
-// by the sigil binary and the original arguments are forwarded after the `--`
-// separator sigil requires. sigil reads its SIGIL_* credentials from the
-// inherited process environment (and ~/.config/sigil/config.env as a
-// fallback), so no extra env plumbing is needed here.
-func wrapWithSigil(spec CommandSpec, provider Provider, tags []string) (CommandSpec, error) {
-	agent, ok := sigilAgent(provider)
-	if !ok {
-		return CommandSpec{}, fmt.Errorf("%w: %s", ErrSigilUnsupportedProvider, provider)
+func internalProviderRequest(req Request) providercmd.Request {
+	return providercmd.Request{
+		CommandPath:  req.CommandPath,
+		Prompt:       req.Prompt,
+		Workdir:      req.Workdir,
+		Conversation: func(provider string) (string, error) { return req.Conversation.Get(Provider(provider)) },
+		ExtraArgs:    req.ExtraArgs,
+		Env:          req.Env,
+		TestEchoMode: req.TestEchoMode,
 	}
-	args := make([]string, 0, len(spec.Args)+2+2*len(tags))
-	args = append(args, agent)
-	for _, tag := range tags {
-		if !validSigilTag(tag) {
-			return CommandSpec{}, fmt.Errorf("%w: %q (want key=value)", ErrSigilInvalidTag, tag)
+}
+
+func publicCommandSpec(spec providercmd.CommandSpec, err error) (CommandSpec, error) {
+	if err != nil {
+		return CommandSpec{}, err
+	}
+	return CommandSpec{
+		Path:    spec.Path,
+		Args:    spec.Args,
+		Env:     spec.Env,
+		Workdir: spec.Workdir,
+	}, nil
+}
+
+// wrapWithO11y rewrites a provider command to run under the selected o11y
+// launcher. The launcher starts the underlying agent itself, so the agent
+// binary path is replaced and the original arguments are forwarded after the
+// `--` separator.
+func wrapWithO11y(spec CommandSpec, provider Provider, cfg O11y) (CommandSpec, error) {
+	backend := cfg.Backend
+	if backend == "" {
+		backend = O11yGrafanaAgent
+	}
+	if backend != O11yGrafanaAgent {
+		return CommandSpec{}, fmt.Errorf("%w: %s", ErrUnknownO11yBackend, backend)
+	}
+
+	agent, ok := grafanaAgentO11yAgent(provider)
+	if !ok {
+		return CommandSpec{}, fmt.Errorf("%w: %s", ErrO11yUnsupportedProvider, provider)
+	}
+	args := []string{agent}
+	for _, tag := range cfg.Tags {
+		if !validO11yTag(tag) {
+			return CommandSpec{}, fmt.Errorf("%w: %q (want key=value)", ErrO11yInvalidTag, tag)
 		}
 		args = append(args, "--tag", tag)
 	}
 	args = append(args, "--")
 	args = append(args, spec.Args...)
 	return CommandSpec{
-		Path:    envOrDefault("A3_SIGIL_BIN", "sigil"),
+		Path:    envOrDefault("A3_O11Y_BIN", "agento11y"),
 		Args:    args,
 		Env:     spec.Env,
 		Workdir: spec.Workdir,
 	}, nil
 }
 
-// validSigilTag reports whether tag is a key=value pair with a non-empty key.
-// The value may be empty, matching the sigil launcher's own tag parser.
-func validSigilTag(tag string) bool {
+// validO11yTag reports whether tag is a key=value pair with a non-empty key.
+// The value may be empty, matching the launcher tag parser.
+func validO11yTag(tag string) bool {
 	key, _, ok := strings.Cut(tag, "=")
 	return ok && strings.TrimSpace(key) != ""
 }
 
-// sigilAgent maps an a3 provider to the sigil launcher agent name. The sigil
-// launcher only knows a fixed set of agents; providers it cannot launch return
-// ok=false.
-func sigilAgent(provider Provider) (string, bool) {
+// grafanaAgentO11yAgent maps an a3 provider to the grafana/agento11y launcher
+// agent name. The backend only knows a fixed set of agents; providers it cannot
+// launch return ok=false.
+func grafanaAgentO11yAgent(provider Provider) (string, bool) {
 	switch provider {
 	case ProviderClaude:
 		return "claude", true
@@ -124,104 +181,6 @@ func sigilAgent(provider Provider) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-func buildClaudeCommand(req Request) (CommandSpec, error) {
-	args := []string{}
-	if req.Prompt != "" {
-		args = append(args, "-p", req.Prompt)
-	}
-	if conv, err := req.Conversation.Get(ProviderClaude); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "--resume", conv)
-	}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_CLAUDE_BIN", "claude"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildCodexCommand(req Request) (CommandSpec, error) {
-	args := []string{"exec"}
-	if conv, err := req.Conversation.Get(ProviderCodex); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "resume", conv)
-	}
-	args = append(args, req.ExtraArgs...)
-	if req.Prompt != "" {
-		args = append(args, req.Prompt)
-	}
-	return CommandSpec{Path: commandPath(req, "A3_CODEX_BIN", "codex"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildOpencodeCommand(req Request) (CommandSpec, error) {
-	args := []string{"run"}
-	if conv, err := req.Conversation.Get(ProviderOpencode); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "--session", conv)
-	}
-	args = append(args, req.ExtraArgs...)
-	if req.Prompt != "" {
-		args = append(args, req.Prompt)
-	}
-	return CommandSpec{Path: commandPath(req, "A3_OPENCODE_BIN", "opencode"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildPiCommand(req Request) (CommandSpec, error) {
-	for _, arg := range req.ExtraArgs {
-		if arg == "--mode" || strings.HasPrefix(arg, "--mode=") || arg == "--print" || strings.HasPrefix(arg, "--print=") || arg == "-p" {
-			return CommandSpec{}, fmt.Errorf("pi transport flag %q is managed by a3", arg)
-		}
-	}
-	args := []string{"--mode", "rpc"}
-	if conv, err := req.Conversation.Get(ProviderPi); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "--session", conv)
-	}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_PI_BIN", "pi"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildGeminiCommand(req Request) (CommandSpec, error) {
-	args := []string{}
-	if req.Prompt != "" {
-		args = append(args, "--prompt", req.Prompt)
-	}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_GEMINI_BIN", "gemini"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildQwenCommand(req Request) (CommandSpec, error) {
-	args := []string{}
-	if conv, err := req.Conversation.Get(ProviderQwen); err != nil {
-		return CommandSpec{}, err
-	} else if conv != "" {
-		args = append(args, "--resume", conv)
-	}
-	if req.Prompt != "" {
-		args = append(args, "--prompt", req.Prompt)
-	}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_QWEN_BIN", "qwen"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func buildTestEchoCommand(req Request) (CommandSpec, error) {
-	mode := req.TestEchoMode
-	if mode == "" {
-		mode = "echo"
-	}
-	args := []string{mode}
-	args = append(args, req.ExtraArgs...)
-	return CommandSpec{Path: commandPath(req, "A3_TESTECHO_BIN", "a3-testecho"), Args: args, Env: req.Env, Workdir: req.Workdir}, nil
-}
-
-func commandPath(req Request, envKey, fallback string) string {
-	if req.CommandPath != "" {
-		return req.CommandPath
-	}
-	return envOrDefault(envKey, fallback)
 }
 
 func envOrDefault(key, fallback string) string {

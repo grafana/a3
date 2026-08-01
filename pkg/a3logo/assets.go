@@ -10,8 +10,11 @@ import (
 
 // Asset is one generated PNG under docs/assets.
 type Asset struct {
-	Name  string
-	Size  int
+	// Name is the output PNG filename.
+	Name string
+	// Size is the square canvas size in pixels.
+	Size int
+	// Theme selects the mark variant rendered for the asset.
 	Theme Theme
 }
 

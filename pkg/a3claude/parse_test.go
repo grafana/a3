@@ -4,7 +4,7 @@
 // into renderable assistant blocks, stable result metadata, ignored Claude metadata,
 // or plain-text passthrough.
 // These tests protect the current CLI renderer behavior while making the parsed shape
-// reusable by later Sigil enrichment work.
+// reusable by later stream enrichment work.
 
 package a3claude
 

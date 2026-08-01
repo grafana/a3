@@ -121,7 +121,7 @@ func TestCLIAskPoolsMultiplePromptFiles(t *testing.T) {
 		t.Fatalf("stdout lines = %#v, want %#v in any order\nstdout: %q", gotLines, wantLines, stdout.String())
 	}
 
-	runs, err := a3.ListRuns(stateDir)
+	runs, err := a3.ListProcesses(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestRunAskPoolPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := runAskPoolJobs(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, &stdout, &stderr)
+	code := runAskPoolProcesses(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -177,12 +177,12 @@ func TestRunAskPoolPrintsPromptFilesAsTheyFinish(t *testing.T) {
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- runAskPoolJobs(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, stdout, &stderr)
+		done <- runAskPoolProcesses(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, stdout, &stderr)
 	}()
 
-	first := pool.nextJob(t)
-	second := pool.nextJob(t)
-	third := pool.nextJob(t)
+	first := pool.nextProcess(t)
+	second := pool.nextProcess(t)
+	third := pool.nextProcess(t)
 
 	second.finish(a3.Result{Output: "out two\n"}, nil)
 	if got := stdout.nextLine(t); got != "out two" {
@@ -290,7 +290,7 @@ func TestCLIVersion(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
-			if stdout.String() != "a3 version 0.1.0\n" {
+			if stdout.String() != "a3 version 0.2.0\n" {
 				t.Fatalf("stdout = %q", stdout.String())
 			}
 			if stderr.String() != "" {
@@ -356,159 +356,6 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 	}
 	if stderr.String() != "" {
 		t.Fatalf("stderr = %q", stderr.String())
-	}
-}
-
-func TestSigilRuntimeConfigFromEnv(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		env     map[string]string
-		want    sigilRuntimeConfig
-		wantErr string
-	}{
-		{
-			name: "disabled by default",
-			want: sigilRuntimeConfig{},
-		},
-		{
-			name: "enabled with bearer auth",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED":      "true",
-				"A3_SIGIL_ENDPOINT":     "http://sigil.example/api/v1/generations:export",
-				"A3_SIGIL_PROTOCOL":     "http",
-				"A3_SIGIL_INSECURE":     "false",
-				"A3_SIGIL_AUTH_MODE":    "bearer",
-				"A3_SIGIL_BEARER_TOKEN": "secret-token",
-			},
-			want: sigilRuntimeConfig{
-				Enabled:     true,
-				Endpoint:    "http://sigil.example/api/v1/generations:export",
-				Protocol:    "http",
-				Insecure:    false,
-				InsecureSet: true,
-				AuthMode:    "bearer",
-				BearerToken: "secret-token",
-			},
-		},
-		{
-			name: "prompt capture disabled by default",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED":  "true",
-				"A3_SIGIL_PROTOCOL": "none",
-			},
-			want: sigilRuntimeConfig{
-				Enabled:  true,
-				Protocol: "none",
-			},
-		},
-		{
-			name: "prompt capture enabled explicitly",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED":              "true",
-				"A3_SIGIL_PROTOCOL":             "none",
-				"A3_SIGIL_CAPTURE_PROMPT_INPUT": "true",
-			},
-			want: sigilRuntimeConfig{
-				Enabled:            true,
-				Protocol:           "none",
-				CapturePromptInput: true,
-			},
-		},
-		{
-			name: "enabled with basic auth",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED":        "1",
-				"A3_SIGIL_ENDPOINT":       "sigil.example:4317",
-				"A3_SIGIL_PROTOCOL":       "grpc",
-				"A3_SIGIL_AUTH_MODE":      "basic",
-				"A3_SIGIL_TENANT_ID":      "tenant-1",
-				"A3_SIGIL_BASIC_USER":     "agent-user",
-				"A3_SIGIL_BASIC_PASSWORD": "secret-password",
-			},
-			want: sigilRuntimeConfig{
-				Enabled:       true,
-				Endpoint:      "sigil.example:4317",
-				Protocol:      "grpc",
-				AuthMode:      "basic",
-				TenantID:      "tenant-1",
-				BasicUser:     "agent-user",
-				BasicPassword: "secret-password",
-			},
-		},
-		{
-			name: "invalid enabled bool",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED": "sometimes",
-			},
-			wantErr: "A3_SIGIL_ENABLED",
-		},
-		{
-			name: "invalid insecure bool",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED":  "true",
-				"A3_SIGIL_INSECURE": "maybe",
-			},
-			wantErr: "A3_SIGIL_INSECURE",
-		},
-		{
-			name: "invalid prompt capture bool",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED":              "true",
-				"A3_SIGIL_CAPTURE_PROMPT_INPUT": "maybe",
-			},
-			wantErr: "A3_SIGIL_CAPTURE_PROMPT_INPUT",
-		},
-		{
-			name: "bearer auth requires token",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED":   "true",
-				"A3_SIGIL_AUTH_MODE": "bearer",
-			},
-			wantErr: "A3_SIGIL_BEARER_TOKEN",
-		},
-		{
-			name: "basic auth requires password",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED":    "true",
-				"A3_SIGIL_AUTH_MODE":  "basic",
-				"A3_SIGIL_BASIC_USER": "agent-user",
-			},
-			wantErr: "A3_SIGIL_BASIC_PASSWORD",
-		},
-		{
-			name: "none auth rejects tenant id",
-			env: map[string]string{
-				"A3_SIGIL_ENABLED":   "true",
-				"A3_SIGIL_AUTH_MODE": "none",
-				"A3_SIGIL_TENANT_ID": "tenant-1",
-			},
-			wantErr: "A3_SIGIL_TENANT_ID",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := sigilRuntimeConfigFromEnv(mapLookup(tt.env))
-			if tt.wantErr != "" {
-				if err == nil {
-					t.Fatal("err = nil, want error")
-				}
-				if !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("err = %q, want %q", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("sigilRuntimeConfigFromEnv returned error: %v", err)
-			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("config = %#v, want %#v", got, tt.want)
-			}
-		})
 	}
 }
 
@@ -586,7 +433,7 @@ func TestCLIRequestWorkdir(t *testing.T) {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
 
-			runs, err := a3.ListRuns(stateDir)
+			runs, err := a3.ListProcesses(stateDir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -656,7 +503,7 @@ func TestCLIAskWritesOutputLogs(t *testing.T) {
 	}
 }
 
-func TestCLIAskWritesRunLifecycleLogWithOutputLogDir(t *testing.T) {
+func TestCLIAskWritesProcessLifecycleLogWithOutputLogDir(t *testing.T) {
 	t.Parallel()
 
 	bin := buildTestEcho(t)
@@ -670,7 +517,7 @@ func TestCLIAskWritesRunLifecycleLogWithOutputLogDir(t *testing.T) {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
 
-	data, err := os.ReadFile(filepath.Join(logDir, "a3-run-lifecycle.jsonl"))
+	data, err := os.ReadFile(filepath.Join(logDir, "a3-process-lifecycle.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -679,15 +526,15 @@ func TestCLIAskWritesRunLifecycleLogWithOutputLogDir(t *testing.T) {
 	}
 
 	records := decodeCLILogRecords(t, data)
-	assertCLILogRecord(t, records, "a3 run started", map[string]any{
+	assertCLILogRecord(t, records, "a3 process started", map[string]any{
 		"provider": string(a3.ProviderTestEcho),
 		"status":   "running",
 	})
-	assertCLILogRecord(t, records, "a3 run event", map[string]any{
+	assertCLILogRecord(t, records, "a3 process event", map[string]any{
 		"provider":   string(a3.ProviderTestEcho),
 		"event_type": string(a3.EventStdout),
 	})
-	assertCLILogRecord(t, records, "a3 run finished", map[string]any{
+	assertCLILogRecord(t, records, "a3 process finished", map[string]any{
 		"provider":  string(a3.ProviderTestEcho),
 		"status":    "succeeded",
 		"exit_code": float64(0),
@@ -1101,13 +948,14 @@ func TestCLIKillKnownRun(t *testing.T) {
 	stateDir := t.TempDir()
 	cfg := runConfig{stateDir: stateDir, testEchoBin: bin}
 
-	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir))
+	eventTap := newCLIProcessEventTap()
+	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir), a3.WithHandler(eventTap))
 	defer cleanup()
 	run, err := client.Start(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForCLIOutput(t, run.Events(), "ready")
+	waitForCLIOutput(t, eventTap.Subscribe(run.ID()), "ready")
 
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"kill", run.ID()}, &stdout, &stderr, cfg)
@@ -1426,45 +1274,136 @@ func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
 	}
 }
 
-func TestRequestFlagsSigilWrap(t *testing.T) {
+func TestRunSignalsStopGracefullyThenForcefully(t *testing.T) {
+	t.Parallel()
+
+	stopper := &recordingStopper{calls: make(chan bool, 2)}
+	waitDone := make(chan struct{})
+	sigCh := make(chan os.Signal, 2)
+	gracefulStarted := make(chan struct{}, 1)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handleRunSignalChannel(stopper, waitDone, sigCh, func() {
+			gracefulStarted <- struct{}{}
+		})
+	}()
+
+	sigCh <- os.Interrupt
+	select {
+	case force := <-stopper.calls:
+		if force {
+			t.Fatal("first interrupt forced stop, want graceful stop")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for graceful stop")
+	}
+	select {
+	case <-gracefulStarted:
+	case <-time.After(time.Second):
+		t.Fatal("graceful hook was not called")
+	}
+
+	sigCh <- os.Interrupt
+	select {
+	case force := <-stopper.calls:
+		if !force {
+			t.Fatal("second interrupt graceful-stopped, want force stop")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for force stop")
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("signal handler did not exit after force stop")
+	}
+}
+
+func TestRunSignalsExitWhenRunFinishes(t *testing.T) {
+	t.Parallel()
+
+	stopper := &recordingStopper{calls: make(chan bool, 1)}
+	waitDone := make(chan struct{})
+	sigCh := make(chan os.Signal, 1)
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		handleRunSignalChannel(stopper, waitDone, sigCh, nil)
+	}()
+
+	close(waitDone)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("signal handler did not exit after waitDone closed")
+	}
+	select {
+	case force := <-stopper.calls:
+		t.Fatalf("unexpected stop call force=%v", force)
+	default:
+	}
+}
+
+func TestRequestFlagsO11yWrap(t *testing.T) {
 	t.Parallel()
 
 	off, err := parseRequestForTest([]string{"--provider", "claude"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if off.Sigil {
-		t.Fatal("Sigil = true without --sigil, want false")
+	if off.O11y.Enabled {
+		t.Fatal("O11y.Enabled = true without --o11y, want false")
 	}
 
-	on, err := parseRequestForTest([]string{"--provider", "claude", "--sigil"})
+	on, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !on.Sigil {
-		t.Fatal("Sigil = false with --sigil, want true")
+	if !on.O11y.Enabled {
+		t.Fatal("O11y.Enabled = false with --o11y, want true")
 	}
 }
 
-func TestRequestFlagsSigilTags(t *testing.T) {
+func TestRequestFlagsO11yConfig(t *testing.T) {
 	t.Parallel()
 
-	req, err := parseRequestForTest([]string{"--provider", "claude", "--sigil", "--sigil-tags", "project=hackathon, team=ai ,issue=42"})
+	req, err := parseRequestForTest([]string{
+		"--provider", "claude",
+		"--o11y",
+		"--o11y-backend", "grafana_agent",
+		"--o11y-tag", "project=hackathon, team=ai",
+		"--o11y-tag", "issue=42",
+	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if req.O11y.Backend != a3.O11yGrafanaAgent {
+		t.Fatalf("O11y.Backend = %q, want %q", req.O11y.Backend, a3.O11yGrafanaAgent)
 	}
 	want := []string{"project=hackathon", "team=ai", "issue=42"}
-	if !reflect.DeepEqual(req.SigilTags, want) {
-		t.Fatalf("SigilTags = %#v, want %#v", req.SigilTags, want)
+	if !reflect.DeepEqual(req.O11y.Tags, want) {
+		t.Fatalf("O11y.Tags = %#v, want %#v", req.O11y.Tags, want)
 	}
 
-	none, err := parseRequestForTest([]string{"--provider", "claude", "--sigil"})
+	none, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(none.SigilTags) != 0 {
-		t.Fatalf("SigilTags = %#v, want empty", none.SigilTags)
+	if len(none.O11y.Tags) != 0 {
+		t.Fatalf("O11y.Tags = %#v, want empty", none.O11y.Tags)
 	}
+}
+
+type recordingStopper struct {
+	calls chan bool
+}
+
+func (s *recordingStopper) Stop(force bool) error {
+	s.calls <- force
+	return nil
 }
 
 func TestCLIUsageListsSupportedProviders(t *testing.T) {
@@ -1478,7 +1417,7 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 		"--gemini-<native-flag>",
 		"--qwen-<native-flag>",
 		"--pi-<native-flag>",
-		"--sigil",
+		"--o11y",
 		"a3 providers",
 	} {
 		if !strings.Contains(stderr.String(), want) {
@@ -1591,7 +1530,7 @@ type recordingPromptPool struct {
 	maxSeen        int
 }
 
-func (p *recordingPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolJob, error) {
+func (p *recordingPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolProcess, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.outstanding >= p.maxOutstanding {
@@ -1601,73 +1540,73 @@ func (p *recordingPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, pro
 	if p.outstanding > p.maxSeen {
 		p.maxSeen = p.outstanding
 	}
-	return &recordingPromptJob{pool: p, prompt: prompt}, nil
+	return &recordingPromptProcess{pool: p, prompt: prompt}, nil
 }
 
 func (p *recordingPromptPool) Close() {}
 
-type recordingPromptJob struct {
+type recordingPromptProcess struct {
 	pool   *recordingPromptPool
 	prompt string
 }
 
-func (j *recordingPromptJob) Wait(context.Context) (a3.Result, error) {
-	j.pool.mu.Lock()
-	j.pool.outstanding--
-	j.pool.mu.Unlock()
-	return a3.Result{Output: "out " + j.prompt + "\n"}, nil
+func (c *recordingPromptProcess) Wait(context.Context) (a3.Result, error) {
+	c.pool.mu.Lock()
+	c.pool.outstanding--
+	c.pool.mu.Unlock()
+	return a3.Result{Output: "out " + c.prompt + "\n"}, nil
 }
 
 type manualPromptPool struct {
-	jobs chan *manualPromptJob
+	processes chan *manualPromptProcess
 }
 
 func newManualPromptPool() *manualPromptPool {
-	return &manualPromptPool{jobs: make(chan *manualPromptJob, 16)}
+	return &manualPromptPool{processes: make(chan *manualPromptProcess, 16)}
 }
 
-func (p *manualPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolJob, error) {
-	job := &manualPromptJob{
+func (p *manualPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolProcess, error) {
+	process := &manualPromptProcess{
 		prompt: prompt,
 		done:   make(chan struct{}),
 	}
-	p.jobs <- job
-	return job, nil
+	p.processes <- process
+	return process, nil
 }
 
 func (p *manualPromptPool) Close() {}
 
-func (p *manualPromptPool) nextJob(t *testing.T) *manualPromptJob {
+func (p *manualPromptPool) nextProcess(t *testing.T) *manualPromptProcess {
 	t.Helper()
 	select {
-	case job := <-p.jobs:
-		return job
+	case process := <-p.processes:
+		return process
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for prompt job")
+		t.Fatal("timed out waiting for prompt process")
 		return nil
 	}
 }
 
-type manualPromptJob struct {
+type manualPromptProcess struct {
 	prompt string
 	done   chan struct{}
 	result a3.Result
 	err    error
 }
 
-func (j *manualPromptJob) Wait(ctx context.Context) (a3.Result, error) {
+func (c *manualPromptProcess) Wait(ctx context.Context) (a3.Result, error) {
 	select {
-	case <-j.done:
-		return j.result, j.err
+	case <-c.done:
+		return c.result, c.err
 	case <-ctx.Done():
 		return a3.Result{}, ctx.Err()
 	}
 }
 
-func (j *manualPromptJob) finish(result a3.Result, err error) {
-	j.result = result
-	j.err = err
-	close(j.done)
+func (c *manualPromptProcess) finish(result a3.Result, err error) {
+	c.result = result
+	c.err = err
+	close(c.done)
 }
 
 type streamCapture struct {

@@ -9,19 +9,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/grafana/a3/pkg/cess"
+	"github.com/grafana/a3/pkg/proc"
 )
 
-type process = cess.Process
-
 type processRunner interface {
-	StartProcess(context.Context, CommandSpec) (process, error)
+	StartProcess(context.Context, CommandSpec) (proc.Process, error)
 }
 
 type osProcessRunner struct{}
 
-func (osProcessRunner) StartProcess(ctx context.Context, spec CommandSpec) (process, error) {
-	return cess.Start(ctx, cess.Command{
+func (osProcessRunner) StartProcess(ctx context.Context, spec CommandSpec) (proc.Process, error) {
+	return proc.Start(ctx, proc.Command{
 		Path:    spec.Path,
 		Args:    spec.Args,
 		Env:     spec.Env,
@@ -30,7 +28,7 @@ func (osProcessRunner) StartProcess(ctx context.Context, spec CommandSpec) (proc
 }
 
 func exitCodeFromError(err error) int {
-	return cess.ExitCode(err)
+	return proc.ExitCode(err)
 }
 
 func scanLines(r io.Reader, typ EventType, emit func(Event)) {

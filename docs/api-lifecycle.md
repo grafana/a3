@@ -3,7 +3,7 @@ title: API And Lifecycle
 ---
 
 The public package is `github.com/grafana/a3/pkg/a3`. Its central model is an
-independent `Run` started by a `Client`.
+independent `Process` started by a `Client`.
 
 ## Client
 
@@ -28,18 +28,20 @@ defer cleanup()
 
 Tests can inject a process runner with `a3.WithProcessRunner`.
 
-Attach lifecycle consumers with `a3.WithRunHandler`:
+Attach lifecycle consumers with `a3.WithHandler`:
 
 ```go
-client, cleanup := a3.NewClient(a3.WithRunHandler(handler))
+client, cleanup := a3.NewClient(a3.WithHandler(handler))
 defer cleanup()
 ```
 
-`RunHandler` is a small provider-neutral hook for best-effort consumers such as
-logging, metrics, or telemetry. It receives `RunStarted`, `RunEvent`, and
-`RunFinished` callbacks for each run. `RunStarted` may return a context that is
-passed to the later callbacks for that same run. `WithRunHandler` is additive,
+`ProcessHandler` is a small provider-neutral hook for best-effort consumers such as
+logging, metrics, or telemetry. It receives `Started`, `Event`, and
+`Finished` callbacks for each process. `Started` may return a context that is
+passed to the later callbacks for that same process. `WithHandler` is additive,
 so callers can pass it more than once to notify multiple handlers.
+Raw stdout, stderr, and lifecycle events are available to handlers rather than
+through the `Process` control surface.
 
 ## Request
 
@@ -67,12 +69,13 @@ Key fields:
 | `ExtraArgs` | Native provider arguments appended after A3 command construction. |
 | `Env` | Extra environment entries appended to the process environment. |
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
+| `O11y` | Optional launcher wrapping for agent o11y capture. |
 | `TestEchoMode` | Test-only mode for the `testecho` provider. |
 
 ## Provider Discovery
 
 Use `a3.DiscoverProviders(ctx)` to inspect which supported production provider
-CLIs are available before starting a run:
+CLIs are available before starting a process:
 
 ```go
 providers, err := a3.DiscoverProviders(ctx)
@@ -93,12 +96,12 @@ The checked command respects the same executable overrides used for process
 startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, and `A3_PI_BIN`.
 
-## Start, Events, Send, Wait
+## Start, Stream, Input, Wait
 
-Use `Start` for streaming events or interactive input:
+Use `Start` for streaming assistant text or interactive input:
 
 ```go
-run, err := client.Start(ctx, a3.Request{
+process, err := client.Start(ctx, a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   "Summarize this repository.",
 })
@@ -106,31 +109,48 @@ if err != nil {
 	return err
 }
 
+streamDone := make(chan struct{})
 go func() {
-	for event := range run.Events() {
-		fmt.Println(event.Type, event.Data)
+	defer close(streamDone)
+	for event := range process.Stream(ctx) {
+		fmt.Print(event.Delta)
 	}
 }()
 
-if err := run.Send(ctx, a3.Message{Text: "follow-up"}); err != nil {
+input := process.Input()
+if _, err := io.WriteString(input, "Focus on the public API."); err != nil {
 	return err
 }
 
-result, err := run.Wait(ctx)
+if _, err := io.WriteString(input, "Call out migration risks."); err != nil {
+	return err
+}
+
+if err := input.Close(); err != nil {
+	return err
+}
+
+result, err := process.Wait(ctx)
+<-streamDone
 ```
 
-`Run.Events()` yields:
+Consume `Stream(ctx)` concurrently when you also need to write input,
+`Wait`, or `Stop`; ranging the stream inline blocks until the process is done.
 
-| Event | Meaning |
-| --- | --- |
-| `started` | Process started; data includes PID and process group. |
-| `stdout` | One captured stdout line. |
-| `stderr` | One captured stderr line. |
-| `exit` | Process exited; data includes exit details. |
+`Stream(ctx)` yields provider-neutral `StreamEvent` values. `Delta` is the new
+assistant text and `Text` is the complete assistant message accumulated so far.
+Provider-native assistant events use the logical stream ID `agent`; plain
+stdout fallback events use `stdout`.
+Providers without native streaming still use the same API; a3 emits one or more
+events from the output it can observe and closes the stream when the process is
+done.
 
-`Send` writes normalized line input to the provider stdin. `Wait` blocks until
-the process exits or the context is canceled. A canceled wait does not kill the
-process; call `Shutdown` or `Kill` to stop the run.
+`Input()` returns an `io.WriteCloser` for provider input. `Write` writes
+normalized input and leaves input open for later writes. `Close` marks provider
+input complete without stopping the process. `Wait` blocks until the process
+exits or the context is canceled and returns the final `Result`. A canceled wait
+does not kill the process; call `Stop(false)` or `Stop(true)` to stop the
+process.
 
 ## Ask
 
@@ -145,15 +165,14 @@ if err != nil {
 	return err
 }
 
-fmt.Print(result.Output)
+fmt.Print(result.Message)
 ```
 
 `Ask` is layered on `Start` and `Wait`. For `testecho` echo mode it sends the
 prompt through stdin, since that helper is designed to exercise stdin/stdout
-behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, `Send` submits
-later messages with steering behavior, and `CloseInput` defers physical input
-closure until `agent_settled` and session capture. Use `Wait` to block until the
-Pi process exits and read its session ID from `Result.Conversation`.
+behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, later input
+writes submit steering prompts, input `Close` marks input complete, and `Wait`
+returns the session ID in `Result.Conversation`.
 Select Pi's backing model provider with native arguments such as `ExtraArgs:
 []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}`;
 authentication comes from that backing provider.
@@ -173,20 +192,20 @@ if err != nil {
 }
 defer pool.Close()
 
-jobs := make([]*a3.PoolJob, 0, len(paths))
+processes := make([]*a3.PoolProcess, 0, len(paths))
 for _, path := range paths {
-	job, err := pool.EnqueuePrompt(ctx, a3.Request{
+	process, err := pool.EnqueuePrompt(ctx, a3.Request{
 		Provider: a3.ProviderCodex,
 		Workdir:  repoDir,
 	}, "Review "+path)
 	if err != nil {
 		return err
 	}
-	jobs = append(jobs, job)
+	processes = append(processes, process)
 }
 
-for _, job := range jobs {
-	result, err := job.Wait(ctx)
+for _, process := range processes {
+	result, err := process.Wait(ctx)
 	if err != nil {
 		return err
 	}
@@ -194,31 +213,31 @@ for _, job := range jobs {
 }
 ```
 
-Waiting over the saved jobs preserves submission order. If completion order is
-enough, keep that policy in user code with `PoolJob.Done`:
+Waiting over the saved processes preserves submission order. If completion order is
+enough, keep that policy in user code with `PoolProcess.Done`:
 
 ```go
-type completedJob struct {
-	Job    *a3.PoolJob
+type completedProcess struct {
+	Process   *a3.PoolProcess
 	Result a3.Result
 	Err    error
 }
 
-func completedJobs(ctx context.Context, jobs ...*a3.PoolJob) <-chan completedJob {
-	out := make(chan completedJob, len(jobs))
+func completedProcesses(ctx context.Context, processes ...*a3.PoolProcess) <-chan completedProcess {
+	out := make(chan completedProcess, len(processes))
 
 	var wg sync.WaitGroup
-	wg.Add(len(jobs))
-	for _, job := range jobs {
-		go func(job *a3.PoolJob) {
+	wg.Add(len(processes))
+	for _, process := range processes {
+		go func(process *a3.PoolProcess) {
 			defer wg.Done()
 			select {
-			case <-job.Done():
-				result, err := job.Wait(context.Background())
-				out <- completedJob{Job: job, Result: result, Err: err}
+			case <-process.Done():
+				result, err := process.Wait(context.Background())
+				out <- completedProcess{Process: process, Result: result, Err: err}
 			case <-ctx.Done():
 			}
-		}(job)
+		}(process)
 	}
 
 	go func() {
@@ -233,20 +252,23 @@ func completedJobs(ctx context.Context, jobs ...*a3.PoolJob) <-chan completedJob
 default client limit is 3. `Pool` rejects clients configured with unlimited
 concurrency, because large queues need a finite active-agent cap.
 
-A pool accepts up to `PoolMaxQueueSize` queued jobs waiting behind active
+A pool accepts up to `PoolMaxQueueSize` queued processes waiting behind active
 workers. `PoolMaxQueueSize` is 1000.
+`PoolProcess.ID()` returns a pool-local string like `a3-pool-N`, where `N` is a
+decimal sequence starting at 1 for each pool. It is useful for correlating
+queued work but is not persisted as process state.
 
-Every pool job is independent: `Pool` copies submitted requests, clears `Request.Conversation`,
-and never resumes provider context from another job.
-When a job finishes or fails to start, its worker immediately claims the next
+Every pool process is independent: `Pool` copies submitted requests, clears `Request.Conversation`,
+and never resumes provider context from another process.
+When a process finishes or fails to start, its worker immediately claims the next
 queued prompt.
 
 `Enqueue` and `EnqueuePrompt` return `ErrPoolClosed` after `Close` has been
 called. When the waiting queue is full, calls to `Enqueue` or `EnqueuePrompt`
 return `ErrPoolQueueFull` immediately instead of blocking or starting another
-agent. `PoolJob.Wait` returns the provider result and error for that single
-prompt; canceling the wait context does not cancel the job, but canceling the
-context passed to `Enqueue` cancels the job before or during execution.
+agent. `PoolProcess.Wait` returns the provider result and error for that single
+prompt; canceling the wait context does not cancel the process, but canceling the
+context passed to `Enqueue` cancels the process before or during execution.
 
 The CLI uses the same mechanism when `a3 ask` receives multiple prompt files:
 
@@ -263,14 +285,15 @@ when it finishes, so output order is not guaranteed.
 
 | Field | Purpose |
 | --- | --- |
-| `RunID` | A3-generated run identifier. |
-| `Provider` | Provider used by the run. |
+| `ID` | A3-generated process identifier like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp is UTC and the suffix is 12 lowercase hex characters. |
+| `Provider` | Provider used by the process. |
+| `Message` | Provider-neutral assistant response assembled from `Stream`. |
 | `Output` | Captured stdout with line endings. |
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
 | `Conversation` | Conversation ID for the request. |
 | `StartedAt` | Time the provider process started. |
-| `FinishedAt` | Time the run finished. |
+| `FinishedAt` | Time the process finished. |
 | `Duration` | Elapsed time from `StartedAt` to `FinishedAt`. |
 | `OutputLogPaths` | Output log file paths by stream when output logging is enabled. |
 
@@ -279,13 +302,13 @@ timestamped files and returns their paths in `Result.OutputLogPaths`. The CLI
 prints those paths after the run so raw provider output can be inspected outside
 the terminal log. For Pi, the stdout log contains raw RPC JSONL, including
 messages, tool calls and results, and extension payloads; treat it as sensitive
-transcript data even though `Result.Output` contains only normalized assistant
+transcript data even though `Result.Message` contains normalized assistant
 text.
 
-## Run Lifecycle Metadata
+## Process Lifecycle Metadata
 
-`RunInfo` is the start payload delivered to `RunHandler.RunStarted` and the
-shape persisted for `a3 ps`/state listing. It includes run identifiers, task
+`ProcessInfo` is the start payload delivered to `ProcessHandler.Started` and the
+shape persisted for `a3 ps`/state listing. It includes process identifiers, task
 name, provider, workdir, process IDs, status, conversation, and start/update
 timestamps.
 
@@ -294,25 +317,45 @@ Safe capture fields include:
 | Field | Meaning |
 | --- | --- |
 | `ModelName` | Explicit model name parsed from provider model arguments when a3 can identify one. |
-| `CommandPath` | Provider executable path used for the run. |
+| `CommandPath` | Provider executable path used for the process. |
 | `CommandArgCount` | Count of provider command arguments, without storing the full argument list. |
-| `OutputLogDir` | Directory requested for stdout/stderr log files, delivered to handlers but not persisted in run state. |
+| `OutputLogDir` | Directory requested for stdout/stderr log files, delivered to handlers but not persisted in process state. |
 
-The prompt is available to in-process run handlers for explicit opt-in uses,
-but it is not persisted in run state. Full provider arguments and environment
-values are not stored in `RunInfo`; a3 records the command path and argument
+The prompt is available to in-process process handlers for explicit opt-in uses,
+but it is not persisted in process state. Full provider arguments and environment
+values are not stored in `ProcessInfo`; a3 records the command path and argument
 count instead.
 
 ## Shutdown And Kill
 
-Try graceful shutdown first:
+Use `Stop` for the public API:
+
+```go
+if err := process.Stop(false); err != nil {
+	return err
+}
+
+if err := process.Stop(true); err != nil {
+	return err
+}
+```
+
+`Stop(false)` sends the provider a graceful termination signal and waits for it
+to exit. `Stop(true)` forces termination and waits for exit. A completed process
+returns nil. Otherwise the error reports a failed signal or kill request. The
+agent's eventual non-zero exit status is returned by `Wait` or `Err`, not
+`Stop`. The CLI maps the same behavior to interrupts: first Ctrl+C starts
+graceful shutdown, second Ctrl+C forces the process to quit.
+
+`Shutdown` and `Kill` remain lower-level helpers for callers that need explicit
+contexts:
 
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 defer cancel()
 
-if err := run.Shutdown(ctx); err != nil {
-	_ = run.Kill(context.Background())
+if err := process.Shutdown(ctx); err != nil {
+	_ = process.Kill(context.Background())
 }
 ```
 

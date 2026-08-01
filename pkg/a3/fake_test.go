@@ -1,7 +1,7 @@
 // Test overview:
 //
-// System under test: Client and Run lifecycle behavior using an in-memory fake process runner.
-// These tests exercise ask delegation, stdin handling, cancellation, concurrent run isolation, default workdirs, and output logs.
+// System under test: Client and Process lifecycle behavior using an in-memory fake process runner.
+// These tests exercise ask delegation, stdin handling, cancellation, concurrent process isolation, default workdirs, and output logs.
 // The suite protects core orchestration behavior without depending on real provider binaries.
 
 package a3
@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/grafana/a3/pkg/proc"
 )
 
 func TestClientLifecycleWithFakeRunner(t *testing.T) {
@@ -31,9 +33,15 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	if run.ID() == "" {
-		t.Fatal("empty run id")
+		t.Fatal("empty process id")
 	}
-	if err := run.Send(context.Background(), Message{Text: "hello"}); err != nil {
+	if !strings.HasPrefix(run.ID(), "a3-process-") {
+		t.Fatalf("process id = %q, want a3-process- prefix", run.ID())
+	}
+	if _, err := io.WriteString(run.Input(), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Input().Close(); err != nil {
 		t.Fatal(err)
 	}
 	fake.last.stdout.WriteString("out\n")
@@ -46,12 +54,86 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if result.Output != "out\n" || result.Stderr != "err\n" || result.ExitCode != 0 {
 		t.Fatalf("unexpected result: %#v", result)
 	}
+	if result.ID != run.ID() {
+		t.Fatalf("result ID = %q, want %q", result.ID, run.ID())
+	}
 	if got := fake.last.stdin.String(); got != "hello\n" {
 		t.Fatalf("stdin = %q", got)
 	}
 }
 
-func TestClientAskDelegatesToRunLifecycle(t *testing.T) {
+func TestProcessInputControlsInputClosure(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input := run.Input()
+	if _, err := io.WriteString(input, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if fake.last.stdin.Closed() {
+		t.Fatal("stdin closed after input Write")
+	}
+
+	if _, err := io.WriteString(input, "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !fake.last.stdin.Closed() {
+		t.Fatal("stdin remains open after final message")
+	}
+	if err := input.Close(); err != nil {
+		t.Fatalf("second input Close error = %v", err)
+	}
+	if _, err := io.WriteString(input, "third"); err == nil || err.Error() != "process input is closed" {
+		t.Fatalf("input Write after Close error = %v, want process input is closed", err)
+	}
+	if got := fake.last.stdin.String(); got != "first\nsecond\n" {
+		t.Fatalf("stdin = %q", got)
+	}
+	fake.last.finish(nil)
+	if _, err := run.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProcessDoesNotExposeRemovedInputMethods(t *testing.T) {
+	t.Parallel()
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("CloseInput"); ok {
+		t.Fatal("Process exposes CloseInput; use Input().Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendAndClose"); ok {
+		t.Fatal("Process exposes SendAndClose; use Input().Write and Input().Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Close"); ok {
+		t.Fatal("Process exposes Close; use Input().Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendPartial"); ok {
+		t.Fatal("Process exposes SendPartial; use Input().Write instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Send"); ok {
+		t.Fatal("Process exposes Send; use Input().Write and Input().Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Input"); !ok {
+		t.Fatal("Process does not expose Input")
+	}
+}
+
+func TestProcessDoesNotExposeRawEvents(t *testing.T) {
+	t.Parallel()
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Events"); ok {
+		t.Fatal("Process exposes Events; use Stream or ProcessHandler instead")
+	}
+}
+
+func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -101,7 +183,7 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 	}
 }
 
-func TestRunCancellationAndSignals(t *testing.T) {
+func TestProcessCancellationAndSignals(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
@@ -122,9 +204,7 @@ func TestRunCancellationAndSignals(t *testing.T) {
 	if err := run.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if fake.last.signal != syscall.SIGTERM {
-		t.Fatalf("signal = %v", fake.last.signal)
-	}
+	fake.last.waitForSignal(t, syscall.SIGTERM)
 }
 
 func TestConcurrentRunsAreIndependent(t *testing.T) {
@@ -176,7 +256,7 @@ func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
 		t.Fatalf("Workdir = %q, want %q", fake.last.spec.Workdir, cwd)
 	}
 
-	runs, err := ListRuns(stateDir)
+	runs, err := ListProcesses(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,19 +321,20 @@ func TestClientStartWritesOutputLogs(t *testing.T) {
 	if !hasLog(logs, "stdout", "out\n") || !hasLog(logs, "stderr", "err\n") {
 		t.Fatalf("logs = %#v", logs)
 	}
-	if got := result.OutputLogPaths["stdout"]; got == "" || !strings.Contains(filepath.Base(got), result.RunID) {
-		t.Fatalf("stdout log path = %q, want path containing run id %q", got, result.RunID)
+	if got := result.OutputLogPaths["stdout"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
+		t.Fatalf("stdout log path = %q, want path containing process id %q", got, result.ID)
 	}
-	if got := result.OutputLogPaths["stderr"]; got == "" || !strings.Contains(filepath.Base(got), result.RunID) {
-		t.Fatalf("stderr log path = %q, want path containing run id %q", got, result.RunID)
+	if got := result.OutputLogPaths["stderr"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
+		t.Fatalf("stderr log path = %q, want path containing process id %q", got, result.ID)
 	}
 }
 
-func TestPiRPCRunLifecycle(t *testing.T) {
+func TestPiRPCProcessLifecycle(t *testing.T) {
 	t.Parallel()
 
+	stateDir := t.TempDir()
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
 	defer cleanup()
 	conversation := EncodeConversation(map[string]string{"codex": "keep-codex"})
 	run, err := client.Start(context.Background(), Request{
@@ -272,7 +353,8 @@ func TestPiRPCRunLifecycle(t *testing.T) {
 	firstID, _ := commands[0]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + firstID + `","type":"response","command":"prompt","success":true}` + "\n")
 
-	if err := run.Send(context.Background(), Message{Text: "change direction"}); err != nil {
+	input := run.Input()
+	if _, err := io.WriteString(input, "change direction"); err != nil {
 		t.Fatal(err)
 	}
 	commands = waitForRPCCommands(t, process.stdin, 2)
@@ -281,11 +363,11 @@ func TestPiRPCRunLifecycle(t *testing.T) {
 	}
 	secondID, _ := commands[1]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + secondID + `","type":"response","command":"prompt","success":true}` + "\n")
-	if err := run.CloseInput(); err != nil {
-		t.Fatal(err)
-	}
 	if process.stdin.Closed() {
 		t.Fatal("stdin closed before settlement")
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
 	}
 
 	process.stdout.WriteString("{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"completed\"}]}}\n")
@@ -311,12 +393,26 @@ func TestPiRPCRunLifecycle(t *testing.T) {
 	if !reflect.DeepEqual(values, wantValues) {
 		t.Fatalf("conversation = %#v, want %#v", values, wantValues)
 	}
+	processes, err := ListProcesses(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(processes) != 1 {
+		t.Fatalf("processes = %d, want 1", len(processes))
+	}
+	stateValues, err := processes[0].Conversation.Values()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(stateValues, wantValues) {
+		t.Fatalf("state conversation = %#v, want %#v", stateValues, wantValues)
+	}
 }
 
-func TestRunIgnoresEventsAfterEventStreamCloses(t *testing.T) {
+func TestProcessIgnoresEventsAfterEventStreamCloses(t *testing.T) {
 	t.Parallel()
 
-	run := &Run{events: make(chan Event, 1)}
+	run := &Process{events: make(chan Event, 1)}
 	run.closeEvents()
 	run.emit(Event{Type: EventStderr, Data: "late write failure"})
 	if run.stderr.Len() != 0 {
@@ -365,8 +461,8 @@ func TestPiRPCUnexpectedProcessFailureTerminalizesTransport(t *testing.T) {
 	if !strings.Contains(result.Stderr, "unexpected pi rpc EOF") {
 		t.Fatalf("stderr = %q", result.Stderr)
 	}
-	if err := run.Send(context.Background(), Message{Text: "too late"}); err == nil {
-		t.Fatal("Send succeeded after failed run")
+	if _, err := io.WriteString(run.Input(), "too late"); err == nil {
+		t.Fatal("input Write succeeded after failed run")
 	}
 }
 
@@ -442,7 +538,7 @@ func newFakeRunner() *fakeRunner {
 	return &fakeRunner{started: make(chan *fakeProcess, 16)}
 }
 
-func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (process, error) {
+func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (proc.Process, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.failNext > 0 {
@@ -457,6 +553,7 @@ func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (process,
 		stdout: newBlockingBuffer(),
 		stderr: newBlockingBuffer(),
 		done:   make(chan error, 1),
+		sigCh:  make(chan syscall.Signal, 1),
 		killCh: make(chan struct{}, 1),
 		spec:   spec,
 	}
@@ -483,9 +580,9 @@ type fakeProcess struct {
 	stdout *blockingBuffer
 	stderr *blockingBuffer
 	done   chan error
+	sigCh  chan syscall.Signal
 	killCh chan struct{}
 	spec   CommandSpec
-	signal syscall.Signal
 	killed bool
 }
 
@@ -496,7 +593,11 @@ func (p *fakeProcess) Stdout() io.Reader     { return p.stdout }
 func (p *fakeProcess) Stderr() io.Reader     { return p.stderr }
 func (p *fakeProcess) Wait() error           { return <-p.done }
 func (p *fakeProcess) Signal(sig os.Signal) error {
-	p.signal = sig.(syscall.Signal)
+	signal := sig.(syscall.Signal)
+	select {
+	case p.sigCh <- signal:
+	default:
+	}
 	return nil
 }
 func (p *fakeProcess) Kill() error {
@@ -511,6 +612,18 @@ func (p *fakeProcess) finish(err error) {
 	p.stdout.Close()
 	p.stderr.Close()
 	p.done <- err
+}
+
+func (p *fakeProcess) waitForSignal(t *testing.T, want syscall.Signal) {
+	t.Helper()
+	select {
+	case got := <-p.sigCh:
+		if got != want {
+			t.Fatalf("signal = %v, want %v", got, want)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for signal %v", want)
+	}
 }
 
 type blockingBuffer struct {

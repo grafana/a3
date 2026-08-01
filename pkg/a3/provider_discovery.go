@@ -8,9 +8,13 @@ import (
 // ProviderInfo describes whether a supported production provider executable is
 // available on this machine.
 type ProviderInfo struct {
-	Provider  Provider
-	Command   string
-	Path      string
+	// Provider is the a3 provider name callers pass in Request.Provider.
+	Provider Provider
+	// Command is the executable name or explicit env override a3 looked up.
+	Command string
+	// Path is the resolved executable path when Available is true.
+	Path string
+	// Available reports whether Command resolved on PATH.
 	Available bool
 }
 

@@ -124,7 +124,7 @@ func TestRealProcessStreamingOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	for ev := range run.Events() {
+	for ev := range run.eventStream() {
 		if ev.Type == EventStdout {
 			got = append(got, ev.Data)
 		}
@@ -147,7 +147,7 @@ func TestRealProcessShutdownHang(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForLine(t, run.Events(), "ready")
+	waitForLine(t, run.eventStream(), "ready")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := run.Shutdown(ctx); err != nil {
@@ -174,8 +174,8 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	childPID := waitForChildPID(t, run.Events())
-	waitForLine(t, run.Events(), "ready")
+	childPID := waitForChildPID(t, run.eventStream())
+	waitForLine(t, run.eventStream(), "ready")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := run.Shutdown(ctx); err != nil {
@@ -202,8 +202,8 @@ func TestClientCleanupKillsSpawnedChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	childPID := waitForChildPID(t, run.Events())
-	waitForLine(t, run.Events(), "ready")
+	childPID := waitForChildPID(t, run.eventStream())
+	waitForLine(t, run.eventStream(), "ready")
 
 	if err := cleanup(); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestRealProcessReapsOrphanAfterExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	childPID := waitForChildPID(t, run.Events())
+	childPID := waitForChildPID(t, run.eventStream())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

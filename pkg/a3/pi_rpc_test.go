@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: Pi's JSONL RPC transport and its integration with a3 run lifecycle handling.
+// System under test: Pi's JSONL RPC transport and its integration with a3 process lifecycle handling.
 // These tests exercise prompt steering, settlement ordering, session capture, protocol failures, extension dialogs, and concurrent termination.
 // The suite protects canonical one-shot and interactive Pi execution without requiring live model calls.
 
@@ -32,7 +32,7 @@ func TestPiRPCTransportWaitsForSettlementBeforeClosing(t *testing.T) {
 		func(err error) { protocolErr = err },
 	)
 
-	if err := transport.Send(context.Background(), Message{Text: "hello"}); err != nil {
+	if err := transport.Send(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
 	}
 	assertJSONLine(t, stdin.String(), map[string]any{
@@ -41,9 +41,12 @@ func TestPiRPCTransportWaitsForSettlementBeforeClosing(t *testing.T) {
 		"streamingBehavior": "steer",
 	})
 	promptID, _ := decodeJSONLines(t, stdin.String())[0]["id"].(string)
+	if !strings.HasPrefix(promptID, "a3-rpc-") {
+		t.Fatalf("prompt id = %q, want a3-rpc- prefix", promptID)
+	}
 	transport.HandleLine(`{"id":"` + promptID + `","type":"response","command":"prompt","success":true}`)
 
-	if err := transport.CloseInput(); err != nil {
+	if err := transport.finishInput(); err != nil {
 		t.Fatal(err)
 	}
 	if stdin.Closed() {
@@ -57,6 +60,9 @@ func TestPiRPCTransportWaitsForSettlementBeforeClosing(t *testing.T) {
 		t.Fatalf("commands = %#v, want prompt then get_state", lines)
 	}
 	stateID, _ := lines[1]["id"].(string)
+	if !strings.HasPrefix(stateID, "a3-rpc-") {
+		t.Fatalf("state id = %q, want a3-rpc- prefix", stateID)
+	}
 	transport.HandleLine(`{"id":"` + stateID + `","type":"response","command":"get_state","success":true,"data":{"sessionId":"pi-session-1"}}`)
 
 	if !stdin.Closed() {
@@ -78,7 +84,7 @@ func TestPiRPCTransportDoesNotCloseForSettlementBeforePromptAcceptance(t *testin
 
 	stdin := &recordingWriteCloser{}
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
-	if err := transport.Send(context.Background(), Message{Text: "first"}); err != nil {
+	if err := transport.Send(context.Background(), "first"); err != nil {
 		t.Fatal(err)
 	}
 	commands := decodeJSONLines(t, stdin.String())
@@ -86,11 +92,11 @@ func TestPiRPCTransportDoesNotCloseForSettlementBeforePromptAcceptance(t *testin
 	transport.HandleLine(`{"id":"` + firstID + `","type":"response","command":"prompt","success":true}`)
 	transport.HandleLine(`{"type":"agent_settled"}`)
 
-	if err := transport.Send(context.Background(), Message{Text: "second"}); err != nil {
+	if err := transport.Send(context.Background(), "second"); err != nil {
 		t.Fatal(err)
 	}
 	transport.HandleLine(`{"type":"agent_settled"}`)
-	if err := transport.CloseInput(); err != nil {
+	if err := transport.finishInput(); err != nil {
 		t.Fatal(err)
 	}
 	if got := decodeJSONLines(t, stdin.String()); len(got) != 2 {
@@ -123,13 +129,13 @@ func TestPiRPCTransportRechecksBusyStateBeforeClosing(t *testing.T) {
 
 	stdin := &recordingWriteCloser{}
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
-	if err := transport.Send(context.Background(), Message{Text: "hello"}); err != nil {
+	if err := transport.Send(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
 	}
 	commands := decodeJSONLines(t, stdin.String())
 	promptID, _ := commands[0]["id"].(string)
 	transport.HandleLine(`{"id":"` + promptID + `","type":"response","command":"prompt","success":true}`)
-	if err := transport.CloseInput(); err != nil {
+	if err := transport.finishInput(); err != nil {
 		t.Fatal(err)
 	}
 	transport.HandleLine(`{"type":"agent_settled"}`)
@@ -153,7 +159,7 @@ func TestPiRPCTransportSendsMultiplePromptsAsSteering(t *testing.T) {
 	stdin := &recordingWriteCloser{}
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
 	for _, text := range []string{"first", "change direction"} {
-		if err := transport.Send(context.Background(), Message{Text: text}); err != nil {
+		if err := transport.Send(context.Background(), text); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -270,9 +276,9 @@ func TestPiRPCTransportRecordsStateRequestWriteFailure(t *testing.T) {
 	stdin := &recordingWriteCloser{writeErr: wantErr}
 	var gotErr error
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(err error) { gotErr = err })
-	err := transport.CloseInput()
+	err := transport.finishInput()
 	if !errors.Is(err, wantErr) {
-		t.Fatalf("CloseInput error = %v, want %v", err, wantErr)
+		t.Fatalf("finishInput error = %v, want %v", err, wantErr)
 	}
 	if !errors.Is(gotErr, wantErr) {
 		t.Fatalf("protocol error = %v, want %v", gotErr, wantErr)
@@ -325,7 +331,7 @@ func TestPiRPCTransportPreservesConversationUpdateErrors(t *testing.T) {
 	wantErr := errors.New("update conversation")
 	var gotErr error
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return wantErr }, func(err error) { gotErr = err })
-	if err := transport.CloseInput(); err != nil {
+	if err := transport.finishInput(); err != nil {
 		t.Fatal(err)
 	}
 	lines := decodeJSONLines(t, stdin.String())

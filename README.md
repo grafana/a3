@@ -184,21 +184,19 @@ Use `install-provider-tools: all` when a workflow may choose among multiple
 providers. Use comma- or space-separated values such as
 `install-provider-tools: claude,codex` when you need a subset.
 
-### Capture Runs With Sigil
+### Capture Runs With Agent o11y
 
-Add `--sigil` to `a3 ask`/`a3 run`, `sigil: true` to a task file, or
-`sigil-wrap: true` to the action to run a provider under the
-[Sigil](https://github.com/grafana/sigil-sdk) launcher so the session is
-captured by Grafana AI Observability. a3 runs `sigil <agent> -- <the usual
-provider args>`, so it wraps `claude`, `codex`, `opencode`, and `pi`. The
-launcher reads `SIGIL_*` credentials from the environment (or
-`~/.config/sigil/config.env`), so set those values in the job `env` block; the
-action installs the launcher and forwards `--sigil`. This is independent of the
-`sigil-enabled` telemetry export.
+Add `--o11y` to `a3 ask`/`a3 run`, `o11y: true` to a task file, or
+`o11y: true` to the action to run a provider under the
+[agento11y](https://github.com/grafana/agento11y) launcher. a3 runs
+`agento11y <agent> -- <the usual provider args>`, so it wraps `claude`,
+`codex`, `opencode`, and `pi`. The launcher reads `AGENTO11Y_*` credentials from
+the environment or `~/.config/agento11y/config.env`; the action installs the
+launcher and forwards `--o11y`.
 
-Label runs with `--sigil-tags key=value,...` (`sigil_tags` in a task file,
-`sigil-tags` on the action) to filter captured sessions in Grafana AI
-Observability, for example `--sigil-tags "issue=123,cluster=cli"`.
+Label runs with repeatable `--o11y-tag key=value` (`o11y_tags` in a task file,
+`o11y-tags` on the action), for example
+`--o11y-tag issue=123 --o11y-tag cluster=cli`.
 
 ## Customize The Run
 
@@ -276,7 +274,7 @@ Closes #122
 
 - [Prompt files, task files, and GitHub Actions](docs/task-actions.md): action
   inputs, provider-tool installation, task YAML, and the autodev example.
-- [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Run`,
+- [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Process`,
   `Pool`, streaming events, conversations, cancellation, and
   `Result.OutputLogPaths`.
 - [Development and testing](docs/development.md): test-first workflow, local
@@ -310,12 +308,12 @@ a3 ask --provider codex --output-log-dir /tmp/a3-logs "Capture provider logs."
 a3 task run .a3/tasks/autodev.yaml
 a3 providers
 a3 ps
-a3 kill <run-id> --hard
+a3 kill <process-id> --hard
 ```
 
 a3 communicates with Pi through its JSONL RPC mode for both `ask` and
-interactive `run` sessions. The initial prompt and later `Run.Send` messages use
-the same Pi process, and the resulting session ID is returned in
+interactive `run` sessions. The initial prompt and later `Process.Input` writes
+use the same Pi process, and the resulting session ID is returned in
 `Result.Conversation`. Pi's native `--provider` selects the backing model
 provider, so pass it through as `--pi-provider`; credentials come from that
 provider. Use `--pi-no-approve` as the explicit unattended default. Add
@@ -333,16 +331,44 @@ supported production provider CLIs found on the local machine.
 The public package is `github.com/grafana/a3/pkg/a3`.
 
 ```go
-client.Start(ctx, a3.Request{Provider: a3.ProviderCodex, Prompt: "..."})
+process, err := client.Start(ctx, a3.Request{
+	Provider: a3.ProviderCodex,
+	Prompt:   "Summarize this repository.",
+})
+if err != nil {
+	return err
+}
+
+streamDone := make(chan struct{})
+go func() {
+	defer close(streamDone)
+	for event := range process.Stream(ctx) {
+		fmt.Print(event.Delta)
+	}
+}()
+
+input := process.Input()
+if _, err := io.WriteString(input, "Focus on the public API."); err != nil {
+	return err
+}
+if _, err := io.WriteString(input, "Call out migration risks."); err != nil {
+	return err
+}
+if err := input.Close(); err != nil {
+	return err
+}
+
+result, err := process.Wait(ctx)
+<-streamDone
 ```
 
-Use `client.Ask` for one-shot prompts, `client.Start` when you need the event
+Use `client.Ask` for one-shot prompts, `client.Start` when you need the assistant
 stream and lifecycle control, `a3.NewPool` for batches of independent prompts
-with bounded concurrency, and `Client.StartTask` to track a run as named
+with bounded concurrency, and `Client.StartTask` to track a process as named
 background work. Use `a3.DiscoverProviders(ctx)` to check which production
 provider CLIs are available before choosing one. See
 [docs/api-lifecycle.md](docs/api-lifecycle.md) for the full `Client`,
-`Request`, `Run`, `Pool`, and `Result` reference.
+`Request`, `Process`, `Pool`, and `Result` reference.
 
 For batch work, configure concurrency on the client and enqueue each prompt as
 its own independent agent call:
@@ -357,20 +383,20 @@ if err != nil {
 }
 defer pool.Close()
 
-jobs := make([]*a3.PoolJob, 0, len(files))
+processes := make([]*a3.PoolProcess, 0, len(files))
 for _, path := range files {
-	job, err := pool.EnqueuePrompt(ctx, a3.Request{
+	process, err := pool.EnqueuePrompt(ctx, a3.Request{
 		Provider: a3.ProviderCodex,
 		Workdir:  repoDir,
 	}, "Review "+path)
 	if err != nil {
 		log.Fatal(err)
 	}
-	jobs = append(jobs, job)
+	processes = append(processes, process)
 }
 
-for _, job := range jobs {
-	result, err := job.Wait(ctx)
+for _, process := range processes {
+	result, err := process.Wait(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}

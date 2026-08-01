@@ -1,8 +1,8 @@
 // Test overview:
 //
-// System under test: explicit model-name extraction for run metadata.
+// System under test: explicit model-name extraction for process metadata.
 // These tests exercise safe --model parsing without treating prompt or resume values as model names.
-// The suite protects run lifecycle metadata from leaking full provider arguments.
+// The suite protects process lifecycle metadata from leaking full provider arguments.
 
 package a3
 

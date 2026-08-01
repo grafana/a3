@@ -695,7 +695,6 @@ jobs:
         if: steps.issue-filter.outputs.should_run == 'true' && (steps.pull-request.outputs.pr_url != '' || steps.pull-request-follow-up.outputs.pr_url != '')
         env:
           ACTIVE_PR_URL: ${{ steps.pull-request.outputs.pr_url || steps.pull-request-follow-up.outputs.pr_url }}
-          SIGIL_REPOSITORY: github.com/grafana/sigil
         run: |
           set -euo pipefail
 
@@ -739,25 +738,6 @@ jobs:
           set -e
           if [ "$command_status" -ne 0 ]; then
             test_status="$command_status"
-          fi
-
-          if [ "$test_status" -eq 0 ]; then
-            if git ls-remote "https://x-access-token:${GH_TOKEN}@${SIGIL_REPOSITORY}" >/dev/null 2>&1; then
-              set +e
-              GIT_CONFIG_COUNT=1 \
-                GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/grafana/sigil.insteadOf" \
-                GIT_CONFIG_VALUE_0="https://github.com/grafana/sigil" \
-                GOPRIVATE="${SIGIL_REPOSITORY}/*" \
-                go test -tags a3sigil ./pkg/a3sigil 2>&1 | tee -a "$test_log"
-              command_status="${PIPESTATUS[0]}"
-              set -e
-              if [ "$command_status" -ne 0 ]; then
-                test_status="$command_status"
-              fi
-            else
-              printf 'Skipping a3sigil tagged tests because %s is not readable with this workflow token.\n' \
-                "${SIGIL_REPOSITORY}" | tee -a "$test_log"
-            fi
           fi
 
           completed_at="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"

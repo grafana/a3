@@ -15,7 +15,7 @@ their lifecycle, and run batches of them concurrently.
 single `Request`. You
 say which `Provider` to run and what `Prompt` to send; a3 builds the right
 command, launches the process, and reports back through a `Result` or a live
-event stream. Everything else — concurrency limits, run state on disk, lifecycle
+assistant stream. Everything else — concurrency limits, run state on disk, lifecycle
 hooks, conversation resumption — is layered on top of that core.
 
 Reach for this package when you want to drive coding agents from Go rather than
@@ -26,8 +26,8 @@ A few ideas anchor the rest of this document:
 
 - **`Client`** owns process tracking, the concurrency limit, and cleanup.
 - **`Request`** describes one agent invocation in a provider-independent way.
-- **`Run`** is a single live invocation you can stream, message, and stop.
-- **`Result`** is the final outcome once a run has exited.
+- **`Process`** is a single live invocation you can stream, write input to, wait on, and stop.
+- **`Result`** is the final outcome once a process has exited.
 - **`Pool`** queues many independent requests and runs them under the client's
   concurrency limit.
 
@@ -42,7 +42,7 @@ Install the package:
 go get github.com/grafana/a3/pkg/a3
 ```
 
-Run a one-shot prompt with `client.Ask` and read the captured output:
+Run a one-shot prompt with `client.Ask` and read the assistant message:
 
 ```go
 client, cleanup := a3.NewClient()
@@ -55,7 +55,7 @@ result, err := client.Ask(ctx, a3.Request{
 if err != nil {
 	log.Fatal(err)
 }
-fmt.Print(result.Output)
+fmt.Print(result.Message)
 ```
 
 `NewClient` returns the client and a `cleanup` function. Always `defer cleanup()`
@@ -67,13 +67,13 @@ call exactly once.
 ### Client
 
 `NewClient(opts ...Option)` builds a `Client` and a `cleanup` function. The
-client tracks every run it starts, enforces a concurrency cap (default 3), and
+client tracks every process it starts, enforces a concurrency cap (default 3), and
 fans lifecycle callbacks out to any registered handlers. Useful options:
 
 - `WithMaxConcurrent(n)` caps how many provider subprocesses run at once.
   `n <= 0` means unlimited. The default is 3.
-- `WithStateDir(dir)` controls where run metadata is written.
-- `WithRunHandler(h)` registers a best-effort lifecycle handler. It is additive,
+- `WithStateDir(dir)` controls where process metadata is written.
+- `WithHandler(h)` registers a best-effort lifecycle handler. It is additive,
   so call it more than once to attach several handlers.
 
 ### Request
@@ -89,35 +89,53 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 - `Conversation` — a `ConversationID` used to resume a prior provider session.
 - `ExtraArgs`, `Env`, `CommandPath`, `OutputLogDir` — provider-native flags,
   environment, an explicit binary path, and a directory for captured logs.
+- `O11y` — optional wrapping through an agent o11y launcher such as
+  `grafana/agento11y`.
 
 Pi requests use the CLI's JSONL RPC mode. `Client.Start` sends the initial
-prompt, later `Run.Send` calls steer the active Pi session, and `CloseInput`
-defers physical input closure until Pi settles and its session ID is captured in
-`Result.Conversation`. Use `Wait` to block until the process exits.
+prompt, later `Process.Input` writes steer the active Pi session, and `Wait`
+returns the session ID in `Result.Conversation`.
 
-### Run and Result
+### Process and Result
 
-`Client.Start` returns a `*Run`: a single live invocation. Use it when you need
-more than a captured string:
+`Client.Start` returns a `*Process`: a single live invocation. Use it when you
+need more than a captured string:
 
-- `Events()` streams `Event` values (`started`, `stdout`, `stderr`, `exit`).
-- `Send(ctx, Message{...})` writes to the agent's stdin for interactive use.
-- `Wait(ctx)` blocks until the run finishes and returns a `Result`.
-- `Shutdown(ctx)` asks the process to stop; `Kill(ctx)` forces it.
+- `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
+- `Input()` returns an `io.WriteCloser` for provider input.
+- `Wait(ctx)` blocks until the process finishes and returns a `Result`.
+- `Stop(false)` asks the process to stop; `Stop(true)` forces it.
 
-`Result` is the final outcome: `Output`, `Stderr`, `ExitCode`, timing, the
+Close the input writer to mark input complete without stopping the process.
+
+```go
+input := process.Input()
+if _, err := io.WriteString(input, "first"); err != nil {
+	return err
+}
+if err := input.Close(); err != nil {
+	return err
+}
+```
+
+Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
+is UTC and the suffix is 12 lowercase hex characters. Provider-native assistant
+stream events use the logical stream ID `agent`; stdout fallback events use
+`stdout`.
+
+`Result` is the final outcome: `Message`, `Output`, `Stderr`, `ExitCode`, timing, the
 `Conversation` to resume from, and `OutputLogPaths` when log capture is on. Pi
 stdout log files contain raw RPC JSONL, including transcript and tool data, even
-though `Result.Output` contains normalized assistant text.
+though `Result.Message` contains normalized assistant text.
 
-`client.Ask` is the convenience wrapper around this lifecycle: it starts a run,
+`client.Ask` is the convenience wrapper around this lifecycle: it starts a process,
 optionally sends the prompt on stdin, and waits for the `Result`.
 
 ### Pool
 
 `NewPool(client)` queues independent requests and runs them through the client
 at its configured concurrency. The client must have a finite
-`WithMaxConcurrent` limit. Enqueue work and wait on each job:
+`WithMaxConcurrent` limit. Enqueue work and wait on each process:
 
 ```go
 client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
@@ -129,18 +147,20 @@ if err != nil {
 }
 defer pool.Close()
 
-job, err := pool.EnqueuePrompt(ctx, a3.Request{Provider: a3.ProviderCodex}, "Review main.go")
+process, err := pool.EnqueuePrompt(ctx, a3.Request{Provider: a3.ProviderCodex}, "Review main.go")
 if err != nil {
 	log.Fatal(err)
 }
-result, err := job.Wait(ctx)
+result, err := process.Wait(ctx)
 ```
 
-Use `PoolJob.Done()` with `PoolJob.Wait()` when a batch can be handled in
+Use `PoolProcess.Done()` with `PoolProcess.Wait()` when a batch can be handled in
 completion order instead of submission order.
 
-Each pool job runs as its own independent agent call: the pool clears
-`Request.Conversation` so jobs never share provider context. `Enqueue` and
+Pool process IDs look like `a3-pool-N`, where `N` is a pool-local decimal sequence.
+
+Each pool process runs as its own independent agent call: the pool clears
+`Request.Conversation` so processes never share provider context. `Enqueue` and
 `EnqueuePrompt` return `ErrPoolQueueFull` when the waiting queue is full and
 `ErrPoolClosed` after `Close`.
 
@@ -152,17 +172,19 @@ Provider sessions resume through an opaque `ConversationID`. Build one with
 `EncodeConversation`, or read the one returned on a `Result` and pass it back in
 the next `Request.Conversation` to continue where the agent left off.
 
-### Run handlers
+### Process handlers
 
-A `RunHandler` receives `RunStarted`, `RunEvent`, and `RunFinished` callbacks for
+A `ProcessHandler` receives `Started`, `Event`, and `Finished` callbacks for
 logging, metrics, or telemetry. Handlers are best-effort: panics are isolated
-from the run, and `MultiHandler` fans callbacks out to several handlers at once.
+from the process, and `MultiHandler` fans callbacks out to several handlers at once.
+Raw stdout, stderr, and lifecycle events are available to handlers rather than
+through the `Process` control surface.
 
-### Run state and processes
+### Process state
 
-The client records each run as JSON under its state directory. `ListRuns` and
-`ListTasks` read that state back — across processes — and `SignalRun` stops a run
-by id. Set `A3_STATE_DIR` to share run metadata across shells. Set
+The client records each process as JSON under its state directory. `ListProcesses` and
+`ListTasks` read that state back — across processes — and `SignalProcess` stops a process
+by id. Set `A3_STATE_DIR` to share process metadata across shells. Set
 `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
 not on `PATH`.
@@ -170,7 +192,7 @@ not on `PATH`.
 ## Related documentation
 
 - [API and lifecycle](../../docs/api-lifecycle.md) — the full `Client`,
-  `Request`, `Run`, `Pool`, and `Result` reference with lifecycle details.
+  `Request`, `Process`, `Pool`, and `Result` reference with lifecycle details.
 - [Documentation home page](../../docs/index.md) — the project overview, CLI
   usage, and GitHub Action setup.
 - [Repository README](../../README.md) — installing the GitHub Action and the

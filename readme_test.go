@@ -609,8 +609,8 @@ func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
 	apiRequired := []string{
 		"Pool",
 		"WithMaxConcurrent",
-		"PoolJob",
-		"PoolJob.Done",
+		"PoolProcess",
+		"PoolProcess.Done",
 		"clears `Request.Conversation`",
 		"ErrPoolClosed",
 		"ErrPoolQueueFull",
@@ -640,6 +640,7 @@ func TestDocsSiteKeepsOnlyFocusedMarkdownPages(t *testing.T) {
 		"docs/api-lifecycle.md",
 		"docs/development.md",
 		"docs/index.md",
+		"docs/migration.md",
 		"docs/task-actions.md",
 	}
 
@@ -713,13 +714,13 @@ func TestDocsIndexGoAPICoversCoreFeatures(t *testing.T) {
 		"go get github.com/grafana/a3/pkg/a3",
 		"client.Ask",
 		"Client.Start",
-		"Events()",
-		"RunHandler",
+		"Stream(ctx)",
+		"Input()",
+		"ProcessHandler",
 		"Pool",
 		"independent prompts",
 		"EncodeConversation",
-		"Shutdown",
-		"Kill",
+		"Stop(force)",
 	}
 	for _, want := range required {
 		if !strings.Contains(section, want) {
@@ -1006,13 +1007,14 @@ func TestPackageA3ReadmeCoversCoreAPI(t *testing.T) {
 		"go get github.com/grafana/a3/pkg/a3",
 		"Client",
 		"Request",
-		"Run",
+		"Process",
 		"Pool",
 		"Result",
-		"RunHandler",
+		"ProcessHandler",
 		"client.Ask",
 		"Client.Start",
-		"Events()",
+		"Stream(ctx)",
+		"Input()",
 		"EncodeConversation",
 		"WithMaxConcurrent",
 	}

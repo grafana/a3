@@ -62,36 +62,39 @@ env:
 	}
 }
 
-func TestLoadTaskFileParsesSigilWrap(t *testing.T) {
+func TestLoadTaskFileParsesO11yWrap(t *testing.T) {
 	t.Parallel()
 
-	on, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\nsigil: true\n"))
+	on, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\no11y: true\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !on.Sigil {
-		t.Fatal("Sigil = false with sigil: true, want true")
+	if !on.O11y.Enabled {
+		t.Fatal("O11y.Enabled = false with o11y: true, want true")
 	}
 
 	off, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if off.Sigil {
-		t.Fatal("Sigil = true without sigil field, want false")
+	if off.O11y.Enabled {
+		t.Fatal("O11y.Enabled = true without o11y field, want false")
 	}
 }
 
-func TestLoadTaskFileParsesSigilTags(t *testing.T) {
+func TestLoadTaskFileParsesO11yConfig(t *testing.T) {
 	t.Parallel()
 
-	req, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\nsigil: true\nsigil_tags:\n  - project=hackathon\n  - team=ai\n"))
+	req, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\no11y: true\no11y_backend: grafana_agent\no11y_tags:\n  - project=hackathon\n  - team=ai\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	if req.O11y.Backend != O11yGrafanaAgent {
+		t.Fatalf("O11y.Backend = %q, want %q", req.O11y.Backend, O11yGrafanaAgent)
+	}
 	want := []string{"project=hackathon", "team=ai"}
-	if !reflect.DeepEqual(req.SigilTags, want) {
-		t.Fatalf("SigilTags = %#v, want %#v", req.SigilTags, want)
+	if !reflect.DeepEqual(req.O11y.Tags, want) {
+		t.Fatalf("O11y.Tags = %#v, want %#v", req.O11y.Tags, want)
 	}
 }
 

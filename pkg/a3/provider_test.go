@@ -173,7 +173,7 @@ func TestBuildTestEchoCommand(t *testing.T) {
 	}
 }
 
-func TestBuildCommandWrapsWithSigil(t *testing.T) {
+func TestBuildCommandWrapsWithO11y(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"claude": "abc"})
 	tests := []struct {
@@ -183,22 +183,22 @@ func TestBuildCommandWrapsWithSigil(t *testing.T) {
 	}{
 		{
 			name:     "claude forwards prompt, resume, and native flags after the separator",
-			req:      Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "sonnet"}, Env: []string{"SIGIL_ENDPOINT=x"}, Sigil: true},
+			req:      Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "sonnet"}, Env: []string{"AGENTO11Y_ENDPOINT=x"}, O11y: O11y{Enabled: true}},
 			wantArgs: []string{"claude", "--", "-p", "hello", "--resume", "abc", "--model", "sonnet"},
 		},
 		{
 			name:     "codex keeps the exec subcommand and trailing prompt",
-			req:      Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Sigil: true},
+			req:      Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", O11y: O11y{Enabled: true}},
 			wantArgs: []string{"codex", "--", "exec", "hello"},
 		},
 		{
 			name:     "opencode keeps the run subcommand",
-			req:      Request{Provider: ProviderOpencode, CommandPath: "opencode", Prompt: "hi", Sigil: true},
+			req:      Request{Provider: ProviderOpencode, CommandPath: "opencode", Prompt: "hi", O11y: O11y{Enabled: true}},
 			wantArgs: []string{"opencode", "--", "run", "hi"},
 		},
 		{
 			name:     "pi keeps rpc mode without prompt argv",
-			req:      Request{Provider: ProviderPi, CommandPath: "pi", Prompt: "hi", Sigil: true},
+			req:      Request{Provider: ProviderPi, CommandPath: "pi", Prompt: "hi", O11y: O11y{Enabled: true}},
 			wantArgs: []string{"pi", "--", "--mode", "rpc"},
 		},
 	}
@@ -208,8 +208,8 @@ func TestBuildCommandWrapsWithSigil(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if spec.Path != "sigil" {
-				t.Fatalf("Path = %q, want sigil", spec.Path)
+			if spec.Path != "agento11y" {
+				t.Fatalf("Path = %q, want agento11y", spec.Path)
 			}
 			if !reflect.DeepEqual(spec.Args, tt.wantArgs) {
 				t.Fatalf("Args = %#v, want %#v", spec.Args, tt.wantArgs)
@@ -221,61 +221,74 @@ func TestBuildCommandWrapsWithSigil(t *testing.T) {
 	}
 }
 
-func TestBuildCommandSigilForwardsTags(t *testing.T) {
+func TestBuildCommandO11yForwardsTags(t *testing.T) {
 	t.Parallel()
 	spec, err := BuildCommand(Request{
 		Provider:    ProviderClaude,
 		CommandPath: "claude",
 		Prompt:      "hi",
-		Sigil:       true,
-		SigilTags:   []string{"project=hackathon", "team=ai"},
+		O11y:        O11y{Enabled: true, Tags: []string{"project=hackathon", "team=ai"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Tags are sigil-side flags and must precede the `--` separator.
+	// Tags are launcher-side flags and must precede the `--` separator.
 	want := []string{"claude", "--tag", "project=hackathon", "--tag", "team=ai", "--", "-p", "hi"}
 	if !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("Args = %#v, want %#v", spec.Args, want)
 	}
 }
 
-func TestBuildCommandSigilRejectsInvalidTag(t *testing.T) {
+func TestBuildCommandO11yRejectsInvalidTag(t *testing.T) {
 	t.Parallel()
 	for _, tag := range []string{"noequals", "=novalue"} {
-		_, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", Sigil: true, SigilTags: []string{tag}})
-		if !errors.Is(err, ErrSigilInvalidTag) {
-			t.Fatalf("tag %q: err = %v, want ErrSigilInvalidTag", tag, err)
+		_, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", O11y: O11y{Enabled: true, Tags: []string{tag}}})
+		if !errors.Is(err, ErrO11yInvalidTag) {
+			t.Fatalf("tag %q: err = %v, want ErrO11yInvalidTag", tag, err)
 		}
 	}
 }
 
-func TestBuildCommandSigilTagsRequireWrapping(t *testing.T) {
+func TestBuildCommandO11yTagsRequireWrapping(t *testing.T) {
 	t.Parallel()
-	_, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", SigilTags: []string{"project=x"}})
-	if !errors.Is(err, ErrSigilTagsWithoutWrap) {
-		t.Fatalf("err = %v, want ErrSigilTagsWithoutWrap", err)
+	_, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", O11y: O11y{Tags: []string{"project=x"}}})
+	if !errors.Is(err, ErrO11yTagsWithoutWrap) {
+		t.Fatalf("err = %v, want ErrO11yTagsWithoutWrap", err)
 	}
 }
 
-func TestBuildCommandSigilUsesBinOverride(t *testing.T) {
-	t.Setenv("A3_SIGIL_BIN", "/opt/bin/sigil")
-	spec, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", Sigil: true})
+func TestBuildCommandO11yUsesBinOverride(t *testing.T) {
+	t.Setenv("A3_O11Y_BIN", "/opt/bin/agento11y")
+	spec, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", O11y: O11y{Enabled: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.Path != "/opt/bin/sigil" {
-		t.Fatalf("Path = %q, want /opt/bin/sigil", spec.Path)
+	if spec.Path != "/opt/bin/agento11y" {
+		t.Fatalf("Path = %q, want /opt/bin/agento11y", spec.Path)
 	}
 }
 
-func TestBuildCommandSigilRejectsUnsupportedProvider(t *testing.T) {
+func TestBuildCommandO11yRejectsUnsupportedProvider(t *testing.T) {
 	t.Parallel()
 	for _, provider := range []Provider{ProviderGemini, ProviderQwen, ProviderTestEcho} {
-		_, err := BuildCommand(Request{Provider: provider, CommandPath: "x", Prompt: "hi", Sigil: true})
-		if !errors.Is(err, ErrSigilUnsupportedProvider) {
-			t.Fatalf("provider %s: err = %v, want ErrSigilUnsupportedProvider", provider, err)
+		_, err := BuildCommand(Request{Provider: provider, CommandPath: "x", Prompt: "hi", O11y: O11y{Enabled: true}})
+		if !errors.Is(err, ErrO11yUnsupportedProvider) {
+			t.Fatalf("provider %s: err = %v, want ErrO11yUnsupportedProvider", provider, err)
 		}
+	}
+}
+
+func TestBuildCommandO11yRejectsUnknownBackend(t *testing.T) {
+	t.Parallel()
+
+	_, err := BuildCommand(Request{
+		Provider:    ProviderClaude,
+		CommandPath: "claude",
+		Prompt:      "hi",
+		O11y:        O11y{Enabled: true, Backend: O11yBackend("custom")},
+	})
+	if !errors.Is(err, ErrUnknownO11yBackend) {
+		t.Fatalf("err = %v, want ErrUnknownO11yBackend", err)
 	}
 }
 

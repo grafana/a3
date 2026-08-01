@@ -2,7 +2,7 @@
 //
 // System under test: Pool request scheduling over a Client.
 // These tests exercise prompt queueing, max-agent enforcement, slot reclamation,
-// run failure handling, prompt convenience helpers, and closed-pool behavior.
+// process failure handling, prompt convenience helpers, and closed-pool behavior.
 // The suite protects batch agent orchestration without depending on real provider binaries.
 
 package a3
@@ -35,16 +35,19 @@ func TestPoolProcessesQueuedRequestsWithClientMaxConcurrent(t *testing.T) {
 	}
 	defer pool.Close()
 
-	jobs := make([]*PoolJob, 0, 4)
+	processes := make([]*PoolProcess, 0, 4)
 	for i := 1; i <= 4; i++ {
-		job, err := pool.Enqueue(context.Background(), Request{
+		process, err := pool.Enqueue(context.Background(), Request{
 			Provider: ProviderClaude,
 			Prompt:   fmt.Sprintf("prompt-%d", i),
 		})
 		if err != nil {
 			t.Fatalf("enqueue %d: %v", i, err)
 		}
-		jobs = append(jobs, job)
+		if got, want := process.ID(), fmt.Sprintf("a3-pool-%d", i); got != want {
+			t.Fatalf("pool process ID = %q, want %q", got, want)
+		}
+		processes = append(processes, process)
 	}
 
 	first := fake.waitForProcess(t)
@@ -61,11 +64,11 @@ func TestPoolProcessesQueuedRequestsWithClientMaxConcurrent(t *testing.T) {
 	finishPoolProcess(t, third)
 	finishPoolProcess(t, fourth)
 
-	got := make([]string, 0, len(jobs))
-	for i, job := range jobs {
-		result, err := job.Wait(context.Background())
+	got := make([]string, 0, len(processes))
+	for i, process := range processes {
+		result, err := process.Wait(context.Background())
 		if err != nil {
-			t.Fatalf("job %d wait: %v", i, err)
+			t.Fatalf("process %d wait: %v", i, err)
 		}
 		got = append(got, strings.TrimSpace(result.Output))
 	}
@@ -109,7 +112,7 @@ func TestPoolReclaimsAgentAfterStartFailure(t *testing.T) {
 	}
 
 	if _, err := failed.Wait(context.Background()); err == nil || !strings.Contains(err.Error(), "fake start failure") {
-		t.Fatalf("failed job err = %v, want fake start failure", err)
+		t.Fatalf("failed process err = %v, want fake start failure", err)
 	}
 
 	proc := fake.waitForProcess(t)
@@ -119,7 +122,7 @@ func TestPoolReclaimsAgentAfterStartFailure(t *testing.T) {
 	finishPoolProcess(t, proc)
 
 	if _, err := next.Wait(context.Background()); err != nil {
-		t.Fatalf("next job wait: %v", err)
+		t.Fatalf("next process wait: %v", err)
 	}
 }
 
@@ -173,7 +176,7 @@ func TestPoolRejectsWhenQueueIsFull(t *testing.T) {
 	}
 }
 
-func TestPoolCancelledQueuedJobReturnsZeroResult(t *testing.T) {
+func TestPoolCancelledQueuedProcessReturnsZeroResult(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -190,30 +193,30 @@ func TestPoolCancelledQueuedJobReturnsZeroResult(t *testing.T) {
 	}
 	defer pool.Close()
 
-	activeJob, err := pool.Enqueue(context.Background(), Request{Provider: ProviderClaude, Prompt: "active"})
+	activeProcess, err := pool.Enqueue(context.Background(), Request{Provider: ProviderClaude, Prompt: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	active := fake.waitForProcess(t)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	queuedJob, err := pool.Enqueue(ctx, Request{Provider: ProviderClaude, Prompt: "queued"})
+	queuedProcess, err := pool.Enqueue(ctx, Request{Provider: ProviderClaude, Prompt: "queued"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cancel()
 
 	finishPoolProcess(t, active)
-	if _, err := activeJob.Wait(context.Background()); err != nil {
+	if _, err := activeProcess.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	result, err := queuedJob.Wait(context.Background())
+	result, err := queuedProcess.Wait(context.Background())
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("queued job err = %v, want context.Canceled", err)
+		t.Fatalf("queued process err = %v, want context.Canceled", err)
 	}
 	if !reflect.DeepEqual(result, Result{}) {
-		t.Fatalf("queued job result = %#v, want zero Result", result)
+		t.Fatalf("queued process result = %#v, want zero Result", result)
 	}
 }
 
@@ -240,7 +243,7 @@ func TestPoolEnqueuePromptCopiesBaseRequest(t *testing.T) {
 		ExtraArgs: []string{"--verbose"},
 		Env:       []string{"A=B"},
 	}
-	job, err := pool.EnqueuePrompt(context.Background(), base, "queued prompt")
+	process, err := pool.EnqueuePrompt(context.Background(), base, "queued prompt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,12 +266,12 @@ func TestPoolEnqueuePromptCopiesBaseRequest(t *testing.T) {
 	}
 	finishPoolProcess(t, proc)
 
-	if _, err := job.Wait(context.Background()); err != nil {
+	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestPoolClearsConversationForIndependentJobs(t *testing.T) {
+func TestPoolClearsConversationForIndependentProcesses(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -286,15 +289,15 @@ func TestPoolClearsConversationForIndependentJobs(t *testing.T) {
 	defer pool.Close()
 
 	conversation := EncodeConversation(map[string]string{"claude": "existing-session"})
-	job, err := pool.EnqueuePrompt(context.Background(), Request{
+	process, err := pool.EnqueuePrompt(context.Background(), Request{
 		Provider:     ProviderClaude,
 		Conversation: conversation,
 	}, "independent prompt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := job.Request().Conversation; got != "" {
-		t.Fatalf("job Conversation = %q, want empty for independent pool work", got)
+	if got := process.Request().Conversation; got != "" {
+		t.Fatalf("process Conversation = %q, want empty for independent pool work", got)
 	}
 
 	proc := fake.waitForProcess(t)
@@ -303,7 +306,7 @@ func TestPoolClearsConversationForIndependentJobs(t *testing.T) {
 	}
 	finishPoolProcess(t, proc)
 
-	result, err := job.Wait(context.Background())
+	result, err := process.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

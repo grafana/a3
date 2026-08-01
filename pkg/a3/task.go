@@ -20,8 +20,8 @@ type TaskRequest struct {
 
 // Task is a named running request.
 //
-// It embeds Process, so streaming, sending input, waiting, and stopping all use the
-// same methods as ordinary processes.
+// It embeds Process, so streaming, writing input, waiting, and stopping all use
+// the same methods as ordinary processes.
 type Task struct {
 	// Process is the live provider process for this task.
 	*Process

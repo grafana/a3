@@ -145,7 +145,7 @@ unless you explicitly need stdout, stderr, or lifecycle events.
 `Send` writes normalized input to the provider. Set `Message.More` when more
 input will follow; send the zero `Message{}` to mark input complete without
 adding text. `Wait` blocks until the process exits or the context is canceled
-and returns the final `Response`. A canceled wait does not kill the process;
+and returns the final `Result`. A canceled wait does not kill the process;
 call `Stop(false)` or `Stop(true)` to stop the job.
 
 ## Ask
@@ -168,7 +168,7 @@ fmt.Print(response.Message)
 prompt through stdin, since that helper is designed to exercise stdin/stdout
 behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, `Send` submits
 later messages with steering behavior, and `Wait` returns the session ID in
-`Response.Conversation`.
+`Result.Conversation`.
 Select Pi's backing model provider with native arguments such as `ExtraArgs:
 []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}`;
 authentication comes from that backing provider.
@@ -274,9 +274,9 @@ a3 ask --provider codex --prompt-file prompts/a.md --prompt-file prompts/b.md
 Repeated prompt files are independent agent calls. The CLI prints each result
 when it finishes, so output order is not guaranteed.
 
-## Response
+## Result
 
-`a3.Response` contains:
+`a3.Result` contains:
 
 | Field | Purpose |
 | --- | --- |
@@ -297,7 +297,7 @@ timestamped files and returns their paths in `Result.OutputLogPaths`. The CLI
 prints those paths after the run so raw provider output can be inspected outside
 the terminal log. For Pi, the stdout log contains raw RPC JSONL, including
 messages, tool calls and results, and extension payloads; treat it as sensitive
-transcript data even though `Response.Message` contains normalized assistant
+transcript data even though `Result.Message` contains normalized assistant
 text.
 
 ## Run Lifecycle Metadata

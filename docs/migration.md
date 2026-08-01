@@ -8,7 +8,7 @@ This guide covers the `0.2.0` API and configuration changes.
 
 ## Go API
 
-`Ask` and `Wait` now return a response object whose `Message` field is the
+`Ask` and `Wait` now return a `Result` value whose `Message` field is the
 provider-neutral assistant reply. `Output` and `Stderr` still contain raw process
 streams.
 

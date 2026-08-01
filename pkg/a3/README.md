@@ -14,7 +14,7 @@ their lifecycle, and run batches of them concurrently.
 `github.com/grafana/a3/pkg/a3` hides the per-provider command line behind a
 single `Request`. You
 say which `Provider` to run and what `Prompt` to send; a3 builds the right
-command, launches the process, and reports back through a `Response` or a live
+command, launches the process, and reports back through a `Result` or a live
 assistant stream. Everything else — concurrency limits, run state on disk, lifecycle
 hooks, conversation resumption — is layered on top of that core.
 
@@ -27,7 +27,7 @@ A few ideas anchor the rest of this document:
 - **`Client`** owns process tracking, the concurrency limit, and cleanup.
 - **`Request`** describes one agent invocation in a provider-independent way.
 - **`Run`** is a single live invocation you can stream, message, wait on, and stop.
-- **`Response`** is the final outcome once a run has exited.
+- **`Result`** is the final outcome once a run has exited.
 - **`Pool`** queues many independent requests and runs them under the client's
   concurrency limit.
 
@@ -94,9 +94,9 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 
 Pi requests use the CLI's JSONL RPC mode. `Client.Start` sends the initial
 prompt, later `Run.Send` calls steer the active Pi session, and `Wait` returns
-the session ID in `Response.Conversation`.
+the session ID in `Result.Conversation`.
 
-### Run and Response
+### Run and Result
 
 `Client.Start` returns a `*Run`: a single live invocation. Use it when you need
 more than a captured string:
@@ -104,7 +104,7 @@ more than a captured string:
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
 - `Events()` streams raw process `Event` values (`started`, `stdout`, `stderr`, `exit`).
 - `Send(ctx, Message{...})` writes input; `More` keeps the input stream open.
-- `Wait(ctx)` blocks until the run finishes and returns a `Response`.
+- `Wait(ctx)` blocks until the run finishes and returns a `Result`.
 - `Stop(false)` asks the process to stop; `Stop(true)` forces it.
 
 Send `Message{}` to mark input complete without adding text.
@@ -113,13 +113,13 @@ Run IDs are durable strings with an `a3-job-` prefix. Provider-native assistant
 stream events use the logical stream ID `agent`; stdout fallback events use
 `stdout`.
 
-`Response` is the final outcome: `Message`, `Output`, `Stderr`, `ExitCode`, timing, the
+`Result` is the final outcome: `Message`, `Output`, `Stderr`, `ExitCode`, timing, the
 `Conversation` to resume from, and `OutputLogPaths` when log capture is on. Pi
 stdout log files contain raw RPC JSONL, including transcript and tool data, even
-though `Response.Message` contains normalized assistant text.
+though `Result.Message` contains normalized assistant text.
 
 `client.Ask` is the convenience wrapper around this lifecycle: it starts a run,
-optionally sends the prompt on stdin, and waits for the `Response`.
+optionally sends the prompt on stdin, and waits for the `Result`.
 
 ### Pool
 

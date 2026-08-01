@@ -16,7 +16,7 @@ import (
 // Run is a live provider subprocess.
 //
 // Callers can consume raw Events, provider-neutral Stream events, send input to
-// interactive providers, Stop the process, or Wait for the final Response. Run
+// interactive providers, Stop the process, or Wait for the final Result. Run
 // methods are safe to call from multiple goroutines unless a provider-specific
 // transport documents otherwise.
 type Run struct {

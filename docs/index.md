@@ -55,7 +55,7 @@ go get github.com/grafana/a3/pkg/a3
 ```
 
 The public package is `github.com/grafana/a3/pkg/a3`. Its main types are
-`Client`, `Request`, `Job`, `Response`, `StreamEvent`, `Pool`, `PoolJob`, and
+`Client`, `Request`, `Job`, `Result`, `StreamEvent`, `Pool`, `PoolJob`, and
 `Message`. Start with `client.Ask` for one-shot prompts, use `Client.Start` when
 you need `Stream(ctx)`, interactive input, or `Stop(force)`, and attach a
 `RunHandler` for logging, metrics, or telemetry.

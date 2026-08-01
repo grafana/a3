@@ -174,9 +174,6 @@ type Result struct {
 	OutputLogPaths map[string]string
 }
 
-// Response is the high-level reply returned by Ask and Wait.
-type Response = Result
-
 // Job is a running request returned by Start.
 type Job = Run
 

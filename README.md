@@ -276,7 +276,7 @@ Closes #122
   inputs, provider-tool installation, task YAML, and the autodev example.
 - [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Run`,
   `Pool`, streaming events, conversations, cancellation, and
-  `Response.OutputLogPaths`.
+  `Result.OutputLogPaths`.
 - [Development and testing](docs/development.md): test-first workflow, local
   commands, generated docs, and release notes for contributors.
 - [GitHub Pages documentation](https://fuzzy-carnival-p3vw26j.pages.github.io/):

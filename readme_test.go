@@ -553,6 +553,7 @@ func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
 		"a3.NewPool(client",
 		"a3.WithMaxConcurrent(4)",
 		"pool.EnqueuePrompt",
+		"output order is not guaranteed",
 		"independent prompts",
 	}
 	for _, want := range readmeRequired {
@@ -566,10 +567,11 @@ func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
 		"Pool",
 		"WithMaxConcurrent",
 		"PoolJob",
+		"PoolJob.Done",
 		"clears `Request.Conversation`",
 		"ErrPoolClosed",
 		"ErrPoolQueueFull",
-		"WithPoolMaxQueueSize",
+		"PoolMaxQueueSize",
 	}
 	for _, want := range apiRequired {
 		if !strings.Contains(api, want) {
@@ -578,8 +580,10 @@ func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
 	}
 
 	index := readFile(t, "docs/index.md")
-	if !strings.Contains(index, "Pool") || !strings.Contains(index, "independent prompts") {
-		t.Fatalf("docs index should mention Pool for independent prompt batches")
+	for _, want := range []string{"Pool", "independent prompts"} {
+		if !strings.Contains(index, want) {
+			t.Fatalf("docs index should mention Pool for independent prompt batches, missing %q", want)
+		}
 	}
 }
 

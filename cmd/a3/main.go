@@ -210,15 +210,22 @@ type queuedPromptJob struct {
 	job    cliAskPoolJob
 }
 
+type completedPromptJob struct {
+	queuedPromptJob
+	result a3.Result
+	err    error
+}
+
 func runAskPoolJobs(ctx context.Context, pool cliAskPool, req a3.Request, prompts []promptValue, stdout, stderr io.Writer) int {
-	jobs := make([]queuedPromptJob, 0, len(prompts))
+	completed := make(chan completedPromptJob, len(prompts))
+	outstanding := 0
 	next := 0
-	for next < len(prompts) || len(jobs) > 0 {
+	for next < len(prompts) || outstanding > 0 {
 		for next < len(prompts) {
 			prompt := prompts[next]
 			job, err := pool.EnqueuePrompt(ctx, req, prompt.Text)
 			if errors.Is(err, a3.ErrPoolQueueFull) {
-				if len(jobs) == 0 {
+				if outstanding == 0 {
 					fmt.Fprintf(stderr, "enqueue prompt file %s: %v\n", prompt.Source, err)
 					return 1
 				}
@@ -228,27 +235,39 @@ func runAskPoolJobs(ctx context.Context, pool cliAskPool, req a3.Request, prompt
 				fmt.Fprintf(stderr, "enqueue prompt file %s: %v\n", prompt.Source, err)
 				return 1
 			}
-			jobs = append(jobs, queuedPromptJob{source: prompt.Source, job: job})
+			outstanding++
+			go waitQueuedPromptJob(ctx, queuedPromptJob{source: prompt.Source, job: job}, completed)
 			next++
 		}
 
-		job := jobs[0]
-		result, err := job.job.Wait(ctx)
-		if err != nil {
-			fmt.Fprint(stderr, result.Stderr)
-			fmt.Fprintf(stderr, "prompt file %s: %v\n", job.source, err)
-			printOutputLogPaths(stderr, result)
-			if result.ExitCode > 0 {
-				return result.ExitCode
+		if outstanding == 0 {
+			continue
+		}
+
+		done := <-completed
+		outstanding--
+		if done.err != nil {
+			fmt.Fprint(stderr, done.result.Stderr)
+			fmt.Fprintf(stderr, "prompt file %s: %v\n", done.source, done.err)
+			printOutputLogPaths(stderr, done.result)
+			if done.result.ExitCode > 0 {
+				return done.result.ExitCode
 			}
 			return 1
 		}
-		fmt.Fprint(stdout, result.Output)
-		printOutputLogPaths(stderr, result)
-		jobs[0] = queuedPromptJob{}
-		jobs = jobs[1:]
+		fmt.Fprint(stdout, done.result.Output)
+		printOutputLogPaths(stderr, done.result)
 	}
 	return 0
+}
+
+func waitQueuedPromptJob(ctx context.Context, job queuedPromptJob, completed chan<- completedPromptJob) {
+	result, err := job.job.Wait(ctx)
+	completed <- completedPromptJob{
+		queuedPromptJob: job,
+		result:          result,
+		err:             err,
+	}
 }
 
 func runTask(ctx context.Context, client *a3.Client, args []string, stdout, stderr io.Writer, cfg runConfig) int {
@@ -695,7 +714,7 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
 	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
 	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
-	fs.Var(stringListFlag{values: &values.promptFiles}, "prompt-file", "read the initial prompt from this file, or - for stdin with ask; repeat with ask to process files through a pool")
+	fs.Var(stringListFlag{values: &values.promptFiles}, "prompt-file", "read the initial prompt from this file, or - for stdin with ask; repeat with ask to run independent prompts and print results as they finish")
 	return values
 }
 

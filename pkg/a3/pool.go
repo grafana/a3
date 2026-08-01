@@ -3,7 +3,6 @@ package a3
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 )
 
@@ -22,53 +21,25 @@ var (
 type Pool struct {
 	client *Client
 
-	mu           sync.Mutex
-	cond         *sync.Cond
-	queue        []*PoolJob
-	closed       bool
-	nextID       int64
-	maxQueueSize int
+	mu     sync.Mutex
+	cond   *sync.Cond
+	queue  []*PoolJob
+	closed bool
+	nextID int64
 
 	wg sync.WaitGroup
 }
 
-type poolConfig struct {
-	maxQueueSize int
-}
-
-// PoolOption configures a Pool.
-type PoolOption func(*poolConfig)
-
-// WithPoolMaxQueueSize sets the maximum number of jobs that may be waiting in
-// the pool queue. The value must be between 1 and PoolMaxQueueSize.
-func WithPoolMaxQueueSize(n int) PoolOption {
-	return func(cfg *poolConfig) {
-		cfg.maxQueueSize = n
-	}
-}
-
 // NewPool starts a request pool using the client's configured max concurrency.
 // Configure the limit with WithMaxConcurrent when building the client.
-func NewPool(client *Client, opts ...PoolOption) (*Pool, error) {
+func NewPool(client *Client) (*Pool, error) {
 	if client == nil {
 		return nil, errors.New("a3: pool client is nil")
 	}
 	if client.maxConcurrent <= 0 {
 		return nil, errors.New("a3: pool requires a client with finite max concurrency")
 	}
-	cfg := poolConfig{maxQueueSize: PoolMaxQueueSize}
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&cfg)
-		}
-	}
-	if cfg.maxQueueSize <= 0 {
-		return nil, errors.New("a3: pool max queue size must be greater than zero")
-	}
-	if cfg.maxQueueSize > PoolMaxQueueSize {
-		return nil, fmt.Errorf("a3: pool max queue size must be <= %d", PoolMaxQueueSize)
-	}
-	p := &Pool{client: client, maxQueueSize: cfg.maxQueueSize}
+	p := &Pool{client: client}
 	p.cond = sync.NewCond(&p.mu)
 	for i := 0; i < client.maxConcurrent; i++ {
 		p.wg.Add(1)
@@ -99,7 +70,7 @@ func (p *Pool) enqueue(ctx context.Context, req Request) (*PoolJob, error) {
 	if p.closed {
 		return nil, ErrPoolClosed
 	}
-	if len(p.queue) >= p.maxQueueSize {
+	if len(p.queue) >= PoolMaxQueueSize {
 		return nil, ErrPoolQueueFull
 	}
 	p.nextID++

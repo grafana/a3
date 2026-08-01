@@ -194,17 +194,47 @@ for _, job := range jobs {
 }
 ```
 
+Waiting over the saved jobs preserves submission order. If completion order is
+enough, keep that policy in user code with `PoolJob.Done`:
+
+```go
+type completedJob struct {
+	Job    *a3.PoolJob
+	Result a3.Result
+	Err    error
+}
+
+func completedJobs(ctx context.Context, jobs ...*a3.PoolJob) <-chan completedJob {
+	out := make(chan completedJob, len(jobs))
+
+	var wg sync.WaitGroup
+	wg.Add(len(jobs))
+	for _, job := range jobs {
+		go func(job *a3.PoolJob) {
+			defer wg.Done()
+			select {
+			case <-job.Done():
+				result, err := job.Wait(context.Background())
+				out <- completedJob{Job: job, Result: result, Err: err}
+			case <-ctx.Done():
+			}
+		}(job)
+	}
+
+	go func() {
+		wg.Wait()
+		close(out)
+	}()
+	return out
+}
+```
+
 `Pool` uses `WithMaxConcurrent` as the active-agent concurrency knob. The
 default client limit is 3. `Pool` rejects clients configured with unlimited
 concurrency, because large queues need a finite active-agent cap.
 
-By default, a pool accepts up to `PoolMaxQueueSize` queued jobs waiting behind
-active workers. `PoolMaxQueueSize` is 1000. Use `WithPoolMaxQueueSize` to lower
-the per-pool queue cap:
-
-```go
-pool, err := a3.NewPool(client, a3.WithPoolMaxQueueSize(250))
-```
+A pool accepts up to `PoolMaxQueueSize` queued jobs waiting behind active
+workers. `PoolMaxQueueSize` is 1000.
 
 Every pool job is independent: `Pool` copies submitted requests, clears `Request.Conversation`,
 and never resumes provider context from another job.
@@ -223,6 +253,9 @@ The CLI uses the same mechanism when `a3 ask` receives multiple prompt files:
 ```sh
 a3 ask --provider codex --prompt-file prompts/a.md --prompt-file prompts/b.md
 ```
+
+Repeated prompt files are independent agent calls. The CLI prints each result
+when it finishes, so output order is not guaranteed.
 
 ## Result
 

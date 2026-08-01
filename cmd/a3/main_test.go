@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -113,8 +114,11 @@ func TestCLIAskPoolsMultiplePromptFiles(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if stdout.String() != "echo: first prompt\necho: second prompt\n" {
-		t.Fatalf("stdout = %q", stdout.String())
+	gotLines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	sort.Strings(gotLines)
+	wantLines := []string{"echo: first prompt", "echo: second prompt"}
+	if !reflect.DeepEqual(gotLines, wantLines) {
+		t.Fatalf("stdout lines = %#v, want %#v in any order\nstdout: %q", gotLines, wantLines, stdout.String())
 	}
 
 	runs, err := a3.ListRuns(stateDir)
@@ -148,11 +152,60 @@ func TestRunAskPoolPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if stdout.String() != "out one\nout two\nout three\nout four\nout five\n" {
-		t.Fatalf("stdout = %q", stdout.String())
+	got := strings.Fields(strings.TrimSpace(strings.ReplaceAll(stdout.String(), "out ", "")))
+	want := []string{"five", "four", "one", "three", "two"}
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("stdout prompts = %#v, want %#v in any order\nstdout: %q", got, want, stdout.String())
 	}
 	if pool.maxSeen > pool.maxOutstanding {
 		t.Fatalf("max outstanding = %d, want <= %d", pool.maxSeen, pool.maxOutstanding)
+	}
+}
+
+func TestRunAskPoolPrintsPromptFilesAsTheyFinish(t *testing.T) {
+	t.Parallel()
+
+	pool := newManualPromptPool()
+	prompts := []promptValue{
+		{Source: "one.md", Text: "one"},
+		{Source: "two.md", Text: "two"},
+		{Source: "three.md", Text: "three"},
+	}
+
+	stdout := newStreamCapture()
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runAskPoolJobs(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, stdout, &stderr)
+	}()
+
+	first := pool.nextJob(t)
+	second := pool.nextJob(t)
+	third := pool.nextJob(t)
+
+	second.finish(a3.Result{Output: "out two\n"}, nil)
+	if got := stdout.nextLine(t); got != "out two" {
+		t.Fatalf("first output line = %q, want out two", got)
+	}
+
+	first.finish(a3.Result{Output: "out one\n"}, nil)
+	if got := stdout.nextLine(t); got != "out one" {
+		t.Fatalf("second output line = %q, want out one", got)
+	}
+
+	third.finish(a3.Result{Output: "out three\n"}, nil)
+	if got := stdout.nextLine(t); got != "out three" {
+		t.Fatalf("third output line = %q, want out three", got)
+	}
+
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for pool run")
 	}
 }
 
@@ -1532,12 +1585,15 @@ func writeCLITaskFile(t *testing.T, body string) string {
 }
 
 type recordingPromptPool struct {
+	mu             sync.Mutex
 	maxOutstanding int
 	outstanding    int
 	maxSeen        int
 }
 
 func (p *recordingPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolJob, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.outstanding >= p.maxOutstanding {
 		return nil, a3.ErrPoolQueueFull
 	}
@@ -1556,8 +1612,62 @@ type recordingPromptJob struct {
 }
 
 func (j *recordingPromptJob) Wait(context.Context) (a3.Result, error) {
+	j.pool.mu.Lock()
 	j.pool.outstanding--
+	j.pool.mu.Unlock()
 	return a3.Result{Output: "out " + j.prompt + "\n"}, nil
+}
+
+type manualPromptPool struct {
+	jobs chan *manualPromptJob
+}
+
+func newManualPromptPool() *manualPromptPool {
+	return &manualPromptPool{jobs: make(chan *manualPromptJob, 16)}
+}
+
+func (p *manualPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolJob, error) {
+	job := &manualPromptJob{
+		prompt: prompt,
+		done:   make(chan struct{}),
+	}
+	p.jobs <- job
+	return job, nil
+}
+
+func (p *manualPromptPool) Close() {}
+
+func (p *manualPromptPool) nextJob(t *testing.T) *manualPromptJob {
+	t.Helper()
+	select {
+	case job := <-p.jobs:
+		return job
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for prompt job")
+		return nil
+	}
+}
+
+type manualPromptJob struct {
+	prompt string
+	done   chan struct{}
+	result a3.Result
+	err    error
+}
+
+func (j *manualPromptJob) Wait(ctx context.Context) (a3.Result, error) {
+	select {
+	case <-j.done:
+		return j.result, j.err
+	case <-ctx.Done():
+		return a3.Result{}, ctx.Err()
+	}
+}
+
+func (j *manualPromptJob) finish(result a3.Result, err error) {
+	j.result = result
+	j.err = err
+	close(j.done)
 }
 
 type streamCapture struct {
@@ -1590,4 +1700,15 @@ func (w *streamCapture) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.buf.String()
+}
+
+func (w *streamCapture) nextLine(t *testing.T) string {
+	t.Helper()
+	select {
+	case line := <-w.lines:
+		return line
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for output line")
+		return ""
+	}
 }

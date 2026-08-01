@@ -134,7 +134,11 @@ func TestPoolRejectsWhenQueueIsFull(t *testing.T) {
 	)
 	defer cleanup()
 
-	pool, err := NewPool(c, WithPoolMaxQueueSize(2))
+	if PoolMaxQueueSize != 1000 {
+		t.Fatalf("PoolMaxQueueSize = %d, want 1000", PoolMaxQueueSize)
+	}
+
+	pool, err := NewPool(c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +151,7 @@ func TestPoolRejectsWhenQueueIsFull(t *testing.T) {
 	active := fake.waitForProcess(t)
 
 	queuedCtx, cancelQueued := context.WithCancel(context.Background())
-	for i := 0; i < 2; i++ {
+	for i := 0; i < PoolMaxQueueSize; i++ {
 		_, err := pool.Enqueue(queuedCtx, Request{
 			Provider: ProviderClaude,
 			Prompt:   fmt.Sprintf("queued-%d", i),
@@ -332,14 +336,6 @@ func TestPoolRejectsInvalidAndClosedPool(t *testing.T) {
 		WithMaxConcurrent(1),
 	)
 	defer cleanup()
-
-	if _, err := NewPool(c, WithPoolMaxQueueSize(0)); err == nil {
-		t.Fatal("NewPool accepted a zero max queue size")
-	}
-
-	if _, err := NewPool(c, WithPoolMaxQueueSize(PoolMaxQueueSize+1)); err == nil {
-		t.Fatal("NewPool accepted a max queue size above the safety cap")
-	}
 
 	pool, err := NewPool(c)
 	if err != nil {

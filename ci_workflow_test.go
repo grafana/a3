@@ -515,6 +515,31 @@ func TestAgentWorkflowPutsMarkerFirstInIssueComments(t *testing.T) {
 	}
 }
 
+func TestAgentWorkflowKeepsGenericPRLabelCommentsUnsigned(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent.yml")
+	initial := workflowStepRunScript(t, content, "agent", "Post initial issue comment")
+	for _, want := range []string{
+		`if [ "$RUN_MODE" = "pr-label" ]; then`,
+		"AGENT pull request check started:",
+	} {
+		if !strings.Contains(initial, want) {
+			t.Fatalf("generic PR-label initial comment missing %q", want)
+		}
+	}
+
+	for _, step := range []string{"Post checks passed issue comment", "Comment on issue if the run failed"} {
+		script := workflowStepRunScript(t, content, "agent", step)
+		if !strings.Contains(script, `if [ "$RUN_MODE" != "pr-label" ]; then`) {
+			t.Fatalf("%s does not suppress the Claude marker for generic PR-label runs", step)
+		}
+	}
+
+	helper := workflowStepRunScript(t, content, "agent", "Prepare issue comment helper")
+	if !strings.Contains(helper, `generic_pr_comment_prefix="AGENT pull request check"`) {
+		t.Fatal("issue comment helper cannot reconcile generic PR-label status comments")
+	}
+}
+
 func TestAgentWorkflowLinksAgentMarkerInGitHubComments(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 
@@ -522,7 +547,7 @@ func TestAgentWorkflowLinksAgentMarkerInGitHubComments(t *testing.T) {
 		"AGENT_MARKER: <a3:claude>",
 		"AGENT_COMMENT_MARKER: '[<a3:claude>](https://github.com/grafana/a3)'",
 		"printf '%s\\n\\n' \"${AGENT_COMMENT_MARKER}\"",
-		"\"$AGENT_MARKER\"*|\"$AGENT_COMMENT_MARKER\"*|\"$agent_start_comment_prefix\"*)",
+		"\"$AGENT_MARKER\"*|\"$AGENT_COMMENT_MARKER\"*|\"$agent_start_comment_prefix\"*|\"$generic_pr_comment_prefix\"*)",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {

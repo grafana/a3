@@ -21,6 +21,14 @@ func TestIndexUsesOfficialVercelReactClient(t *testing.T) {
 		`DefaultChatTransport`,
 		`api: "/api/chat"`,
 		`sendMessage({ text: input })`,
+		`part.type === "data-activity"`,
+		`activity.status`,
+		`activity.textOffset`,
+		`activity.time`,
+		`Array.from(text)`,
+		`left.data.textOffset - right.data.textOffset`,
+		`codePoints.slice(cursor, offset).join("")`,
+		`renderMessageParts(message.parts)`,
 	} {
 		if !strings.Contains(indexHTML, want) {
 			t.Fatalf("index.html does not contain %q", want)

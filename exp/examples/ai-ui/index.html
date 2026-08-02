@@ -15,6 +15,12 @@
     .user { background: #244da8; margin-left: 15%; }
     .assistant { background: #242832; margin-right: 15%; }
     .role { color: #aeb6c7; display: block; font-size: .75rem; text-transform: uppercase; }
+    .activity { margin: .7rem 0; padding: .55rem .7rem; border-left: 3px solid #74809a; background: #191c23; }
+    .activity.running { border-color: #7aa2f7; }
+    .activity.completed { border-color: #73daca; }
+    .activity.failed, .activity.stopped { border-color: #f7768e; }
+    .activity-label { font-weight: 600; }
+    .activity-detail, .activity-placement { color: #aeb6c7; display: block; font-size: .8rem; }
     form { display: flex; gap: .5rem; position: sticky; bottom: 0; padding: 1rem 0; background: #101216; }
     textarea { flex: 1; resize: vertical; min-height: 3rem; padding: .7rem; }
     button { padding: .6rem 1rem; cursor: pointer; }
@@ -41,6 +47,48 @@
 
     const h = React.createElement;
 
+    function renderActivity(part, index) {
+      const activity = part.data;
+      return h("aside", {
+        className: `activity ${activity.status}`,
+        key: part.id ?? `activity-${index}`,
+        "data-text-offset": activity.textOffset,
+      },
+        h("span", { className: "activity-label" }, `${activity.kind}: ${activity.label}`),
+        activity.detail && h("span", { className: "activity-detail" }, activity.detail),
+        h("span", { className: "activity-placement" },
+          `${activity.status} • after ${activity.textOffset} characters • ${new Date(activity.time).toLocaleTimeString()}`)
+      );
+    }
+
+    function renderMessageParts(parts) {
+      const text = parts
+        .filter(part => part.type === "text")
+        .map(part => part.text)
+        .join("");
+      const codePoints = Array.from(text);
+      const activities = parts
+        .filter(part => part.type === "data-activity")
+        .sort((left, right) =>
+          left.data.textOffset - right.data.textOffset ||
+          new Date(left.data.time) - new Date(right.data.time));
+      const rendered = [];
+      let cursor = 0;
+      activities.forEach((part, index) => {
+        const requestedOffset = Number.isInteger(part.data.textOffset) ? part.data.textOffset : cursor;
+        const offset = Math.max(cursor, Math.min(codePoints.length, requestedOffset));
+        if (offset > cursor) {
+          rendered.push(h("span", { key: `text-${cursor}` }, codePoints.slice(cursor, offset).join("")));
+        }
+        rendered.push(renderActivity(part, index));
+        cursor = offset;
+      });
+      if (cursor < codePoints.length) {
+        rendered.push(h("span", { key: `text-${cursor}` }, codePoints.slice(cursor).join("")));
+      }
+      return rendered;
+    }
+
     function App() {
       const [input, setInput] = useState("");
       const [transport] = useState(() => new DefaultChatTransport({ api: "/api/chat" }));
@@ -58,16 +106,14 @@
       return h("main", null,
         h("h1", null, "A3 + Vercel AI SDK"),
         h("p", { className: "subtle" },
-          "This page uses @ai-sdk/react and DefaultChatTransport directly."),
+          "Live text and provider-neutral activity through @ai-sdk/react and DefaultChatTransport."),
         h("section", { className: "messages", "aria-live": "polite" },
           messages.map(message => h("article", {
             className: `message ${message.role}`,
             key: message.id,
           },
             h("span", { className: "role" }, message.role),
-            message.parts
-              .filter(part => part.type === "text")
-              .map((part, index) => h("span", { key: index }, part.text))
+            renderMessageParts(message.parts)
           ))
         ),
         error && h("p", { className: "error" }, error.message),

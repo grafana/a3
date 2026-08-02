@@ -53,17 +53,36 @@ const response = await transport.sendMessages({
 });
 
 let rendered;
+const renderedText = [];
+const activityStatuses = [];
 for await (const message of readUIMessageStream({ stream: response })) {
   rendered = message;
+  const text = message.parts.find(part => part.type === "text");
+  if (text) renderedText.push(text.text);
+  const activity = message.parts.find(part => part.type === "data-activity");
+  if (activity) activityStatuses.push(activity.data.status);
 }
 assert.equal(requestBody.id, "chat-1");
 assert.deepEqual(requestBody.messages, [userMessage]);
 assert.equal(requestBody.trigger, "submit-message");
 assert.equal(requestBody.messageId, "user-1");
 assert.equal(rendered.id, "assistant-1");
+assert.deepEqual(rendered.metadata, { state: "settled" });
+const lane = rendered.parts.find(part => part.type === "data-lane-status");
+assert.equal(lane.id, "lane-1");
+assert.equal(lane.data.phase, "queued");
 assert.equal(rendered.parts[0].type, "step-start");
-assert.equal(rendered.parts[1].type, "text");
-assert.equal(rendered.parts[1].text, "hello");
-assert.equal(rendered.parts[1].state, "done");
+const text = rendered.parts.find(part => part.type === "text");
+assert.equal(text.text, "hello world");
+assert.equal(text.state, "done");
+assert.ok(renderedText.includes("hello "), "expected an incremental text update");
+const activities = rendered.parts.filter(part => part.type === "data-activity");
+assert.equal(activities.length, 1, "same-ID activities should reconcile in place");
+assert.equal(activities[0].id, "command-1");
+assert.equal(activities[0].data.status, "completed");
+assert.equal(activities[0].data.detail, "tests passed");
+assert.equal(activities[0].data.textOffset, 6);
+assert.ok(activityStatuses.includes("running"), "expected the running activity update");
+assert.equal(activityStatuses.at(-1), "completed");
 
-console.log("Vercel DefaultChatTransport accepted and rendered the A3 stream");
+console.log("Vercel DefaultChatTransport rendered live text, named data, activity, and settled metadata");

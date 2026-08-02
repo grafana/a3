@@ -89,7 +89,7 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 	}
 }
 
-func TestServeChatStreamsSafeStartError(t *testing.T) {
+func TestServeChatStreamsSafeEnqueueError(t *testing.T) {
 	t.Parallel()
 
 	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()))
@@ -104,8 +104,8 @@ func TestServeChatStreamsSafeStartError(t *testing.T) {
 			t.Fatalf("err = %v, want ErrUnknownProvider", err)
 		}
 		frames := sseData(response.Body.String())
-		if len(frames) != 4 {
-			t.Fatalf("frames = %#v, want four", frames)
+		if len(frames) != 6 {
+			t.Fatalf("frames = %#v, want six", frames)
 		}
 		var start struct {
 			Type      string `json:"type"`
@@ -122,6 +122,8 @@ func TestServeChatStreamsSafeStartError(t *testing.T) {
 		}
 		ids[start.MessageID] = struct{}{}
 		wantTail := []string{
+			`{"type":"start-step"}`,
+			`{"type":"finish-step"}`,
 			`{"type":"error","errorText":"The agent could not complete the request."}`,
 			`{"type":"finish","finishReason":"error"}`,
 			`[DONE]`,
@@ -189,7 +191,9 @@ func TestChatOptionsValidateBeforeStartingAProcess(t *testing.T) {
 
 	tests := []ChatOptions{
 		{InitialData: []Data{{Name: "not valid"}}},
+		{InitialData: []Data{{Name: "activity"}}},
 		{MessageMetadata: func() {}},
+		{FinishMetadata: func() {}},
 		{InitialData: []Data{{Name: "status", Value: func() {}}}},
 		{DisconnectPolicy: DisconnectPolicy(99)},
 	}

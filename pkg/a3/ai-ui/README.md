@@ -5,17 +5,20 @@ SDK `UIMessage` protocol. It accepts the request body produced by
 `DefaultChatTransport` and writes the SSE stream consumed by `useChat` from
 `@ai-sdk/react` or `@ai-sdk/svelte`.
 
-The initial API supports user text, assistant text streaming, stable IDs,
-message metadata, named data chunks, safe public errors, explicit aborts, and
-the settled `a3.Result`. Authentication, persistence, and fan-out remain in the
-application.
+The package projects A3's ordered provider-neutral stream, including live
+assistant text and coding activity, without exposing provider protocol types.
+Activity updates use stable IDs so the Vercel client reconciles lifecycle
+changes such as running to completed in place. Authentication, persistence,
+and fan-out remain in the application.
+
+## Enqueue and serve a process
 
 ```go
 http.Handle("/api/chat", aiui.NewHandler(client,
 	func(r *http.Request, message aiui.Message) (aiui.Chat, error) {
 		return aiui.Chat{
 			Request: a3.Request{
-				Provider: a3.ProviderCodex,
+				Provider: configuredProvider,
 				Workdir:  workdir,
 			},
 			Options: aiui.ChatOptions{
@@ -27,14 +30,58 @@ http.Handle("/api/chat", aiui.NewHandler(client,
 ```
 
 `NewHandler` validates POST requests up to 1 MiB, decodes the message, sets the
-A3 prompt from its latest user text, and calls `ServeChat`. Set `Chat.Finished`
-when the application needs to persist `result.Conversation` or log the detailed
-backend error. Use `DecodeMessage` and `ServeChat` directly when an application
-needs to control the HTTP lifecycle itself.
+A3 prompt from its latest user text, and calls `ServeChat`. `ServeChat` works
+with every A3 provider through the same `Process.Stream` contract. Set
+`Chat.Finished` when the application needs to persist `result.Conversation` or
+log the detailed backend error. Use `DecodeMessage` and `ServeChat` directly
+when an application needs to control the HTTP lifecycle itself.
 
 `ContinueProcess`, the default disconnect policy, lets A3 settle independently
 of the HTTP request. `CancelProcess` gracefully stops A3 when the request ends.
 In either case, `ServeChat` returns only after the A3 result has settled.
+
+## Project a captured stream
+
+Durable workers can capture `a3.StreamEvent` values and the settled result,
+then replay them into an HTTP response without transferring ownership of the
+process to that request:
+
+```go
+chunks := make(chan aiui.Chunk, len(record.Events)+2)
+chunks <- aiui.NamedData(aiui.Data{
+	Name:  "lane-status",
+	ID:    record.LaneID,
+	Value: map[string]any{"phase": "queued"},
+})
+for _, event := range record.Events {
+	chunks <- aiui.Event(event)
+}
+chunks <- aiui.Finish(record.Result, record.Err)
+close(chunks)
+
+result, err := aiui.PipeStream(r.Context(), w, chunks, aiui.ChatOptions{
+	MessageID:       record.MessageID,
+	MessageMetadata: map[string]any{"state": "partial"},
+	FinishMetadata:  map[string]any{"state": "settled"},
+	PublicError:     "The agent could not complete the request.",
+})
+```
+
+`Chunk` is opaque: construct it with `Event`, `NamedData`, `Finish`, or `Abort`.
+`Event` accepts A3's closed provider-neutral stream interface and preserves
+event order. An `ActivityEvent` becomes persistent `data-activity` with its
+stable ID, kind, status, label, detail, Unicode text offset, and timestamp.
+`NamedData` emits application-owned `data-{name}` updates but reserves
+`activity` for A3's normalized schema. `FinishMetadata` lets a durable stream
+replace partial message metadata with settled metadata on the final chunk.
+`PipeStream` requires one terminal `Finish` or `Abort`; a source that closes
+without one returns an error. Detailed errors remain in the return value while
+only `PublicError` is sent to the browser.
+
+`PipeStream` does not own or cancel an A3 process. If its HTTP context ends, it
+returns `ErrAborted`; the application decides what happens to durable work.
+
+## Complete React example
 
 Run the complete React example from the repository root:
 
@@ -44,6 +91,8 @@ go run ./exp/examples/ai-ui -provider codex -workdir .
 
 Then open <http://localhost:8080>. The page imports the official Vercel client
 from an ESM CDN, so it requires browser internet access but no npm build step.
+Pass any configured A3 provider to `-provider`; the HTTP and frontend APIs do
+not change between providers.
 
 The wire fixtures are tested in Go and against the pinned Vercel client itself:
 

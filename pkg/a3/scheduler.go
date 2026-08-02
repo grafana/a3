@@ -132,6 +132,10 @@ func (c *Client) dispatchLocked() {
 
 func (c *Client) processFinished(process *Process) {
 	c.mu.Lock()
+	if process.phase == schedulerFinished {
+		c.mu.Unlock()
+		return
+	}
 	if process.phase == schedulerStarting || process.phase == schedulerRunning {
 		c.active--
 	}
@@ -195,7 +199,6 @@ func (r *Process) launch() {
 			err = errors.Join(ErrStopped, err)
 		}
 		r.finishBeforeStart(err)
-		r.client.processFinished(r)
 		return
 	}
 	if r.req.OutputLogDir != "" {
@@ -307,9 +310,7 @@ func (r *Process) finishBeforeStart(err error) {
 	r.markReady()
 	r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=-1 error=%v", err)})
 	r.finishHandler(result)
-	close(r.done)
-	r.closeEvents()
-	r.closeStream()
+	r.finishLifecycle()
 }
 
 func activityStatusForError(err error) ActivityStatus {

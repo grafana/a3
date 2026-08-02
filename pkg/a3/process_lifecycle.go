@@ -389,12 +389,16 @@ func (r *Process) wait() {
 	r.finishHandler(result)
 	r.runCancel()
 	r.markReady()
-	close(r.done)
-	r.closeEvents()
-	r.closeStream()
+	r.finishLifecycle()
+}
+
+func (r *Process) finishLifecycle() {
 	if r.client != nil {
 		r.client.processFinished(r)
 	}
+	close(r.done)
+	r.closeEvents()
+	r.closeStream()
 }
 
 func (r *Process) updatePiConversation(sessionID string) error {

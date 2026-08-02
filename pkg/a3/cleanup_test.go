@@ -11,6 +11,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/grafana/a3/pkg/proc"
 )
@@ -70,15 +71,57 @@ func TestCleanupTearsDownTrackedRuns(t *testing.T) {
 func TestCleanupSkipsFinishedRuns(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	handler := &finishedBarrierHandler{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	c, cleanup := NewClient(
+		withProcessRunner(fake),
+		WithStateDir(t.TempDir()),
+		WithHandler(handler),
+	)
 
 	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := fake.waitForProcess(t)
+	deadline := time.Now().Add(time.Second)
+	for {
+		c.mu.Lock()
+		phase := run.phase
+		c.mu.Unlock()
+		if phase == schedulerRunning {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("process phase = %v, want schedulerRunning", phase)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	waitDone := make(chan error, 1)
+	go func() {
+		_, err := run.Wait(context.Background())
+		waitDone <- err
+	}()
+
+	// Hold the scheduler lock after the lifecycle handler finishes. Wait must
+	// remain blocked until the client has removed the process from tracking.
+	c.mu.Lock()
 	p.finish(nil)
-	if _, err := run.Wait(context.Background()); err != nil {
+	<-handler.entered
+	close(handler.release)
+	select {
+	case err := <-waitDone:
+		c.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Fatal("Wait returned before the client stopped tracking the process")
+	case <-time.After(100 * time.Millisecond):
+		c.mu.Unlock()
+	}
+	if err := <-waitDone; err != nil {
 		t.Fatal(err)
 	}
 
@@ -92,6 +135,22 @@ func TestCleanupSkipsFinishedRuns(t *testing.T) {
 	if p.killed {
 		t.Fatal("cleanup killed an already-finished process")
 	}
+}
+
+type finishedBarrierHandler struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (h *finishedBarrierHandler) Started(ctx context.Context, _ ProcessInfo) context.Context {
+	return ctx
+}
+
+func (h *finishedBarrierHandler) Event(context.Context, Event) {}
+
+func (h *finishedBarrierHandler) Finished(context.Context, Result) {
+	close(h.entered)
+	<-h.release
 }
 
 func TestCleanupIsIdempotent(t *testing.T) {

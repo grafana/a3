@@ -162,3 +162,24 @@ func TestAgentMarkerAlwaysUsesAngleBrackets(t *testing.T) {
 		}
 	}
 }
+
+func TestAutodevSkillUsesExistingReviewExamplePath(t *testing.T) {
+	const path = "pkg/a3/process_lifecycle.go"
+	for _, file := range []string{
+		".hatch/_skills/autodev/SKILL.md",
+		".agents/skills/autodev/SKILL.md",
+		".claude/skills/autodev/SKILL.md",
+		".opencode/skills/autodev/SKILL.md",
+		".cursor/rules/skill-autodev.mdc",
+		".github/copilot-instructions.md",
+		".rules",
+	} {
+		content := readFile(t, file)
+		if strings.Contains(content, "pkg/a3/run.go") {
+			t.Fatalf("%s references removed pkg/a3/run.go", file)
+		}
+		if !strings.Contains(content, path) {
+			t.Fatalf("%s missing existing review example path %s", file, path)
+		}
+	}
+}

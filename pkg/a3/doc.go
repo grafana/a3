@@ -5,9 +5,9 @@
 // [Provider] to run and what prompt to send) and hand it to a [Client]. The
 // client builds the right provider command, launches the process, tracks it,
 // enforces a concurrency limit, and reports back. Use [Client.Ask] for one-shot
-// prompts, [Client.Start] for a live [Process] you can stream, write input to,
-// and control, and [NewPool] to run batches of independent requests with
-// bounded concurrency.
+// prompts, [Client.Start] for a provider-built live [Process],
+// [Client.StartCommand] when the command must be supplied exactly, and [NewPool]
+// to run batches of independent requests with bounded concurrency.
 // Pi uses its JSONL RPC mode for both one-shot and live processes.
 //
 // The pieces fit together in layers:

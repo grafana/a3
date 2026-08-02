@@ -9,8 +9,9 @@ independent `Process` started by a `Client`.
 
 `a3.NewClient` returns the client and a cleanup function. The client owns the
 lifecycle of every subprocess it starts; calling cleanup tears down any runs it
-is still tracking. The cleanup function is safe to call once and is an
-idempotent no-op afterwards, so `defer cleanup()` is the usual pattern.
+is still tracking and permanently closes the client. The cleanup function is
+idempotent, so `defer cleanup()` is the usual pattern. Any later `Start`,
+`StartCommand`, `StartTask`, or `Ask` call returns `a3.ErrClientClosed`.
 
 Create a client with defaults:
 
@@ -144,6 +145,39 @@ stdout fallback events use `stdout`.
 Providers without native streaming still use the same API; a3 emits one or more
 events from the output it can observe and closes the stream when the process is
 done.
+
+Raw stdout and stderr capture accepts line-delimited records up to 16 MiB. A
+scanner overflow or underlying stream read error is returned by `Wait`; complete
+lines captured before the failure remain available in `Result`, but the process
+is not reported as successful.
+
+### Exact Commands
+
+Use `StartCommand` when an integration already has the exact subprocess command
+but still needs A3 to own its lifecycle:
+
+```go
+process, err := client.StartCommand(ctx, a3.Request{
+	Provider: a3.ProviderCodex,
+	Prompt:   "Summarize this repository.",
+}, a3.CommandSpec{
+	Path:    "codex",
+	Args:    []string{"app-server", "--stdio"},
+	Env:     []string{"EXAMPLE=1"},
+	Workdir: repoDir,
+})
+if err != nil {
+	return err
+}
+```
+
+`StartCommand` launches the `CommandSpec` without calling `BuildCommand` or
+merging `Request.CommandPath`, `Request.ExtraArgs`, `Request.Env`,
+`Request.Workdir`, or `Request.O11y`. The request remains the source of provider
+and prompt metadata, provider-aware stream and protocol behavior, conversation
+state, and output logging policy. The returned `Process` uses the same
+concurrency limit, handlers, state tracking, input, stream, stop, wait, and
+cleanup path as `Start`.
 
 `Input()` returns an `io.WriteCloser` for provider input. `Write` writes
 normalized input and leaves input open for later writes. `Close` marks provider

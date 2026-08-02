@@ -50,6 +50,7 @@ type Process struct {
 	result      Result
 	waitErr     error
 	protocolErr error
+	captureErr  error
 	finished    bool
 	handlerCtx  context.Context
 	stdout      bytes.Buffer
@@ -67,19 +68,56 @@ func (c *Client) Start(ctx context.Context, req Request) (*Process, error) {
 }
 
 func (c *Client) start(ctx context.Context, req Request, taskName string) (*Process, error) {
+	if err := c.clientClosedError(); err != nil {
+		return nil, err
+	}
 	spec, err := BuildCommand(req)
 	if err != nil {
 		return nil, err
 	}
+	return c.startCommand(ctx, req, taskName, spec)
+}
+
+// StartCommand launches spec exactly as supplied and returns the managed process.
+//
+// Unlike Start, StartCommand does not call BuildCommand or merge command fields
+// from req into spec. The request is retained for provider-aware stream and
+// protocol behavior, lifecycle handler metadata, logging policy, and Result
+// metadata. The process otherwise uses the same client concurrency, tracking,
+// cleanup, input, stop, and wait lifecycle as Start.
+func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Process, error) {
+	return c.startCommand(ctx, req, "", spec)
+}
+
+func (c *Client) startCommand(ctx context.Context, req Request, taskName string, spec CommandSpec) (*Process, error) {
+	if err := c.clientClosedError(); err != nil {
+		return nil, err
+	}
+	req = requestSnapshot(req)
+	spec = commandSpecSnapshot(spec)
 	if c.sem != nil {
 		select {
 		case c.sem <- struct{}{}:
+		case <-c.closed:
+			return nil, ErrClientClosed
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 	}
+
+	// Cleanup takes the write side of this lock before closing the client and
+	// snapshotting tracked processes. Holding the read side across process start
+	// and registration gives the race a clear outcome: this start is either owned
+	// by cleanup or rejected as closed.
+	c.lifecycleMu.RLock()
+	if c.cleaned {
+		c.lifecycleMu.RUnlock()
+		c.release()
+		return nil, ErrClientClosed
+	}
 	subprocess, err := c.runner.StartProcess(ctx, spec)
 	if err != nil {
+		c.lifecycleMu.RUnlock()
 		c.release()
 		return nil, err
 	}
@@ -119,6 +157,7 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Proc
 		process.piRPC = newPiRPCTransport(subprocess.Stdin(), process.emit, process.updatePiConversation, process.setProtocolError)
 	}
 	c.track(process)
+	c.lifecycleMu.RUnlock()
 	process.startHandler(ctx, startedAt)
 	process.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
 	_ = writeProcessState(c.StateDir, process, "running")
@@ -136,6 +175,28 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Proc
 	}
 	go process.wait()
 	return process, nil
+}
+
+func (c *Client) clientClosedError() error {
+	c.lifecycleMu.RLock()
+	defer c.lifecycleMu.RUnlock()
+	if c.cleaned {
+		return ErrClientClosed
+	}
+	return nil
+}
+
+func requestSnapshot(req Request) Request {
+	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
+	req.Env = append([]string(nil), req.Env...)
+	req.O11y.Tags = append([]string(nil), req.O11y.Tags...)
+	return req
+}
+
+func commandSpecSnapshot(spec CommandSpec) CommandSpec {
+	spec.Args = append([]string(nil), spec.Args...)
+	spec.Env = append([]string(nil), spec.Env...)
+	return spec
 }
 
 // ID returns the durable process identifier.
@@ -285,10 +346,10 @@ func (r *Process) Kill(ctx context.Context) error {
 	return nil
 }
 
-func (r *Process) capture(reader interface{}, typ EventType) {
+func (r *Process) capture(reader io.Reader, typ EventType) {
 	defer r.capWG.Done()
-	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
-		scanLines(rd, typ, r.emit)
+	if err := scanLines(reader, typ, r.emit); err != nil {
+		r.setCaptureError(fmt.Errorf("capture %s: %w", typ, err))
 	}
 }
 
@@ -312,7 +373,7 @@ func (r *Process) wait() {
 		outputLogPaths = logged.OutputLogPaths()
 	}
 	r.mu.Lock()
-	waitErr := errors.Join(processErr, r.protocolErr)
+	waitErr := errors.Join(processErr, r.protocolErr, r.captureErr)
 	r.result.Message = r.streamMessage()
 	r.result.Output = r.stdout.String()
 	r.result.Stderr = r.stderr.String()
@@ -358,6 +419,15 @@ func (r *Process) setProtocolError(err error) {
 	if r.protocolErr == nil {
 		r.protocolErr = err
 	}
+}
+
+func (r *Process) setCaptureError(err error) {
+	if err == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.captureErr = errors.Join(r.captureErr, err)
 }
 
 func processDuration(startedAt, finishedAt time.Time) time.Duration {

@@ -82,10 +82,6 @@ type Request struct {
 	// O11y optionally runs the provider CLI under an agent o11y launcher. Only
 	// providers the selected backend knows how to launch can be wrapped.
 	O11y O11y
-
-	// TestEchoMode selects the internal test echo behavior. It is ignored by
-	// production providers.
-	TestEchoMode string
 }
 
 // O11y configures optional wrapping through an agent o11y launcher.
@@ -391,5 +387,5 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 }
 
 func askUsesStdin(req Request) bool {
-	return req.Provider == ProviderTestEcho && req.Prompt != "" && (req.TestEchoMode == "" || req.TestEchoMode == "echo")
+	return req.Provider == ProviderTestEcho && req.Prompt != "" && (len(req.ExtraArgs) == 0 || req.ExtraArgs[0] == "echo")
 }

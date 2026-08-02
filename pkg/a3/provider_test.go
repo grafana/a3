@@ -163,7 +163,7 @@ func TestBuildGeminiAndQwenCommandsUseEnvOverrides(t *testing.T) {
 
 func TestBuildTestEchoCommand(t *testing.T) {
 	t.Parallel()
-	spec, err := buildCommand(Request{Provider: ProviderTestEcho, CommandPath: "a3-testecho", TestEchoMode: "slow", ExtraArgs: []string{"x"}})
+	spec, err := buildCommand(Request{Provider: ProviderTestEcho, CommandPath: "a3-testecho", ExtraArgs: []string{"slow", "x"}})
 	if err != nil {
 		t.Fatal(err)
 	}

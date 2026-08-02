@@ -42,7 +42,7 @@ func TestRealProcessErrorExit(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "error"})
+	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"error"}})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -126,7 +126,7 @@ func TestRealProcessStreamingOrder(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "slow"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"slow"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestRealProcessShutdownHang(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestClientCleanupKillsSpawnedChild(t *testing.T) {
 	}
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
-	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestRealProcessReapsOrphanAfterExit(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "orphan"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"orphan"}})
 	if err != nil {
 		t.Fatal(err)
 	}

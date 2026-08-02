@@ -542,7 +542,7 @@ func hasLongFlag(args []string, name string) bool {
 }
 
 func cliAskUsesStdin(req a3.Request) bool {
-	return req.Provider == a3.ProviderTestEcho && req.Prompt != "" && (req.TestEchoMode == "" || req.TestEchoMode == "echo")
+	return req.Provider == a3.ProviderTestEcho && req.Prompt != "" && (len(req.ExtraArgs) == 0 || req.ExtraArgs[0] == "echo")
 }
 
 type inverseBoolFlag struct {
@@ -831,14 +831,17 @@ func (v *requestFlagValues) prepareArgs(args []string) ([]string, error) {
 }
 
 func (v *requestFlagValues) request() a3.Request {
+	extraArgs := append([]string(nil), v.extraArgs...)
+	if v.provider == string(a3.ProviderTestEcho) && v.mode != "" {
+		extraArgs = append([]string{v.mode}, extraArgs...)
+	}
 	req := a3.Request{
 		Provider:     a3.Provider(v.provider),
 		Model:        v.model,
 		Sandbox:      a3.Sandbox(v.sandbox),
 		Conversation: a3.ConversationID(v.conversation),
 		Workdir:      v.workdir,
-		ExtraArgs:    v.extraArgs,
-		TestEchoMode: v.mode,
+		ExtraArgs:    extraArgs,
 		O11y: a3.O11y{
 			Enabled: v.o11y,
 			Backend: a3.O11yBackend(strings.TrimSpace(v.o11yBackend)),

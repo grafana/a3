@@ -29,9 +29,9 @@ func TestHandlerDecodesAndServesChat(t *testing.T) {
 		}
 		return Chat{
 			Request: a3.Request{
-				Provider:     a3.ProviderTestEcho,
-				CommandPath:  testEchoBinary(t),
-				TestEchoMode: "slow",
+				Provider:    a3.ProviderTestEcho,
+				CommandPath: testEchoBinary(t),
+				ExtraArgs:   []string{"slow"},
 			},
 			Options: ChatOptions{MessageID: "assistant-1", TextPartID: "text-1"},
 			Finished: func(result a3.Result, err error) {

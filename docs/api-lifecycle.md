@@ -74,7 +74,6 @@ Key fields:
 | `Env` | Extra environment entries appended to the process environment. |
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
 | `O11y` | Optional launcher wrapping for agent o11y capture. |
-| `TestEchoMode` | Test-only mode for the `testecho` provider. |
 
 ## Provider Discovery
 

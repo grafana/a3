@@ -115,7 +115,6 @@ func internalProviderRequest(req Request) providercmd.Request {
 		Conversation: func(provider string) (string, error) { return req.Conversation.Get(Provider(provider)) },
 		ExtraArgs:    extraArgs,
 		Env:          req.Env,
-		TestEchoMode: req.TestEchoMode,
 	}
 }
 

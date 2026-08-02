@@ -1080,7 +1080,7 @@ func TestCLIKillKnownRun(t *testing.T) {
 	eventTap := newCLIProcessEventTap()
 	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir), a3.WithHandler(eventTap))
 	defer cleanup()
-	run, err := client.Enqueue(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
+	run, err := client.Enqueue(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
 	if err != nil {
 		t.Fatal(err)
 	}

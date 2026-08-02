@@ -18,7 +18,6 @@ type Request struct {
 	Conversation ConversationLookup
 	ExtraArgs    []string
 	Env          []string
-	TestEchoMode string
 }
 
 // CommandSpec is the process command built by an internal provider package.

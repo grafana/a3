@@ -27,9 +27,9 @@ func TestServeChatStreamsA3ProcessAsUIMessage(t *testing.T) {
 	defer cleanup()
 	response := httptest.NewRecorder()
 	result, err := ServeChat(context.Background(), response, client, a3.Request{
-		Provider:     a3.ProviderTestEcho,
-		CommandPath:  testEchoBinary(t),
-		TestEchoMode: "slow",
+		Provider:    a3.ProviderTestEcho,
+		CommandPath: testEchoBinary(t),
+		ExtraArgs:   []string{"slow"},
 	}, ChatOptions{
 		MessageID:   "assistant-1",
 		TextPartID:  "text-1",
@@ -67,9 +67,9 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 	defer cleanup()
 	response := httptest.NewRecorder()
 	result, err := ServeChat(context.Background(), response, client, a3.Request{
-		Provider:     a3.ProviderTestEcho,
-		CommandPath:  testEchoBinary(t),
-		TestEchoMode: "error",
+		Provider:    a3.ProviderTestEcho,
+		CommandPath: testEchoBinary(t),
+		ExtraArgs:   []string{"error"},
 	}, ChatOptions{MessageID: "assistant-1", TextPartID: "text-1", PublicError: "Agent unavailable"})
 	if err == nil {
 		t.Fatal("ServeChat error = nil")
@@ -142,9 +142,9 @@ func TestServeChatRepresentsCancellationSeparatelyFromFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	response := newCancelingResponse(cancel, 4)
 	result, err := ServeChat(ctx, response, client, a3.Request{
-		Provider:     a3.ProviderTestEcho,
-		CommandPath:  testEchoBinary(t),
-		TestEchoMode: "hang",
+		Provider:    a3.ProviderTestEcho,
+		CommandPath: testEchoBinary(t),
+		ExtraArgs:   []string{"hang"},
 	}, ChatOptions{MessageID: "assistant-1", TextPartID: "text-1", DisconnectPolicy: CancelProcess})
 	if !errors.Is(err, ErrAborted) {
 		t.Fatalf("err = %v, want ErrAborted", err)
@@ -171,9 +171,9 @@ func TestContinueProcessCapturesResultAfterBrowserCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	response := newCancelingResponse(cancel, 4)
 	result, err := ServeChat(ctx, response, client, a3.Request{
-		Provider:     a3.ProviderTestEcho,
-		CommandPath:  testEchoBinary(t),
-		TestEchoMode: "slow",
+		Provider:    a3.ProviderTestEcho,
+		CommandPath: testEchoBinary(t),
+		ExtraArgs:   []string{"slow"},
 	}, ChatOptions{DisconnectPolicy: ContinueProcess})
 	if !errors.Is(err, ErrAborted) {
 		t.Fatalf("err = %v, want ErrAborted", err)

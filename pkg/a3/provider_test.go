@@ -46,7 +46,7 @@ func TestBuildOpencodeCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"run", "--session", "ghi", "--format", "json", "hello"}
+	want := []string{"run", "--session", "ghi", "--format", "json", "--", "hello"}
 	if spec.Path != "opencode" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want opencode %#v", spec.Path, spec.Args, want)
 	}
@@ -194,7 +194,7 @@ func TestBuildCommandWrapsWithO11y(t *testing.T) {
 		{
 			name:     "opencode keeps the run subcommand",
 			req:      Request{Provider: ProviderOpencode, CommandPath: "opencode", Prompt: "hi", O11y: O11y{Enabled: true}},
-			wantArgs: []string{"opencode", "--", "run", "--format", "json", "hi"},
+			wantArgs: []string{"opencode", "--", "run", "--format", "json", "--", "hi"},
 		},
 		{
 			name:     "pi keeps rpc mode without prompt argv",

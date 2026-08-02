@@ -18,7 +18,7 @@ func Build(req providers.Request) (providers.CommandSpec, error) {
 	args = append(args, "--format", "json")
 	args = append(args, req.ExtraArgs...)
 	if req.Prompt != "" {
-		args = append(args, req.Prompt)
+		args = append(args, "--", req.Prompt)
 	}
 	return providers.CommandSpec{
 		Path:    providers.CommandPath(req, "A3_OPENCODE_BIN", "opencode"),

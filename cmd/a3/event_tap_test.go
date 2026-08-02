@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: lossless CLI replay and process-event subscription shutdown.
+// These tests exercise slow and late subscribers, asynchronous startup failures, and finished streams that never started.
+// The suite protects streamed CLI output from dropped events and lifecycle hangs.
+
 package main
 
 import (

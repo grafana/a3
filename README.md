@@ -245,8 +245,9 @@ keeps reusable prompts in [.a3/prompts/](.a3/prompts/), including
 
 ## Issue And PR Flow
 
-Agent-generated issue and pull request titles use the `by <a3:claude>` suffix
-so generated work is easy to scan in GitHub lists. Agent comments begin with
+This repository's Claude-backed agent workflow uses the `by <a3:claude>` suffix
+only for work it actually runs, so generated work is easy to scan in GitHub
+lists without misattributing other contributors. Its comments begin with
 `[<a3:claude>](https://github.com/grafana/a3)` on its own line, linking back to
 the a3 repository.
 

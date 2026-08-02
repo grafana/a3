@@ -330,6 +330,8 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 	content := readFile(t, "README.md")
 
 	required := []string{
+		"Claude-backed agent workflow",
+		"only for work it actually runs",
 		"Example issue title",
 		"feat: open an issue during long runs by <a3:claude>",
 		"Example pull request title",

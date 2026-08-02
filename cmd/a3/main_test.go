@@ -1501,7 +1501,7 @@ type recordingStopper struct {
 	calls chan bool
 }
 
-func (s *recordingStopper) Stop(force bool) error {
+func (s *recordingStopper) Stop(_ context.Context, force bool) error {
 	s.calls <- force
 	return nil
 }

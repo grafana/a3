@@ -120,7 +120,7 @@ func TestEnqueueCommandSupportsStopAndWait(t *testing.T) {
 		subprocess.finish(nil)
 	}()
 
-	if err := process.Stop(true); err != nil {
+	if err := process.Stop(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
 	if !subprocess.killed {

@@ -141,10 +141,10 @@ func validateOptions(options ChatOptions) error {
 func settleProcess(process *a3.Process, options ChatOptions) (a3.Result, error) {
 	if options.DisconnectPolicy == CancelProcess {
 		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		stopErr := process.Shutdown(stopCtx)
+		stopErr := process.Stop(stopCtx, false)
 		cancel()
 		if errors.Is(stopErr, context.DeadlineExceeded) {
-			stopErr = errors.Join(stopErr, process.Kill(context.Background()))
+			stopErr = errors.Join(stopErr, process.Stop(context.Background(), true))
 		}
 		result, waitErr := process.Wait(context.Background())
 		return result, errors.Join(stopErr, waitErr)

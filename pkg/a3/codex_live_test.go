@@ -146,7 +146,7 @@ func TestCodexShutdownInterruptsTurnAndStopsActivities(t *testing.T) {
 	waitForActiveActivity(t, process, "codex:command-1")
 
 	done := make(chan error, 1)
-	go func() { done <- process.Shutdown(context.Background()) }()
+	go func() { done <- process.Stop(context.Background(), false) }()
 	commands := waitForRPCCommands(t, subprocess.stdin, 5)
 	if commands[4]["method"] != "turn/interrupt" {
 		t.Fatalf("cancellation command = %#v", commands[4])
@@ -200,7 +200,7 @@ func TestCodexShutdownSignalsProcessWhenInterruptWriteFails(t *testing.T) {
 	subprocess.stdin.writeErr = errors.New("stdin unavailable")
 	subprocess.stdin.mu.Unlock()
 	done := make(chan error, 1)
-	go func() { done <- process.Shutdown(context.Background()) }()
+	go func() { done <- process.Stop(context.Background(), false) }()
 	subprocess.waitForSignal(t, syscall.SIGTERM)
 	subprocess.finish(errors.New("signal: terminated"))
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "stdin unavailable") {

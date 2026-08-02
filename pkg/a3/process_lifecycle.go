@@ -265,30 +265,19 @@ func (r *Process) Wait(ctx context.Context) (Result, error) {
 	return r.result, r.waitErr
 }
 
-// Shutdown asks the provider process to terminate gracefully and waits for it.
-//
-// Use Stop(false) unless the caller needs to control the wait context.
-func (r *Process) Shutdown(ctx context.Context) error {
+// Stop asks the provider process to finish and waits until it exits or ctx is
+// canceled. A false force value requests graceful termination; true forces the
+// process to quit. A completed process returns nil.
+func (r *Process) Stop(ctx context.Context, force bool) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	select {
 	case <-r.done:
 		return nil
 	default:
 	}
-	stopErr := r.client.stopProcess(r, false)
-	waitErr := waitContext(ctx, r.done)
-	return errors.Join(stopErr, waitErr)
-}
-
-// Kill forces the provider process to terminate and waits for it.
-//
-// Use Stop(true) unless the caller needs to control the wait context.
-func (r *Process) Kill(ctx context.Context) error {
-	select {
-	case <-r.done:
-		return nil
-	default:
-	}
-	stopErr := r.client.stopProcess(r, true)
+	stopErr := r.client.stopProcess(r, force)
 	waitErr := waitContext(ctx, r.done)
 	return errors.Join(stopErr, waitErr)
 }
@@ -556,23 +545,6 @@ func (r *Process) closeEvents() {
 	}
 	r.eventsClosed = true
 	close(r.events)
-}
-
-// Stop asks the provider process to finish and waits until it has exited.
-//
-// Stop(false) sends a graceful termination signal. Stop(true) forces the
-// process to quit. A completed process returns nil; otherwise the error reports a
-// failed signal or kill request.
-func (r *Process) Stop(force bool) error {
-	select {
-	case <-r.done:
-		return nil
-	default:
-	}
-	if force {
-		return r.Kill(context.Background())
-	}
-	return r.Shutdown(context.Background())
 }
 
 func (r *Process) startHandler(ctx context.Context, startedAt time.Time) {

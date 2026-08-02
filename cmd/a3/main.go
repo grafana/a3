@@ -264,12 +264,12 @@ func (p *queuedClientProcess) Wait(ctx context.Context) (a3.Result, error) {
 	input := p.Input()
 	if cliAskUsesStdin(p.request) {
 		if _, err := io.WriteString(input, p.request.Prompt); err != nil {
-			_ = p.Stop(true)
+			_ = p.Stop(context.Background(), true)
 			return a3.Result{}, err
 		}
 	}
 	if err := input.Close(); err != nil {
-		_ = p.Stop(true)
+		_ = p.Stop(context.Background(), true)
 		return a3.Result{}, err
 	}
 	return p.Process.Wait(ctx)
@@ -418,7 +418,7 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 	input := run.Input()
 	if prompt != "" {
 		if _, err := io.WriteString(input, prompt); err != nil {
-			_ = run.Stop(true)
+			_ = run.Stop(context.Background(), true)
 			close(waitDone)
 			if eventsDone != nil {
 				<-eventsDone
@@ -427,7 +427,7 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 		}
 	}
 	if err := input.Close(); err != nil {
-		_ = run.Stop(true)
+		_ = run.Stop(context.Background(), true)
 		close(waitDone)
 		if eventsDone != nil {
 			<-eventsDone
@@ -438,7 +438,7 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 	result, err := run.Wait(ctx)
 	close(waitDone)
 	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-		if killErr := run.Stop(true); killErr != nil {
+		if killErr := run.Stop(context.Background(), true); killErr != nil {
 			return result, err
 		}
 		result, _ = run.Wait(context.Background())
@@ -669,7 +669,7 @@ func handleInteractiveSignals(run *a3.Process, waitDone <-chan struct{}, cancelI
 }
 
 type runStopper interface {
-	Stop(force bool) error
+	Stop(context.Context, bool) error
 }
 
 func handleRunSignals(run runStopper, waitDone <-chan struct{}, beforeGraceful func()) {
@@ -691,7 +691,7 @@ func handleRunSignalChannel(run runStopper, waitDone <-chan struct{}, sigCh <-ch
 			return
 		case <-sigCh:
 			if gracefulStarted {
-				_ = run.Stop(true)
+				_ = run.Stop(context.Background(), true)
 				return
 			}
 			gracefulStarted = true
@@ -700,7 +700,7 @@ func handleRunSignalChannel(run runStopper, waitDone <-chan struct{}, sigCh <-ch
 			}
 			once.Do(func() {
 				go func() {
-					_ = run.Stop(false)
+					_ = run.Stop(context.Background(), false)
 				}()
 			})
 		}

@@ -327,7 +327,7 @@ func (c *Client) cleanup() error {
 
 	var cleanupErr error
 	for _, process := range processes {
-		if err := process.Kill(context.Background()); err != nil {
+		if err := process.Stop(context.Background(), true); err != nil {
 			cleanupErr = errors.Join(cleanupErr, err)
 		}
 	}
@@ -378,12 +378,12 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 	input := process.Input()
 	if prompt != "" {
 		if _, err := io.WriteString(input, prompt); err != nil {
-			_ = process.Kill(context.Background())
+			_ = process.Stop(context.Background(), true)
 			return Result{}, err
 		}
 	}
 	if err := input.Close(); err != nil {
-		_ = process.Kill(context.Background())
+		_ = process.Stop(context.Background(), true)
 		return Result{}, err
 	}
 	result, waitErr := process.Wait(ctx)

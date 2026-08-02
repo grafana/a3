@@ -157,7 +157,7 @@ func TestRealProcessShutdownHang(t *testing.T) {
 	waitForLine(t, run.eventStream(), "ready")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := run.Shutdown(ctx); err != nil {
+	if err := run.Stop(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	result, err := run.Wait(context.Background())
@@ -185,7 +185,7 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 	waitForLine(t, run.eventStream(), "ready")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := run.Shutdown(ctx); err != nil {
+	if err := run.Stop(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)

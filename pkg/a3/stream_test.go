@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: provider-neutral streaming and stop behavior for a3 processes.
-// These tests exercise plain stdout fallback, provider JSON deltas, per-message terminal deduplication, late stream subscribers, result message assembly, and Stop(force).
+// These tests exercise plain stdout fallback, provider JSON deltas, per-message terminal deduplication, late stream subscribers, result message assembly, and process stopping.
 // The suite protects the streaming API contract from provider-specific output changes.
 
 package a3
@@ -279,7 +279,7 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 
 			done := make(chan error, 1)
 			go func() {
-				done <- process.Stop(tt.force)
+				done <- process.Stop(context.Background(), tt.force)
 			}()
 			if tt.wantKill {
 				select {
@@ -305,15 +305,15 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 	}
 }
 
-func TestDirectShutdownAndKillSettleAsStopped(t *testing.T) {
+func TestProcessStopContextControlsWait(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
 		stop func(*Process) error
 	}{
-		{name: "shutdown", stop: func(process *Process) error { return process.Shutdown(context.Background()) }},
-		{name: "kill", stop: func(process *Process) error { return process.Kill(context.Background()) }},
+		{name: "graceful", stop: func(process *Process) error { return process.Stop(context.Background(), false) }},
+		{name: "force", stop: func(process *Process) error { return process.Stop(context.Background(), true) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -353,6 +353,28 @@ func TestDirectShutdownAndKillSettleAsStopped(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProcessStopReturnsWhenContextIsCanceled(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	<-process.ready
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := process.Stop(ctx, false); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Stop error = %v, want context.Canceled", err)
+	}
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+	subprocess.finish(errors.New("terminated"))
 }
 
 func collectStream(t *testing.T, stream <-chan StreamEvent) []TextEvent {

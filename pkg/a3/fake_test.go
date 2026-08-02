@@ -213,7 +213,7 @@ func TestProcessCancellationAndSignals(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 		subprocess.finish(nil)
 	}()
-	if err := run.Shutdown(context.Background()); err != nil {
+	if err := run.Stop(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	subprocess.waitForSignal(t, syscall.SIGTERM)

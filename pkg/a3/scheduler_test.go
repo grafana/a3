@@ -114,7 +114,7 @@ func TestQueuedProcessStopAndContextCancellationNeverStart(t *testing.T) {
 		name string
 		stop func(*Process, context.CancelFunc) error
 	}{
-		{name: "stop", stop: func(process *Process, _ context.CancelFunc) error { return process.Stop(false) }},
+		{name: "stop", stop: func(process *Process, _ context.CancelFunc) error { return process.Stop(context.Background(), false) }},
 		{name: "context", stop: func(_ *Process, cancel context.CancelFunc) error { cancel(); return nil }},
 	} {
 		t.Run(test.name, func(t *testing.T) {

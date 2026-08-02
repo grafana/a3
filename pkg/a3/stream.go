@@ -377,6 +377,7 @@ func parseTextEvent(envelope map[string]json.RawMessage) []streamFragment {
 	var value struct {
 		Text string `json:"text"`
 		Part struct {
+			ID   string `json:"id"`
 			Text string `json:"text"`
 		} `json:"part"`
 	}
@@ -390,7 +391,7 @@ func parseTextEvent(envelope map[string]json.RawMessage) []streamFragment {
 	if text == "" {
 		return nil
 	}
-	return []streamFragment{{id: defaultStreamID, delta: text}}
+	return []streamFragment{{id: value.Part.ID, text: text, complete: true}}
 }
 
 func parsePiMessageUpdate(envelope map[string]json.RawMessage) []streamFragment {

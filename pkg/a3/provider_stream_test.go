@@ -120,6 +120,23 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 	}
 }
 
+func TestOpenCodeTextPartsPreserveMessageBoundaries(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.req.Provider = ProviderOpencode
+	for _, line := range []string{
+		`{"type":"text","sessionID":"opencode-session","part":{"id":"text-1","text":"hello"}}`,
+		`{"type":"text","sessionID":"opencode-session","part":{"id":"text-2","text":"world"}}`,
+	} {
+		process.appendStreamFromEvent(Event{Type: EventStdout, Data: line})
+	}
+
+	if got := process.streamMessage(); got != "hello\nworld" {
+		t.Fatalf("text = %q, want message boundary", got)
+	}
+}
+
 func TestProviderStreamsSurfaceTerminalFailures(t *testing.T) {
 	t.Parallel()
 

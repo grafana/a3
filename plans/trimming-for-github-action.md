@@ -20,8 +20,8 @@ removing junk, not removing functionality.
 
 ## Genuine cruft candidates
 
-A full survey of the tracked tree (`git ls-files`, 86 files) found the repo to
-be in good shape. There are **no** scratch dirs (`tmp/`), no stray empty
+A full survey of the tracked tree found the repo to be in good shape. There are
+**no** scratch dirs (`tmp/`), no stray empty
 directories, no accidental build artifacts, no editor/OS leftovers
 (`.DS_Store`, `*.swp`, `*.bak`, `*.orig`), and no abandoned log directories
 committed by mistake.
@@ -42,7 +42,8 @@ meets that bar.
 
 All of the following are part of the working project and stay:
 
-- **`exp/`** (`exp/termview/`, `exp/examples/tui/`, `exp/examples/web/`,
+- **`exp/`** (`exp/termview/`, `exp/examples/ai-ui/`, `exp/examples/tui/`,
+  `exp/examples/web/`,
   `exp/README.md`) — the project's example and experiment surface. Keep.
 - **`cmd/a3-testecho/`** — the deterministic test agent used across the test
   suite and for local diagnostics. Keep.
@@ -51,7 +52,7 @@ All of the following are part of the working project and stay:
 - **The full CLI surface** — `ask`, `task run`, `run`, `ps`, `kill`, and their
   supporting code in `cmd/a3` and `pkg/a3`. These are real product features.
   Keep.
-- **All providers** — claude, codex, gemini, qwen, opencode, and testecho
+- **All providers** — claude, codex, gemini, qwen, opencode, Pi, and testecho
   command builders in `pkg/a3/provider.go`, plus the provider-arg plumbing.
   `action.yml` advertises them as first-class. Keep.
 - **All dependencies** — including the `charm.land/bubbletea`, `lipgloss`,

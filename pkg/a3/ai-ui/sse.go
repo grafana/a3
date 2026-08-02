@@ -44,9 +44,11 @@ type chunk struct {
 	Transient       bool
 }
 
-// Data describes a named application data chunk written before A3 text.
+// Data describes an application data update for ChatOptions.InitialData or
+// NamedData.
 type Data struct {
-	// Name becomes the chunk type data-{name}.
+	// Name becomes the chunk type data-{name}. "activity" is reserved for
+	// provider-neutral A3 stream events.
 	Name string
 	// ID optionally identifies stateful data that later chunks can reconcile.
 	ID string

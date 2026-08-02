@@ -12,6 +12,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
+
+	"github.com/grafana/a3/pkg/a3"
 )
 
 func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
@@ -22,14 +25,48 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	running, err := newDataChunk(Data{
+		Name: "activity",
+		ID:   "command-1",
+		Value: activityData{
+			Kind: a3.ActivityKindCommand, Status: a3.ActivityStatusRunning,
+			Label: "go test ./...", Detail: "running tests", TextOffset: 6,
+			Time: time.Date(2026, time.August, 2, 21, 30, 0, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed, err := newDataChunk(Data{
+		Name: "activity",
+		ID:   "command-1",
+		Value: activityData{
+			Kind: a3.ActivityKindCommand, Status: a3.ActivityStatusCompleted,
+			Label: "go test ./...", Detail: "tests passed", TextOffset: 6,
+			Time: time.Date(2026, time.August, 2, 21, 30, 1, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lane, err := newDataChunk(Data{
+		Name: "lane-status", ID: "lane-1", Value: map[string]any{"phase": "queued"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	chunks := []chunk{
-		startChunk("assistant-1", map[string]any{"model": "a3"}),
+		startChunk("assistant-1", map[string]any{"state": "partial"}),
 		{Type: chunkStartStep},
+		lane,
 		{Type: chunkTextStart, ID: "text-1"},
-		{Type: chunkTextDelta, ID: "text-1", Delta: "hello"},
+		{Type: chunkTextDelta, ID: "text-1", Delta: "hello "},
+		running,
+		{Type: chunkTextDelta, ID: "text-1", Delta: "world"},
+		completed,
 		{Type: chunkTextEnd, ID: "text-1"},
 		{Type: chunkFinishStep},
-		finishChunk("stop", nil),
+		finishChunk("stop", map[string]any{"state": "settled"}),
 	}
 	for _, chunk := range chunks {
 		if err := stream.writeChunk(chunk); err != nil {

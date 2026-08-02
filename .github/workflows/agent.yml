@@ -229,6 +229,7 @@ jobs:
             last_comment_id=""
             last_comment_body=""
             agent_start_comment_prefix="$(printf '`%s claude`' "$GITHUB_REPOSITORY")"
+            generic_pr_comment_prefix="AGENT pull request check"
 
             if [ -n "$last_comment" ]; then
               last_comment_id="$(printf '%s' "$last_comment" | jq -r '.id // empty')"
@@ -236,7 +237,7 @@ jobs:
             fi
 
             case "$last_comment_body" in
-              "$AGENT_MARKER"*|"$AGENT_COMMENT_MARKER"*|"$agent_start_comment_prefix"*)
+              "$AGENT_MARKER"*|"$AGENT_COMMENT_MARKER"*|"$agent_start_comment_prefix"*|"$generic_pr_comment_prefix"*)
                 if [ -n "$last_comment_id" ]; then
                   gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${last_comment_id}" -f body="$body" >/dev/null
                   return
@@ -271,12 +272,20 @@ jobs:
         if: steps.issue-filter.outputs.should_run == 'true'
         run: |
           set -euo pipefail
-          {
-            printf '`%s claude` https://github.com/%s/issues/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$TARGET_NUMBER"
-            printf '%s\n' "${RUN_LOG_URL}"
-            printf 'started at %s\n\n' "${RUN_STARTED_AT}"
-            printf "I'll post more updates soon.\n"
-          } > "$RUNNER_TEMP/a3-start-comment.md"
+          if [ "$RUN_MODE" = "pr-label" ]; then
+            {
+              printf 'AGENT pull request check started: %s\n' "$PULL_REQUEST_URL"
+              printf '%s\n' "${RUN_LOG_URL}"
+              printf 'started at %s\n' "${RUN_STARTED_AT}"
+            } > "$RUNNER_TEMP/a3-start-comment.md"
+          else
+            {
+              printf '`%s claude` https://github.com/%s/issues/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$TARGET_NUMBER"
+              printf '%s\n' "${RUN_LOG_URL}"
+              printf 'started at %s\n\n' "${RUN_STARTED_AT}"
+              printf "I'll post more updates soon.\n"
+            } > "$RUNNER_TEMP/a3-start-comment.md"
+          fi
           source "$RUNNER_TEMP/a3-issue-comment.sh"
           upsert_issue_comment "$TARGET_NUMBER" "$RUNNER_TEMP/a3-start-comment.md"
 
@@ -849,7 +858,9 @@ jobs:
           set -euo pipefail
           duration_seconds="$(($(date +%s) - RUN_STARTED_SECONDS))"
           {
-            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
+            if [ "$RUN_MODE" != "pr-label" ]; then
+              printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
+            fi
             printf 'Checks passed for the agent pull request: %s\n\n' "${ACTIVE_PR_URL}"
             printf 'Started: %s\n' "${RUN_STARTED_AT}"
             printf 'duration_seconds: %s\n' "$duration_seconds"
@@ -887,7 +898,9 @@ jobs:
           fi
 
           {
-            printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
+            if [ "$RUN_MODE" != "pr-label" ]; then
+              printf '%s\n\n' "${AGENT_COMMENT_MARKER}"
+            fi
             printf 'The agent workflow stopped before it could finish this request.\n\n'
             printf 'Workflow result:\n'
             printf -- '- Agent step: %s\n' "${AGENT_STEP_OUTCOME}"

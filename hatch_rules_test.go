@@ -14,17 +14,25 @@ import (
 
 // The project keeps a single source of truth for agent guidance under
 // .hatch/ and generates native files for every coding agent. A new rule
-// must instruct agents to suffix generated issue and PR titles, and to sign
-// the comments they post, with the claude agent marker.
-func TestHatchRuleSuffixesGeneratedIssuesAndPRs(t *testing.T) {
+// must instruct agents to use only truthful attribution. The Claude marker is
+// valid for Claude-produced work, but must never be assigned to another agent.
+func TestHatchRuleRequiresTruthfulIssueAndPRAttribution(t *testing.T) {
 	const (
-		heading     = "# 005 Issue and PR Suffix"
+		heading     = "# 005 Issue and PR Attribution"
 		marker      = "<a3:claude>"
-		titleMarker = "by <a3:claude>"
 	)
 
 	source := readFile(t, ".hatch/_rules/005-issue-and-pr-suffix.md")
-	for _, want := range []string{heading, marker, titleMarker, "issue", "pull request", "comment"} {
+	for _, want := range []string{
+		heading,
+		marker,
+		"truthfully identifies",
+		"produced by Claude",
+		"omit attribution",
+		"issue",
+		"pull request",
+		"comment",
+	} {
 		if !strings.Contains(source, want) {
 			t.Fatalf("hatch rule source missing %q", want)
 		}
@@ -54,10 +62,12 @@ func TestHatchRuleSuffixesGeneratedIssuesAndPRs(t *testing.T) {
 			t.Fatalf("%s missing rule heading %q", name, heading)
 		}
 		if !strings.Contains(content, marker) {
-			t.Fatalf("%s missing suffix marker %q", name, marker)
+			t.Fatalf("%s missing protected marker %q", name, marker)
 		}
-		if !strings.Contains(content, titleMarker) {
-			t.Fatalf("%s missing title marker %q", name, titleMarker)
+		for _, want := range []string{"truthfully identifies", "produced by Claude", "omit attribution"} {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s missing attribution guidance %q", name, want)
+			}
 		}
 	}
 }
@@ -149,6 +159,27 @@ func TestAgentMarkerAlwaysUsesAngleBrackets(t *testing.T) {
 		content := readFile(t, file)
 		if match := bareMarker.FindString(content); match != "" {
 			t.Fatalf("%s contains bare agent marker %q; use <a3:claude>", file, strings.TrimSpace(match))
+		}
+	}
+}
+
+func TestAutodevSkillUsesExistingReviewExamplePath(t *testing.T) {
+	const path = "pkg/a3/process_lifecycle.go"
+	for _, file := range []string{
+		".hatch/_skills/autodev/SKILL.md",
+		".agents/skills/autodev/SKILL.md",
+		".claude/skills/autodev/SKILL.md",
+		".opencode/skills/autodev/SKILL.md",
+		".cursor/rules/skill-autodev.mdc",
+		".github/copilot-instructions.md",
+		".rules",
+	} {
+		content := readFile(t, file)
+		if strings.Contains(content, "pkg/a3/run.go") {
+			t.Fatalf("%s references removed pkg/a3/run.go", file)
+		}
+		if !strings.Contains(content, path) {
+			t.Fatalf("%s missing existing review example path %s", file, path)
 		}
 	}
 }

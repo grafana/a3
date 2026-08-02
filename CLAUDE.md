@@ -58,14 +58,18 @@ very important. Prefer to record minor follow-ups in the pull request
 description, and reserve new issues for significant problems, such as serious
 bugs or blocking gaps, that clearly need their own tracking.
 
-# 005 Issue and PR Suffix
+# 005 Issue and PR Attribution
 
-Suffix every GitHub issue title and pull request title you generate with
-`by <a3:claude>` so it is clear the work came from an agent. Keep the
-marker as the last element of the title, after any existing prefix or scope.
+Only add an agent attribution marker to GitHub issue and pull request titles or
+comments when the agent identity is known and the marker truthfully identifies
+the agent that produced the work. Never use `<a3:claude>` unless the work was
+produced by Claude. If no trustworthy marker is available, omit attribution
+instead of guessing.
 
-Sign the issue and pull request comments you post this way: begin the
-comment with `<a3:claude>` on its own line.
+When a marker is used in a title, keep it as the last element after any existing
+prefix or scope. When a marker is used in an issue or pull request comment,
+begin the
+comment with the marker on its own line.
 
 # 006 Pull Request Lifecycle
 

@@ -10,8 +10,8 @@ independent `Process` started by a `Client`.
 `a3.NewClient` returns the client and a cleanup function. The client owns the
 lifecycle of every subprocess it starts; calling cleanup tears down any runs it
 is still tracking and permanently closes the client. The cleanup function is
-idempotent, so `defer cleanup()` is the usual pattern. Any later `Start`,
-`StartCommand`, `StartTask`, or `Ask` call returns `a3.ErrClientClosed`.
+idempotent, so `defer cleanup()` is the usual pattern. Any later `Enqueue`,
+`EnqueueCommand` or `Ask` call returns `a3.ErrClientClosed`.
 
 Create a client with defaults:
 
@@ -26,8 +26,6 @@ Set an explicit state directory:
 client, cleanup := a3.NewClient(a3.WithStateDir("/tmp/a3-state"))
 defer cleanup()
 ```
-
-Tests can inject a process runner with `a3.WithProcessRunner`.
 
 Attach lifecycle consumers with `a3.WithHandler`:
 
@@ -51,9 +49,10 @@ through the `Process` control surface.
 ```go
 req := a3.Request{
 	Provider:     a3.ProviderCodex,
+	Model:        "gpt-5.5",
+	Sandbox:      a3.SandboxWorkspaceWrite,
 	Prompt:       "Summarize this repository.",
 	Conversation: conversationID,
-	ExtraArgs:    []string{"--model", "gpt-5.5"},
 	Env:          []string{"EXAMPLE=1"},
 	OutputLogDir: "/tmp/a3-agent-logs",
 }
@@ -63,15 +62,18 @@ Key fields:
 
 | Field | Purpose |
 | --- | --- |
+| `Name` | Optional human-readable name persisted with process state. |
 | `Provider` | One of `claude`, `codex`, `gemini`, `qwen`, `opencode`, `pi`, or `testecho`. |
+| `Model` | Provider model name. Empty uses the provider default. |
+| `Sandbox` | Typed Codex sandbox policy: `SandboxReadOnly`, `SandboxWorkspaceWrite`, or `SandboxDangerFullAccess`. Empty uses the Codex default. |
 | `Prompt` | Initial prompt or one-shot input. |
 | `Workdir` | Provider process working directory. |
+| `CommandPath` | Optional provider executable override. |
 | `Conversation` | Encoded provider session values. |
-| `ExtraArgs` | Native provider arguments appended after A3 command construction. |
+| `ExtraArgs` | Native provider arguments not represented by a managed `Request` field. |
 | `Env` | Extra environment entries appended to the process environment. |
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
 | `O11y` | Optional launcher wrapping for agent o11y capture. |
-| `TestEchoMode` | Test-only mode for the `testecho` provider. |
 
 ## Provider Discovery
 
@@ -97,13 +99,13 @@ The checked command respects the same executable overrides used for process
 startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, and `A3_PI_BIN`.
 
-## Start, Stream, Input, Wait
+## Enqueue, Stream, Input, Wait
 
-Use `Start` for streaming assistant text or interactive input:
+Use `Enqueue` for streaming assistant text or interactive input:
 
 ```go
-process, err := client.Start(ctx, a3.Request{
-	Provider: a3.ProviderCodex,
+process, err := client.Enqueue(ctx, a3.Request{
+	Provider: a3.ProviderPi,
 	Prompt:   "Summarize this repository.",
 })
 if err != nil {
@@ -114,7 +116,12 @@ streamDone := make(chan struct{})
 go func() {
 	defer close(streamDone)
 	for event := range process.Stream(ctx) {
-		fmt.Print(event.Delta)
+		switch event := event.(type) {
+		case a3.TextEvent:
+			fmt.Print(event.Delta)
+		case a3.ActivityEvent:
+			fmt.Printf("[%s %s] %s @%d\n", event.Kind, event.Status, event.Label, event.TextOffset)
+		}
 	}
 }()
 
@@ -138,10 +145,13 @@ result, err := process.Wait(ctx)
 Consume `Stream(ctx)` concurrently when you also need to write input,
 `Wait`, or `Stop`; ranging the stream inline blocks until the process is done.
 
-`Stream(ctx)` yields provider-neutral `StreamEvent` values. `Delta` is the new
-assistant text and `Text` is the complete assistant message accumulated so far.
-Provider-native assistant events use the logical stream ID `agent`; plain
-stdout fallback events use `stdout`.
+`Stream(ctx)` yields ordered provider-neutral `StreamEvent` values. `TextEvent`
+contains the new `Delta` and complete accumulated `Text`. `ActivityEvent`
+reuses a stable ID as its status moves from running to completed, failed, or
+stopped. Its `TextOffset` is a Unicode rune offset, so UIs can position activity
+among assistant text without counting UTF-8 bytes.
+`TextEvent.ID` identifies the provider's logical assistant part; plain stdout
+fallback events use `stdout`.
 Providers without native streaming still use the same API; a3 emits one or more
 events from the output it can observe and closes the stream when the process is
 done.
@@ -153,16 +163,17 @@ is not reported as successful.
 
 ### Exact Commands
 
-Use `StartCommand` when an integration already has the exact subprocess command
-but still needs A3 to own its lifecycle:
+Use `EnqueueCommand` when an integration already has the exact subprocess command
+but still needs A3 to own its lifecycle. Exact commands use generic output
+parsing and do not select a provider's managed native runtime:
 
 ```go
-process, err := client.StartCommand(ctx, a3.Request{
-	Provider: a3.ProviderCodex,
+process, err := client.EnqueueCommand(ctx, a3.Request{
+	Provider: a3.ProviderGemini,
 	Prompt:   "Summarize this repository.",
 }, a3.CommandSpec{
-	Path:    "codex",
-	Args:    []string{"app-server", "--stdio"},
+	Path:    "/opt/custom-agent",
+	Args:    []string{"--json"},
 	Env:     []string{"EXAMPLE=1"},
 	Workdir: repoDir,
 })
@@ -171,20 +182,23 @@ if err != nil {
 }
 ```
 
-`StartCommand` launches the `CommandSpec` without calling `BuildCommand` or
-merging `Request.CommandPath`, `Request.ExtraArgs`, `Request.Env`,
+`EnqueueCommand` launches the `CommandSpec` without rebuilding it or merging
+`Request.CommandPath`, `Request.ExtraArgs`, `Request.Env`,
 `Request.Workdir`, or `Request.O11y`. The request remains the source of provider
-and prompt metadata, provider-aware stream and protocol behavior, conversation
-state, and output logging policy. The returned `Process` uses the same
+and prompt metadata, generic structured-output parsing, conversation state,
+and output logging policy. The returned `Process` uses the same
 concurrency limit, handlers, state tracking, input, stream, stop, wait, and
-cleanup path as `Start`.
+cleanup path as `Enqueue`.
 
-`Input()` returns an `io.WriteCloser` for provider input. `Write` writes
-normalized input and leaves input open for later writes. `Close` marks provider
-input complete without stopping the process. `Wait` blocks until the process
+`Input()` returns an `io.WriteCloser` for provider input. Pi interprets each
+write as a steering prompt. Codex app-server owns its protocol stdin, so Codex
+input writes return an error; supply the initial prompt in `Request.Prompt`.
+Other providers and exact commands receive newline-normalized stdin when their
+CLI supports it. `Close` marks provider input complete without stopping the
+process. `Wait` blocks until the process
 exits or the context is canceled and returns the final `Result`. A canceled wait
-does not kill the process; call `Stop(false)` or `Stop(true)` to stop the
-process.
+does not kill the process; call `Stop(ctx, false)` or `Stop(ctx, true)` to stop
+the process.
 
 ## Ask
 
@@ -202,116 +216,42 @@ if err != nil {
 fmt.Print(result.Message)
 ```
 
-`Ask` is layered on `Start` and `Wait`. For `testecho` echo mode it sends the
+`Ask` is layered on `Enqueue` and `Wait`. For `testecho` echo mode it sends the
 prompt through stdin, since that helper is designed to exercise stdin/stdout
-behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, later input
+behavior. Pi uses JSONL RPC: `Enqueue` sends the initial prompt, later input
 writes submit steering prompts, input `Close` marks input complete, and `Wait`
 returns the session ID in `Result.Conversation`.
-Select Pi's backing model provider with native arguments such as `ExtraArgs:
-[]string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}`;
+Select Pi's backing provider with `ExtraArgs: []string{"--provider",
+"anthropic"}` and its backing model with `Model: "claude-sonnet-4-5"`;
 authentication comes from that backing provider.
 
-## Pool
+## Client queue
 
-Use `Pool` to enqueue many independent prompts while keeping only the client's
-configured maximum number of agents active:
+Every `Enqueue` and `EnqueueCommand` call uses the same client-owned FIFO queue. `WithMaxConcurrent` controls active provider processes; the default is 3 and a value of 0 allows unlimited concurrency. Enqueue returns a durable `Process` immediately, including while it waits for a slot.
 
 ```go
 client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
 defer cleanup()
 
-pool, err := a3.NewPool(client)
-if err != nil {
-	return err
-}
-defer pool.Close()
-
-processes := make([]*a3.PoolProcess, 0, len(paths))
+processes := make([]*a3.Process, 0, len(paths))
 for _, path := range paths {
-	process, err := pool.EnqueuePrompt(ctx, a3.Request{
+	process, err := client.Enqueue(ctx, a3.Request{
 		Provider: a3.ProviderCodex,
-		Workdir:  repoDir,
-	}, "Review "+path)
+		Workdir: repoDir,
+		Prompt: "Review " + path,
+	})
 	if err != nil {
 		return err
 	}
 	processes = append(processes, process)
 }
-
-for _, process := range processes {
-	result, err := process.Wait(ctx)
-	if err != nil {
-		return err
-	}
-	fmt.Print(result.Output)
-}
 ```
 
-Waiting over the saved processes preserves submission order. If completion order is
-enough, keep that policy in user code with `PoolProcess.Done`:
+A finite client accepts up to 1000 waiting processes and then returns `ErrQueueFull`; processes that can start immediately do not count against that waiting limit. Startup failures are asynchronous and are returned by `Process.Wait`. Canceling the context passed to Enqueue stops queued or running work, while canceling a `Wait` or `Stream` context only detaches that waiter or subscriber.
 
-```go
-type completedProcess struct {
-	Process   *a3.PoolProcess
-	Result a3.Result
-	Err    error
-}
+The queue preserves `Request.Conversation` and optional `Request.Name`. Leave Conversation empty explicitly when batch entries should start independent sessions. A queued process already has its final ID, and its stream subscribers remain attached until it starts or settles.
 
-func completedProcesses(ctx context.Context, processes ...*a3.PoolProcess) <-chan completedProcess {
-	out := make(chan completedProcess, len(processes))
-
-	var wg sync.WaitGroup
-	wg.Add(len(processes))
-	for _, process := range processes {
-		go func(process *a3.PoolProcess) {
-			defer wg.Done()
-			select {
-			case <-process.Done():
-				result, err := process.Wait(context.Background())
-				out <- completedProcess{Process: process, Result: result, Err: err}
-			case <-ctx.Done():
-			}
-		}(process)
-	}
-
-	go func() {
-		wg.Wait()
-		close(out)
-	}()
-	return out
-}
-```
-
-`Pool` uses `WithMaxConcurrent` as the active-agent concurrency knob. The
-default client limit is 3. `Pool` rejects clients configured with unlimited
-concurrency, because large queues need a finite active-agent cap.
-
-A pool accepts up to `PoolMaxQueueSize` queued processes waiting behind active
-workers. `PoolMaxQueueSize` is 1000.
-`PoolProcess.ID()` returns a pool-local string like `a3-pool-N`, where `N` is a
-decimal sequence starting at 1 for each pool. It is useful for correlating
-queued work but is not persisted as process state.
-
-Every pool process is independent: `Pool` copies submitted requests, clears `Request.Conversation`,
-and never resumes provider context from another process.
-When a process finishes or fails to start, its worker immediately claims the next
-queued prompt.
-
-`Enqueue` and `EnqueuePrompt` return `ErrPoolClosed` after `Close` has been
-called. When the waiting queue is full, calls to `Enqueue` or `EnqueuePrompt`
-return `ErrPoolQueueFull` immediately instead of blocking or starting another
-agent. `PoolProcess.Wait` returns the provider result and error for that single
-prompt; canceling the wait context does not cancel the process, but canceling the
-context passed to `Enqueue` cancels the process before or during execution.
-
-The CLI uses the same mechanism when `a3 ask` receives multiple prompt files:
-
-```sh
-a3 ask --provider codex --prompt-file prompts/a.md --prompt-file prompts/b.md
-```
-
-Repeated prompt files are independent agent calls. The CLI prints each result
-when it finishes, so output order is not guaranteed.
+The CLI uses this same mechanism when `a3 ask` receives multiple prompt files.
 
 ## Result
 
@@ -325,7 +265,7 @@ when it finishes, so output order is not guaranteed.
 | `Output` | Captured stdout with line endings. |
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
-| `Conversation` | Conversation ID for the request. |
+| `Conversation` | Provider continuation state after the process. |
 | `StartedAt` | Time the provider process started. |
 | `FinishedAt` | Time the process finished. |
 | `Duration` | Elapsed time from `StartedAt` to `FinishedAt`. |
@@ -350,7 +290,7 @@ Safe capture fields include:
 
 | Field | Meaning |
 | --- | --- |
-| `ModelName` | Explicit model name parsed from provider model arguments when a3 can identify one. |
+| `ModelName` | Explicit model name selected by `Request.Model` (or identifiable exact-command arguments). |
 | `CommandPath` | Provider executable path used for the process. |
 | `CommandArgCount` | Count of provider command arguments, without storing the full argument list. |
 | `OutputLogDir` | Directory requested for stdout/stderr log files, delivered to handlers but not persisted in process state. |
@@ -360,41 +300,29 @@ but it is not persisted in process state. Full provider arguments and environmen
 values are not stored in `ProcessInfo`; a3 records the command path and argument
 count instead.
 
-## Shutdown And Kill
+## Stop
 
-Use `Stop` for the public API:
+Use one context-aware method for graceful and forceful termination:
 
 ```go
-if err := process.Stop(false); err != nil {
-	return err
+stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+err := process.Stop(stopCtx, false)
+cancel()
+if errors.Is(err, context.DeadlineExceeded) {
+	err = process.Stop(context.Background(), true)
 }
-
-if err := process.Stop(true); err != nil {
+if err != nil {
 	return err
 }
 ```
 
-`Stop(false)` sends the provider a graceful termination signal and waits for it
-to exit. `Stop(true)` forces termination and waits for exit. A completed process
-returns nil. Otherwise the error reports a failed signal or kill request. The
-agent's eventual non-zero exit status is returned by `Wait` or `Err`, not
-`Stop`. The CLI maps the same behavior to interrupts: first Ctrl+C starts
-graceful shutdown, second Ctrl+C forces the process to quit.
-
-`Shutdown` and `Kill` remain lower-level helpers for callers that need explicit
-contexts:
-
-```go
-ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-defer cancel()
-
-if err := process.Shutdown(ctx); err != nil {
-	_ = process.Kill(context.Background())
-}
-```
-
-`Shutdown` sends `SIGTERM` to the process group and waits for exit. `Kill` sends
-`SIGKILL` and waits for exit.
+`Stop(ctx, false)` requests graceful process-group termination and waits for the
+process to exit. `Stop(ctx, true)` forces termination and waits for exit. The
+context bounds that wait. A completed process returns nil. Otherwise the error
+reports a failed signal or kill request, or the context error. The agent's
+eventual non-zero exit status is returned by `Wait`, not `Stop`. The CLI maps
+the same behavior to interrupts: first Ctrl+C starts graceful shutdown, second
+Ctrl+C forces the process to quit.
 
 ## Conversations
 
@@ -414,4 +342,3 @@ codexID, err := id.Get(a3.ProviderCodex)
 ```go
 next, err := id.WithProvider(a3.ProviderClaude, "claude-session-id")
 ```
-</content>

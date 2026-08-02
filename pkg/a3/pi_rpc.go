@@ -265,9 +265,12 @@ func (p *piRPCTransport) handleMessage(raw json.RawMessage) {
 	if message.Role != "assistant" {
 		return
 	}
-	if message.StopReason == "error" {
-		if message.ErrorMessage == "" {
+	if message.StopReason == "error" || message.StopReason == "aborted" {
+		if message.ErrorMessage == "" && message.StopReason == "error" {
 			message.ErrorMessage = "assistant generation failed"
+		}
+		if message.ErrorMessage == "" {
+			message.ErrorMessage = "assistant generation aborted"
 		}
 		p.fail(fmt.Errorf("pi rpc assistant: %s", message.ErrorMessage))
 		return

@@ -16,7 +16,7 @@ import (
 	"github.com/grafana/a3/pkg/a3/internal/providers/testecho"
 )
 
-// CommandSpec is the exact process command a Request resolves to.
+// CommandSpec is an exact process command supplied to EnqueueCommand.
 //
 // Path is the executable a3 starts. Args exclude argv[0]. Env entries are
 // KEY=value additions passed to the child process, and Workdir is the child
@@ -50,12 +50,15 @@ var (
 	ErrO11yTagsWithoutWrap = errors.New("o11y tags require o11y wrapping")
 )
 
-// BuildCommand resolves a Request into the subprocess command a3 will start.
+// buildCommand resolves a Request into the subprocess command a3 will start.
 //
 // Empty Workdir is resolved to the current working directory. Provider-native
 // arguments and environment additions are preserved, and enabled o11y wrapping
 // rewrites the command to launch through the selected backend.
-func BuildCommand(req Request) (CommandSpec, error) {
+func buildCommand(req Request) (CommandSpec, error) {
+	if err := validateRequestRuntimeOptions(req); err != nil {
+		return CommandSpec{}, err
+	}
 	if req.Workdir == "" {
 		workdir, err := os.Getwd()
 		if err != nil {
@@ -101,14 +104,41 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 }
 
 func internalProviderRequest(req Request) providercmd.Request {
+	extraArgs := append([]string(nil), req.ExtraArgs...)
+	if req.Model != "" && req.Provider != ProviderCodex {
+		extraArgs = append([]string{"--model", req.Model}, extraArgs...)
+	}
 	return providercmd.Request{
 		CommandPath:  req.CommandPath,
 		Prompt:       req.Prompt,
 		Workdir:      req.Workdir,
 		Conversation: func(provider string) (string, error) { return req.Conversation.Get(Provider(provider)) },
-		ExtraArgs:    req.ExtraArgs,
+		ExtraArgs:    extraArgs,
 		Env:          req.Env,
-		TestEchoMode: req.TestEchoMode,
+	}
+}
+
+func validateRequestRuntimeOptions(req Request) error {
+	if req.Provider != ProviderPi {
+		if err := providercmd.RejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
+			return err
+		}
+	} else if req.Model != "" {
+		if err := providercmd.RejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
+			return fmt.Errorf("Pi model set by both Request.Model and ExtraArgs: %w", err)
+		}
+	}
+	if req.Sandbox == "" {
+		return nil
+	}
+	if req.Provider != ProviderCodex {
+		return fmt.Errorf("sandbox is only supported by the Codex runtime")
+	}
+	switch req.Sandbox {
+	case SandboxReadOnly, SandboxWorkspaceWrite, SandboxDangerFullAccess:
+		return nil
+	default:
+		return fmt.Errorf("unsupported codex sandbox %q", req.Sandbox)
 	}
 }
 

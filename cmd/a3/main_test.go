@@ -10,12 +10,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -37,6 +40,39 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 	if stdout.String() != "> hello\necho: hello\n" {
 		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
+func TestCLIAskStreamingReturnsWhenProviderFailsToStart(t *testing.T) {
+	t.Parallel()
+
+	stateDir := t.TempDir()
+	missingBin := filepath.Join(t.TempDir(), "missing-a3-testecho")
+	var stdout, stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runWithConfig(
+			[]string{"ask", "--provider", "testecho", "hello"},
+			&stdout,
+			&stderr,
+			strings.NewReader(""),
+			runConfig{
+				stateDir:    stateDir,
+				testEchoBin: missingBin,
+			},
+		)
+	}()
+
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Fatalf("code = %d, want 1; stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "missing-a3-testecho") {
+			t.Fatalf("stderr = %q, want startup failure", stderr.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("streaming ask hung after provider startup failure")
 	}
 }
 
@@ -80,7 +116,7 @@ func TestCLIAskReadsPromptFile(t *testing.T) {
 	}
 }
 
-func TestCLIAskPoolsMultiplePromptFiles(t *testing.T) {
+func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 	t.Parallel()
 
 	bin := buildTestEcho(t)
@@ -129,16 +165,16 @@ func TestCLIAskPoolsMultiplePromptFiles(t *testing.T) {
 		t.Fatalf("len(runs) = %d, want 2", len(runs))
 	}
 	for _, run := range runs {
-		if run.Conversation != "" {
-			t.Fatalf("run %s Conversation = %q, want empty for pooled prompt file", run.ID, run.Conversation)
+		if run.Conversation != conversation {
+			t.Fatalf("run %s Conversation = %q, want preserved %q", run.ID, run.Conversation, conversation)
 		}
 	}
 }
 
-func TestRunAskPoolPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
+func TestRunAskBatchPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
 	t.Parallel()
 
-	pool := &recordingPromptPool{maxOutstanding: 2}
+	queue := &recordingPromptQueue{maxOutstanding: 2}
 	prompts := []promptValue{
 		{Source: "one.md", Text: "one"},
 		{Source: "two.md", Text: "two"},
@@ -148,7 +184,7 @@ func TestRunAskPoolPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := runAskPoolProcesses(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, &stdout, &stderr)
+	code := runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.ProviderCodex}, prompts, &stdout, &stderr, false)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -158,15 +194,15 @@ func TestRunAskPoolPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("stdout prompts = %#v, want %#v in any order\nstdout: %q", got, want, stdout.String())
 	}
-	if pool.maxSeen > pool.maxOutstanding {
-		t.Fatalf("max outstanding = %d, want <= %d", pool.maxSeen, pool.maxOutstanding)
+	if queue.maxSeen > queue.maxOutstanding {
+		t.Fatalf("max outstanding = %d, want <= %d", queue.maxSeen, queue.maxOutstanding)
 	}
 }
 
-func TestRunAskPoolPrintsPromptFilesAsTheyFinish(t *testing.T) {
+func TestRunAskBatchPrintsPromptFilesAsTheyFinish(t *testing.T) {
 	t.Parallel()
 
-	pool := newManualPromptPool()
+	queue := newManualPromptQueue()
 	prompts := []promptValue{
 		{Source: "one.md", Text: "one"},
 		{Source: "two.md", Text: "two"},
@@ -177,12 +213,12 @@ func TestRunAskPoolPrintsPromptFilesAsTheyFinish(t *testing.T) {
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- runAskPoolProcesses(context.Background(), pool, a3.Request{Provider: a3.ProviderCodex}, prompts, stdout, &stderr)
+		done <- runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.ProviderCodex}, prompts, stdout, &stderr, false)
 	}()
 
-	first := pool.nextProcess(t)
-	second := pool.nextProcess(t)
-	third := pool.nextProcess(t)
+	first := queue.nextProcess(t)
+	second := queue.nextProcess(t)
+	third := queue.nextProcess(t)
 
 	second.finish(a3.Result{Output: "out two\n"}, nil)
 	if got := stdout.nextLine(t); got != "out two" {
@@ -205,7 +241,31 @@ func TestRunAskPoolPrintsPromptFilesAsTheyFinish(t *testing.T) {
 			t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 		}
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for pool run")
+		t.Fatal("timed out waiting for batch run")
+	}
+}
+
+func TestRunAskBatchPrintsNormalizedProviderMessages(t *testing.T) {
+	t.Parallel()
+
+	queue := newManualPromptQueue()
+	stdout := newStreamCapture()
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.ProviderGemini}, []promptValue{{Source: "one.md", Text: "one"}}, stdout, &stderr, false)
+	}()
+
+	process := queue.nextProcess(t)
+	process.finish(a3.Result{
+		Message: "friendly answer\n",
+		Output:  `{"type":"message","role":"assistant","content":"friendly answer","delta":true}` + "\n",
+	}, nil)
+	if got := stdout.nextLine(t); got != "friendly answer" {
+		t.Fatalf("stdout = %q, want normalized assistant text", got)
+	}
+	if code := <-done; code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
 }
 
@@ -249,10 +309,7 @@ func TestCLIRunSupportsPiRPCMultiTurn(t *testing.T) {
 }
 
 func TestCLIRunReadsPromptFile(t *testing.T) {
-	mockCodex, cleanup := mockproc.New("codex")
-	defer cleanup()
-	t.Setenv("A3_CODEX_BIN", mockCodex.Command)
-	mockCodex.On(mockproc.Args("exec", "run prompt from file\n")).Reply("")
+	bin := buildTestEcho(t)
 
 	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
 	if err := os.WriteFile(promptFile, []byte("run prompt from file\n"), 0o600); err != nil {
@@ -261,11 +318,11 @@ func TestCLIRunReadsPromptFile(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig(
-		[]string{"run", "--provider", "codex", "--prompt-file", promptFile},
+		[]string{"run", "--provider", "testecho", "--prompt-file", promptFile},
 		&stdout,
 		&stderr,
 		strings.NewReader(""),
-		runConfig{stateDir: t.TempDir()},
+		runConfig{stateDir: t.TempDir(), testEchoBin: bin},
 	)
 	if code != 0 {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
@@ -290,11 +347,83 @@ func TestCLIVersion(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
-			if stdout.String() != "a3 version 0.2.0\n" {
+			if stdout.String() != "a3 version devel\n" {
 				t.Fatalf("stdout = %q", stdout.String())
 			}
 			if stderr.String() != "" {
 				t.Fatalf("stderr = %q", stderr.String())
+			}
+		})
+	}
+}
+
+func TestCLITopLevelHelp(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"--help", "-h"} {
+		t.Run(arg, func(t *testing.T) {
+			t.Parallel()
+
+			var stdout, stderr bytes.Buffer
+			code := runWithConfig([]string{arg}, &stdout, &stderr, strings.NewReader(""), runConfig{
+				newClient: func(...a3.Option) (*a3.Client, func() error) {
+					t.Fatal("top-level help created an A3 client")
+					return nil, nil
+				},
+			})
+			if code != 0 {
+				t.Fatalf("code = %d, want 0; stderr = %q", code, stderr.String())
+			}
+			if !strings.HasPrefix(stdout.String(), "usage:\n") {
+				t.Fatalf("stdout = %q, want top-level usage", stdout.String())
+			}
+			if stderr.String() != "" {
+				t.Fatalf("stderr = %q, want empty", stderr.String())
+			}
+		})
+	}
+}
+
+func TestResolveVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		override string
+		info     *debug.BuildInfo
+		infoOK   bool
+		want     string
+	}{
+		{
+			name:   "tagged module",
+			info:   &debug.BuildInfo{Main: debug.Module{Version: "v0.2.1"}},
+			infoOK: true,
+			want:   "v0.2.1",
+		},
+		{
+			name:     "linker override",
+			override: "9.8.7-test",
+			info:     &debug.BuildInfo{Main: debug.Module{Version: "v0.2.1"}},
+			infoOK:   true,
+			want:     "9.8.7-test",
+		},
+		{
+			name:   "local build",
+			info:   &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}},
+			infoOK: true,
+			want:   "devel",
+		},
+		{
+			name: "missing build info",
+			want: "devel",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := resolveVersion(tt.override, tt.info, tt.infoOK); got != tt.want {
+				t.Fatalf("resolveVersion() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -317,6 +446,46 @@ func TestCLIVersionUsesPackageVariable(t *testing.T) {
 	}
 	if stderr.String() != "" {
 		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestRunWithConfigReportsCleanupFailure(t *testing.T) {
+	t.Parallel()
+
+	cleanupErr := errors.New("close process handlers")
+	cfg := runConfig{
+		stateDir: t.TempDir(),
+		newClient: func(...a3.Option) (*a3.Client, func() error) {
+			return &a3.Client{}, func() error { return cleanupErr }
+		},
+	}
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"ps"}, &stdout, &stderr, strings.NewReader(""), cfg)
+	if code != 1 {
+		t.Fatalf("code = %d, want 1; stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "cleanup a3 client: close process handlers") {
+		t.Fatalf("stderr = %q, want cleanup error", stderr.String())
+	}
+}
+
+func TestRunWithConfigCleanupFailureDoesNotMaskCommandFailure(t *testing.T) {
+	t.Parallel()
+
+	cleanupErr := errors.New("close process handlers")
+	cfg := runConfig{
+		stateDir: t.TempDir(),
+		newClient: func(...a3.Option) (*a3.Client, func() error) {
+			return &a3.Client{}, func() error { return cleanupErr }
+		},
+	}
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"not-a-command"}, &stdout, &stderr, strings.NewReader(""), cfg)
+	if code != 2 {
+		t.Fatalf("code = %d, want original command code 2; stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "cleanup a3 client: close process handlers") {
+		t.Fatalf("stderr = %q, want cleanup error", stderr.String())
 	}
 }
 
@@ -737,18 +906,13 @@ func TestCLIAskRawEmitsRawJSONStream(t *testing.T) {
 	}
 }
 
-func TestCLIAskClaudeHonorsExplicitOutputFormat(t *testing.T) {
+func TestCLIAskClaudeRejectsManagedOutputFormat(t *testing.T) {
 	mockClaude, cleanup := mockproc.New("claude")
 	defer cleanup()
 	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
-	mockClaude.On(
-		mockproc.Flags("-p", "hello"),
-		mockproc.Flags("--output-format", "text"),
-	).Reply("done\n")
-
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"ask", "--provider", "claude", "--claude-output-format", "text", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
-	if code != 0 {
+	if code == 0 || !strings.Contains(stderr.String(), `provider transport flag "--output-format" is managed by a3`) {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
 	}
 
@@ -756,9 +920,8 @@ func TestCLIAskClaudeHonorsExplicitOutputFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-p", "hello", "--output-format", "text"}
-	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, want) {
-		t.Fatalf("claude calls = %#v, want one call with %#v", calls, want)
+	if len(calls) != 0 {
+		t.Fatalf("claude calls = %#v, want no provider start", calls)
 	}
 }
 
@@ -861,16 +1024,15 @@ func TestCLITaskRunPropagatesProviderExit(t *testing.T) {
 	t.Setenv("A3_CODEX_BIN", mockCodex.Command)
 
 	mockCodex.On(
-		mockproc.Args("exec", "Review this repository."),
-		mockproc.Flags("--model", "gpt-5.5"),
+		mockproc.Args("app-server"),
+		mockproc.Flags("--stdio"),
 	).Exit(5, "codex failed\n")
 
 	taskFile := writeCLITaskFile(t, `
 provider: codex
+model: gpt-5.5
+sandbox: read-only
 prompt: Review this repository.
-args:
-  - --model
-  - gpt-5.5
 `)
 
 	var stdout, stderr bytes.Buffer
@@ -951,7 +1113,7 @@ func TestCLIKillKnownRun(t *testing.T) {
 	eventTap := newCLIProcessEventTap()
 	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir), a3.WithHandler(eventTap))
 	defer cleanup()
-	run, err := client.Start(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
+	run, err := client.Enqueue(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1040,42 +1202,32 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 		{
 			name: "codex known value",
 			args: []string{"--provider", "codex", "--codex-model", "gpt-5.5", "prompt"},
-			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--model", "gpt-5.5"}},
+			want: a3.Request{Provider: a3.ProviderCodex, Model: "gpt-5.5"},
 		},
 		{
-			name: "codex unknown value",
+			name: "codex sandbox",
 			args: []string{"--provider", "codex", "--codex-sandbox", "read-only", "prompt"},
-			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--sandbox", "read-only"}},
-		},
-		{
-			name: "codex boolean style",
-			args: []string{"--provider", "codex", "--codex-fast", "prompt"},
-			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--fast"}},
+			want: a3.Request{Provider: a3.ProviderCodex, Sandbox: "read-only"},
 		},
 		{
 			name: "codex equals form",
 			args: []string{"--provider", "codex", "--codex-model=gpt-5.5"},
-			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--model=gpt-5.5"}},
+			want: a3.Request{Provider: a3.ProviderCodex, Model: "gpt-5.5"},
 		},
 		{
 			name: "codex known value without trailing prompt",
 			args: []string{"--provider", "codex", "--codex-model", "gpt-5.5"},
-			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--model", "gpt-5.5"}},
+			want: a3.Request{Provider: a3.ProviderCodex, Model: "gpt-5.5"},
 		},
 		{
 			name: "claude known value without trailing prompt",
 			args: []string{"--provider", "claude", "--claude-model", "sonnet"},
-			want: a3.Request{Provider: a3.ProviderClaude, ExtraArgs: []string{"--model", "sonnet"}},
-		},
-		{
-			name: "codex unknown flag reserves final token as prompt",
-			args: []string{"--provider", "codex", "--codex-fast", "prompt"},
-			want: a3.Request{Provider: a3.ProviderCodex, ExtraArgs: []string{"--fast"}},
+			want: a3.Request{Provider: a3.ProviderClaude, Model: "sonnet"},
 		},
 		{
 			name: "claude model",
 			args: []string{"--provider", "claude", "--claude-model", "sonnet", "prompt"},
-			want: a3.Request{Provider: a3.ProviderClaude, ExtraArgs: []string{"--model", "sonnet"}},
+			want: a3.Request{Provider: a3.ProviderClaude, Model: "sonnet"},
 		},
 		{
 			name: "opencode unknown value",
@@ -1085,17 +1237,17 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 		{
 			name: "gemini model",
 			args: []string{"--provider", "gemini", "--gemini-model", "gemini-2.5-pro", "prompt"},
-			want: a3.Request{Provider: a3.ProviderGemini, ExtraArgs: []string{"--model", "gemini-2.5-pro"}},
+			want: a3.Request{Provider: a3.ProviderGemini, Model: "gemini-2.5-pro"},
 		},
 		{
 			name: "qwen equals form",
 			args: []string{"--provider", "qwen", "--qwen-model=qwen3-coder-plus"},
-			want: a3.Request{Provider: a3.ProviderQwen, ExtraArgs: []string{"--model=qwen3-coder-plus"}},
+			want: a3.Request{Provider: a3.ProviderQwen, Model: "qwen3-coder-plus"},
 		},
 		{
 			name: "pi provider and model",
 			args: []string{"--provider", "pi", "--pi-provider", "anthropic", "--pi-model", "claude-sonnet-4-5", "prompt"},
-			want: a3.Request{Provider: a3.ProviderPi, ExtraArgs: []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"}},
+			want: a3.Request{Provider: a3.ProviderPi, Model: "claude-sonnet-4-5", ExtraArgs: []string{"--provider", "anthropic"}},
 		},
 		{
 			name: "pi session value without trailing prompt",
@@ -1115,7 +1267,7 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if req.Provider != tt.want.Provider || !reflect.DeepEqual(req.ExtraArgs, tt.want.ExtraArgs) {
+			if req.Provider != tt.want.Provider || req.Model != tt.want.Model || req.Sandbox != tt.want.Sandbox || !slices.Equal(req.ExtraArgs, tt.want.ExtraArgs) {
 				t.Fatalf("request = %#v, want %#v", req, tt.want)
 			}
 		})
@@ -1138,8 +1290,16 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 	if req.Provider != a3.ProviderCodex || req.Conversation != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
 		t.Fatalf("request = %#v", req)
 	}
-	if want := []string{"--model", "gpt-5.5"}; !reflect.DeepEqual(req.ExtraArgs, want) {
-		t.Fatalf("ExtraArgs = %#v, want %#v", req.ExtraArgs, want)
+	if req.Model != "gpt-5.5" || len(req.ExtraArgs) != 0 {
+		t.Fatalf("Model = %q ExtraArgs = %#v", req.Model, req.ExtraArgs)
+	}
+}
+
+func TestRequestFlagsRejectUnknownCodexAppServerFlag(t *testing.T) {
+	t.Parallel()
+	_, err := parseRequestForTest([]string{"--provider", "codex", "--codex-fast", "prompt"})
+	if err == nil || !strings.Contains(err.Error(), `unsupported Codex app-server option "--codex-fast"`) {
+		t.Fatalf("error = %v", err)
 	}
 }
 
@@ -1401,7 +1561,7 @@ type recordingStopper struct {
 	calls chan bool
 }
 
-func (s *recordingStopper) Stop(force bool) error {
+func (s *recordingStopper) Stop(_ context.Context, force bool) error {
 	s.calls <- force
 	return nil
 }
@@ -1523,49 +1683,49 @@ func writeCLITaskFile(t *testing.T, body string) string {
 	return path
 }
 
-type recordingPromptPool struct {
+type recordingPromptQueue struct {
 	mu             sync.Mutex
 	maxOutstanding int
 	outstanding    int
 	maxSeen        int
 }
 
-func (p *recordingPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolProcess, error) {
+func (p *recordingPromptQueue) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliQueuedProcess, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.outstanding >= p.maxOutstanding {
-		return nil, a3.ErrPoolQueueFull
+		return nil, a3.ErrQueueFull
 	}
 	p.outstanding++
 	if p.outstanding > p.maxSeen {
 		p.maxSeen = p.outstanding
 	}
-	return &recordingPromptProcess{pool: p, prompt: prompt}, nil
+	return &recordingPromptProcess{queue: p, prompt: prompt}, nil
 }
 
-func (p *recordingPromptPool) Close() {}
+func (p *recordingPromptQueue) Close() {}
 
 type recordingPromptProcess struct {
-	pool   *recordingPromptPool
+	queue  *recordingPromptQueue
 	prompt string
 }
 
 func (c *recordingPromptProcess) Wait(context.Context) (a3.Result, error) {
-	c.pool.mu.Lock()
-	c.pool.outstanding--
-	c.pool.mu.Unlock()
+	c.queue.mu.Lock()
+	c.queue.outstanding--
+	c.queue.mu.Unlock()
 	return a3.Result{Output: "out " + c.prompt + "\n"}, nil
 }
 
-type manualPromptPool struct {
+type manualPromptQueue struct {
 	processes chan *manualPromptProcess
 }
 
-func newManualPromptPool() *manualPromptPool {
-	return &manualPromptPool{processes: make(chan *manualPromptProcess, 16)}
+func newManualPromptQueue() *manualPromptQueue {
+	return &manualPromptQueue{processes: make(chan *manualPromptProcess, 16)}
 }
 
-func (p *manualPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliAskPoolProcess, error) {
+func (p *manualPromptQueue) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliQueuedProcess, error) {
 	process := &manualPromptProcess{
 		prompt: prompt,
 		done:   make(chan struct{}),
@@ -1574,9 +1734,9 @@ func (p *manualPromptPool) EnqueuePrompt(_ context.Context, _ a3.Request, prompt
 	return process, nil
 }
 
-func (p *manualPromptPool) Close() {}
+func (p *manualPromptQueue) Close() {}
 
-func (p *manualPromptPool) nextProcess(t *testing.T) *manualPromptProcess {
+func (p *manualPromptQueue) nextProcess(t *testing.T) *manualPromptProcess {
 	t.Helper()
 	select {
 	case process := <-p.processes:

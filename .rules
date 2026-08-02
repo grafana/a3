@@ -58,14 +58,18 @@ very important. Prefer to record minor follow-ups in the pull request
 description, and reserve new issues for significant problems, such as serious
 bugs or blocking gaps, that clearly need their own tracking.
 
-# 005 Issue and PR Suffix
+# 005 Issue and PR Attribution
 
-Suffix every GitHub issue title and pull request title you generate with
-`by <a3:claude>` so it is clear the work came from an agent. Keep the
-marker as the last element of the title, after any existing prefix or scope.
+Only add an agent attribution marker to GitHub issue and pull request titles or
+comments when the agent identity is known and the marker truthfully identifies
+the agent that produced the work. Never use `<a3:claude>` unless the work was
+produced by Claude. If no trustworthy marker is available, omit attribution
+instead of guessing.
 
-Sign the issue and pull request comments you post this way: begin the
-comment with `<a3:claude>` on its own line.
+When a marker is used in a title, keep it as the last element after any existing
+prefix or scope. When a marker is used in an issue or pull request comment,
+begin the
+comment with the marker on its own line.
 
 # 006 Pull Request Lifecycle
 
@@ -301,7 +305,7 @@ only when the PR fully resolves them:
 
 ## Code Tour
 - [cmd/a3/main.go](cmd/a3/main.go): wires the new CLI behavior
-- [pkg/a3/run.go](pkg/a3/run.go): updates run lifecycle handling
+- [pkg/a3/process_lifecycle.go](pkg/a3/process_lifecycle.go): updates process lifecycle handling
 
 ## Tests
 - `go test ./...`
@@ -524,7 +528,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - uses: grafana/a3@v1
+      - uses: grafana/a3@v0.2.1
         env:
           GH_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -600,7 +604,7 @@ steps:
       repo_secrets: |
         ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
 
-  - uses: grafana/a3@v1
+  - uses: grafana/a3@v0.2.1
     env:
       GH_TOKEN: ${{ github.token }}
       ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}
@@ -618,7 +622,7 @@ Store the Anthropic key at `/ci/repo/<org>/<repo>/anthropic-api-key` with field
 For reusable prompts, commit the prompt and point the action at it:
 
 ```yaml
-- uses: grafana/a3@v1
+- uses: grafana/a3@v0.2.1
   with:
     provider: codex
     prompt-file: .a3/prompts/autodev.md
@@ -640,7 +644,7 @@ args:
 Then run it from the action:
 
 ```yaml
-- uses: grafana/a3@v1
+- uses: grafana/a3@v0.2.1
   with:
     task-file: .a3/tasks/autodev.yaml
     install-provider-tools: codex

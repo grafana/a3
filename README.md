@@ -14,7 +14,7 @@ a3 runs coding agents from GitHub Actions, a local CLI, or a Go API.
 
 - [GitHub Actions](#install-the-github-action) — run coding agents from your GitHub workflow.
 - [CLI](#local-cli) — run and manage coding agents from your terminal.
-- [Go API](#go-api) — add coding agents to your Go programs.
+- [Go API](#go-api) — add coding agents to Go programs and Vercel AI SDK UIs.
 
 The most common setup is issue-driven: add an `AGENT` label to an issue, let the
 GitHub Action start a provider such as Claude or Codex, and review the pull
@@ -66,7 +66,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - uses: grafana/a3@v1
+      - uses: grafana/a3@v0.2.1
         env:
           GH_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -90,7 +90,7 @@ issue-agent prompt in [.a3/prompts/issue-agent.md](.a3/prompts/issue-agent.md).
 ### 3/4: Add provider credentials
 
 Each provider authenticates through its own CLI environment variables. Pass those
-variables into the `grafana/a3@v1` step with `env`.
+variables into the `grafana/a3@v0.2.1` step with `env`.
 
 For Grafana repositories, source secrets from Vault rather than GitHub Secrets:
 
@@ -108,7 +108,7 @@ steps:
       repo_secrets: |
         ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
 
-  - uses: grafana/a3@v1
+  - uses: grafana/a3@v0.2.1
     env:
       GH_TOKEN: ${{ github.token }}
       ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}
@@ -168,8 +168,8 @@ and waits for checks before asking for review.
 
 ### Which a3 Code Runs
 
-A repository that writes `uses: grafana/a3@v1` is pinned to the `v1` ref of the
-action, so a labelled issue runs that ref's code until the workflow moves to
+A repository that writes `uses: grafana/a3@v0.2.1` is pinned to that released
+action tag, so a labelled issue runs that ref's code until the workflow moves to
 another tag, SHA, or branch. Pin a SHA when a run must be reproducible, or
 track a branch to pick up new a3 behavior as soon as it lands.
 
@@ -218,19 +218,19 @@ Label runs with repeatable `--o11y-tag key=value` (`o11y_tags` in a task file,
 The action supports direct prompts, prompt files, and structured task files:
 
 ```yaml
-- uses: grafana/a3@v1
+- uses: grafana/a3@v0.2.1
   with:
     provider: codex
     prompt-file: .a3/prompts/autodev.md
     provider-args: |
-      --model
+      --codex-model
       gpt-5.5
     install-provider-tools: codex
     output-log-dir: ./.a3-logs
 ```
 
 ```yaml
-- uses: grafana/a3@v1
+- uses: grafana/a3@v0.2.1
   with:
     task-file: .a3/tasks/autodev.yaml
     install-provider-tools: codex
@@ -245,8 +245,9 @@ keeps reusable prompts in [.a3/prompts/](.a3/prompts/), including
 
 ## Issue And PR Flow
 
-Agent-generated issue and pull request titles use the `by <a3:claude>` suffix
-so generated work is easy to scan in GitHub lists. Agent comments begin with
+This repository's Claude-backed agent workflow uses the `by <a3:claude>` suffix
+only for work it actually runs, so generated work is easy to scan in GitHub
+lists without misattributing other contributors. Its comments begin with
 `[<a3:claude>](https://github.com/grafana/a3)` on its own line, linking back to
 the a3 repository.
 
@@ -277,9 +278,9 @@ finish.
 
 ## Files to review
 
-- [.github/workflows/agent.yml](https://github.com/grafana/a3/blob/agent/issue-122/.github/workflows/agent.yml):
+- [.github/workflows/agent.yml](.github/workflows/agent.yml):
   updates issue reactions, the issue comment, and PR check babysitting.
-- [ci_workflow_test.go](https://github.com/grafana/a3/blob/agent/issue-122/ci_workflow_test.go):
+- [ci_workflow_test.go](ci_workflow_test.go):
   covers the workflow contract.
 
 Closes #122
@@ -290,7 +291,7 @@ Closes #122
 - [Prompt files, task files, and GitHub Actions](docs/task-actions.md): action
   inputs, provider-tool installation, task YAML, and the autodev example.
 - [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Process`,
-  `Pool`, streaming events, conversations, cancellation, and
+  queued streaming events, conversations, cancellation, and
   `Result.OutputLogPaths`.
 - [Development and testing](docs/development.md): test-first workflow, local
   commands, generated docs, and release notes for contributors.
@@ -343,11 +344,16 @@ supported production provider CLIs found on the local machine.
 
 ## Go API
 
-The public package is `github.com/grafana/a3/pkg/a3`.
+The core package is [`github.com/grafana/a3/pkg/a3`](pkg/a3/README.md). For a
+browser chat built with the Vercel AI SDK, use
+[`github.com/grafana/a3/pkg/a3/ai-ui`](pkg/a3/ai-ui/README.md); it accepts
+`DefaultChatTransport` requests and streams the `UIMessage` protocol. The
+[complete React example](exp/examples/ai-ui) runs without a frontend build
+step.
 
 ```go
-process, err := client.Start(ctx, a3.Request{
-	Provider: a3.ProviderCodex,
+process, err := client.Enqueue(ctx, a3.Request{
+	Provider: a3.ProviderPi,
 	Prompt:   "Summarize this repository.",
 })
 if err != nil {
@@ -358,7 +364,12 @@ streamDone := make(chan struct{})
 go func() {
 	defer close(streamDone)
 	for event := range process.Stream(ctx) {
-		fmt.Print(event.Delta)
+		switch event := event.(type) {
+		case a3.TextEvent:
+			fmt.Print(event.Delta)
+		case a3.ActivityEvent:
+			fmt.Printf("[%s %s] %s @%d\n", event.Kind, event.Status, event.Label, event.TextOffset)
+		}
 	}
 }()
 
@@ -377,14 +388,13 @@ result, err := process.Wait(ctx)
 <-streamDone
 ```
 
-Use `client.Ask` for one-shot prompts, `client.Start` when you need the assistant
-stream and lifecycle control, `client.StartCommand` when an integration supplies
-the exact command but still needs A3 lifecycle ownership, `a3.NewPool` for
-batches of independent prompts with bounded concurrency, and `Client.StartTask`
-to track a process as named background work. Use `a3.DiscoverProviders(ctx)` to
+Use `client.Ask` for one-shot prompts, `client.Enqueue` when you need the assistant
+stream and lifecycle control, `client.EnqueueCommand` when an integration supplies
+the exact command but still needs A3 lifecycle ownership, and `Request.Name`
+to label persisted work. Use `a3.DiscoverProviders(ctx)` to
 check which production provider CLIs are available before choosing one. See
 [docs/api-lifecycle.md](docs/api-lifecycle.md) for the full `Client`,
-`Request`, `Process`, `Pool`, and `Result` reference.
+`Request`, `Process`, and `Result` reference.
 
 For batch work, configure concurrency on the client and enqueue each prompt as
 its own independent agent call:
@@ -393,18 +403,13 @@ its own independent agent call:
 client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
 defer cleanup()
 
-pool, err := a3.NewPool(client)
-if err != nil {
-	log.Fatal(err)
-}
-defer pool.Close()
-
-processes := make([]*a3.PoolProcess, 0, len(files))
+processes := make([]*a3.Process, 0, len(files))
 for _, path := range files {
-	process, err := pool.EnqueuePrompt(ctx, a3.Request{
+	process, err := client.Enqueue(ctx, a3.Request{
 		Provider: a3.ProviderCodex,
 		Workdir:  repoDir,
-	}, "Review "+path)
+		Prompt:   "Review " + path,
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -416,11 +421,11 @@ for _, process := range processes {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Print(result.Output)
+	fmt.Print(result.Message)
 }
 ```
 
-The CLI can use the same pool path by repeating `--prompt-file`:
+The CLI uses the same client queue when `--prompt-file` is repeated:
 
 ```sh
 a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.md
@@ -429,8 +434,9 @@ a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.m
 Repeated prompt files are independent agent calls. The CLI prints each result
 when it finishes, so output order is not guaranteed.
 
-When the pool's waiting queue is full, `Enqueue` and `EnqueuePrompt` return
-`a3.ErrPoolQueueFull` immediately.
+When 1000 processes are already waiting, `Enqueue` returns `a3.ErrQueueFull`
+immediately. `Request.Conversation` is preserved; leave it empty for independent
+batch sessions.
 
 ## Development
 

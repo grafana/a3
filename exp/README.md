@@ -1,7 +1,15 @@
-# exp/termview — interactive terminal view API (EXPERIMENTAL)
+# Experimental packages and examples
 
 > **Experimental.** Everything under `exp/` is a sketch. The API may change or
-> be removed without notice. Keep all files for this experiment in this folder.
+> be removed without notice.
+
+This directory contains:
+
+- `termview`, an interactive terminal view API with TUI and browser examples;
+- `examples/ai-ui`, a complete browser chat for the public `pkg/a3/ai-ui`
+  Vercel AI SDK adapter.
+
+## termview
 
 Most coding agents are terminal UIs (TUIs). `termview` lets you *observe* and
 *drive* one as live, structured data: it runs a child process under a

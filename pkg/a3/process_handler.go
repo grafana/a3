@@ -2,19 +2,19 @@ package a3
 
 import "context"
 
-type multiHandler struct {
+type handlerGroup struct {
 	handlers []ProcessHandler
 }
 
-// MultiHandler fans process lifecycle callbacks out to each handler. Nil handlers
+// multiHandler fans process lifecycle callbacks out to each handler. Nil handlers
 // are ignored, and handler panics are isolated from the process and other handlers.
-func MultiHandler(handlers ...ProcessHandler) ProcessHandler {
+func multiHandler(handlers ...ProcessHandler) ProcessHandler {
 	filtered := make([]ProcessHandler, 0, len(handlers))
 	for _, handler := range handlers {
 		if handler == nil {
 			continue
 		}
-		if multi, ok := handler.(*multiHandler); ok {
+		if multi, ok := handler.(*handlerGroup); ok {
 			filtered = append(filtered, multi.handlers...)
 			continue
 		}
@@ -26,11 +26,11 @@ func MultiHandler(handlers ...ProcessHandler) ProcessHandler {
 	case 1:
 		return filtered[0]
 	default:
-		return &multiHandler{handlers: filtered}
+		return &handlerGroup{handlers: filtered}
 	}
 }
 
-func (h *multiHandler) Started(ctx context.Context, info ProcessInfo) context.Context {
+func (h *handlerGroup) Started(ctx context.Context, info ProcessInfo) context.Context {
 	contexts := make([]context.Context, len(h.handlers))
 	for i, handler := range h.handlers {
 		contexts[i] = safeStarted(handler, ctx, info)
@@ -38,7 +38,7 @@ func (h *multiHandler) Started(ctx context.Context, info ProcessInfo) context.Co
 	return context.WithValue(ctx, h, contexts)
 }
 
-func (h *multiHandler) Event(ctx context.Context, event Event) {
+func (h *handlerGroup) Event(ctx context.Context, event Event) {
 	contexts, _ := ctx.Value(h).([]context.Context)
 	for i, handler := range h.handlers {
 		handlerCtx := ctx
@@ -49,7 +49,7 @@ func (h *multiHandler) Event(ctx context.Context, event Event) {
 	}
 }
 
-func (h *multiHandler) Finished(ctx context.Context, result Result) {
+func (h *handlerGroup) Finished(ctx context.Context, result Result) {
 	contexts, _ := ctx.Value(h).([]context.Context)
 	for i, handler := range h.handlers {
 		handlerCtx := ctx

@@ -27,9 +27,9 @@ func TestServeChatStreamsA3ProcessAsUIMessage(t *testing.T) {
 	defer cleanup()
 	response := httptest.NewRecorder()
 	result, err := ServeChat(context.Background(), response, client, a3.Request{
-		Provider:     a3.ProviderTestEcho,
-		CommandPath:  testEchoBinary(t),
-		TestEchoMode: "slow",
+		Provider:    a3.ProviderTestEcho,
+		CommandPath: testEchoBinary(t),
+		ExtraArgs:   []string{"slow"},
 	}, ChatOptions{
 		MessageID:   "assistant-1",
 		TextPartID:  "text-1",
@@ -67,9 +67,9 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 	defer cleanup()
 	response := httptest.NewRecorder()
 	result, err := ServeChat(context.Background(), response, client, a3.Request{
-		Provider:     a3.ProviderTestEcho,
-		CommandPath:  testEchoBinary(t),
-		TestEchoMode: "error",
+		Provider:    a3.ProviderTestEcho,
+		CommandPath: testEchoBinary(t),
+		ExtraArgs:   []string{"error"},
 	}, ChatOptions{MessageID: "assistant-1", TextPartID: "text-1", PublicError: "Agent unavailable"})
 	if err == nil {
 		t.Fatal("ServeChat error = nil")
@@ -89,7 +89,7 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 	}
 }
 
-func TestServeChatStreamsSafeStartError(t *testing.T) {
+func TestServeChatStreamsSafeEnqueueError(t *testing.T) {
 	t.Parallel()
 
 	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()))
@@ -104,8 +104,8 @@ func TestServeChatStreamsSafeStartError(t *testing.T) {
 			t.Fatalf("err = %v, want ErrUnknownProvider", err)
 		}
 		frames := sseData(response.Body.String())
-		if len(frames) != 4 {
-			t.Fatalf("frames = %#v, want four", frames)
+		if len(frames) != 6 {
+			t.Fatalf("frames = %#v, want six", frames)
 		}
 		var start struct {
 			Type      string `json:"type"`
@@ -122,6 +122,8 @@ func TestServeChatStreamsSafeStartError(t *testing.T) {
 		}
 		ids[start.MessageID] = struct{}{}
 		wantTail := []string{
+			`{"type":"start-step"}`,
+			`{"type":"finish-step"}`,
 			`{"type":"error","errorText":"The agent could not complete the request."}`,
 			`{"type":"finish","finishReason":"error"}`,
 			`[DONE]`,
@@ -140,9 +142,9 @@ func TestServeChatRepresentsCancellationSeparatelyFromFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	response := newCancelingResponse(cancel, 4)
 	result, err := ServeChat(ctx, response, client, a3.Request{
-		Provider:     a3.ProviderTestEcho,
-		CommandPath:  testEchoBinary(t),
-		TestEchoMode: "hang",
+		Provider:    a3.ProviderTestEcho,
+		CommandPath: testEchoBinary(t),
+		ExtraArgs:   []string{"hang"},
 	}, ChatOptions{MessageID: "assistant-1", TextPartID: "text-1", DisconnectPolicy: CancelProcess})
 	if !errors.Is(err, ErrAborted) {
 		t.Fatalf("err = %v, want ErrAborted", err)
@@ -169,9 +171,9 @@ func TestContinueProcessCapturesResultAfterBrowserCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	response := newCancelingResponse(cancel, 4)
 	result, err := ServeChat(ctx, response, client, a3.Request{
-		Provider:     a3.ProviderTestEcho,
-		CommandPath:  testEchoBinary(t),
-		TestEchoMode: "slow",
+		Provider:    a3.ProviderTestEcho,
+		CommandPath: testEchoBinary(t),
+		ExtraArgs:   []string{"slow"},
 	}, ChatOptions{DisconnectPolicy: ContinueProcess})
 	if !errors.Is(err, ErrAborted) {
 		t.Fatalf("err = %v, want ErrAborted", err)
@@ -189,7 +191,9 @@ func TestChatOptionsValidateBeforeStartingAProcess(t *testing.T) {
 
 	tests := []ChatOptions{
 		{InitialData: []Data{{Name: "not valid"}}},
+		{InitialData: []Data{{Name: "activity"}}},
 		{MessageMetadata: func() {}},
+		{FinishMetadata: func() {}},
 		{InitialData: []Data{{Name: "status", Value: func() {}}}},
 		{DisconnectPolicy: DisconnectPolicy(99)},
 	}

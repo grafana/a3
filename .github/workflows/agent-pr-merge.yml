@@ -1,8 +1,8 @@
 name: grafana/a3 agent PR readiness
 
-# Watches pull requests opened by the a3 coding agent. When the AGENT label is
-# added, this workflow leaves a marker-first note that the PR is ready for human
-# review. It intentionally cannot merge pull requests.
+# Watches pull requests carrying the generic AGENT label. When the label is
+# added, this workflow leaves an unsigned note that the PR is ready for human
+# review. It intentionally cannot merge pull requests or guess agent identity.
 
 on:
   pull_request:
@@ -29,7 +29,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      AGENT_MARKER: <a3:claude>
       # Untrusted PR text is passed via env vars, never interpolated into a
       # run: script, to avoid shell injection.
       PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -39,8 +38,7 @@ jobs:
       - name: Note approved pull request is ready
         run: |
           set -euo pipefail
-          comment_body="$(printf '%s\n\n%s\n\n%s\n' \
-            "$AGENT_MARKER" \
+          comment_body="$(printf '%s\n\n%s\n' \
             "AGENT pull request is ready for human review: ${PR_URL}" \
             "This workflow never merges pull requests automatically.")"
           gh issue comment "$PR_NUMBER" --body "$comment_body"

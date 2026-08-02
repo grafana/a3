@@ -12,12 +12,15 @@ execute task files, or wire up GitHub Actions so a repository picks up issues
 and opens reviewable pull requests.
 
 Supported providers: Claude, Codex, Gemini, Qwen, opencode, Pi, and a test-only
-`testecho` provider. The public Go package is `github.com/grafana/a3/pkg/a3`;
-the CLI entry point is `cmd/a3`.
+`testecho` provider. The public Go packages are the core
+`github.com/grafana/a3/pkg/a3` package and the Vercel AI SDK adapter
+`github.com/grafana/a3/pkg/a3/ai-ui`; the CLI entry point is `cmd/a3`.
 
 New to the Go API? Start with the [`pkg/a3` package README](../pkg/a3/README.md)
-for a high-level tour of `Client`, `Request`, `Process`, and `Pool` before the
-detailed reference pages below.
+for a high-level tour of `Client`, `Request`, and `Process` before the
+detailed reference pages below. For browser chat, start with the
+[`pkg/a3/ai-ui` package README](../pkg/a3/ai-ui/README.md) and its
+[complete React example](../exp/examples/ai-ui/).
 
 ## Contents
 
@@ -27,7 +30,7 @@ detailed reference pages below.
 - [CLI usage](#cli-usage) - install the binaries and run prompts from your
   shell.
 - [Providers](#providers) - supported agents, credentials, and run state.
-- [API and lifecycle](api-lifecycle.md) - `Client`, `Request`, `Process`, `Pool`,
+- [API and lifecycle](api-lifecycle.md) - `Client`, `Request`, `Process`,
   events, and lifecycle hooks.
 - [Task files and GitHub Actions](task-actions.md) - `.a3/tasks/` files,
   `a3 task run`, action inputs, and optional agent o11y capture.
@@ -52,20 +55,27 @@ reference, the autodev example, and optional agent o11y capture.
 
 ```sh
 go get github.com/grafana/a3/pkg/a3
+go get github.com/grafana/a3/pkg/a3/ai-ui
 ```
 
-The public package is `github.com/grafana/a3/pkg/a3`. Its main types are
-`Client`, `Request`, `Process`, `Result`, `StreamEvent`, `Pool`, and
-`PoolProcess`. Start with `client.Ask` for one-shot prompts, use `Client.Start`
-when you need `Stream(ctx)`, `Input()` writes, or `Stop(force)`, and use
-`Client.StartCommand` when another integration supplies the exact command but
+The core package is `github.com/grafana/a3/pkg/a3`. Its main types are
+`Client`, `Request`, `Process`, `Result`, and `StreamEvent`. Start with
+`client.Ask` for one-shot prompts, use `Client.Enqueue`
+when you need `Stream(ctx)`, `Input()` writes, or `Stop(ctx, force)`, and use
+`Client.EnqueueCommand` when another integration supplies the exact command but
 still needs A3 lifecycle ownership. Attach a `ProcessHandler` for logging,
 metrics, or telemetry.
 
-Use `Pool` for batches of independent prompts with bounded concurrency, and use
+Call `Enqueue` repeatedly for batches with bounded concurrency, and use
 `EncodeConversation` when a later request should resume a provider session. See
 [API and lifecycle](api-lifecycle.md) for complete examples and lifecycle
 details.
+
+The `github.com/grafana/a3/pkg/a3/ai-ui` package connects an A3 process to the
+Vercel AI SDK `UIMessage` protocol. Its HTTP handler accepts
+`DefaultChatTransport` requests and streams responses directly to `useChat`.
+See the [package guide](../pkg/a3/ai-ui/README.md) and
+[complete browser example](../exp/examples/ai-ui/).
 
 ## CLI Usage
 
@@ -119,13 +129,16 @@ environment or `~/.config/agento11y/config.env`; set `A3_O11Y_BIN` when the
 
 ## Focused References
 
-- [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Process`, `Pool`,
+- [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Process`,
   streams, input, results, lifecycle hooks, conversations, and cancellation.
 - [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
   `a3 task run`, action installation, optional agent o11y capture, and the autodev
   example.
-- [Migration guide](migration.md): API and configuration changes for `0.2.0`.
+- [Migration guide](migration.md): breaking API and configuration changes after
+  `v0.2.1`.
 - [Development and testing](development.md): test-first workflow, local
   commands, integration helpers, and doc conventions.
+- [Vercel AI SDK adapter](../pkg/a3/ai-ui/README.md): serve A3 responses to
+  `useChat` through `DefaultChatTransport`.
 
 Run the test suite with `go test ./...`.

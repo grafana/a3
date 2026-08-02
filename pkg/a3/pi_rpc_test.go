@@ -198,15 +198,37 @@ func TestPiRPCTransportCancelsDialogRequests(t *testing.T) {
 func TestPiRPCTransportSurfacesAssistantFailure(t *testing.T) {
 	t.Parallel()
 
-	stdin := &recordingWriteCloser{}
-	var gotErr error
-	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(err error) { gotErr = err })
-	transport.HandleLine(`{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"authentication failed"}}`)
-	if gotErr == nil || !strings.Contains(gotErr.Error(), "authentication failed") {
-		t.Fatalf("error = %v", gotErr)
+	tests := []struct {
+		name string
+		line string
+		want string
+	}{
+		{
+			name: "error",
+			line: `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"authentication failed"}}`,
+			want: "authentication failed",
+		},
+		{
+			name: "aborted",
+			line: `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"aborted"}}`,
+			want: "assistant generation aborted",
+		},
 	}
-	if !stdin.Closed() {
-		t.Fatal("stdin remains open after assistant failure")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stdin := &recordingWriteCloser{}
+			var gotErr error
+			transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(err error) { gotErr = err })
+			transport.HandleLine(tt.line)
+			if gotErr == nil || !strings.Contains(gotErr.Error(), tt.want) {
+				t.Fatalf("error = %v, want %q", gotErr, tt.want)
+			}
+			if !stdin.Closed() {
+				t.Fatal("stdin remains open after assistant failure")
+			}
+		})
 	}
 }
 

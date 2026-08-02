@@ -17,9 +17,8 @@ func TestBuildAddsModeAndExtraArgs(t *testing.T) {
 	t.Parallel()
 
 	spec, err := Build(providers.Request{
-		CommandPath:  "a3-testecho",
-		TestEchoMode: "slow",
-		ExtraArgs:    []string{"x"},
+		CommandPath: "a3-testecho",
+		ExtraArgs:   []string{"slow", "x"},
 	})
 	if err != nil {
 		t.Fatal(err)

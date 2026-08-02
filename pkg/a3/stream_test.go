@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: provider-neutral streaming and stop behavior for a3 processes.
-// These tests exercise plain stdout fallback, provider JSON deltas, late stream subscribers, result message assembly, and Stop(force).
+// These tests exercise plain stdout fallback, provider JSON deltas, per-message terminal deduplication, late stream subscribers, result message assembly, and process stopping.
 // The suite protects the streaming API contract from provider-specific output changes.
 
 package a3
@@ -19,20 +19,21 @@ func TestProcessStreamFallsBackToPlainStdout(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
 
 	stream := process.Stream(context.Background())
-	fake.last.stdout.WriteString("hello\nworld\n")
-	fake.last.finish(nil)
+	subprocess.stdout.WriteString("hello\nworld\n")
+	subprocess.finish(nil)
 
 	events := collectStream(t, stream)
-	want := []StreamEvent{
+	want := []TextEvent{
 		{ID: "stdout", Text: "hello\n", Delta: "hello\n"},
 		{ID: "stdout", Text: "hello\nworld\n", Delta: "world\n"},
 	}
@@ -56,23 +57,24 @@ func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testin
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	process, err := client.Start(context.Background(), Request{Provider: ProviderClaude})
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderClaude})
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
 
 	stream := process.Stream(context.Background())
-	fake.last.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}}` + "\n")
-	fake.last.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}}}` + "\n")
-	fake.last.stdout.WriteString(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}` + "\n")
-	fake.last.stdout.WriteString(`{"type":"result","subtype":"success","result":"hello"}` + "\n")
-	fake.last.finish(nil)
+	subprocess.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}}` + "\n")
+	subprocess.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}}}` + "\n")
+	subprocess.stdout.WriteString(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}` + "\n")
+	subprocess.stdout.WriteString(`{"type":"result","subtype":"success","result":"hello"}` + "\n")
+	subprocess.finish(nil)
 
 	events := collectStream(t, stream)
-	want := []StreamEvent{
+	want := []TextEvent{
 		{ID: "agent", Text: "hel", Delta: "hel"},
 		{ID: "agent", Text: "hello", Delta: "lo"},
 	}
@@ -89,25 +91,128 @@ func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testin
 	}
 }
 
+func TestProcessStreamDeduplicatesTerminalTextPerMessage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		provider Provider
+		lines    []string
+	}{
+		{
+			name:     "claude",
+			provider: ProviderClaude,
+			lines: []string{
+				`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"first"}}}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"first"}]}}`,
+				`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"sec"}}}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"second"}]}}`,
+				`{"type":"result","subtype":"success","result":"second"}`,
+			},
+		},
+		{
+			name:     "qwen",
+			provider: ProviderQwen,
+			lines: []string{
+				`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"first"}}}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"first"}]}}`,
+				`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"sec"}}}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"second"}]}}`,
+				`{"type":"result","subtype":"success","result":"second"}`,
+			},
+		},
+		{
+			name:     "pi",
+			provider: ProviderPi,
+			lines: []string{
+				`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"first"}}`,
+				`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"first"}]}}`,
+				`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"sec"}}`,
+				`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"second"}]}}`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			process := newActivityTestProcess()
+			process.req.Provider = tt.provider
+			for _, line := range tt.lines {
+				process.appendStreamFromEvent(Event{Type: EventStdout, Data: line})
+			}
+			if got := process.streamMessage(); got != "first\nsecond" {
+				t.Fatalf("message = %q, want first\\nsecond", got)
+			}
+			var deltas []string
+			for _, event := range process.streamEvents {
+				if text, ok := event.(TextEvent); ok {
+					deltas = append(deltas, text.Delta)
+				}
+			}
+			wantDeltas := []string{"first", "\n", "sec", "ond"}
+			if !reflect.DeepEqual(deltas, wantDeltas) {
+				t.Fatalf("deltas = %#v, want %#v", deltas, wantDeltas)
+			}
+		})
+	}
+}
+
+func TestProcessStreamEmitsSeparatorEventBetweenPiMessages(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.req.Provider = ProviderPi
+	process.appendStreamFromEvent(Event{Type: EventStdout, Data: `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"rpc: first"}]}}`})
+	process.appendStreamFromEvent(Event{Type: EventStdout, Data: `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"rpc: second"}]}}`})
+
+	want := []TextEvent{
+		{ID: "agent", Text: "rpc: first", Delta: "rpc: first"},
+		{ID: "agent", Text: "rpc: first\n", Delta: "\n"},
+		{ID: "agent", Text: "rpc: first\nrpc: second", Delta: "rpc: second"},
+	}
+	var got []TextEvent
+	for _, event := range process.streamEvents {
+		if text, ok := event.(TextEvent); ok {
+			got = append(got, text)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %#v, want %#v", got, want)
+	}
+}
+
+func TestProcessStreamSeparatesCodexMessageItems(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.appendStreamDelta("message-1", "first")
+	process.appendStreamDelta("message-2", "second")
+	if got := process.streamMessage(); got != "first\nsecond" {
+		t.Fatalf("message = %q, want first\\nsecond", got)
+	}
+}
+
 func TestProcessStreamReplaysEventsToLateSubscribers(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake.last.stdout.WriteString("ready\n")
-	fake.last.finish(nil)
+	subprocess := fake.waitForProcess(t)
+	subprocess.stdout.WriteString("ready\n")
+	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
 	events := collectStream(t, process.Stream(context.Background()))
-	want := []StreamEvent{{ID: "stdout", Text: "ready\n", Delta: "ready\n"}}
+	want := []TextEvent{{ID: "stdout", Text: "ready\n", Delta: "ready\n"}}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events = %#v, want %#v", events, want)
 	}
@@ -117,11 +222,14 @@ func TestClientAskReturnsResponseMessage(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
+	started := make(chan *fakeProcess, 1)
 	go func() {
 		p := fake.waitForProcess(t)
+		started <- p
+		waitForStdin(t, p.stdin, "question\n", true)
 		p.stdout.WriteString("answer\n")
 		p.finish(nil)
 	}()
@@ -133,10 +241,11 @@ func TestClientAskReturnsResponseMessage(t *testing.T) {
 	if result.Message != "answer\n" {
 		t.Fatalf("Message = %q", result.Message)
 	}
-	if got := fake.last.stdin.String(); got != "question\n" {
+	subprocess := <-started
+	if got := subprocess.stdin.String(); got != "question\n" {
 		t.Fatalf("stdin = %q", got)
 	}
-	if !fake.last.stdin.Closed() {
+	if !subprocess.stdin.Closed() {
 		t.Fatal("stdin was not closed")
 	}
 }
@@ -159,44 +268,123 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 			t.Parallel()
 
 			fake := newFakeRunner()
-			client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+			client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 			defer cleanup()
-			process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+			process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 			if err != nil {
 				t.Fatal(err)
 			}
+			subprocess := fake.waitForProcess(t)
+			<-process.ready
 
 			done := make(chan error, 1)
 			go func() {
-				done <- process.Stop(tt.force)
+				done <- process.Stop(context.Background(), tt.force)
 			}()
 			if tt.wantKill {
 				select {
-				case <-fake.last.killCh:
+				case <-subprocess.killCh:
 				case <-time.After(time.Second):
 					t.Fatal("timed out waiting for kill")
 				}
+			} else {
+				subprocess.waitForSignal(t, tt.wantSig)
 			}
-			fake.last.finish(tt.finishErr)
+			subprocess.finish(tt.finishErr)
 			if err := <-done; err != nil && tt.finishErr == nil {
 				t.Fatal(err)
 			}
 
 			if tt.wantKill {
-				if !fake.last.killed {
+				if !subprocess.killed {
 					t.Fatal("process was not killed")
 				}
 				return
 			}
-			fake.last.waitForSignal(t, tt.wantSig)
 		})
 	}
 }
 
-func collectStream(t *testing.T, stream <-chan StreamEvent) []StreamEvent {
+func TestProcessStopContextControlsWait(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		stop func(*Process) error
+	}{
+		{name: "graceful", stop: func(process *Process) error { return process.Stop(context.Background(), false) }},
+		{name: "force", stop: func(process *Process) error { return process.Stop(context.Background(), true) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := newFakeRunner()
+			client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+			defer cleanup()
+			process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
+			if err != nil {
+				t.Fatal(err)
+			}
+			subprocess := fake.waitForProcess(t)
+			process.appendActivityAtCurrentText(ActivityEvent{ID: "tool-1", Kind: ActivityKindTool, Status: ActivityStatusRunning})
+			go func() {
+				select {
+				case <-subprocess.sigCh:
+				case <-subprocess.killCh:
+				}
+				subprocess.finish(errors.New("terminated"))
+			}()
+			if err := tt.stop(process); err != nil {
+				t.Fatal(err)
+			}
+			_, err = process.Wait(context.Background())
+			if !errors.Is(err, ErrStopped) {
+				t.Fatalf("Wait error = %v, want ErrStopped", err)
+			}
+			events := process.Stream(context.Background())
+			var terminal ActivityEvent
+			for raw := range events {
+				if event, ok := raw.(ActivityEvent); ok {
+					terminal = event
+				}
+			}
+			if terminal.ID != "tool-1" || terminal.Status != ActivityStatusStopped {
+				t.Fatalf("terminal activity = %#v, want stopped tool-1", terminal)
+			}
+		})
+	}
+}
+
+func TestProcessStopReturnsWhenContextIsCanceled(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	<-process.ready
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := process.Stop(ctx, false); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Stop error = %v, want context.Canceled", err)
+	}
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+	subprocess.finish(errors.New("terminated"))
+}
+
+func collectStream(t *testing.T, stream <-chan StreamEvent) []TextEvent {
 	t.Helper()
-	var events []StreamEvent
-	for event := range stream {
+	var events []TextEvent
+	for raw := range stream {
+		event, ok := raw.(TextEvent)
+		if !ok {
+			t.Fatalf("stream event = %T, want TextEvent", raw)
+		}
 		events = append(events, event)
 	}
 	return events

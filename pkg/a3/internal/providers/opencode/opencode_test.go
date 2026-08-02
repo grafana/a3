@@ -18,7 +18,7 @@ func TestBuildAddsRunSessionExtraArgsAndPrompt(t *testing.T) {
 
 	req := providers.Request{
 		CommandPath:  "opencode",
-		Prompt:       "hello",
+		Prompt:       "--help",
 		Conversation: conversation("opencode", "ghi"),
 		ExtraArgs:    []string{"--model", "glm-4.5"},
 	}
@@ -27,7 +27,7 @@ func TestBuildAddsRunSessionExtraArgsAndPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantArgs := []string{"run", "--session", "ghi", "--model", "glm-4.5", "hello"}
+	wantArgs := []string{"run", "--session", "ghi", "--format", "json", "--model", "glm-4.5", "--", "--help"}
 	if spec.Path != "opencode" || !reflect.DeepEqual(spec.Args, wantArgs) {
 		t.Fatalf("got %q %#v, want opencode %#v", spec.Path, spec.Args, wantArgs)
 	}

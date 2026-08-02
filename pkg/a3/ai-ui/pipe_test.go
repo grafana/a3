@@ -1,0 +1,278 @@
+// Test overview:
+//
+// System under test: the public durable projection API. These tests exercise
+// opaque provider-neutral chunks independently of process ownership.
+
+package aiui
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/grafana/a3/pkg/a3"
+)
+
+func TestPipeStreamProjectsTextAndReconcilesActivity(t *testing.T) {
+	t.Parallel()
+
+	when := time.Date(2026, time.August, 2, 21, 30, 0, 0, time.UTC)
+	result := a3.Result{ID: "process-1", Message: "hi 世界"}
+	chunks := chunkStream(
+		Event(a3.TextEvent{ID: "assistant", Delta: "hi "}),
+		Event(a3.ActivityEvent{
+			ID:         "command-1",
+			Kind:       a3.ActivityKindCommand,
+			Status:     a3.ActivityStatusRunning,
+			Label:      "go test ./...",
+			Detail:     "running tests",
+			TextOffset: 3,
+			Time:       when,
+		}),
+		Event(a3.TextEvent{ID: "assistant", Delta: "世界"}),
+		Event(a3.ActivityEvent{
+			ID:         "command-1",
+			Kind:       a3.ActivityKindCommand,
+			Status:     a3.ActivityStatusCompleted,
+			Label:      "go test ./...",
+			Detail:     "tests passed",
+			TextOffset: 3,
+			Time:       when.Add(time.Second),
+		}),
+		Finish(result, nil),
+	)
+	response := httptest.NewRecorder()
+
+	got, err := PipeStream(context.Background(), response, chunks, ChatOptions{
+		MessageID:  "assistant-1",
+		TextPartID: "text-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, result) {
+		t.Fatalf("result = %#v, want %#v", got, result)
+	}
+	wantFrames := []string{
+		`{"type":"start","messageId":"assistant-1"}`,
+		`{"type":"start-step"}`,
+		`{"type":"text-start","id":"text-1"}`,
+		`{"type":"text-delta","id":"text-1","delta":"hi "}`,
+		`{"type":"data-activity","id":"command-1","data":{"kind":"command","status":"running","label":"go test ./...","detail":"running tests","textOffset":3,"time":"2026-08-02T21:30:00Z"}}`,
+		`{"type":"text-delta","id":"text-1","delta":"世界"}`,
+		`{"type":"data-activity","id":"command-1","data":{"kind":"command","status":"completed","label":"go test ./...","detail":"tests passed","textOffset":3,"time":"2026-08-02T21:30:01Z"}}`,
+		`{"type":"text-end","id":"text-1"}`,
+		`{"type":"finish-step"}`,
+		`{"type":"finish","finishReason":"stop"}`,
+		`[DONE]`,
+	}
+	if got := sseData(response.Body.String()); !equalStrings(got, wantFrames) {
+		t.Fatalf("frames = %#v, want %#v", got, wantFrames)
+	}
+}
+
+func TestPipeStreamProjectsNamedDataAndFinishMetadata(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	result := a3.Result{ID: "process-1", Message: "ready"}
+	got, err := PipeStream(context.Background(), response, chunkStream(
+		NamedData(Data{
+			Name:  "lane-status",
+			ID:    "lane-1",
+			Value: map[string]any{"phase": "queued"},
+		}),
+		Event(a3.TextEvent{Delta: "ready"}),
+		Finish(result, nil),
+	), ChatOptions{
+		MessageID:       "assistant-1",
+		TextPartID:      "text-1",
+		MessageMetadata: map[string]any{"state": "partial"},
+		FinishMetadata:  map[string]any{"state": "settled"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, result) {
+		t.Fatalf("result = %#v, want %#v", got, result)
+	}
+	wantFrames := []string{
+		`{"type":"start","messageId":"assistant-1","messageMetadata":{"state":"partial"}}`,
+		`{"type":"start-step"}`,
+		`{"type":"data-lane-status","id":"lane-1","data":{"phase":"queued"}}`,
+		`{"type":"text-start","id":"text-1"}`,
+		`{"type":"text-delta","id":"text-1","delta":"ready"}`,
+		`{"type":"text-end","id":"text-1"}`,
+		`{"type":"finish-step"}`,
+		`{"type":"finish","finishReason":"stop","messageMetadata":{"state":"settled"}}`,
+		`[DONE]`,
+	}
+	if got := sseData(response.Body.String()); !equalStrings(got, wantFrames) {
+		t.Fatalf("frames = %#v, want %#v", got, wantFrames)
+	}
+}
+
+func TestPipeStreamRejectsInvalidNamedDataWithoutLeakingDetails(t *testing.T) {
+	t.Parallel()
+
+	for name, data := range map[string]Data{
+		"reserved activity": {Name: "activity", Value: "spoofed"},
+		"invalid name":      {Name: "not valid", Value: "value"},
+		"invalid JSON":      {Name: "lane-status", Value: func() {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			_, err := PipeStream(context.Background(), response, chunkStream(NamedData(data)), ChatOptions{})
+			if err == nil {
+				t.Fatal("PipeStream error = nil")
+			}
+			if strings.Contains(response.Body.String(), "activity") || strings.Contains(response.Body.String(), "func") {
+				t.Fatalf("response leaked projection error: %s", response.Body.String())
+			}
+			if !containsString(sseData(response.Body.String()), `{"type":"error","errorText":"The agent could not complete the request."}`) {
+				t.Fatalf("response does not contain safe error: %s", response.Body.String())
+			}
+		})
+	}
+}
+
+func TestPipeStreamKeepsBackendFailurePrivate(t *testing.T) {
+	t.Parallel()
+
+	backendErr := errors.New("provider token abc123 was rejected")
+	response := httptest.NewRecorder()
+	result := a3.Result{ID: "process-1", ExitCode: 7}
+	got, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.TextEvent{Delta: "partial"}),
+		Finish(result, backendErr),
+	), ChatOptions{PublicError: "Agent unavailable"})
+	if !errors.Is(err, backendErr) {
+		t.Fatalf("err = %v, want backend error", err)
+	}
+	if !reflect.DeepEqual(got, result) {
+		t.Fatalf("result = %#v, want %#v", got, result)
+	}
+	if strings.Contains(response.Body.String(), "abc123") {
+		t.Fatalf("response leaked backend error: %s", response.Body.String())
+	}
+	if !containsString(sseData(response.Body.String()), `{"type":"error","errorText":"Agent unavailable"}`) {
+		t.Fatalf("response does not contain public error: %s", response.Body.String())
+	}
+}
+
+func TestPipeStreamRepresentsStoppedProcessAsAbort(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	result := a3.Result{ID: "process-1", ExitCode: -1}
+	got, err := PipeStream(context.Background(), response, chunkStream(
+		Finish(result, a3.ErrStopped),
+	), ChatOptions{})
+	if !errors.Is(err, a3.ErrStopped) {
+		t.Fatalf("err = %v, want ErrStopped", err)
+	}
+	if !reflect.DeepEqual(got, result) {
+		t.Fatalf("result = %#v, want %#v", got, result)
+	}
+	if !containsString(sseData(response.Body.String()), `{"type":"abort","reason":"process stopped"}`) {
+		t.Fatalf("response does not contain abort: %s", response.Body.String())
+	}
+}
+
+func TestPipeStreamRequiresTerminalChunk(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	_, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.TextEvent{Delta: "unfinished"}),
+	), ChatOptions{})
+	if err == nil || !strings.Contains(err.Error(), "closed without a terminal chunk") {
+		t.Fatalf("err = %v, want missing terminal error", err)
+	}
+	if !containsString(sseData(response.Body.String()), `{"type":"error","errorText":"The agent could not complete the request."}`) {
+		t.Fatalf("response does not contain safe error: %s", response.Body.String())
+	}
+}
+
+func TestPipeStreamRejectsEmptyEventWithoutLeakingDetails(t *testing.T) {
+	t.Parallel()
+
+	for name, value := range map[string]Chunk{
+		"nil event":  Event(nil),
+		"zero chunk": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			_, err := PipeStream(context.Background(), response, chunkStream(value), ChatOptions{})
+			if err == nil {
+				t.Fatal("PipeStream error = nil")
+			}
+			if strings.Contains(response.Body.String(), "unsupported A3 stream event") {
+				t.Fatalf("response leaked projection error: %s", response.Body.String())
+			}
+			if !containsString(sseData(response.Body.String()), `{"type":"error","errorText":"The agent could not complete the request."}`) {
+				t.Fatalf("response does not contain safe error: %s", response.Body.String())
+			}
+		})
+	}
+}
+
+func TestPipeStreamExplicitAbort(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	_, err := PipeStream(context.Background(), response, chunkStream(
+		Abort("worker cancelled"),
+	), ChatOptions{})
+	if !errors.Is(err, ErrAborted) {
+		t.Fatalf("err = %v, want ErrAborted", err)
+	}
+	if !containsString(sseData(response.Body.String()), `{"type":"abort","reason":"worker cancelled"}`) {
+		t.Fatalf("response does not contain abort: %s", response.Body.String())
+	}
+}
+
+func TestPipeStreamAbortsWhenHTTPContextEnds(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	response := httptest.NewRecorder()
+	_, err := PipeStream(ctx, response, make(chan Chunk), ChatOptions{})
+	if !errors.Is(err, ErrAborted) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want ErrAborted and context.Canceled", err)
+	}
+	if !containsString(sseData(response.Body.String()), `{"type":"abort","reason":"request cancelled"}`) {
+		t.Fatalf("response does not contain abort: %s", response.Body.String())
+	}
+}
+
+func TestPipeStreamCancellationWinsWhenSourceAlsoCloses(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	stream := make(chan Chunk)
+	close(stream)
+	response := httptest.NewRecorder()
+	_, err := PipeStream(ctx, response, stream, ChatOptions{})
+	if !errors.Is(err, ErrAborted) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want ErrAborted and context.Canceled", err)
+	}
+	if strings.Contains(err.Error(), "closed without a terminal chunk") {
+		t.Fatalf("cancellation was misclassified as an incomplete source: %v", err)
+	}
+}
+
+func chunkStream(chunks ...Chunk) <-chan Chunk {
+	stream := make(chan Chunk, len(chunks))
+	for _, chunk := range chunks {
+		stream <- chunk
+	}
+	close(stream)
+	return stream
+}

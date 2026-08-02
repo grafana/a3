@@ -25,7 +25,7 @@ func TestBuildAddsPromptAndExtraArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantArgs := []string{"--prompt", "hello", "--model", "gemini-2.5-pro", "--yolo"}
+	wantArgs := []string{"--prompt", "hello", "--output-format", "stream-json", "--model", "gemini-2.5-pro", "--yolo"}
 	if spec.Path != "gemini" || !reflect.DeepEqual(spec.Args, wantArgs) {
 		t.Fatalf("got %q %#v, want gemini %#v", spec.Path, spec.Args, wantArgs)
 	}

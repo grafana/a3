@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,7 +23,9 @@ import (
 	"github.com/grafana/a3/pkg/a3log"
 )
 
-var version = "0.2.0"
+// version may be set at link time with -ldflags "-X main.version=...".
+// Release builds installed from a module version use Go build metadata instead.
+var version string
 
 const processLifecycleLogFile = "a3-process-lifecycle.jsonl"
 
@@ -43,6 +46,7 @@ type runConfig struct {
 	stateDir    string
 	testEchoBin string
 	color       bool
+	newClient   func(...a3.Option) (*a3.Client, func() error)
 }
 
 func runConfigFromEnv() (runConfig, error) {
@@ -53,25 +57,43 @@ func runConfigFromEnv() (runConfig, error) {
 	}, nil
 }
 
-func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
+func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) (code int) {
 	if len(args) == 0 {
 		usage(stderr)
 		return 2
 	}
 
 	switch args[0] {
+	case "--help", "-h":
+		if len(args) != 1 {
+			fmt.Fprintln(stderr, "help accepts no arguments")
+			return 2
+		}
+		usage(stdout)
+		return 0
 	case "--version", "version":
 		return runVersion(args[1:], stdout, stderr)
 	}
 
 	stateDir := cfg.stateDir
 	eventTap := newCLIProcessEventTap()
-	client, cleanup := a3.NewClient(
+	newClient := cfg.newClient
+	if newClient == nil {
+		newClient = a3.NewClient
+	}
+	client, cleanup := newClient(
 		a3.WithStateDir(stateDir),
 		a3.WithHandler(eventTap),
 		a3.WithHandler(newCLIProcessLifecycleLogHandler(stderr)),
 	)
-	defer func() { _ = cleanup() }()
+	defer func() {
+		if err := cleanup(); err != nil {
+			fmt.Fprintf(stderr, "cleanup a3 client: %v\n", err)
+			if code == 0 {
+				code = 1
+			}
+		}
+	}()
 	ctx := context.Background()
 
 	switch args[0] {
@@ -99,8 +121,19 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "version accepts no arguments")
 		return 2
 	}
-	fmt.Fprintf(stdout, "a3 version %s\n", version)
+	info, ok := debug.ReadBuildInfo()
+	fmt.Fprintf(stdout, "a3 version %s\n", resolveVersion(version, info, ok))
 	return 0
+}
+
+func resolveVersion(override string, info *debug.BuildInfo, infoOK bool) string {
+	if override != "" {
+		return override
+	}
+	if !infoOK || info == nil || info.Main.Version == "" || info.Main.Version == "(devel)" {
+		return "devel"
+	}
+	return info.Main.Version
 }
 
 func runAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
@@ -124,7 +157,7 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap
 
 	req := flags.request()
 	if len(prompts) > 1 {
-		return runAskPool(ctx, client, req, prompts, stdout, stderr)
+		return runAskBatch(ctx, client, req, prompts, stdout, stderr, flags.rawOutput)
 	}
 
 	req.Prompt = prompts[0].Text
@@ -141,55 +174,41 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap
 		return 1
 	}
 	if !flags.streamOutput {
-		fmt.Fprint(stdout, result.Output)
+		fmt.Fprint(stdout, resultDisplay(result, flags.rawOutput))
 	}
 	printOutputLogPaths(stderr, result)
 	return result.ExitCode
 }
 
-func runAskPool(ctx context.Context, client *a3.Client, req a3.Request, prompts []promptValue, stdout, stderr io.Writer) int {
-	pool, err := newCLIAskPool(client)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	defer pool.Close()
-
-	return runAskPoolProcesses(ctx, pool, req, prompts, stdout, stderr)
+func runAskBatch(ctx context.Context, client *a3.Client, req a3.Request, prompts []promptValue, stdout, stderr io.Writer, raw bool) int {
+	return runAskBatchProcesses(ctx, clientPromptQueue{client: client}, req, prompts, stdout, stderr, raw)
 }
 
-type cliAskPool interface {
-	EnqueuePrompt(context.Context, a3.Request, string) (cliAskPoolProcess, error)
-	Close()
+type cliPromptQueue interface {
+	EnqueuePrompt(context.Context, a3.Request, string) (cliQueuedProcess, error)
 }
 
-type cliAskPoolProcess interface {
+type cliQueuedProcess interface {
 	Wait(context.Context) (a3.Result, error)
 }
 
-type realCLIAskPool struct {
-	pool *a3.Pool
+type clientPromptQueue struct {
+	client *a3.Client
 }
 
-func newCLIAskPool(client *a3.Client) (cliAskPool, error) {
-	pool, err := a3.NewPool(client)
+func (q clientPromptQueue) EnqueuePrompt(ctx context.Context, base a3.Request, prompt string) (cliQueuedProcess, error) {
+	req := base
+	req.Prompt = prompt
+	process, err := q.client.Enqueue(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	return realCLIAskPool{pool: pool}, nil
-}
-
-func (p realCLIAskPool) EnqueuePrompt(ctx context.Context, req a3.Request, prompt string) (cliAskPoolProcess, error) {
-	return p.pool.EnqueuePrompt(ctx, req, prompt)
-}
-
-func (p realCLIAskPool) Close() {
-	p.pool.Close()
+	return &queuedClientProcess{Process: process, request: req}, nil
 }
 
 type queuedPromptProcess struct {
 	source  string
-	process cliAskPoolProcess
+	process cliQueuedProcess
 }
 
 type completedPromptProcess struct {
@@ -198,15 +217,15 @@ type completedPromptProcess struct {
 	err    error
 }
 
-func runAskPoolProcesses(ctx context.Context, pool cliAskPool, req a3.Request, prompts []promptValue, stdout, stderr io.Writer) int {
+func runAskBatchProcesses(ctx context.Context, queue cliPromptQueue, req a3.Request, prompts []promptValue, stdout, stderr io.Writer, raw bool) int {
 	completed := make(chan completedPromptProcess, len(prompts))
 	outstanding := 0
 	next := 0
 	for next < len(prompts) || outstanding > 0 {
 		for next < len(prompts) {
 			prompt := prompts[next]
-			process, err := pool.EnqueuePrompt(ctx, req, prompt.Text)
-			if errors.Is(err, a3.ErrPoolQueueFull) {
+			process, err := queue.EnqueuePrompt(ctx, req, prompt.Text)
+			if errors.Is(err, a3.ErrQueueFull) {
 				if outstanding == 0 {
 					fmt.Fprintf(stderr, "enqueue prompt file %s: %v\n", prompt.Source, err)
 					return 1
@@ -237,10 +256,30 @@ func runAskPoolProcesses(ctx context.Context, pool cliAskPool, req a3.Request, p
 			}
 			return 1
 		}
-		fmt.Fprint(stdout, done.result.Output)
+		fmt.Fprint(stdout, resultDisplay(done.result, raw))
 		printOutputLogPaths(stderr, done.result)
 	}
 	return 0
+}
+
+type queuedClientProcess struct {
+	*a3.Process
+	request a3.Request
+}
+
+func (p *queuedClientProcess) Wait(ctx context.Context) (a3.Result, error) {
+	input := p.Input()
+	if cliAskUsesStdin(p.request) {
+		if _, err := io.WriteString(input, p.request.Prompt); err != nil {
+			_ = p.Stop(context.Background(), true)
+			return a3.Result{}, err
+		}
+	}
+	if err := input.Close(); err != nil {
+		_ = p.Stop(context.Background(), true)
+		return a3.Result{}, err
+	}
+	return p.Process.Wait(ctx)
 }
 
 func waitQueuedPromptProcess(ctx context.Context, process queuedPromptProcess, completed chan<- completedPromptProcess) {
@@ -306,10 +345,17 @@ func runTaskRun(ctx context.Context, client *a3.Client, eventTap *cliProcessEven
 		return 1
 	}
 	if !streamOutput {
-		fmt.Fprint(stdout, result.Output)
+		fmt.Fprint(stdout, resultDisplay(result, rawOutput))
 	}
 	printOutputLogPaths(stderr, result)
 	return result.ExitCode
+}
+
+func resultDisplay(result a3.Result, raw bool) string {
+	if raw || result.Message == "" {
+		return result.Output
+	}
+	return result.Message
 }
 
 // colorEnabled reports whether the compact stream view should emit ANSI colour.
@@ -321,9 +367,7 @@ func colorEnabled() bool {
 }
 
 func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap, req a3.Request, stdout, stderr io.Writer, streamOutput, rawOutput, color bool) (a3.Result, error) {
-	req = requestWithCLIStreamingDefaults(req, streamOutput)
-
-	run, err := client.Start(ctx, req)
+	run, err := client.Enqueue(ctx, req)
 	if err != nil {
 		return a3.Result{}, err
 	}
@@ -340,16 +384,44 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 		eventsDone = done
 		go func() {
 			defer close(done)
-			for ev := range eventTap.Subscribe(run.ID()) {
-				switch ev.Type {
-				case a3.EventStdout:
-					renderer.Line(ev)
-				case a3.EventStderr:
-					fmt.Fprintln(stderr, ev.Data)
+			if rawOutput {
+				for ev := range eventTap.Subscribe(run.ID()) {
+					switch ev.Type {
+					case a3.EventStdout:
+						renderer.Line(ev)
+					case a3.EventStderr:
+						fmt.Fprintln(stderr, ev.Data)
+					}
 				}
+				_ = renderer.Close()
+				return
 			}
+
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				for event := range run.Stream(context.Background()) {
+					renderer.Stream(event)
+				}
+			}()
+			go func() {
+				defer wg.Done()
+				for event := range eventTap.Subscribe(run.ID()) {
+					if event.Type == a3.EventStderr {
+						fmt.Fprintln(stderr, event.Data)
+					}
+				}
+			}()
+			wg.Wait()
 			_ = renderer.Close()
 		}()
+	}
+	finishEvents := func() {
+		eventTap.Close(run.ID())
+		if eventsDone != nil {
+			<-eventsDone
+		}
 	}
 
 	prompt := ""
@@ -359,46 +431,30 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 	input := run.Input()
 	if prompt != "" {
 		if _, err := io.WriteString(input, prompt); err != nil {
-			_ = run.Stop(true)
+			_ = run.Stop(context.Background(), true)
 			close(waitDone)
-			if eventsDone != nil {
-				<-eventsDone
-			}
+			finishEvents()
 			return a3.Result{}, err
 		}
 	}
 	if err := input.Close(); err != nil {
-		_ = run.Stop(true)
+		_ = run.Stop(context.Background(), true)
 		close(waitDone)
-		if eventsDone != nil {
-			<-eventsDone
-		}
+		finishEvents()
 		return a3.Result{}, err
 	}
 
 	result, err := run.Wait(ctx)
 	close(waitDone)
 	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-		if killErr := run.Stop(true); killErr != nil {
+		if killErr := run.Stop(context.Background(), true); killErr != nil {
+			finishEvents()
 			return result, err
 		}
 		result, _ = run.Wait(context.Background())
 	}
-	if eventsDone != nil {
-		<-eventsDone
-	}
+	finishEvents()
 	return result, err
-}
-
-func requestWithCLIStreamingDefaults(req a3.Request, streamOutput bool) a3.Request {
-	if !streamOutput || req.Provider != a3.ProviderClaude || hasLongFlag(req.ExtraArgs, "--output-format") {
-		return req
-	}
-	next := req
-	next.ExtraArgs = make([]string, 0, len(req.ExtraArgs)+4)
-	next.ExtraArgs = append(next.ExtraArgs, "--output-format", "stream-json", "--verbose", "--include-partial-messages")
-	next.ExtraArgs = append(next.ExtraArgs, req.ExtraArgs...)
-	return next
 }
 
 type cliProcessLifecycleLogHandler struct {
@@ -487,7 +543,7 @@ func hasLongFlag(args []string, name string) bool {
 }
 
 func cliAskUsesStdin(req a3.Request) bool {
-	return req.Provider == a3.ProviderTestEcho && req.Prompt != "" && (req.TestEchoMode == "" || req.TestEchoMode == "echo")
+	return req.Provider == a3.ProviderTestEcho && req.Prompt != "" && (len(req.ExtraArgs) == 0 || req.ExtraArgs[0] == "echo")
 }
 
 type inverseBoolFlag struct {
@@ -551,23 +607,46 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliProcess
 
 	req := flags.request()
 	req.Prompt = prompts[0].Text
-	run, err := client.Start(ctx, req)
+	run, err := client.Enqueue(ctx, req)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
 
+	renderer := newStreamRenderer(stdout, flags.rawOutput, !flags.rawOutput && cfg.color)
 	eventsDone := make(chan struct{})
 	go func() {
 		defer close(eventsDone)
-		for ev := range eventTap.Subscribe(run.ID()) {
-			switch ev.Type {
-			case a3.EventStdout:
-				fmt.Fprintln(stdout, ev.Data)
-			case a3.EventStderr:
-				fmt.Fprintln(stderr, ev.Data)
+		if flags.rawOutput {
+			for event := range eventTap.Subscribe(run.ID()) {
+				switch event.Type {
+				case a3.EventStdout:
+					renderer.Line(event)
+				case a3.EventStderr:
+					fmt.Fprintln(stderr, event.Data)
+				}
 			}
+			_ = renderer.Close()
+			return
 		}
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for event := range run.Stream(context.Background()) {
+				renderer.Stream(event)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for event := range eventTap.Subscribe(run.ID()) {
+				if event.Type == a3.EventStderr {
+					fmt.Fprintln(stderr, event.Data)
+				}
+			}
+		}()
+		wg.Wait()
+		_ = renderer.Close()
 	}()
 
 	inputCtx, cancelInput := context.WithCancel(ctx)
@@ -580,6 +659,7 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliProcess
 	result, err := run.Wait(context.Background())
 	close(waitDone)
 	cancelInput()
+	eventTap.Close(run.ID())
 	<-eventsDone
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -598,7 +678,7 @@ func handleInteractiveSignals(run *a3.Process, waitDone <-chan struct{}, cancelI
 }
 
 type runStopper interface {
-	Stop(force bool) error
+	Stop(context.Context, bool) error
 }
 
 func handleRunSignals(run runStopper, waitDone <-chan struct{}, beforeGraceful func()) {
@@ -620,7 +700,7 @@ func handleRunSignalChannel(run runStopper, waitDone <-chan struct{}, sigCh <-ch
 			return
 		case <-sigCh:
 			if gracefulStarted {
-				_ = run.Stop(true)
+				_ = run.Stop(context.Background(), true)
 				return
 			}
 			gracefulStarted = true
@@ -629,7 +709,7 @@ func handleRunSignalChannel(run runStopper, waitDone <-chan struct{}, sigCh <-ch
 			}
 			once.Do(func() {
 				go func() {
-					_ = run.Stop(false)
+					_ = run.Stop(context.Background(), false)
 				}()
 			})
 		}
@@ -693,6 +773,8 @@ func runKill(stateDir string, args []string, stderr io.Writer) int {
 
 type requestFlagValues struct {
 	provider     string
+	model        string
+	sandbox      string
 	conversation string
 	workdir      string
 	mode         string
@@ -735,21 +817,33 @@ func registerStreamOutputFlags(fs *flag.FlagSet, stream, raw *bool) {
 }
 
 func (v *requestFlagValues) prepareArgs(args []string) ([]string, error) {
-	parseArgs, extraArgs, err := extractProviderPrefixedArgs(args, providerValue(args))
+	selected := providerValue(args)
+	parseArgs, model, sandbox, err := extractManagedRequestArgs(args, selected)
 	if err != nil {
 		return nil, err
 	}
+	parseArgs, extraArgs, err := extractProviderPrefixedArgs(parseArgs, selected)
+	if err != nil {
+		return nil, err
+	}
+	v.model = model
+	v.sandbox = sandbox
 	v.extraArgs = extraArgs
 	return parseArgs, nil
 }
 
 func (v *requestFlagValues) request() a3.Request {
+	extraArgs := append([]string(nil), v.extraArgs...)
+	if v.provider == string(a3.ProviderTestEcho) && v.mode != "" {
+		extraArgs = append([]string{v.mode}, extraArgs...)
+	}
 	req := a3.Request{
 		Provider:     a3.Provider(v.provider),
+		Model:        v.model,
+		Sandbox:      a3.Sandbox(v.sandbox),
 		Conversation: a3.ConversationID(v.conversation),
 		Workdir:      v.workdir,
-		ExtraArgs:    v.extraArgs,
-		TestEchoMode: v.mode,
+		ExtraArgs:    extraArgs,
 		O11y: a3.O11y{
 			Enabled: v.o11y,
 			Backend: a3.O11yBackend(strings.TrimSpace(v.o11yBackend)),
@@ -767,10 +861,45 @@ func (v *requestFlagValues) request() a3.Request {
 	return req
 }
 
+func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, string, string, error) {
+	parseArgs := make([]string, 0, len(args))
+	var model, sandbox string
+	for i := 0; i < len(args); i++ {
+		provider, _, name, flagName, hasValue := providerNativeArg(args[i])
+		managed := name == "model" || provider == a3.ProviderCodex && name == "sandbox"
+		if provider == "" || !managed {
+			parseArgs = append(parseArgs, args[i])
+			continue
+		}
+		if selected != provider {
+			return nil, "", "", fmt.Errorf("%s requires --provider %s", flagName, provider)
+		}
+		value := ""
+		if hasValue {
+			_, value, _ = strings.Cut(args[i], "=")
+		} else {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return nil, "", "", fmt.Errorf("%s requires a value", flagName)
+			}
+			i++
+			value = args[i]
+		}
+		if value == "" {
+			return nil, "", "", fmt.Errorf("%s requires a value", flagName)
+		}
+		if name == "model" {
+			model = value
+		} else {
+			sandbox = value
+		}
+	}
+	return parseArgs, model, sandbox, nil
+}
+
 // splitO11yTags parses repeatable --o11y-tag values into trimmed key=value
 // entries, accepting comma-separated values as a migration convenience.
-// Format validation is left to
-// a3.BuildCommand so the error surfaces with the rest of the run setup.
+// Format validation is left to a3 request validation so the error surfaces
+// with the rest of the run setup.
 func splitO11yTags(raw []string) []string {
 	var tags []string
 	for _, value := range raw {
@@ -915,6 +1044,9 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 		if selected != provider {
 			return nil, nil, fmt.Errorf("%s requires --provider %s", flagName, provider)
 		}
+		if provider == a3.ProviderCodex {
+			return nil, nil, fmt.Errorf("unsupported Codex app-server option %q", flagName)
+		}
 		if provider == a3.ProviderPi && (name == "mode" || name == "print") {
 			return nil, nil, fmt.Errorf("%s is managed by a3 and cannot be set", flagName)
 		}
@@ -1015,7 +1147,7 @@ func usage(w io.Writer) {
   a3 ask --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
   a3 run --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
   a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
-  a3 ask --provider codex --codex-<native-flag> [value] "prompt"
+  a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"

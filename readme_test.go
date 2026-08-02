@@ -23,6 +23,19 @@ const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
 
 const logoAssetDir = "docs/assets"
 
+func TestDocsDoNotContainToolArtifacts(t *testing.T) {
+	files, err := filepath.Glob("docs/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		content := readFile(t, file)
+		if strings.Contains(content, "</content>") {
+			t.Fatalf("%s contains a tool output artifact", file)
+		}
+	}
+}
+
 // regenerateLogo rewrites the published logo assets instead of asserting on
 // them, which is how a change to pkg/a3logo reaches docs/assets:
 //
@@ -161,7 +174,7 @@ func TestReadmeLeadsWithGitHubActionInstallGuide(t *testing.T) {
 	secretsStep := indexOrFatal(t, content, "### 3/4: Add provider credentials")
 	runStep := indexOrFatal(t, content, "### 4/4: Label an issue")
 	cliUsage := indexOrFatal(t, content, "a3 ask --provider")
-	goAPIExample := indexOrFatal(t, content, "client.Start(ctx, a3.Request")
+	goAPIExample := indexOrFatal(t, content, "client.Enqueue(ctx, a3.Request")
 
 	if actionInstall > cliUsage || actionInstall > goAPIExample {
 		t.Fatalf("README should lead with GitHub Action installation before local CLI and Go API examples")
@@ -202,7 +215,7 @@ func TestReadmeActionInstallGuideIsCopyable(t *testing.T) {
 		"gh label create AGENT",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
-		"uses: grafana/a3@v1",
+		"uses: grafana/a3@v0.2.1",
 		"provider: claude",
 		"install-provider-tools: claude",
 		"ANTHROPIC_API_KEY",
@@ -230,7 +243,7 @@ func TestDocsExplainWhichActionCodeVersionRuns(t *testing.T) {
 		"uses: ./",
 		"source-dir: ${{ github.workspace }}",
 		"default branch",
-		"uses: grafana/a3@v1",
+		"uses: grafana/a3@v0.2.1",
 		"pinned",
 	}
 	for _, want := range readmeRequired {
@@ -274,7 +287,7 @@ func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
 		"gh label create AGENT",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
-		"uses: grafana/a3@v1",
+		"uses: grafana/a3@v0.2.1",
 		"provider:",
 		"install-provider-tools:",
 		"get-vault-secrets",
@@ -330,6 +343,8 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 	content := readFile(t, "README.md")
 
 	required := []string{
+		"Claude-backed agent workflow",
+		"only for work it actually runs",
 		"Example issue title",
 		"feat: open an issue during long runs by <a3:claude>",
 		"Example pull request title",
@@ -341,7 +356,7 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 		"Closes #",
 		"Progress reporting workflow",
 		"Files to review",
-		"https://github.com/grafana/a3/blob/",
+		"[ci_workflow_test.go](ci_workflow_test.go)",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -631,14 +646,14 @@ func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
 	}
 }
 
-func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
+func TestClientQueueDocsCoverBatchUsage(t *testing.T) {
 	readme := readFile(t, "README.md")
 	readmeRequired := []string{
-		"a3.NewPool(client",
+		"client.Enqueue(ctx",
 		"a3.WithMaxConcurrent(4)",
-		"pool.EnqueuePrompt",
+		"a3.ErrQueueFull",
 		"output order is not guaranteed",
-		"independent prompts",
+		"Conversation` is preserved",
 	}
 	for _, want := range readmeRequired {
 		if !strings.Contains(readme, want) {
@@ -648,14 +663,12 @@ func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
 
 	api := readFile(t, "docs/api-lifecycle.md")
 	apiRequired := []string{
-		"Pool",
+		"Client queue",
 		"WithMaxConcurrent",
-		"PoolProcess",
-		"PoolProcess.Done",
-		"clears `Request.Conversation`",
-		"ErrPoolClosed",
-		"ErrPoolQueueFull",
-		"PoolMaxQueueSize",
+		"durable `Process` immediately",
+		"preserves `Request.Conversation`",
+		"ErrQueueFull",
+		"1000 waiting processes",
 	}
 	for _, want := range apiRequired {
 		if !strings.Contains(api, want) {
@@ -664,10 +677,64 @@ func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
 	}
 
 	index := readFile(t, "docs/index.md")
-	for _, want := range []string{"Pool", "independent prompts"} {
+	for _, want := range []string{"Enqueue", "batches with bounded concurrency"} {
 		if !strings.Contains(index, want) {
-			t.Fatalf("docs index should mention Pool for independent prompt batches, missing %q", want)
+			t.Fatalf("docs index should mention the client queue for batches, missing %q", want)
 		}
+	}
+}
+
+func TestMigrationDocsCoverUnifiedClientAndStream(t *testing.T) {
+	content := readFile(t, "docs/migration.md")
+
+	for _, want := range []string{
+		"after `v0.2.1`",
+		"`Client.Enqueue` replaces `Client.Start`",
+		"`Client.EnqueueCommand` replaces `Client.StartCommand`",
+		"`Pool`",
+		"one ordered `Process.Stream`",
+		"`TextEvent` and `ActivityEvent`",
+		"`Result.Message`",
+		"`Stop(ctx, force)`",
+		"`a3 task run` remains supported",
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("migration guide missing current API change %q", want)
+		}
+	}
+}
+
+func TestDesignPlansDescribeCurrentProviderSurface(t *testing.T) {
+	masterplan := readFile(t, "plans/masterplan.md")
+	for _, provider := range []string{"Claude", "Codex", "Gemini", "Qwen", "opencode", "Pi"} {
+		if !strings.Contains(masterplan, provider) {
+			t.Fatalf("master plan missing provider %q", provider)
+		}
+	}
+	for _, stale := range []string{
+		"Codex exec/resume command args",
+		"First-class production providers are Claude, Codex, and opencode",
+	} {
+		if strings.Contains(masterplan, stale) {
+			t.Fatalf("master plan contains stale design statement %q", stale)
+		}
+	}
+
+	trimming := readFile(t, "plans/trimming-for-github-action.md")
+	for _, want := range []string{"exp/examples/ai-ui/", "opencode, Pi, and testecho"} {
+		if !strings.Contains(trimming, want) {
+			t.Fatalf("trimming plan missing current project surface %q", want)
+		}
+	}
+	if strings.Contains(trimming, "86 files") {
+		t.Fatal("trimming plan contains a stale tracked-file count")
+	}
+}
+
+func TestReadmeDoesNotLinkDeletedAgentBranches(t *testing.T) {
+	content := readFile(t, "README.md")
+	if strings.Contains(content, "/blob/agent/") {
+		t.Fatal("README links a short-lived agent branch instead of a durable path")
 	}
 }
 
@@ -754,14 +821,13 @@ func TestDocsIndexGoAPICoversCoreFeatures(t *testing.T) {
 	required := []string{
 		"go get github.com/grafana/a3/pkg/a3",
 		"client.Ask",
-		"Client.Start",
+		"Client.Enqueue",
 		"Stream(ctx)",
 		"Input()",
 		"ProcessHandler",
-		"Pool",
-		"independent prompts",
+		"batches with bounded concurrency",
 		"EncodeConversation",
-		"Stop(force)",
+		"Stop(ctx, force)",
 	}
 	for _, want := range required {
 		if !strings.Contains(section, want) {
@@ -1049,11 +1115,10 @@ func TestPackageA3ReadmeCoversCoreAPI(t *testing.T) {
 		"Client",
 		"Request",
 		"Process",
-		"Pool",
 		"Result",
 		"ProcessHandler",
 		"client.Ask",
-		"Client.Start",
+		"Client.Enqueue",
 		"Stream(ctx)",
 		"Input()",
 		"EncodeConversation",
@@ -1081,6 +1146,32 @@ func TestPackageA3HasPackageDocComment(t *testing.T) {
 	for _, want := range []string{"coding agents", "README"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("pkg/a3 package doc comment missing %q", want)
+		}
+	}
+}
+
+func TestAIUIHasOneCanonicalPackageDocComment(t *testing.T) {
+	doc := readFile(t, "pkg/a3/ai-ui/doc.go")
+	if !strings.HasPrefix(doc, "// Package aiui ") {
+		t.Fatal("pkg/a3/ai-ui/doc.go should own the package documentation")
+	}
+
+	message := readFile(t, "pkg/a3/ai-ui/message.go")
+	if strings.HasPrefix(message, "// Package aiui ") {
+		t.Fatal("message.go duplicates the canonical aiui package documentation")
+	}
+}
+
+func TestAIUIReadmeCoversPublicWorkflowsAndOptions(t *testing.T) {
+	content := readFile(t, "pkg/a3/ai-ui/README.md")
+	for _, want := range []string{
+		"NewHandler", "ServeChat", "DecodeMessage", "PipeStream",
+		"NamedData", "FinishMetadata", "InitialData", "PublicError",
+		"MessageID", "TextPartID", "UserMetadata", "DefaultChatTransport",
+		"@ai-sdk/react", "@ai-sdk/svelte",
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("ai-ui README missing public workflow or option %q", want)
 		}
 	}
 }

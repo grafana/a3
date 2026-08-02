@@ -42,7 +42,7 @@ func TestRealProcessErrorExit(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "error"})
+	result, err := c.Ask(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"error"}})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -51,37 +51,41 @@ func TestRealProcessErrorExit(t *testing.T) {
 	}
 }
 
-func TestClientAskUsesMockProviderCommand(t *testing.T) {
+func TestClientAskUsesStructuredProviderCommand(t *testing.T) {
 	t.Parallel()
 
-	mockCodex, cleanup := mockproc.New("codex")
+	mockGemini, cleanup := mockproc.New("gemini")
 	defer cleanup()
 
-	mockCodex.On(
-		mockproc.Args("exec", "Summarize this repository."),
+	mockGemini.On(
+		mockproc.Flags("--prompt", "Summarize this repository."),
+		mockproc.Flags("--output-format", "stream-json"),
 		mockproc.Flags("--model", "gpt-5.5"),
-	).Reply("mocked codex\n")
+	).Reply(`{"type":"message","role":"assistant","content":"mocked gemini","delta":true}` + "\n")
 
 	c, clientCleanup := NewClient(WithStateDir(t.TempDir()))
 	defer clientCleanup()
 	result, err := c.Ask(context.Background(), Request{
-		Provider:    ProviderCodex,
-		CommandPath: mockCodex.Command,
+		Provider:    ProviderGemini,
+		CommandPath: mockGemini.Command,
+		Model:       "gpt-5.5",
 		Prompt:      "Summarize this repository.",
-		ExtraArgs:   []string{"--model", "gpt-5.5"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Output != "mocked codex\n" {
+	if result.Message != "mocked gemini" {
+		t.Fatalf("message = %q", result.Message)
+	}
+	if result.Output != `{"type":"message","role":"assistant","content":"mocked gemini","delta":true}`+"\n" {
 		t.Fatalf("output = %q", result.Output)
 	}
 
-	calls, err := mockCodex.Calls()
+	calls, err := mockGemini.Calls()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"exec", "--model", "gpt-5.5", "Summarize this repository."}
+	want := []string{"--prompt", "Summarize this repository.", "--output-format", "stream-json", "--model", "gpt-5.5"}
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, want) {
 		t.Fatalf("calls = %#v, want args %#v", calls, want)
 	}
@@ -102,8 +106,11 @@ func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Output != "rpc: Summarize this repository.\n" {
-		t.Fatalf("output = %q", result.Output)
+	if !strings.Contains(result.Output, `"type":"message_end"`) {
+		t.Fatalf("raw output = %q, want message_end JSONL", result.Output)
+	}
+	if result.Message != "rpc: Summarize this repository." {
+		t.Fatalf("message = %q", result.Message)
 	}
 	sessionID, err := result.Conversation.Get(ProviderPi)
 	if err != nil {
@@ -119,7 +126,7 @@ func TestRealProcessStreamingOrder(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "slow"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"slow"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,19 +150,19 @@ func TestRealProcessShutdownHang(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForLine(t, run.eventStream(), "ready")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := run.Shutdown(ctx); err != nil {
+	if err := run.Stop(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	result, err := run.Wait(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, ErrStopped) {
+		t.Fatalf("Wait error = %v, want ErrStopped", err)
 	}
 	if !strings.Contains(result.Output, "terminated\n") {
 		t.Fatalf("output = %q", result.Output)
@@ -170,7 +177,7 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +185,7 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 	waitForLine(t, run.eventStream(), "ready")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := run.Shutdown(ctx); err != nil {
+	if err := run.Stop(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)
@@ -198,7 +205,7 @@ func TestClientCleanupKillsSpawnedChild(t *testing.T) {
 	}
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +234,7 @@ func TestRealProcessReapsOrphanAfterExit(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "orphan"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"orphan"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -75,7 +75,9 @@ func (s *server) index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = io.WriteString(w, indexHTML)
+	if _, err := io.WriteString(w, indexHTML); err != nil {
+		log.Printf("write index response: %v", err)
+	}
 }
 
 // stream pushes a JSON snapshot to the browser on every change via SSE.

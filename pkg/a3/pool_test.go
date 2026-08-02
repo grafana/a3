@@ -240,7 +240,7 @@ func TestPoolEnqueuePromptCopiesBaseRequest(t *testing.T) {
 	base := Request{
 		Provider:  ProviderClaude,
 		Workdir:   "/work",
-		ExtraArgs: []string{"--verbose"},
+		ExtraArgs: []string{"--model", "test-model"},
 		Env:       []string{"A=B"},
 	}
 	process, err := pool.EnqueuePrompt(context.Background(), base, "queued prompt")
@@ -261,8 +261,8 @@ func TestPoolEnqueuePromptCopiesBaseRequest(t *testing.T) {
 	if got := strings.Join(proc.spec.Env, ","); got != "A=B" {
 		t.Fatalf("Env = %q, want A=B", got)
 	}
-	if !hasArg(proc.spec.Args, "--verbose") {
-		t.Fatalf("Args = %#v, want --verbose", proc.spec.Args)
+	if !hasArg(proc.spec.Args, "--model") {
+		t.Fatalf("Args = %#v, want --model", proc.spec.Args)
 	}
 	finishPoolProcess(t, proc)
 

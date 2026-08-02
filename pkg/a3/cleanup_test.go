@@ -263,8 +263,8 @@ func TestCleanupRacingInFlightStartOwnsTheProcess(t *testing.T) {
 	if !subprocess.killed {
 		t.Fatal("cleanup did not kill the concurrently started process")
 	}
-	if _, err := gotStart.process.Wait(context.Background()); err != nil {
-		t.Fatal(err)
+	if _, err := gotStart.process.Wait(context.Background()); !errors.Is(err, ErrStopped) {
+		t.Fatalf("Wait error = %v, want ErrStopped", err)
 	}
 	if got := client.trackedCount(); got != 0 {
 		t.Fatalf("tracked processes after raced cleanup = %d, want 0", got)

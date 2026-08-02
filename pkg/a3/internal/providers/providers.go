@@ -1,6 +1,10 @@
 package providers
 
-import "os"
+import (
+	"fmt"
+	"os"
+	"strings"
+)
 
 // ConversationLookup returns the continuation token for a provider, when one
 // is present.
@@ -40,6 +44,19 @@ func CommandPath(req Request, envKey, fallback string) string {
 		return req.CommandPath
 	}
 	return envOrDefault(envKey, fallback)
+}
+
+// RejectManagedArgs rejects provider-native arguments whose value is owned by
+// a3's structured runtime. Both --flag value and --flag=value forms match.
+func RejectManagedArgs(args []string, names ...string) error {
+	for _, arg := range args {
+		for _, name := range names {
+			if arg == name || strings.HasPrefix(arg, name+"=") {
+				return fmt.Errorf("provider transport flag %q is managed by a3", arg)
+			}
+		}
+	}
+	return nil
 }
 
 func envOrDefault(key, fallback string) string {

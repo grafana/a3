@@ -174,8 +174,8 @@ func TestProcessHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *tes
 	if start.CommandPath != "/opt/a3/bin/claude" {
 		t.Fatalf("start CommandPath = %q, want command path", start.CommandPath)
 	}
-	if start.CommandArgCount != 6 {
-		t.Fatalf("start CommandArgCount = %d, want 6", start.CommandArgCount)
+	if start.CommandArgCount != 10 {
+		t.Fatalf("start CommandArgCount = %d, want 10", start.CommandArgCount)
 	}
 	if start.ModelName != "claude-sonnet" {
 		t.Fatalf("start ModelName = %q, want claude-sonnet", start.ModelName)
@@ -195,7 +195,7 @@ func TestProcessHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *tes
 	if !strings.Contains(state, `"command_path": "/opt/a3/bin/claude"`) {
 		t.Fatalf("process state did not include command_path: %s", state)
 	}
-	if !strings.Contains(state, `"command_arg_count": 6`) {
+	if !strings.Contains(state, `"command_arg_count": 10`) {
 		t.Fatalf("process state did not include command_arg_count: %s", state)
 	}
 	if !strings.Contains(state, `"model_name": "claude-sonnet"`) {

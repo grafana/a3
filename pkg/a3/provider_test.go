@@ -20,7 +20,7 @@ func TestBuildClaudeCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-p", "hello", "--resume", "abc", "--model", "sonnet", "--json"}
+	want := []string{"-p", "hello", "--resume", "abc", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "sonnet", "--json"}
 	if spec.Path != "claude" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want claude %#v", spec.Path, spec.Args, want)
 	}
@@ -33,7 +33,7 @@ func TestBuildCodexCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"exec", "resume", "def", "--model", "gpt-5.5", "--json", "hello"}
+	want := []string{"app-server", "--stdio", "--model", "gpt-5.5", "--json"}
 	if spec.Path != "codex" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want codex %#v", spec.Path, spec.Args, want)
 	}
@@ -46,7 +46,7 @@ func TestBuildOpencodeCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"run", "--session", "ghi", "hello"}
+	want := []string{"run", "--session", "ghi", "--format", "json", "hello"}
 	if spec.Path != "opencode" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want opencode %#v", spec.Path, spec.Args, want)
 	}
@@ -58,7 +58,7 @@ func TestBuildGeminiCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--prompt", "hello", "--model", "gemini-2.5-pro", "--yolo"}
+	want := []string{"--prompt", "hello", "--output-format", "stream-json", "--model", "gemini-2.5-pro", "--yolo"}
 	if spec.Path != "gemini" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want gemini %#v", spec.Path, spec.Args, want)
 	}
@@ -71,7 +71,7 @@ func TestBuildQwenCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--resume", "jkl", "--prompt", "hello", "--model", "qwen3-coder-plus"}
+	want := []string{"--resume", "jkl", "--prompt", "hello", "--output-format", "stream-json", "--include-partial-messages", "--model", "qwen3-coder-plus"}
 	if spec.Path != "qwen" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want qwen %#v", spec.Path, spec.Args, want)
 	}
@@ -184,17 +184,17 @@ func TestBuildCommandWrapsWithO11y(t *testing.T) {
 		{
 			name:     "claude forwards prompt, resume, and native flags after the separator",
 			req:      Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "sonnet"}, Env: []string{"AGENTO11Y_ENDPOINT=x"}, O11y: O11y{Enabled: true}},
-			wantArgs: []string{"claude", "--", "-p", "hello", "--resume", "abc", "--model", "sonnet"},
+			wantArgs: []string{"claude", "--", "-p", "hello", "--resume", "abc", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "sonnet"},
 		},
 		{
-			name:     "codex keeps the exec subcommand and trailing prompt",
+			name:     "codex keeps the app-server transport",
 			req:      Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", O11y: O11y{Enabled: true}},
-			wantArgs: []string{"codex", "--", "exec", "hello"},
+			wantArgs: []string{"codex", "--", "app-server", "--stdio"},
 		},
 		{
 			name:     "opencode keeps the run subcommand",
 			req:      Request{Provider: ProviderOpencode, CommandPath: "opencode", Prompt: "hi", O11y: O11y{Enabled: true}},
-			wantArgs: []string{"opencode", "--", "run", "hi"},
+			wantArgs: []string{"opencode", "--", "run", "--format", "json", "hi"},
 		},
 		{
 			name:     "pi keeps rpc mode without prompt argv",
@@ -233,7 +233,7 @@ func TestBuildCommandO11yForwardsTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Tags are launcher-side flags and must precede the `--` separator.
-	want := []string{"claude", "--tag", "project=hackathon", "--tag", "team=ai", "--", "-p", "hi"}
+	want := []string{"claude", "--tag", "project=hackathon", "--tag", "team=ai", "--", "-p", "hi", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
 	if !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("Args = %#v, want %#v", spec.Args, want)
 	}

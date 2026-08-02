@@ -10,6 +10,7 @@ package a3
 
 import (
 	"context"
+	"errors"
 	"io"
 	"reflect"
 	"testing"
@@ -124,8 +125,8 @@ func TestStartCommandSupportsStopAndWait(t *testing.T) {
 	if !subprocess.killed {
 		t.Fatal("exact-command process was not killed")
 	}
-	if _, err := process.Wait(context.Background()); err != nil {
-		t.Fatal(err)
+	if _, err := process.Wait(context.Background()); !errors.Is(err, ErrStopped) {
+		t.Fatalf("Wait error = %v, want ErrStopped", err)
 	}
 }
 

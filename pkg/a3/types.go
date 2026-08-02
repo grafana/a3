@@ -56,7 +56,6 @@ type Request struct {
 	Env []string
 	// OutputLogDir enables raw stdout/stderr capture into timestamped log files.
 	OutputLogDir string
-
 	// O11y optionally runs the provider CLI under an agent o11y launcher. Only
 	// providers the selected backend knows how to launch can be wrapped.
 	O11y O11y
@@ -118,13 +117,21 @@ type Event struct {
 	Data string
 }
 
-// StreamEvent is the provider-neutral assistant stream view.
+// StreamEvent is one ordered provider-neutral process stream event.
+//
+// Implementations are closed to this package. Callers consume concrete
+// TextEvent and ActivityEvent values with a type switch.
+type StreamEvent interface {
+	streamEvent()
+}
+
+// TextEvent is an incremental provider-neutral assistant text update.
 //
 // Delta is the newly available assistant text. Text is the complete assistant
 // message accumulated so far for the process. Providers without native streaming
-// still produce StreamEvents, usually one event per stdout line or one final
+// still produce TextEvents, usually one event per stdout line or one final
 // message, so callers can use the same API either way.
-type StreamEvent struct {
+type TextEvent struct {
 	// ID identifies the logical assistant stream that produced the text.
 	ID string
 	// Text is the full assistant message accumulated so far.
@@ -132,6 +139,51 @@ type StreamEvent struct {
 	// Delta is the newly available assistant text for this event.
 	Delta string
 }
+
+func (TextEvent) streamEvent() {}
+
+// ActivityKind classifies provider-neutral coding-agent work.
+type ActivityKind string
+
+const (
+	ActivityKindReasoning      ActivityKind = "reasoning"
+	ActivityKindPlan           ActivityKind = "plan"
+	ActivityKindCommand        ActivityKind = "command"
+	ActivityKindFileChange     ActivityKind = "file-change"
+	ActivityKindTool           ActivityKind = "tool"
+	ActivityKindWebSearch      ActivityKind = "web-search"
+	ActivityKindImage          ActivityKind = "image"
+	ActivityKindWaiting        ActivityKind = "waiting"
+	ActivityKindContext        ActivityKind = "context"
+	ActivityKindDelegatedAgent ActivityKind = "delegated-agent"
+)
+
+// ActivityStatus describes the lifecycle state of an activity.
+type ActivityStatus string
+
+const (
+	ActivityStatusRunning   ActivityStatus = "running"
+	ActivityStatusCompleted ActivityStatus = "completed"
+	ActivityStatusFailed    ActivityStatus = "failed"
+	ActivityStatusStopped   ActivityStatus = "stopped"
+)
+
+// ActivityEvent is one provider-neutral coding-agent activity update.
+//
+// Providers reuse ID as an activity moves from running to a terminal status.
+// TextOffset is the Unicode rune offset after assistant text emitted before the
+// update, allowing a UI to position activity among streamed text.
+type ActivityEvent struct {
+	ID         string
+	Kind       ActivityKind
+	Status     ActivityStatus
+	Label      string
+	Detail     string
+	TextOffset int
+	Time       time.Time
+}
+
+func (ActivityEvent) streamEvent() {}
 
 // Result is the settled outcome of a process.
 //
@@ -182,6 +234,9 @@ var (
 	// ErrClientClosed is returned when a process is started after the cleanup
 	// function returned by NewClient has closed the client.
 	ErrClientClosed = errors.New("a3: client closed")
+	// ErrStopped reports a process deliberately stopped by its owner, distinct
+	// from a provider or protocol failure.
+	ErrStopped = errors.New("a3: process stopped")
 )
 
 // Client starts and tracks coding-agent subprocesses.

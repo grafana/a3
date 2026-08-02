@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/grafana/a3/pkg/a3/internal/codexapp"
 	"github.com/grafana/a3/pkg/proc"
 	"github.com/grafana/a3/pkg/proclog"
 )
@@ -36,6 +37,7 @@ type Process struct {
 	done         chan struct{}
 	capWG        sync.WaitGroup
 	piRPC        *piRPCTransport
+	codexRPC     *codexapp.Runtime
 	eventsClosed bool
 	inputMu      sync.Mutex
 	inputClosed  bool
@@ -45,16 +47,20 @@ type Process struct {
 	streamNotify chan struct{}
 	streamClosed bool
 	streamText   string
+	streamActive map[string]ActivityEvent
 
-	mu          sync.Mutex
-	result      Result
-	waitErr     error
-	protocolErr error
-	captureErr  error
-	finished    bool
-	handlerCtx  context.Context
-	stdout      bytes.Buffer
-	stderr      bytes.Buffer
+	mu               sync.Mutex
+	result           Result
+	waitErr          error
+	protocolErr      error
+	captureErr       error
+	stateErr         error
+	finished         bool
+	stopped          bool
+	expectedShutdown bool
+	handlerCtx       context.Context
+	stdout           bytes.Buffer
+	stderr           bytes.Buffer
 }
 
 // Start launches a provider process and returns the managed process.
@@ -75,21 +81,21 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Proc
 	if err != nil {
 		return nil, err
 	}
-	return c.startCommand(ctx, req, taskName, spec)
+	return c.startCommand(ctx, req, taskName, spec, true)
 }
 
 // StartCommand launches spec exactly as supplied and returns the managed process.
 //
-// Unlike Start, StartCommand does not call BuildCommand or merge command fields
-// from req into spec. The request is retained for provider-aware stream and
-// protocol behavior, lifecycle handler metadata, logging policy, and Result
-// metadata. The process otherwise uses the same client concurrency, tracking,
-// cleanup, input, stop, and wait lifecycle as Start.
+// Unlike Start, StartCommand does not call BuildCommand, select a native
+// provider protocol, or merge command fields from req into spec. The request is
+// retained for generic structured-output parsing, lifecycle handler metadata,
+// logging policy, and Result metadata. The process otherwise uses the same
+// client concurrency, tracking, cleanup, input, stop, and wait lifecycle.
 func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Process, error) {
-	return c.startCommand(ctx, req, "", spec)
+	return c.startCommand(ctx, req, "", spec, false)
 }
 
-func (c *Client) startCommand(ctx context.Context, req Request, taskName string, spec CommandSpec) (*Process, error) {
+func (c *Client) startCommand(ctx context.Context, req Request, taskName string, spec CommandSpec, nativeRuntime bool) (*Process, error) {
 	if err := c.clientClosedError(); err != nil {
 		return nil, err
 	}
@@ -147,23 +153,53 @@ func (c *Client) startCommand(ctx context.Context, req Request, taskName string,
 		events:       make(chan Event, 64),
 		done:         make(chan struct{}),
 		streamNotify: make(chan struct{}),
+		streamActive: make(map[string]ActivityEvent),
 		result: Result{
 			Provider:     req.Provider,
 			Conversation: req.Conversation,
 		},
 	}
 	process.result.ID = process.id
-	if req.Provider == ProviderPi {
-		process.piRPC = newPiRPCTransport(subprocess.Stdin(), process.emit, process.updatePiConversation, process.setProtocolError)
+	if nativeRuntime && req.Provider == ProviderPi {
+		process.piRPC = newPiRPCTransport(subprocess.Stdin(), process.emitPiTransportEvent, process.updatePiConversation, process.setProtocolError)
+	}
+	if nativeRuntime && req.Provider == ProviderCodex {
+		conversation, err := req.Conversation.Get(ProviderCodex)
+		if err != nil {
+			killErr := subprocess.Kill()
+			c.lifecycleMu.RUnlock()
+			c.release()
+			return nil, errors.Join(err, killErr)
+		}
+		process.codexRPC = codexapp.New(subprocess.Stdin(), codexapp.Config{
+			Prompt:       req.Prompt,
+			Workdir:      spec.Workdir,
+			Conversation: conversation,
+		}, codexapp.Callbacks{
+			Text: func(event codexapp.Text) {
+				process.appendStreamDelta(event.ID, event.Delta)
+			},
+			Activity:     process.appendCodexActivity,
+			Conversation: process.updateCodexConversation,
+			Complete:     process.completeCodex,
+			Error: func(err error) {
+				process.setProtocolError(err)
+				process.shutdownCodex()
+			},
+		})
 	}
 	c.track(process)
 	c.lifecycleMu.RUnlock()
 	process.startHandler(ctx, startedAt)
 	process.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
-	_ = writeProcessState(c.StateDir, process, "running")
+	if err := writeProcessState(c.StateDir, process, "running"); err != nil {
+		process.addStateError(fmt.Errorf("persist running process state: %w", err))
+	}
 	process.capWG.Add(2)
 	if process.piRPC != nil {
 		go process.capturePiRPC(subprocess.Stdout())
+	} else if process.codexRPC != nil {
+		go process.captureCodexRPC(subprocess.Stdout())
 	} else {
 		go process.capture(subprocess.Stdout(), EventStdout)
 	}
@@ -173,7 +209,20 @@ func (c *Client) startCommand(ctx context.Context, req Request, taskName string,
 			process.piRPC.fail(fmt.Errorf("send initial pi prompt: %w", err))
 		}
 	}
+	if process.codexRPC != nil {
+		if err := process.codexRPC.Start(); err != nil {
+			process.setProtocolError(fmt.Errorf("start codex app-server protocol: %w", err))
+			process.shutdownCodex()
+		}
+	}
 	go process.wait()
+	go func() {
+		select {
+		case <-ctx.Done():
+			process.markStopped()
+		case <-process.done:
+		}
+	}()
 	return process, nil
 }
 
@@ -324,6 +373,9 @@ func (r *Process) Wait(ctx context.Context) (Result, error) {
 //
 // Use Stop(false) unless the caller needs to control the wait context.
 func (r *Process) Shutdown(ctx context.Context) error {
+	if err := r.prepareStop(); err != nil {
+		return err
+	}
 	if err := r.proc.Signal(syscall.SIGTERM); err != nil {
 		return err
 	}
@@ -337,6 +389,9 @@ func (r *Process) Shutdown(ctx context.Context) error {
 //
 // Use Stop(true) unless the caller needs to control the wait context.
 func (r *Process) Kill(ctx context.Context) error {
+	if err := r.prepareStop(); err != nil {
+		return err
+	}
 	if err := r.proc.Kill(); err != nil {
 		return err
 	}
@@ -356,7 +411,32 @@ func (r *Process) capture(reader io.Reader, typ EventType) {
 func (r *Process) capturePiRPC(reader interface{}) {
 	defer r.capWG.Done()
 	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
-		r.piRPC.Read(rd)
+		if err := scanLines(rd, EventStdout, func(event Event) {
+			r.emit(event)
+			r.piRPC.HandleLine(event.Data)
+		}); err != nil {
+			r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
+		}
+	}
+}
+
+func (r *Process) emitPiTransportEvent(event Event) {
+	// Stdout is captured from the JSONL transport before HandleLine. Pi's
+	// semantic message callback is intentionally not captured a second time.
+	if event.Type == EventStdout {
+		return
+	}
+	r.emit(event)
+}
+
+func (r *Process) captureCodexRPC(reader io.Reader) {
+	defer r.capWG.Done()
+	err := scanLines(reader, EventStdout, func(event Event) {
+		r.emit(event)
+		r.codexRPC.HandleLine(event.Data)
+	})
+	if err != nil {
+		r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
 	}
 }
 
@@ -366,6 +446,21 @@ func (r *Process) wait() {
 	if r.piRPC != nil && !r.piRPC.Completed() {
 		r.piRPC.fail(errors.New("unexpected pi rpc EOF before session state was captured"))
 	}
+	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
+		r.setProtocolError(errors.New("unexpected codex app-server EOF before turn completion"))
+	}
+	activityStatus := ActivityStatusCompleted
+	if r.wasStopped() {
+		activityStatus = ActivityStatusStopped
+	} else {
+		r.mu.Lock()
+		failed := processErr != nil || r.protocolErr != nil || r.captureErr != nil || r.stateErr != nil
+		r.mu.Unlock()
+		if failed {
+			activityStatus = ActivityStatusFailed
+		}
+	}
+	r.settleActivities(activityStatus, time.Now())
 	finishedAt := time.Now()
 	code := exitCodeFromError(processErr)
 	var outputLogPaths map[string]string
@@ -373,7 +468,13 @@ func (r *Process) wait() {
 		outputLogPaths = logged.OutputLogPaths()
 	}
 	r.mu.Lock()
-	waitErr := errors.Join(processErr, r.protocolErr, r.captureErr)
+	if r.expectedShutdown || r.stopped {
+		processErr = nil
+	}
+	waitErr := errors.Join(processErr, r.protocolErr, r.captureErr, r.stateErr)
+	if r.stopped {
+		waitErr = errors.Join(ErrStopped, r.captureErr, r.stateErr)
+	}
 	r.result.Message = r.streamMessage()
 	r.result.Output = r.stdout.String()
 	r.result.Stderr = r.stderr.String()
@@ -386,13 +487,24 @@ func (r *Process) wait() {
 	r.finished = true
 	result := r.result
 	r.mu.Unlock()
+	if err := writeProcessState(r.stateDir, r, "exited"); err != nil {
+		r.mu.Lock()
+		r.stateErr = errors.Join(r.stateErr, fmt.Errorf("persist exited process state: %w", err))
+		if r.stopped {
+			r.waitErr = errors.Join(ErrStopped, r.captureErr, r.stateErr)
+		} else {
+			r.waitErr = errors.Join(r.waitErr, r.stateErr)
+		}
+		waitErr = r.waitErr
+		result = r.result
+		r.mu.Unlock()
+	}
 	if waitErr != nil {
 		r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=%d error=%v", code, waitErr)})
 	} else {
 		r.emit(Event{Type: EventExit, Time: finishedAt, Data: "exit=0"})
 	}
 	r.finishHandler(result)
-	_ = writeProcessState(r.stateDir, r, "exited")
 	if r.client != nil {
 		r.client.untrack(r)
 		r.client.release()
@@ -411,6 +523,81 @@ func (r *Process) updatePiConversation(sessionID string) error {
 	}
 	r.result.Conversation = conversation
 	return nil
+}
+
+func (r *Process) updateCodexConversation(threadID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	conversation, err := r.result.Conversation.WithProvider(ProviderCodex, threadID)
+	if err != nil {
+		return err
+	}
+	r.result.Conversation = conversation
+	return nil
+}
+
+func (r *Process) appendCodexActivity(event codexapp.Activity) {
+	r.appendActivityAtCurrentText(ActivityEvent{
+		ID: "codex:" + event.ID, Kind: ActivityKind(event.Kind), Status: ActivityStatus(event.Status),
+		Label: event.Label, Detail: event.Detail, Time: time.Now(),
+	})
+}
+
+func (r *Process) completeCodex(completion codexapp.Completion) {
+	externallyStopped := r.wasStopped()
+	if completion.Err != nil {
+		r.setProtocolError(completion.Err)
+	}
+	if completion.Status == string(ActivityStatusStopped) {
+		r.markStopped()
+	}
+	if externallyStopped {
+		return
+	}
+	r.shutdownCodex()
+}
+
+func (r *Process) prepareStop() error {
+	r.markStopped()
+	if r.codexRPC == nil {
+		return nil
+	}
+	if err := r.codexRPC.Stop(); err != nil {
+		r.setProtocolError(fmt.Errorf("interrupt codex turn: %w", err))
+		return err
+	}
+	return nil
+}
+
+func (r *Process) shutdownCodex() {
+	r.mu.Lock()
+	if r.expectedShutdown {
+		r.mu.Unlock()
+		return
+	}
+	r.expectedShutdown = true
+	r.mu.Unlock()
+	if err := r.proc.Signal(syscall.SIGTERM); err != nil {
+		r.setProtocolError(fmt.Errorf("stop codex app-server: %w", err))
+	}
+}
+
+func (r *Process) addStateError(err error) {
+	r.mu.Lock()
+	r.stateErr = errors.Join(r.stateErr, err)
+	r.mu.Unlock()
+}
+
+func (r *Process) markStopped() {
+	r.mu.Lock()
+	r.stopped = true
+	r.mu.Unlock()
+}
+
+func (r *Process) wasStopped() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stopped
 }
 
 func (r *Process) setProtocolError(err error) {
@@ -456,7 +643,9 @@ func (r *Process) emit(ev Event) {
 	default:
 	}
 	r.mu.Unlock()
-	r.appendStreamFromEvent(ev)
+	if r.codexRPC == nil {
+		r.appendStreamFromEvent(ev)
+	}
 	r.eventHandler(ev)
 }
 

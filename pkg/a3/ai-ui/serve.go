@@ -139,9 +139,13 @@ func streamProcess(ctx context.Context, writer chunkWriter, process *a3.Process,
 			result, waitErr := settleProcess(process, options)
 			terminalErr := writeAbort(writer, textID)
 			return result, errors.Join(ErrAborted, waitErr, terminalErr)
-		case event, ok := <-stream:
+		case raw, ok := <-stream:
 			if !ok {
 				return finishProcess(writer, process, textID, options)
+			}
+			event, ok := raw.(a3.TextEvent)
+			if !ok {
+				continue
 			}
 			if err := writer.writeChunk(chunk{Type: chunkTextDelta, ID: textID, Delta: event.Delta}); err != nil {
 				stopStream()

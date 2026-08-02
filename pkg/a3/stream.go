@@ -3,7 +3,10 @@ package a3
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
+	"time"
+	"unicode/utf8"
 )
 
 const defaultStreamID = "agent"
@@ -15,7 +18,7 @@ type streamFragment struct {
 	complete bool
 }
 
-// Stream returns provider-neutral assistant text events for the process.
+// Stream returns ordered provider-neutral text and activity events.
 //
 // The stream replays events that happened before the caller subscribed, emits
 // new events until the process finishes, and then closes. Canceling ctx stops this
@@ -62,7 +65,12 @@ func (r *Process) appendStreamFromEvent(ev Event) {
 	if ev.Type != EventStdout {
 		return
 	}
-	fragments, ok := parseStreamFragments(r.req.Provider, ev.Data)
+	if conversation := conversationFromProviderEvent(ev.Data); conversation != "" {
+		if err := r.updateProviderConversation(r.req.Provider, conversation); err != nil {
+			r.setProtocolError(err)
+		}
+	}
+	fragments, ok := parseStreamFragments(ev.Data)
 	if !ok {
 		r.appendStreamDelta("stdout", ev.Data+"\n")
 		return
@@ -78,6 +86,12 @@ func (r *Process) appendStreamFromEvent(ev Event) {
 		}
 		r.appendStreamDelta(id, fragment.delta)
 	}
+	for _, activity := range parseProviderActivities(r.req.Provider, ev.Data) {
+		r.appendActivityAtCurrentText(ActivityEvent{
+			ID: activity.id, Kind: activity.kind, Status: activity.status,
+			Label: activity.label, Detail: activity.detail, Time: ev.Time,
+		})
+	}
 }
 
 func (r *Process) appendStreamDelta(id, delta string) {
@@ -87,7 +101,7 @@ func (r *Process) appendStreamDelta(id, delta string) {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	r.streamText += delta
-	r.appendStreamLocked(StreamEvent{ID: id, Text: r.streamText, Delta: delta})
+	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
 func (r *Process) appendStreamText(id, text string) {
@@ -107,7 +121,7 @@ func (r *Process) appendStreamText(id, text string) {
 		return
 	}
 	r.streamText += delta
-	r.appendStreamLocked(StreamEvent{ID: id, Text: r.streamText, Delta: delta})
+	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
 func (r *Process) appendStreamLocked(event StreamEvent) {
@@ -115,6 +129,60 @@ func (r *Process) appendStreamLocked(event StreamEvent) {
 	notify := r.streamNotify
 	r.streamNotify = make(chan struct{})
 	close(notify)
+}
+
+func (r *Process) appendActivityAtCurrentText(event ActivityEvent) {
+	r.streamMu.Lock()
+	defer r.streamMu.Unlock()
+	event.TextOffset = utf8.RuneCountInString(r.streamText)
+	r.appendActivityLocked(event)
+}
+
+func (r *Process) appendActivity(event ActivityEvent) {
+	r.streamMu.Lock()
+	defer r.streamMu.Unlock()
+	r.appendActivityLocked(event)
+}
+
+func (r *Process) appendActivityLocked(event ActivityEvent) {
+	if r.streamActive == nil {
+		r.streamActive = make(map[string]ActivityEvent)
+	}
+	if event.Status == ActivityStatusRunning {
+		r.streamActive[event.ID] = event
+	} else {
+		if previous, ok := r.streamActive[event.ID]; ok {
+			if event.Kind == "" {
+				event.Kind = previous.Kind
+			}
+			if event.Label == "" {
+				event.Label = previous.Label
+			}
+			if event.Detail == "" {
+				event.Detail = previous.Detail
+			}
+		}
+		delete(r.streamActive, event.ID)
+	}
+	r.appendStreamLocked(event)
+}
+
+func (r *Process) settleActivities(status ActivityStatus, at time.Time) {
+	r.streamMu.Lock()
+	defer r.streamMu.Unlock()
+	ids := make([]string, 0, len(r.streamActive))
+	for id := range r.streamActive {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		event := r.streamActive[id]
+		event.Status = status
+		event.TextOffset = utf8.RuneCountInString(r.streamText)
+		event.Time = at
+		delete(r.streamActive, id)
+		r.appendStreamLocked(event)
+	}
 }
 
 func (r *Process) closeStream() {
@@ -135,7 +203,7 @@ func (r *Process) streamMessage() string {
 	return r.streamText
 }
 
-func parseStreamFragments(provider Provider, data string) ([]streamFragment, bool) {
+func parseStreamFragments(data string) ([]streamFragment, bool) {
 	trimmed := strings.TrimSpace(data)
 	if trimmed == "" || trimmed[0] != '{' {
 		return nil, false
@@ -155,7 +223,7 @@ func parseStreamFragments(provider Provider, data string) ([]streamFragment, boo
 
 	switch typ {
 	case "stream_event":
-		return parseClaudeStreamEvent(envelope["event"]), true
+		return parseClaudeTextEvent(envelope["event"]), true
 	case "assistant":
 		if text := assistantMessageText(envelope["message"]); text != "" {
 			return []streamFragment{{id: defaultStreamID, text: text, complete: true}}, true
@@ -178,7 +246,6 @@ func parseStreamFragments(provider Provider, data string) ([]streamFragment, boo
 		}
 		return nil, true
 	default:
-		_ = provider
 		return nil, true
 	}
 }
@@ -223,7 +290,7 @@ func parseAppServerNotification(method string, params json.RawMessage) ([]stream
 	}
 }
 
-func parseClaudeStreamEvent(raw json.RawMessage) []streamFragment {
+func parseClaudeTextEvent(raw json.RawMessage) []streamFragment {
 	var value struct {
 		Type  string `json:"type"`
 		Delta struct {

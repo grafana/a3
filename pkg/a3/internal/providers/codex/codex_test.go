@@ -27,7 +27,7 @@ func TestBuildAddsExecResumeExtraArgsAndPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantArgs := []string{"exec", "resume", "def", "--model", "gpt-5.5", "--json", "hello"}
+	wantArgs := []string{"app-server", "--stdio", "--model", "gpt-5.5", "--json"}
 	if spec.Path != "codex" || !reflect.DeepEqual(spec.Args, wantArgs) {
 		t.Fatalf("got %q %#v, want codex %#v", spec.Path, spec.Args, wantArgs)
 	}

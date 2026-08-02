@@ -27,7 +27,7 @@ func TestBuildAddsResumePromptAndExtraArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantArgs := []string{"--resume", "jkl", "--prompt", "hello", "--model", "qwen3-coder-plus"}
+	wantArgs := []string{"--resume", "jkl", "--prompt", "hello", "--output-format", "stream-json", "--include-partial-messages", "--model", "qwen3-coder-plus"}
 	if spec.Path != "qwen" || !reflect.DeepEqual(spec.Args, wantArgs) {
 		t.Fatalf("got %q %#v, want qwen %#v", spec.Path, spec.Args, wantArgs)
 	}

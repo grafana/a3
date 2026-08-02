@@ -51,37 +51,41 @@ func TestRealProcessErrorExit(t *testing.T) {
 	}
 }
 
-func TestClientAskUsesMockProviderCommand(t *testing.T) {
+func TestClientAskUsesStructuredProviderCommand(t *testing.T) {
 	t.Parallel()
 
-	mockCodex, cleanup := mockproc.New("codex")
+	mockGemini, cleanup := mockproc.New("gemini")
 	defer cleanup()
 
-	mockCodex.On(
-		mockproc.Args("exec", "Summarize this repository."),
+	mockGemini.On(
+		mockproc.Flags("--prompt", "Summarize this repository."),
+		mockproc.Flags("--output-format", "stream-json"),
 		mockproc.Flags("--model", "gpt-5.5"),
-	).Reply("mocked codex\n")
+	).Reply(`{"type":"message","role":"assistant","content":"mocked gemini","delta":true}` + "\n")
 
 	c, clientCleanup := NewClient(WithStateDir(t.TempDir()))
 	defer clientCleanup()
 	result, err := c.Ask(context.Background(), Request{
-		Provider:    ProviderCodex,
-		CommandPath: mockCodex.Command,
+		Provider:    ProviderGemini,
+		CommandPath: mockGemini.Command,
 		Prompt:      "Summarize this repository.",
 		ExtraArgs:   []string{"--model", "gpt-5.5"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Output != "mocked codex\n" {
+	if result.Message != "mocked gemini" {
+		t.Fatalf("message = %q", result.Message)
+	}
+	if result.Output != `{"type":"message","role":"assistant","content":"mocked gemini","delta":true}`+"\n" {
 		t.Fatalf("output = %q", result.Output)
 	}
 
-	calls, err := mockCodex.Calls()
+	calls, err := mockGemini.Calls()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"exec", "--model", "gpt-5.5", "Summarize this repository."}
+	want := []string{"--prompt", "Summarize this repository.", "--output-format", "stream-json", "--model", "gpt-5.5"}
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, want) {
 		t.Fatalf("calls = %#v, want args %#v", calls, want)
 	}
@@ -102,8 +106,11 @@ func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Output != "rpc: Summarize this repository.\n" {
-		t.Fatalf("output = %q", result.Output)
+	if !strings.Contains(result.Output, `"type":"message_end"`) {
+		t.Fatalf("raw output = %q, want message_end JSONL", result.Output)
+	}
+	if result.Message != "rpc: Summarize this repository." {
+		t.Fatalf("message = %q", result.Message)
 	}
 	sessionID, err := result.Conversation.Get(ProviderPi)
 	if err != nil {
@@ -154,8 +161,8 @@ func TestRealProcessShutdownHang(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := run.Wait(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, ErrStopped) {
+		t.Fatalf("Wait error = %v, want ErrStopped", err)
 	}
 	if !strings.Contains(result.Output, "terminated\n") {
 		t.Fatalf("output = %q", result.Output)

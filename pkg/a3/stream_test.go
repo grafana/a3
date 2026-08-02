@@ -32,7 +32,7 @@ func TestProcessStreamFallsBackToPlainStdout(t *testing.T) {
 	fake.last.finish(nil)
 
 	events := collectStream(t, stream)
-	want := []StreamEvent{
+	want := []TextEvent{
 		{ID: "stdout", Text: "hello\n", Delta: "hello\n"},
 		{ID: "stdout", Text: "hello\nworld\n", Delta: "world\n"},
 	}
@@ -72,7 +72,7 @@ func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testin
 	fake.last.finish(nil)
 
 	events := collectStream(t, stream)
-	want := []StreamEvent{
+	want := []TextEvent{
 		{ID: "agent", Text: "hel", Delta: "hel"},
 		{ID: "agent", Text: "hello", Delta: "lo"},
 	}
@@ -107,7 +107,7 @@ func TestProcessStreamReplaysEventsToLateSubscribers(t *testing.T) {
 	}
 
 	events := collectStream(t, process.Stream(context.Background()))
-	want := []StreamEvent{{ID: "stdout", Text: "ready\n", Delta: "ready\n"}}
+	want := []TextEvent{{ID: "stdout", Text: "ready\n", Delta: "ready\n"}}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events = %#v, want %#v", events, want)
 	}
@@ -176,6 +176,8 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 				case <-time.After(time.Second):
 					t.Fatal("timed out waiting for kill")
 				}
+			} else {
+				fake.last.waitForSignal(t, tt.wantSig)
 			}
 			fake.last.finish(tt.finishErr)
 			if err := <-done; err != nil && tt.finishErr == nil {
@@ -188,15 +190,67 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 				}
 				return
 			}
-			fake.last.waitForSignal(t, tt.wantSig)
 		})
 	}
 }
 
-func collectStream(t *testing.T, stream <-chan StreamEvent) []StreamEvent {
+func TestDirectShutdownAndKillSettleAsStopped(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		stop func(*Process) error
+	}{
+		{name: "shutdown", stop: func(process *Process) error { return process.Shutdown(context.Background()) }},
+		{name: "kill", stop: func(process *Process) error { return process.Kill(context.Background()) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := newFakeRunner()
+			client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+			defer cleanup()
+			process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+			if err != nil {
+				t.Fatal(err)
+			}
+			process.appendActivityAtCurrentText(ActivityEvent{ID: "tool-1", Kind: ActivityKindTool, Status: ActivityStatusRunning})
+			go func() {
+				select {
+				case <-fake.last.sigCh:
+				case <-fake.last.killCh:
+				}
+				fake.last.finish(errors.New("terminated"))
+			}()
+			if err := tt.stop(process); err != nil {
+				t.Fatal(err)
+			}
+			_, err = process.Wait(context.Background())
+			if !errors.Is(err, ErrStopped) {
+				t.Fatalf("Wait error = %v, want ErrStopped", err)
+			}
+			events := process.Stream(context.Background())
+			var terminal ActivityEvent
+			for raw := range events {
+				if event, ok := raw.(ActivityEvent); ok {
+					terminal = event
+				}
+			}
+			if terminal.ID != "tool-1" || terminal.Status != ActivityStatusStopped {
+				t.Fatalf("terminal activity = %#v, want stopped tool-1", terminal)
+			}
+		})
+	}
+}
+
+func collectStream(t *testing.T, stream <-chan StreamEvent) []TextEvent {
 	t.Helper()
-	var events []StreamEvent
-	for event := range stream {
+	var events []TextEvent
+	for raw := range stream {
+		event, ok := raw.(TextEvent)
+		if !ok {
+			t.Fatalf("stream event = %T, want TextEvent", raw)
+		}
 		events = append(events, event)
 	}
 	return events

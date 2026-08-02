@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: Unix signal handling for the transparent command
+// supervisor. These subprocess tests cover signal forwarding, child-derived
+// exit status, bounded force escalation, and descendant process-group cleanup.
+
 //go:build unix
 
 package main

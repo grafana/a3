@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Anaglyph Echo</title>
+  <desc id="desc">A central A with Grafana orange and yellow echo As.</desc>
+  <style>
+    .echo { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 20; opacity: .82; }
+    .main { fill: none; stroke: #111827; stroke-linecap: round; stroke-linejoin: round; stroke-width: 18; }
+    .bar { fill: none; stroke-linecap: round; stroke-width: 13; }
+    @media (prefers-color-scheme: dark) {
+      .main, .bar.dark { stroke: #f9fafb; }
+    }
+  </style>
+  <path class="echo" stroke="#F05A28" d="M38 214 116 42 194 214"/>
+  <path class="echo" stroke="#FCEE21" d="M62 214 140 42 218 214"/>
+  <path class="main" d="M50 214 128 42 206 214"/>
+  <path class="bar dark" stroke="#111827" d="M91 149h74"/>
+  <path class="bar" stroke="#F05A28" opacity=".78" d="M72 139h39"/>
+  <path class="bar" stroke="#FCEE21" opacity=".78" d="M145 159h39"/>
+</svg>

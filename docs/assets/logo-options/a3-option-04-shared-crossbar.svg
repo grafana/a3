@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Shared Crossbar</title>
+  <desc id="desc">Three A shapes are joined by one shared crossbar.</desc>
+  <style>
+    .leg { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 16; }
+  </style>
+  <path class="leg" stroke="#2563eb" d="M28 214 74 50 120 214"/>
+  <path class="leg" stroke="#f97316" d="M82 214 128 50 174 214"/>
+  <path class="leg" stroke="#f59e0b" d="M136 214 182 50 228 214"/>
+  <path fill="none" stroke="#111827" stroke-linecap="round" stroke-width="18" d="M54 144h148"/>
+</svg>

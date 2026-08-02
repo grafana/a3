@@ -84,6 +84,26 @@ func TestRasterizeNonZeroUnionsOverlappingShapes(t *testing.T) {
 	}
 }
 
+func TestStrokeOpenPolylineDoesNotCloseThePath(t *testing.T) {
+	path := []point{{x: 1, y: 8}, {x: 5, y: 1}, {x: 9, y: 8}}
+	stroke := shape{
+		contours: strokeOpenPolyline(path, 2),
+		rule:     fillNonZero,
+	}
+
+	coverage := rasterize(stroke, 10, 10)
+
+	if got := coverage[8*10+5]; got != 0 {
+		t.Fatalf("open polyline should not draw the horizontal base, got coverage %v", got)
+	}
+	if got := coverage[4*10+3]; got == 0 {
+		t.Fatal("open polyline should draw the left leg")
+	}
+	if got := coverage[4*10+7]; got == 0 {
+		t.Fatal("open polyline should draw the right leg")
+	}
+}
+
 func TestCounterClockwiseNormalizesWinding(t *testing.T) {
 	clockwise := []point{{x: 0, y: 0}, {x: 4, y: 0}, {x: 4, y: 4}, {x: 0, y: 4}}
 

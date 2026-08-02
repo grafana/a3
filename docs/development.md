@@ -60,9 +60,9 @@ a3 ask --provider testecho "hello"
 
 ## Logo Assets
 
-The a3 mark is three overlapping As, one for each way to run a3, and it is
-drawn in code by `pkg/a3logo` rather than kept as a binary original. The logo
-and icon PNGs in `docs/assets` are generated output:
+The a3 mark is three overlapping A-shaped arrowheads, one for each way to run
+a3, and it is drawn in code by `pkg/a3logo` rather than kept as a binary
+original. The logo and icon PNGs in `docs/assets` are generated output:
 
 ```sh
 go run ./cmd/a3-logo

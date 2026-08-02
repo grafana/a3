@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Truss</title>
+  <desc id="desc">Three A shapes interlock into a scaffold-like truss.</desc>
+  <style>
+    .line { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 14; }
+    .joint { fill: #111827; }
+  </style>
+  <path class="line" stroke="#f97316" d="M36 214 88 56 140 214M62 145h52"/>
+  <path class="line" stroke="#2563eb" d="M70 214 128 38 186 214M98 136h60"/>
+  <path class="line" stroke="#f59e0b" d="M116 214 168 56 220 214M142 145h52"/>
+  <path class="line" stroke="#111827" stroke-width="8" d="M88 56 168 56M36 214h184"/>
+  <circle class="joint" cx="88" cy="56" r="5"/>
+  <circle class="joint" cx="128" cy="38" r="5"/>
+  <circle class="joint" cx="168" cy="56" r="5"/>
+</svg>

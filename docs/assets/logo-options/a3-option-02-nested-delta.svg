@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Nested Delta</title>
+  <desc id="desc">Three nested A shapes form one compact delta mark.</desc>
+  <style>
+    .line { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <path class="line" stroke="#111827" stroke-width="18" d="M32 216 128 28 224 216M78 150h100"/>
+  <path class="line" stroke="#f97316" stroke-width="15" d="M65 216 128 78 191 216M96 160h64"/>
+  <path class="line" stroke="#f59e0b" stroke-width="12" d="M96 216 128 124 160 216M111 174h34"/>
+</svg>

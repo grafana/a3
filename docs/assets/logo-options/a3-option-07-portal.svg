@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Portal</title>
+  <desc id="desc">Three A-shaped portals share one open doorway.</desc>
+  <style>
+    .shape { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <path class="shape" stroke="#111827" stroke-width="20" d="M38 216 128 34 218 216M82 152h92"/>
+  <path class="shape" stroke="#f97316" stroke-width="15" d="M58 216 128 72 198 216M92 164h72"/>
+  <path class="shape" stroke="#f59e0b" stroke-width="11" d="M82 216 128 116 174 216M104 178h48"/>
+  <path fill="#ffffff" d="M128 134 153 194H103z"/>
+</svg>

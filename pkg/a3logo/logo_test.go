@@ -1,8 +1,8 @@
 // Test overview:
 //
-// System under test: the a3logo package that draws the three-A a3 mark and the PNG assets it ships as.
-// These tests exercise letter layout, canvas geometry, per-letter colour, theme outlines, render determinism, and the asset manifest.
-// The suite protects the published logo from silently losing an A, its transparent canvas, or its light-background outline.
+// System under test: the a3logo package that draws the three-arrowhead a3 mark and the PNG assets it ships as.
+// These tests exercise arrowhead layout, canvas geometry, per-arrowhead colour, theme separators, render determinism, and the asset manifest.
+// The suite protects the published logo from silently losing an A, its transparent canvas, or its background-coloured separation.
 
 package a3logo
 
@@ -13,28 +13,39 @@ import (
 	"testing"
 )
 
-func TestLettersSpellThreeAs(t *testing.T) {
+func TestLettersSpellThreeArrowheadAs(t *testing.T) {
 	letters := Letters()
 	if len(letters) != 3 {
 		t.Fatalf("a3 mark should use three As, got %d", len(letters))
 	}
 
+	wantColors := []color.RGBA{
+		{R: 0xEA, G: 0x58, B: 0x0C, A: 0xFF},
+		{R: 0xF5, G: 0x9E, B: 0x0B, A: 0xFF},
+		{R: 0xFB, G: 0xBF, B: 0x24, A: 0xFF},
+	}
 	for i, letter := range letters {
 		if letter.Width <= 0 || letter.Height <= 0 {
 			t.Fatalf("letter %d has empty box %vx%v", i, letter.Width, letter.Height)
+		}
+		if letter.Start != wantColors[i] || letter.End != wantColors[i] {
+			t.Fatalf("letter %d should use solid option 05 orange %v, got %v to %v", i, wantColors[i], letter.Start, letter.End)
 		}
 		if i == 0 {
 			continue
 		}
 		previous := letters[i-1]
 		if letter.Left <= previous.Left {
-			t.Fatalf("letter %d should cascade right of letter %d, got %v then %v", i, i-1, previous.Left, letter.Left)
+			t.Fatalf("letter %d should sit right of letter %d, got %v then %v", i, i-1, previous.Left, letter.Left)
 		}
-		if letter.Top <= previous.Top {
-			t.Fatalf("letter %d should cascade below letter %d, got %v then %v", i, i-1, previous.Top, letter.Top)
+		if letter.Top != previous.Top {
+			t.Fatalf("letter %d should share a baseline with letter %d, got tops %v and %v", i, i-1, letter.Top, previous.Top)
 		}
 		if letter.Left >= previous.Left+previous.Width {
 			t.Fatalf("letter %d should overlap letter %d, got left %v after right edge %v", i, i-1, letter.Left, previous.Left+previous.Width)
+		}
+		if letter.Left <= previous.Left+previous.Width/2 {
+			t.Fatalf("letter %d should leave each arrowhead readable, got left %v too close to %v", i, letter.Left, previous.Left)
 		}
 	}
 
@@ -104,29 +115,33 @@ func TestRenderShowsEveryLetter(t *testing.T) {
 			if pixel.A != 0xFF {
 				continue
 			}
+			nearest := nearestLetter(letters, pixel)
+			if colorDistance(midColor(letters[nearest]), pixel) > 40 {
+				continue
+			}
 			total++
-			visible[nearestLetter(letters, pixel)]++
+			visible[nearest]++
 		}
 	}
 
 	if total == 0 {
-		t.Fatal("mark has no opaque pixels")
+		t.Fatal("mark has no coloured arrowhead pixels")
 	}
 	for i, count := range visible {
 		if share := float64(count) / float64(total); share < 0.1 {
-			t.Fatalf("letter %d covers only %.1f%% of the mark, it should stay visible", i, share*100)
+			t.Fatalf("letter %d covers only %.1f%% of the coloured mark, it should stay visible", i, share*100)
 		}
 	}
 }
 
-func TestRenderOutlinesTheMarkOnlyForLightBackgrounds(t *testing.T) {
+func TestRenderUsesThemeColoredSeparation(t *testing.T) {
 	for _, tt := range []struct {
-		name    string
-		theme   Theme
-		outline bool
+		name      string
+		theme     Theme
+		separator color.RGBA
 	}{
-		{name: "light", theme: ThemeLight, outline: true},
-		{name: "dark", theme: ThemeDark, outline: false},
+		{name: "light", theme: ThemeLight, separator: color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}},
+		{name: "dark", theme: ThemeDark, separator: color.RGBA{R: 0x0D, G: 0x11, B: 0x17, A: 0xFF}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			mark, err := Render(512, tt.theme)
@@ -134,22 +149,19 @@ func TestRenderOutlinesTheMarkOnlyForLightBackgrounds(t *testing.T) {
 				t.Fatalf("render: %v", err)
 			}
 
-			ink := 0
+			separation := 0
 			bounds := mark.Bounds()
 			for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 				for x := bounds.Min.X; x < bounds.Max.X; x++ {
 					pixel := mark.RGBAAt(x, y)
-					if pixel.A == 0xFF && luminance(pixel) < 80 {
-						ink++
+					if pixel.A == 0xFF && colorDistance(pixel, tt.separator) < 4 {
+						separation++
 					}
 				}
 			}
 
-			if tt.outline && ink < 512 {
-				t.Fatalf("light theme should outline the mark, got %d ink pixels", ink)
-			}
-			if !tt.outline && ink != 0 {
-				t.Fatalf("dark theme should not outline the mark, got %d ink pixels", ink)
+			if separation < 512 {
+				t.Fatalf("%s theme should draw background-coloured separation, got %d pixels", tt.name, separation)
 			}
 		})
 	}
@@ -251,8 +263,4 @@ func colorDistance(a, b color.RGBA) float64 {
 	dg := float64(a.G) - float64(b.G)
 	db := float64(a.B) - float64(b.B)
 	return math.Sqrt(dr*dr + dg*dg + db*db)
-}
-
-func luminance(pixel color.RGBA) float64 {
-	return 0.2126*float64(pixel.R) + 0.7152*float64(pixel.G) + 0.0722*float64(pixel.B)
 }

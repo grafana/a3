@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A3 + Vercel AI SDK</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+    body { margin: 0; background: #101216; color: #eef0f4; }
+    main { width: min(760px, calc(100% - 2rem)); margin: 0 auto; padding: 2rem 0; }
+    h1 { margin: 0 0 .25rem; font-size: 1.5rem; }
+    .subtle { color: #9ba3b4; margin: 0 0 2rem; }
+    .messages { display: grid; gap: .75rem; min-height: 45vh; }
+    .message { padding: .8rem 1rem; border-radius: .8rem; white-space: pre-wrap; }
+    .user { background: #244da8; margin-left: 15%; }
+    .assistant { background: #242832; margin-right: 15%; }
+    .role { color: #aeb6c7; display: block; font-size: .75rem; text-transform: uppercase; }
+    form { display: flex; gap: .5rem; position: sticky; bottom: 0; padding: 1rem 0; background: #101216; }
+    textarea { flex: 1; resize: vertical; min-height: 3rem; padding: .7rem; }
+    button { padding: .6rem 1rem; cursor: pointer; }
+    .error { color: #ff8a8a; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@19.2.8",
+        "react-dom/client": "https://esm.sh/react-dom@19.2.8/client?external=react",
+        "@ai-sdk/react": "https://esm.sh/@ai-sdk/react@4.0.51?external=react",
+        "ai": "https://esm.sh/ai@7.0.48"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React, { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { useChat } from "@ai-sdk/react";
+    import { DefaultChatTransport } from "ai";
+
+    const h = React.createElement;
+
+    function App() {
+      const [input, setInput] = useState("");
+      const [transport] = useState(() => new DefaultChatTransport({ api: "/api/chat" }));
+      const { messages, sendMessage, status, stop, error } = useChat({ transport });
+      const busy = status === "submitted" || status === "streaming";
+
+      function submit(event) {
+        event.preventDefault();
+        const text = input.trim();
+        if (!text || busy) return;
+        sendMessage({ text: input });
+        setInput("");
+      }
+
+      return h("main", null,
+        h("h1", null, "A3 + Vercel AI SDK"),
+        h("p", { className: "subtle" },
+          "This page uses @ai-sdk/react and DefaultChatTransport directly."),
+        h("section", { className: "messages", "aria-live": "polite" },
+          messages.map(message => h("article", {
+            className: `message ${message.role}`,
+            key: message.id,
+          },
+            h("span", { className: "role" }, message.role),
+            message.parts
+              .filter(part => part.type === "text")
+              .map((part, index) => h("span", { key: index }, part.text))
+          ))
+        ),
+        error && h("p", { className: "error" }, error.message),
+        h("form", { onSubmit: submit },
+          h("textarea", {
+            value: input,
+            onChange: event => setInput(event.target.value),
+            onKeyDown: event => {
+              if (event.key === "Enter" && !event.shiftKey) submit(event);
+            },
+            placeholder: "Ask A3…",
+            disabled: busy,
+            "aria-label": "Message",
+          }),
+          busy
+            ? h("button", { type: "button", onClick: stop }, "Stop")
+            : h("button", { type: "submit" }, "Send")
+        )
+      );
+    }
+
+    createRoot(document.getElementById("root")).render(h(App));
+  </script>
+</body>
+</html>

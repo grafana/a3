@@ -1,0 +1,10 @@
+{"type":"start","messageId":"assistant-1"}
+{"type":"data-status","id":"status-1","data":{"state":"running"},"transient":true}
+{"type":"start-step"}
+{"type":"text-start","id":"text-1"}
+{"type":"text-delta","id":"text-1","delta":"hello"}
+{"type":"text-end","id":"text-1"}
+{"type":"finish-step"}
+{"type":"error","errorText":"safe error"}
+{"type":"finish","finishReason":"error"}
+{"type":"abort","reason":"user cancelled"}

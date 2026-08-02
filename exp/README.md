@@ -87,7 +87,19 @@ bounded scrollback ring.
 
 ## Examples
 
-Both examples default to a simple command and accept your own after `--`.
+The terminal examples default to a simple command and accept your own after
+`--`. The chat example selects an A3 provider with flags.
+
+### AI SDK chat (`exp/examples/ai-ui`)
+
+A complete browser chat using `@ai-sdk/react` and `DefaultChatTransport`
+directly against the Go `pkg/a3/ai-ui` `NewHandler` helper. The page requires
+no frontend build step.
+
+```sh
+go run ./exp/examples/ai-ui -provider codex -workdir .
+# then open http://localhost:8080
+```
 
 ### Terminal TUI (`exp/examples/tui`)
 

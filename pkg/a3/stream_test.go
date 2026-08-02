@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: provider-neutral streaming and stop behavior for a3 processes.
-// These tests exercise plain stdout fallback, provider JSON deltas, late stream subscribers, result message assembly, and Stop(force).
+// These tests exercise plain stdout fallback, provider JSON deltas, per-message terminal deduplication, late stream subscribers, result message assembly, and Stop(force).
 // The suite protects the streaming API contract from provider-specific output changes.
 
 package a3
@@ -86,6 +86,108 @@ func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testin
 	}
 	if result.Message != "hello" {
 		t.Fatalf("Message = %q", result.Message)
+	}
+}
+
+func TestProcessStreamDeduplicatesTerminalTextPerMessage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		provider Provider
+		lines    []string
+	}{
+		{
+			name:     "claude",
+			provider: ProviderClaude,
+			lines: []string{
+				`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"first"}}}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"first"}]}}`,
+				`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"sec"}}}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"second"}]}}`,
+				`{"type":"result","subtype":"success","result":"second"}`,
+			},
+		},
+		{
+			name:     "qwen",
+			provider: ProviderQwen,
+			lines: []string{
+				`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"first"}}}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"first"}]}}`,
+				`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"sec"}}}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"second"}]}}`,
+				`{"type":"result","subtype":"success","result":"second"}`,
+			},
+		},
+		{
+			name:     "pi",
+			provider: ProviderPi,
+			lines: []string{
+				`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"first"}}`,
+				`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"first"}]}}`,
+				`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"sec"}}`,
+				`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"second"}]}}`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			process := newActivityTestProcess()
+			process.req.Provider = tt.provider
+			for _, line := range tt.lines {
+				process.appendStreamFromEvent(Event{Type: EventStdout, Data: line})
+			}
+			if got := process.streamMessage(); got != "first\nsecond" {
+				t.Fatalf("message = %q, want first\\nsecond", got)
+			}
+			var deltas []string
+			for _, event := range process.streamEvents {
+				if text, ok := event.(TextEvent); ok {
+					deltas = append(deltas, text.Delta)
+				}
+			}
+			wantDeltas := []string{"first", "\n", "sec", "ond"}
+			if !reflect.DeepEqual(deltas, wantDeltas) {
+				t.Fatalf("deltas = %#v, want %#v", deltas, wantDeltas)
+			}
+		})
+	}
+}
+
+func TestProcessStreamEmitsSeparatorEventBetweenPiMessages(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.req.Provider = ProviderPi
+	process.appendStreamFromEvent(Event{Type: EventStdout, Data: `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"rpc: first"}]}}`})
+	process.appendStreamFromEvent(Event{Type: EventStdout, Data: `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"rpc: second"}]}}`})
+
+	want := []TextEvent{
+		{ID: "agent", Text: "rpc: first", Delta: "rpc: first"},
+		{ID: "agent", Text: "rpc: first\n", Delta: "\n"},
+		{ID: "agent", Text: "rpc: first\nrpc: second", Delta: "rpc: second"},
+	}
+	var got []TextEvent
+	for _, event := range process.streamEvents {
+		if text, ok := event.(TextEvent); ok {
+			got = append(got, text)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %#v, want %#v", got, want)
+	}
+}
+
+func TestProcessStreamSeparatesCodexMessageItems(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.appendStreamDelta("message-1", "first")
+	process.appendStreamDelta("message-2", "second")
+	if got := process.streamMessage(); got != "first\nsecond" {
+		t.Fatalf("message = %q, want first\\nsecond", got)
 	}
 }
 

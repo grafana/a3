@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the internal Codex app-server JSON-RPC runtime.
-// These tests exercise initialization, thread and turn startup, event mapping, interruption, and terminal reconciliation.
+// These tests exercise initialization, thread and turn startup, resume policy, request rejection, event mapping, interruption, and terminal reconciliation.
 // The suite protects protocol sequencing and provider-neutral callbacks without exposing wire types publicly.
 
 package codexapp
@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -18,7 +19,7 @@ func TestRuntimeHandshakeStartsNewThreadAndTurn(t *testing.T) {
 
 	var stdin bytes.Buffer
 	var conversations []string
-	runtime := New(&stdin, Config{Prompt: "hello", Workdir: "/workspace"}, Callbacks{
+	runtime := New(&stdin, Config{Prompt: "hello", Workdir: "/workspace", Sandbox: "read-only"}, Callbacks{
 		Conversation: func(id string) error {
 			conversations = append(conversations, id)
 			return nil
@@ -37,7 +38,11 @@ func TestRuntimeHandshakeStartsNewThreadAndTurn(t *testing.T) {
 	if lines[1]["method"] != "initialized" {
 		t.Fatalf("second message = %#v, want initialized notification", lines[1])
 	}
-	assertRPC(t, lines[2], "thread/start", map[string]any{"cwd": "/workspace", "approvalPolicy": "never"})
+	assertRPC(t, lines[2], "thread/start", map[string]any{
+		"cwd":            "/workspace",
+		"approvalPolicy": "never",
+		"sandbox":        "read-only",
+	})
 
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"thread-1"}}}`)
 	if !reflect.DeepEqual(conversations, []string{"thread-1"}) {
@@ -54,13 +59,50 @@ func TestRuntimeResumesConversation(t *testing.T) {
 	t.Parallel()
 
 	var stdin bytes.Buffer
-	runtime := New(&stdin, Config{Prompt: "again", Conversation: "thread-old"}, Callbacks{})
+	runtime := New(&stdin, Config{Prompt: "again", Workdir: "/workspace", Conversation: "thread-old", Sandbox: "danger-full-access"}, Callbacks{})
 	if err := runtime.Start(); err != nil {
 		t.Fatal(err)
 	}
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{}}`)
 	lines := rpcLines(t, stdin.String())
-	assertRPC(t, lines[2], "thread/resume", map[string]any{"threadId": "thread-old"})
+	assertRPC(t, lines[2], "thread/resume", map[string]any{
+		"threadId":       "thread-old",
+		"cwd":            "/workspace",
+		"approvalPolicy": "never",
+		"sandbox":        "danger-full-access",
+	})
+}
+
+func TestRuntimeRejectsUnsupportedSandbox(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	runtime := New(&stdin, Config{Sandbox: "host-filesystem"}, Callbacks{})
+	err := runtime.Start()
+	if err == nil || !strings.Contains(err.Error(), `unsupported codex sandbox "host-filesystem"`) {
+		t.Fatalf("error = %v", err)
+	}
+	if stdin.Len() != 0 {
+		t.Fatalf("stdin = %q, want no initialization request", stdin.String())
+	}
+}
+
+func TestRuntimeRejectsUnsupportedServerRequests(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var gotErr error
+	runtime := New(&stdin, Config{}, Callbacks{Error: func(err error) { gotErr = err }})
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"method":"item/tool/requestUserInput","params":{}}`)
+	if gotErr == nil || gotErr.Error() != `unsupported codex app-server request "item/tool/requestUserInput"` {
+		t.Fatalf("error = %v", gotErr)
+	}
+	if !runtime.Completed() {
+		t.Fatal("runtime did not complete after unsupported server request")
+	}
+	if stdin.Len() != 0 {
+		t.Fatalf("stdin = %q, want no response or handshake messages", stdin.String())
+	}
 }
 
 func TestRuntimeStreamsTextAndReconcilesActivities(t *testing.T) {

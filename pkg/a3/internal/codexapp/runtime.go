@@ -18,6 +18,7 @@ type Config struct {
 	Prompt       string
 	Workdir      string
 	Conversation string
+	Sandbox      string
 }
 
 // Text is an internal assistant delta.
@@ -79,6 +80,9 @@ func New(stdin io.Writer, config Config, callbacks Callbacks) *Runtime {
 
 // Start begins the mandatory initialize handshake.
 func (r *Runtime) Start() error {
+	if err := validateSandbox(r.config.Sandbox); err != nil {
+		return err
+	}
 	return r.writeRequest(1, "initialize", map[string]any{
 		"clientInfo": map[string]any{
 			"name":    "a3",
@@ -100,11 +104,22 @@ func (r *Runtime) HandleLine(line string) {
 		r.fail(fmt.Errorf("codex app-server %s: %s", requestName(message.ID), message.Error.Message))
 		return
 	}
-	if len(message.ID) > 0 {
-		r.handleResponse(message.ID, message.Result)
+	if message.Method != "" {
+		if hasRPCID(message.ID) {
+			r.fail(fmt.Errorf("unsupported codex app-server request %q", message.Method))
+			return
+		}
+		r.handleNotification(message.Method, message.Params)
 		return
 	}
-	r.handleNotification(message.Method, message.Params)
+	if hasRPCID(message.ID) {
+		r.handleResponse(message.ID, message.Result)
+	}
+}
+
+func hasRPCID(id json.RawMessage) bool {
+	value := strings.TrimSpace(string(id))
+	return value != "" && value != "null"
 }
 
 // Interrupt asks app-server to stop the active turn. If the handshake has not
@@ -145,15 +160,16 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 			return
 		}
 		method := "thread/start"
-		params := map[string]any{}
+		params := map[string]any{"approvalPolicy": "never"}
+		if r.config.Workdir != "" {
+			params["cwd"] = r.config.Workdir
+		}
+		if r.config.Sandbox != "" {
+			params["sandbox"] = r.config.Sandbox
+		}
 		if r.config.Conversation != "" {
 			method = "thread/resume"
 			params["threadId"] = r.config.Conversation
-		} else {
-			if r.config.Workdir != "" {
-				params["cwd"] = r.config.Workdir
-			}
-			params["approvalPolicy"] = "never"
 		}
 		if err := r.writeRequest(2, method, params); err != nil {
 			r.fail(fmt.Errorf("write codex %s: %w", method, err))
@@ -199,6 +215,15 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 		r.mu.Lock()
 		r.turnID = response.Turn.ID
 		r.mu.Unlock()
+	}
+}
+
+func validateSandbox(sandbox string) error {
+	switch sandbox {
+	case "", "read-only", "workspace-write", "danger-full-access":
+		return nil
+	default:
+		return fmt.Errorf("unsupported codex sandbox %q", sandbox)
 	}
 }
 

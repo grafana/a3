@@ -42,12 +42,15 @@ type Process struct {
 	inputMu      sync.Mutex
 	inputClosed  bool
 
-	streamMu     sync.Mutex
-	streamEvents []StreamEvent
-	streamNotify chan struct{}
-	streamClosed bool
-	streamText   string
-	streamActive map[string]ActivityEvent
+	streamMu          sync.Mutex
+	streamEvents      []StreamEvent
+	streamNotify      chan struct{}
+	streamClosed      bool
+	streamText        string
+	streamTextID      string
+	streamSegmentText string
+	streamSegmentDone bool
+	streamActive      map[string]ActivityEvent
 
 	mu               sync.Mutex
 	result           Result

@@ -1,13 +1,15 @@
 // Test overview:
 //
 // System under test: normalization of native provider streams into ordered pkg/a3 events.
-// These tests exercise text, tool activity, stable identifiers, conversation capture, and provider-specific event shapes.
+// These tests exercise text, tool activity, stable identifiers, conversation capture, terminal failures, and provider-specific event shapes.
 // The suite protects equivalent public behavior across Claude, Gemini, Qwen, OpenCode, and Pi.
 
 package a3
 
 import (
+	"context"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -115,5 +117,112 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 				t.Fatalf("conversation = %#v, want %s session", values, tt.provider)
 			}
 		})
+	}
+}
+
+func TestProviderStreamsSurfaceTerminalFailures(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		provider Provider
+		line     string
+		want     string
+	}{
+		{
+			name:     "claude result",
+			provider: ProviderClaude,
+			line:     `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"authentication failed"}`,
+			want:     "authentication failed",
+		},
+		{
+			name:     "qwen result",
+			provider: ProviderQwen,
+			line:     `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"model unavailable"}`,
+			want:     "model unavailable",
+		},
+		{
+			name:     "gemini result",
+			provider: ProviderGemini,
+			line:     `{"type":"result","status":"error","error":{"message":"quota exhausted"}}`,
+			want:     "quota exhausted",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			process := newActivityTestProcess()
+			process.req.Provider = tt.provider
+			process.appendStreamFromEvent(Event{Type: EventStdout, Data: tt.line})
+			process.mu.Lock()
+			got := process.protocolErr
+			process.mu.Unlock()
+			if got == nil || !strings.Contains(got.Error(), tt.want) {
+				t.Fatalf("protocol error = %v, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestProviderStreamsKeepToolFailuresScopedToActivities(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		provider Provider
+		line     string
+	}{
+		{
+			name:     "claude",
+			provider: ProviderClaude,
+			line:     `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-1","is_error":true,"content":"command failed"}]}}`,
+		},
+		{
+			name:     "qwen",
+			provider: ProviderQwen,
+			line:     `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-1","is_error":true,"content":"command failed"}]}}`,
+		},
+		{
+			name:     "gemini",
+			provider: ProviderGemini,
+			line:     `{"type":"tool_result","tool_id":"tool-1","status":"error","error":{"message":"command failed"}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			process := newActivityTestProcess()
+			process.req.Provider = tt.provider
+			process.appendStreamFromEvent(Event{Type: EventStdout, Data: tt.line})
+			process.mu.Lock()
+			got := process.protocolErr
+			process.mu.Unlock()
+			if got != nil {
+				t.Fatalf("protocol error = %v, want nil", got)
+			}
+		})
+	}
+}
+
+func TestClientAskFailsOnStructuredProviderErrorWithSuccessfulExit(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	go func() {
+		process := fake.waitForProcess(t)
+		process.stdout.WriteString(`{"type":"result","status":"error","error":{"message":"quota exhausted"}}` + "\n")
+		process.finish(nil)
+	}()
+
+	result, err := client.Ask(context.Background(), Request{Provider: ProviderGemini, Prompt: "run the CI task"})
+	if err == nil || !strings.Contains(err.Error(), "quota exhausted") {
+		t.Fatalf("error = %v, want quota exhausted", err)
+	}
+	if result.ExitCode != 0 {
+		t.Fatalf("exit code = %d, want provider's successful process exit", result.ExitCode)
 	}
 }

@@ -71,7 +71,7 @@ func TestBuildQwenCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--resume", "jkl", "--prompt", "hello", "--output-format", "stream-json", "--model", "qwen3-coder-plus"}
+	want := []string{"--resume", "jkl", "--prompt", "hello", "--output-format", "stream-json", "--include-partial-messages", "--model", "qwen3-coder-plus"}
 	if spec.Path != "qwen" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want qwen %#v", spec.Path, spec.Args, want)
 	}

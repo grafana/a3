@@ -16,6 +16,7 @@ type streamFragment struct {
 	delta    string
 	text     string
 	complete bool
+	summary  bool
 }
 
 // Stream returns ordered provider-neutral text and activity events.
@@ -70,6 +71,10 @@ func (r *Process) appendStreamFromEvent(ev Event) {
 			r.setProtocolError(err)
 		}
 	}
+	if err := providerTerminalError(r.req.Provider, ev.Data); err != nil {
+		r.setProtocolError(err)
+		return
+	}
 	fragments, ok := parseStreamFragments(ev.Data)
 	if !ok {
 		r.appendStreamDelta("stdout", ev.Data+"\n")
@@ -81,7 +86,7 @@ func (r *Process) appendStreamFromEvent(ev Event) {
 			id = defaultStreamID
 		}
 		if fragment.complete {
-			r.appendStreamText(id, fragment.text)
+			r.appendStreamText(id, fragment.text, fragment.summary)
 			continue
 		}
 		r.appendStreamDelta(id, fragment.delta)
@@ -100,28 +105,67 @@ func (r *Process) appendStreamDelta(id, delta string) {
 	}
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
+	r.startStreamSegmentLocked(id)
 	r.streamText += delta
+	r.streamSegmentText += delta
 	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
-func (r *Process) appendStreamText(id, text string) {
+func (r *Process) appendStreamText(id, text string, summary bool) {
 	if text == "" {
 		return
 	}
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
-	if text == r.streamText {
+	if summary && strings.HasSuffix(r.streamText, text) {
+		r.streamTextID = id
+		r.streamSegmentDone = true
+		return
+	}
+	r.startStreamSegmentLocked(id)
+	if strings.HasSuffix(r.streamSegmentText, text) {
+		r.streamSegmentDone = true
 		return
 	}
 	delta := text
-	if strings.HasPrefix(text, r.streamText) {
-		delta = strings.TrimPrefix(text, r.streamText)
+	if strings.HasPrefix(text, r.streamSegmentText) {
+		delta = strings.TrimPrefix(text, r.streamSegmentText)
 	}
 	if delta == "" {
+		r.streamSegmentDone = true
 		return
 	}
 	r.streamText += delta
+	r.streamSegmentText += delta
+	r.streamSegmentDone = true
 	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
+}
+
+func (r *Process) startStreamSegmentLocked(id string) {
+	if r.streamNeedsSeparator(id) {
+		r.appendStreamSeparatorLocked(id)
+		r.streamSegmentText = ""
+	}
+	r.streamTextID = id
+	r.streamSegmentDone = false
+}
+
+func (r *Process) streamNeedsSeparator(id string) bool {
+	if r.streamText == "" {
+		return false
+	}
+	if r.streamSegmentDone {
+		return true
+	}
+	return r.streamTextID != "" && id != r.streamTextID
+}
+
+func (r *Process) appendStreamSeparatorLocked(id string) {
+	if strings.HasSuffix(r.streamText, "\n") {
+		return
+	}
+	r.streamText += "\n"
+	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: "\n"})
 }
 
 func (r *Process) appendStreamLocked(event StreamEvent) {
@@ -231,7 +275,7 @@ func parseStreamFragments(data string) ([]streamFragment, bool) {
 		return nil, true
 	case "result":
 		if text := jsonString(envelope["result"]); text != "" {
-			return []streamFragment{{id: defaultStreamID, text: text, complete: true}}, true
+			return []streamFragment{{id: defaultStreamID, text: text, complete: true, summary: true}}, true
 		}
 		return nil, true
 	case "message":

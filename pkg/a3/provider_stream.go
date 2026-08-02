@@ -18,19 +18,21 @@ type activityFragment struct {
 }
 
 type providerEnvelope struct {
-	Type       string         `json:"type"`
-	Subtype    string         `json:"subtype"`
-	SessionID  string         `json:"session_id"`
-	Session    string         `json:"sessionId"`
-	SessionUC  string         `json:"sessionID"`
-	ToolID     string         `json:"tool_id"`
-	ToolName   string         `json:"tool_name"`
-	Status     string         `json:"status"`
-	IsError    bool           `json:"is_error"`
-	ToolCallID string         `json:"toolCallId"`
-	PiToolName string         `json:"toolName"`
-	Args       map[string]any `json:"args"`
-	Parameters map[string]any `json:"parameters"`
+	Type       string          `json:"type"`
+	Subtype    string          `json:"subtype"`
+	SessionID  string          `json:"session_id"`
+	Session    string          `json:"sessionId"`
+	SessionUC  string          `json:"sessionID"`
+	ToolID     string          `json:"tool_id"`
+	ToolName   string          `json:"tool_name"`
+	Status     string          `json:"status"`
+	IsError    bool            `json:"is_error"`
+	Result     string          `json:"result"`
+	Error      json.RawMessage `json:"error"`
+	ToolCallID string          `json:"toolCallId"`
+	PiToolName string          `json:"toolName"`
+	Args       map[string]any  `json:"args"`
+	Parameters map[string]any  `json:"parameters"`
 	Event      struct {
 		Type         string    `json:"type"`
 		ContentBlock toolBlock `json:"content_block"`
@@ -50,6 +52,52 @@ type providerEnvelope struct {
 			Error  string         `json:"error"`
 		} `json:"state"`
 	} `json:"part"`
+}
+
+func providerTerminalError(provider Provider, data string) error {
+	var envelope providerEnvelope
+	if json.Unmarshal([]byte(data), &envelope) != nil || envelope.Type != "result" {
+		return nil
+	}
+	failed := false
+	switch provider {
+	case ProviderClaude, ProviderQwen:
+		failed = envelope.IsError
+	case ProviderGemini:
+		failed = strings.EqualFold(envelope.Status, "error")
+	}
+	if !failed {
+		return nil
+	}
+	detail := firstNonEmpty(providerErrorDetail(envelope.Error), envelope.Result, envelope.Subtype)
+	if detail == "" {
+		return fmt.Errorf("%s result failed", provider)
+	}
+	return fmt.Errorf("%s result failed: %s", provider, detail)
+}
+
+func providerErrorDetail(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var message string
+	if json.Unmarshal(raw, &message) == nil {
+		return message
+	}
+	var object struct {
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	if json.Unmarshal(raw, &object) == nil {
+		if detail := firstNonEmpty(object.Message, object.Error); detail != "" {
+			return detail
+		}
+	}
+	var value any
+	if json.Unmarshal(raw, &value) == nil {
+		return boundedDetail(value)
+	}
+	return ""
 }
 
 type toolBlock struct {

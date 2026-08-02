@@ -312,6 +312,7 @@ func TestEnqueuePreservesConversationAndPersistsRequestName(t *testing.T) {
 		t.Fatal(err)
 	}
 	subprocess := fake.waitForProcess(t)
+	<-process.ready
 
 	deadline := time.Now().Add(time.Second)
 	for {

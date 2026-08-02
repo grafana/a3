@@ -7,9 +7,9 @@
     @media (prefers-color-scheme: dark) { .halo { stroke: #0d1117; } }
   </style>
   <path class="halo" d="M24 216 64 54 104 216"/>
-  <path class="fold" stroke="#f97316" d="M24 216 64 54 104 216"/>
+  <path class="fold" stroke="#ea580c" d="M24 216 64 54 104 216"/>
   <path class="halo" d="M88 216 128 54 168 216"/>
   <path class="fold" stroke="#f59e0b" d="M88 216 128 54 168 216"/>
   <path class="halo" d="M152 216 192 54 232 216"/>
-  <path class="fold" stroke="#2563eb" d="M152 216 192 54 232 216"/>
+  <path class="fold" stroke="#fbbf24" d="M152 216 192 54 232 216"/>
 </svg>

@@ -337,6 +337,8 @@ a3 supervise --workdir /path/to/repo -- codex app-server --stdio
 `supervise` does not translate the command through a provider. It disables
 result and stream replay retention, so long-running protocol consumers can
 process stdout incrementally without A3 retaining a second copy in memory.
+Integrations can require the current line protocol by checking that
+`a3 supervise --protocol-version` prints `a3-supervise/1`.
 
 a3 communicates with Pi through its JSONL RPC mode for both `ask` and
 interactive `run` sessions. The initial prompt and later `Process.Input` writes

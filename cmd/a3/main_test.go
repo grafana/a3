@@ -119,6 +119,27 @@ func TestCLISuperviseHelpDescribesExactCommandBoundary(t *testing.T) {
 	}
 }
 
+func TestCLISuperviseReportsProtocolVersion(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"supervise", "--protocol-version"},
+		&stdout,
+		&stderr,
+		strings.NewReader(""),
+		runConfig{stateDir: t.TempDir()},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if got, want := stdout.String(), "a3-supervise/1\n"; got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
 func TestCLIAskColorWiring(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)

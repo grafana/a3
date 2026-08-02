@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	superviseMaxLineBytes = 16 * 1024 * 1024
-	superviseStopTimeout  = 5 * time.Second
+	superviseProtocolVersion = "a3-supervise/1"
+	superviseMaxLineBytes    = 16 * 1024 * 1024
+	superviseStopTimeout     = 5 * time.Second
 )
 
 func runSupervise(ctx context.Context, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
@@ -29,12 +30,18 @@ func runSupervise(ctx context.Context, args []string, stdout, stderr io.Writer, 
 		fs.PrintDefaults()
 	}
 	var workdir string
+	var printProtocolVersion bool
 	fs.StringVar(&workdir, "workdir", "", "child process working directory")
+	fs.BoolVar(&printProtocolVersion, "protocol-version", false, "print the supervisor protocol version")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
+	}
+	if printProtocolVersion {
+		fmt.Fprintln(stdout, superviseProtocolVersion)
+		return 0
 	}
 	command := fs.Args()
 	if len(command) == 0 {

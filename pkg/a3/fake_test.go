@@ -32,6 +32,7 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
 	if run.ID() == "" {
 		t.Fatal("empty process id")
 	}
@@ -44,9 +45,9 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if err := run.Input().Close(); err != nil {
 		t.Fatal(err)
 	}
-	fake.last.stdout.WriteString("out\n")
-	fake.last.stderr.WriteString("err\n")
-	fake.last.finish(nil)
+	subprocess.stdout.WriteString("out\n")
+	subprocess.stderr.WriteString("err\n")
+	subprocess.finish(nil)
 	result, err := run.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +58,7 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if result.ID != run.ID() {
 		t.Fatalf("result ID = %q, want %q", result.ID, run.ID())
 	}
-	if got := fake.last.stdin.String(); got != "hello\n" {
+	if got := subprocess.stdin.String(); got != "hello\n" {
 		t.Fatalf("stdin = %q", got)
 	}
 }
@@ -71,12 +72,13 @@ func TestProcessInputControlsInputClosure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
 
 	input := run.Input()
 	if _, err := io.WriteString(input, "first"); err != nil {
 		t.Fatal(err)
 	}
-	if fake.last.stdin.Closed() {
+	if subprocess.stdin.Closed() {
 		t.Fatal("stdin closed after input Write")
 	}
 
@@ -86,7 +88,7 @@ func TestProcessInputControlsInputClosure(t *testing.T) {
 	if err := input.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if !fake.last.stdin.Closed() {
+	if !subprocess.stdin.Closed() {
 		t.Fatal("stdin remains open after final message")
 	}
 	if err := input.Close(); err != nil {
@@ -95,10 +97,10 @@ func TestProcessInputControlsInputClosure(t *testing.T) {
 	if _, err := io.WriteString(input, "third"); err == nil || err.Error() != "process input is closed" {
 		t.Fatalf("input Write after Close error = %v, want process input is closed", err)
 	}
-	if got := fake.last.stdin.String(); got != "first\nsecond\n" {
+	if got := subprocess.stdin.String(); got != "first\nsecond\n" {
 		t.Fatalf("stdin = %q", got)
 	}
-	fake.last.finish(nil)
+	subprocess.finish(nil)
 	if _, err := run.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +140,11 @@ func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
 	fake := newFakeRunner()
 	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
+	started := make(chan *fakeProcess, 1)
 	go func() {
 		p := fake.waitForProcess(t)
+		started <- p
+		waitForStdin(t, p.stdin, "question\n", true)
 		p.stdout.WriteString("answer\n")
 		p.finish(nil)
 	}()
@@ -150,10 +155,11 @@ func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
 	if result.Output != "answer\n" {
 		t.Fatalf("output = %q", result.Output)
 	}
-	if got := fake.last.stdin.String(); got != "question\n" {
+	subprocess := <-started
+	if got := subprocess.stdin.String(); got != "question\n" {
 		t.Fatalf("stdin = %q", got)
 	}
-	if !fake.last.stdin.Closed() {
+	if !subprocess.stdin.Closed() {
 		t.Fatal("stdin was not closed")
 	}
 }
@@ -163,8 +169,11 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 	fake := newFakeRunner()
 	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
+	started := make(chan *fakeProcess, 1)
 	go func() {
 		p := fake.waitForProcess(t)
+		started <- p
+		waitForStdin(t, p.stdin, "", true)
 		p.stdout.WriteString("answer\n")
 		p.finish(nil)
 	}()
@@ -175,10 +184,11 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 	if result.Output != "answer\n" {
 		t.Fatalf("output = %q", result.Output)
 	}
-	if got := fake.last.stdin.String(); got != "" {
+	subprocess := <-started
+	if got := subprocess.stdin.String(); got != "" {
 		t.Fatalf("stdin = %q, want empty because prompt is passed as args", got)
 	}
-	if !fake.last.stdin.Closed() {
+	if !subprocess.stdin.Closed() {
 		t.Fatal("stdin was not closed")
 	}
 }
@@ -192,6 +202,7 @@ func TestProcessCancellationAndSignals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()
 	if _, err := run.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
@@ -199,12 +210,12 @@ func TestProcessCancellationAndSignals(t *testing.T) {
 	}
 	go func() {
 		time.Sleep(5 * time.Millisecond)
-		fake.last.finish(nil)
+		subprocess.finish(nil)
 	}()
 	if err := run.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	fake.last.waitForSignal(t, syscall.SIGTERM)
+	subprocess.waitForSignal(t, syscall.SIGTERM)
 }
 
 func TestConcurrentRunsAreIndependent(t *testing.T) {
@@ -216,12 +227,12 @@ func TestConcurrentRunsAreIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p1 := fake.last
+	p1 := fake.waitForProcess(t)
 	run2, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2 := fake.last
+	p2 := fake.waitForProcess(t)
 	p2.stdout.WriteString("two\n")
 	p2.finish(nil)
 	p1.stdout.WriteString("one\n")
@@ -289,10 +300,11 @@ func TestClientStartWritesOutputLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
 
-	fake.last.stdout.WriteString("out\n")
-	fake.last.stderr.WriteString("err\n")
-	fake.last.finish(nil)
+	subprocess.stdout.WriteString("out\n")
+	subprocess.stderr.WriteString("err\n")
+	subprocess.finish(nil)
 	result, err := run.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -347,7 +359,7 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	process := fake.last
+	process := fake.waitForProcess(t)
 	commands := waitForRPCCommands(t, process.stdin, 1)
 	if commands[0]["type"] != "prompt" || commands[0]["message"] != "first prompt" {
 		t.Fatalf("initial command = %#v", commands[0])
@@ -435,7 +447,7 @@ func TestPiRPCUnexpectedCleanExitFailsRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	process := fake.last
+	process := fake.waitForProcess(t)
 	waitForRPCCommands(t, process.stdin, 1)
 	process.finish(nil)
 
@@ -455,7 +467,7 @@ func TestPiRPCUnexpectedProcessFailureTerminalizesTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	process := fake.last
+	process := fake.waitForProcess(t)
 	waitForRPCCommands(t, process.stdin, 1)
 	process.finish(errors.New("pi crashed"))
 
@@ -481,7 +493,7 @@ func TestPiRPCProtocolErrorFailsRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	process := fake.last
+	process := fake.waitForProcess(t)
 	waitForRPCCommands(t, process.stdin, 1)
 	process.stdout.WriteString("not-json\n")
 	waitForClosedStdin(t, process.stdin)
@@ -522,6 +534,18 @@ func waitForClosedStdin(t *testing.T, stdin *recordingWriteCloser) {
 	t.Fatal("timed out waiting for stdin close")
 }
 
+func waitForStdin(t *testing.T, stdin *recordingWriteCloser, want string, wantClosed bool) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if stdin.String() == want && stdin.Closed() == wantClosed {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for stdin = %q, closed = %t; got %q, closed = %t", want, wantClosed, stdin.String(), stdin.Closed())
+}
+
 func hasLog(logs map[string]string, stream, data string) bool {
 	for name, got := range logs {
 		if strings.Contains(name, stream) && got == data {
@@ -533,7 +557,6 @@ func hasLog(logs map[string]string, stream, data string) bool {
 
 type fakeRunner struct {
 	mu       sync.Mutex
-	last     *fakeProcess
 	next     int
 	failNext int
 	started  chan *fakeProcess
@@ -562,7 +585,6 @@ func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (proc.Pro
 		killCh: make(chan struct{}, 1),
 		spec:   spec,
 	}
-	r.last = p
 	r.started <- p
 	return p, nil
 }

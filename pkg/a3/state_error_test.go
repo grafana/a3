@@ -28,7 +28,8 @@ func TestProcessWaitSurfacesStatePersistenceErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake.last.finish(nil)
+	subprocess := fake.waitForProcess(t)
+	subprocess.finish(nil)
 	_, err = process.Wait(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "persist running process state") || !strings.Contains(err.Error(), "persist exited process state") {
 		t.Fatalf("Wait error = %v, want both state persistence failures", err)

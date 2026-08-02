@@ -71,8 +71,8 @@ func TestProcessHandlerReceivesLifecycle(t *testing.T) {
 		t.Fatalf("start times were not populated: %#v", start)
 	}
 
-	fake.last.stdout.WriteString("out\n")
-	fake.last.stderr.WriteString("err\n")
+	subprocess.stdout.WriteString("out\n")
+	subprocess.stderr.WriteString("err\n")
 	subprocess.finish(nil)
 
 	result, err := process.Wait(context.Background())
@@ -131,8 +131,9 @@ func TestWithHandlerIsAdditive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake.last.stdout.WriteString("answer\n")
-	fake.last.finish(nil)
+	subprocess := fake.waitForProcess(t)
+	subprocess.stdout.WriteString("answer\n")
+	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -230,8 +231,9 @@ func TestMultiHandlerFansOutAndThreadsEachContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake.last.stdout.WriteString("answer\n")
-	fake.last.finish(nil)
+	subprocess := fake.waitForProcess(t)
+	subprocess.stdout.WriteString("answer\n")
+	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -257,8 +259,9 @@ func TestProcessHandlerPanicDoesNotAffectRunOrOtherHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake.last.stdout.WriteString("answer\n")
-	fake.last.finish(errors.New("boom"))
+	subprocess := fake.waitForProcess(t)
+	subprocess.stdout.WriteString("answer\n")
+	subprocess.finish(errors.New("boom"))
 
 	result, err := process.Wait(context.Background())
 	if err == nil {

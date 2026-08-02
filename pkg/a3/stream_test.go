@@ -26,10 +26,11 @@ func TestProcessStreamFallsBackToPlainStdout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
 
 	stream := process.Stream(context.Background())
-	fake.last.stdout.WriteString("hello\nworld\n")
-	fake.last.finish(nil)
+	subprocess.stdout.WriteString("hello\nworld\n")
+	subprocess.finish(nil)
 
 	events := collectStream(t, stream)
 	want := []TextEvent{
@@ -63,13 +64,14 @@ func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
 
 	stream := process.Stream(context.Background())
-	fake.last.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}}` + "\n")
-	fake.last.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}}}` + "\n")
-	fake.last.stdout.WriteString(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}` + "\n")
-	fake.last.stdout.WriteString(`{"type":"result","subtype":"success","result":"hello"}` + "\n")
-	fake.last.finish(nil)
+	subprocess.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}}` + "\n")
+	subprocess.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}}}` + "\n")
+	subprocess.stdout.WriteString(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}` + "\n")
+	subprocess.stdout.WriteString(`{"type":"result","subtype":"success","result":"hello"}` + "\n")
+	subprocess.finish(nil)
 
 	events := collectStream(t, stream)
 	want := []TextEvent{
@@ -202,8 +204,9 @@ func TestProcessStreamReplaysEventsToLateSubscribers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake.last.stdout.WriteString("ready\n")
-	fake.last.finish(nil)
+	subprocess := fake.waitForProcess(t)
+	subprocess.stdout.WriteString("ready\n")
+	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -222,8 +225,11 @@ func TestClientAskReturnsResponseMessage(t *testing.T) {
 	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
+	started := make(chan *fakeProcess, 1)
 	go func() {
 		p := fake.waitForProcess(t)
+		started <- p
+		waitForStdin(t, p.stdin, "question\n", true)
 		p.stdout.WriteString("answer\n")
 		p.finish(nil)
 	}()
@@ -235,10 +241,11 @@ func TestClientAskReturnsResponseMessage(t *testing.T) {
 	if result.Message != "answer\n" {
 		t.Fatalf("Message = %q", result.Message)
 	}
-	if got := fake.last.stdin.String(); got != "question\n" {
+	subprocess := <-started
+	if got := subprocess.stdin.String(); got != "question\n" {
 		t.Fatalf("stdin = %q", got)
 	}
-	if !fake.last.stdin.Closed() {
+	if !subprocess.stdin.Closed() {
 		t.Fatal("stdin was not closed")
 	}
 }
@@ -267,6 +274,7 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			subprocess := fake.waitForProcess(t)
 
 			done := make(chan error, 1)
 			go func() {
@@ -274,20 +282,20 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 			}()
 			if tt.wantKill {
 				select {
-				case <-fake.last.killCh:
+				case <-subprocess.killCh:
 				case <-time.After(time.Second):
 					t.Fatal("timed out waiting for kill")
 				}
 			} else {
-				fake.last.waitForSignal(t, tt.wantSig)
+				subprocess.waitForSignal(t, tt.wantSig)
 			}
-			fake.last.finish(tt.finishErr)
+			subprocess.finish(tt.finishErr)
 			if err := <-done; err != nil && tt.finishErr == nil {
 				t.Fatal(err)
 			}
 
 			if tt.wantKill {
-				if !fake.last.killed {
+				if !subprocess.killed {
 					t.Fatal("process was not killed")
 				}
 				return

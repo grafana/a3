@@ -353,15 +353,23 @@ func TestEnqueueRejectsWhenClientQueueIsFull(t *testing.T) {
 	}
 	activeSubprocess := fake.waitForProcess(t)
 	ctx, cancel := context.WithCancel(context.Background())
+	queued := make([]*Process, 0, clientMaxQueueSize)
 	for i := 0; i < clientMaxQueueSize; i++ {
-		if _, err := client.Enqueue(ctx, Request{Provider: ProviderTestEcho, Prompt: fmt.Sprint(i)}); err != nil {
+		process, err := client.Enqueue(ctx, Request{Provider: ProviderTestEcho, Prompt: fmt.Sprint(i)})
+		if err != nil {
 			t.Fatalf("enqueue %d: %v", i, err)
 		}
+		queued = append(queued, process)
 	}
 	if _, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho}); !errors.Is(err, ErrQueueFull) {
 		t.Fatalf("overflow error = %v, want ErrQueueFull", err)
 	}
 	cancel()
+	for i, process := range queued {
+		if _, err := process.Wait(context.Background()); !errors.Is(err, ErrStopped) {
+			t.Fatalf("queued process %d error = %v, want ErrStopped", i, err)
+		}
+	}
 	activeSubprocess.finish(nil)
 	if _, err := active.Wait(context.Background()); err != nil {
 		t.Fatal(err)

@@ -16,4 +16,4 @@ replacement work begins.
 | 08 Orbit | <img src="./a3-option-08-orbit.svg" alt="Orbit logo option" width="128"> | Three smaller As orbit one center, emphasizing coordinated providers. |
 | 09 Prism | <img src="./a3-option-09-prism.svg" alt="Prism logo option" width="128"> | Three translucent As combine into one faceted mark with depth. |
 | 10 Keystone | <img src="./a3-option-10-keystone.svg" alt="Keystone logo option" width="128"> | Three As lock around a central keystone counter for a tighter monogram. |
-| 11 Anaglyph Glitch | <img src="./a3-option-11-anaglyph-glitch.svg" alt="Anaglyph Glitch logo option" width="128"> | A central A gets red/cyan echo As like 3D glasses, with small glitch fragments. |
+| 11 Anaglyph Echo | <img src="./a3-option-11-anaglyph-echo.svg" alt="Anaglyph Echo logo option" width="128"> | A central A gets Grafana orange/yellow echo As with a 3D-glasses offset. |

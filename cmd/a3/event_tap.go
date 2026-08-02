@@ -15,7 +15,8 @@ type cliProcessEventTap struct {
 
 type cliProcessEventStream struct {
 	events      []a3.Event
-	subscribers []chan a3.Event
+	notify      chan struct{}
+	subscribers int
 	closed      bool
 }
 
@@ -47,12 +48,7 @@ func (t *cliProcessEventTap) Event(ctx context.Context, event a3.Event) {
 		return
 	}
 	stream.events = append(stream.events, event)
-	for _, subscriber := range stream.subscribers {
-		select {
-		case subscriber <- event:
-		default:
-		}
-	}
+	t.notifyStreamLocked(stream)
 	if event.Type == a3.EventExit {
 		t.closeStreamLocked(stream)
 	}
@@ -68,40 +64,82 @@ func (t *cliProcessEventTap) Finished(ctx context.Context, result a3.Result) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	stream := t.streams[id]
-	if stream == nil {
-		return
-	}
+	stream := t.streamLocked(id)
 	t.closeStreamLocked(stream)
-	if len(stream.subscribers) == 0 {
+	if stream.subscribers == 0 {
 		go t.deleteClosedAfter(id, time.Second)
 	}
 }
 
 func (t *cliProcessEventTap) Subscribe(id string) <-chan a3.Event {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	stream := t.streamLocked(id)
-	out := make(chan a3.Event, len(stream.events)+64)
-	for _, event := range stream.events {
-		out <- event
-	}
-	if stream.closed {
-		close(out)
-		delete(t.streams, id)
-		return out
-	}
-	stream.subscribers = append(stream.subscribers, out)
+	stream.subscribers++
+	out := make(chan a3.Event)
+	t.mu.Unlock()
+	go t.follow(id, stream, out)
 	return out
+}
+
+// Close completes a CLI-owned subscription when the process never reached the
+// Started callback, such as an asynchronous executable start failure.
+func (t *cliProcessEventTap) Close(id string) {
+	if id == "" {
+		return
+	}
+	t.mu.Lock()
+	stream := t.streamLocked(id)
+	t.closeStreamLocked(stream)
+	if stream.subscribers == 0 {
+		go t.deleteClosedAfter(id, time.Second)
+	}
+	t.mu.Unlock()
+}
+
+func (t *cliProcessEventTap) follow(id string, stream *cliProcessEventStream, out chan<- a3.Event) {
+	defer close(out)
+	defer t.unsubscribe(id, stream)
+
+	for index := 0; ; {
+		t.mu.Lock()
+		if index < len(stream.events) {
+			event := stream.events[index]
+			index++
+			t.mu.Unlock()
+			out <- event
+			continue
+		}
+		if stream.closed {
+			t.mu.Unlock()
+			return
+		}
+		notify := stream.notify
+		t.mu.Unlock()
+		<-notify
+	}
+}
+
+func (t *cliProcessEventTap) unsubscribe(id string, stream *cliProcessEventStream) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	stream.subscribers--
+	if stream.closed && stream.subscribers == 0 && t.streams[id] == stream {
+		delete(t.streams, id)
+	}
 }
 
 func (t *cliProcessEventTap) streamLocked(id string) *cliProcessEventStream {
 	stream := t.streams[id]
 	if stream == nil {
-		stream = &cliProcessEventStream{}
+		stream = &cliProcessEventStream{notify: make(chan struct{})}
 		t.streams[id] = stream
 	}
 	return stream
+}
+
+func (t *cliProcessEventTap) notifyStreamLocked(stream *cliProcessEventStream) {
+	close(stream.notify)
+	stream.notify = make(chan struct{})
 }
 
 func (t *cliProcessEventTap) closeStreamLocked(stream *cliProcessEventStream) {
@@ -109,10 +147,8 @@ func (t *cliProcessEventTap) closeStreamLocked(stream *cliProcessEventStream) {
 		return
 	}
 	stream.closed = true
-	for _, subscriber := range stream.subscribers {
-		close(subscriber)
-	}
-	stream.subscribers = nil
+	close(stream.notify)
+	stream.notify = nil
 }
 
 func (t *cliProcessEventTap) deleteClosedAfter(id string, d time.Duration) {
@@ -123,7 +159,7 @@ func (t *cliProcessEventTap) deleteClosedAfter(id string, d time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	stream := t.streams[id]
-	if stream != nil && stream.closed {
+	if stream != nil && stream.closed && stream.subscribers == 0 {
 		delete(t.streams, id)
 	}
 }

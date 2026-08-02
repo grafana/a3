@@ -417,6 +417,12 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 			_ = renderer.Close()
 		}()
 	}
+	finishEvents := func() {
+		eventTap.Close(run.ID())
+		if eventsDone != nil {
+			<-eventsDone
+		}
+	}
 
 	prompt := ""
 	if cliAskUsesStdin(req) {
@@ -427,18 +433,14 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 		if _, err := io.WriteString(input, prompt); err != nil {
 			_ = run.Stop(context.Background(), true)
 			close(waitDone)
-			if eventsDone != nil {
-				<-eventsDone
-			}
+			finishEvents()
 			return a3.Result{}, err
 		}
 	}
 	if err := input.Close(); err != nil {
 		_ = run.Stop(context.Background(), true)
 		close(waitDone)
-		if eventsDone != nil {
-			<-eventsDone
-		}
+		finishEvents()
 		return a3.Result{}, err
 	}
 
@@ -446,13 +448,12 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEvent
 	close(waitDone)
 	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		if killErr := run.Stop(context.Background(), true); killErr != nil {
+			finishEvents()
 			return result, err
 		}
 		result, _ = run.Wait(context.Background())
 	}
-	if eventsDone != nil {
-		<-eventsDone
-	}
+	finishEvents()
 	return result, err
 }
 
@@ -658,6 +659,7 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliProcess
 	result, err := run.Wait(context.Background())
 	close(waitDone)
 	cancelInput()
+	eventTap.Close(run.ID())
 	<-eventsDone
 	if err != nil {
 		fmt.Fprintln(stderr, err)

@@ -12,6 +12,8 @@ import (
 	"github.com/grafana/a3/pkg/proc"
 )
 
+const maxProcessLineBytes = 16 * 1024 * 1024
+
 type processRunner interface {
 	StartProcess(context.Context, CommandSpec) (proc.Process, error)
 }
@@ -31,12 +33,15 @@ func exitCodeFromError(err error) int {
 	return proc.ExitCode(err)
 }
 
-func scanLines(r io.Reader, typ EventType, emit func(Event)) {
+func scanLines(r io.Reader, typ EventType, emit func(Event)) error {
 	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	// Scanner needs one additional byte to observe the newline after a token at
+	// the documented limit.
+	sc.Buffer(make([]byte, 0, 64*1024), maxProcessLineBytes+1)
 	for sc.Scan() {
 		emit(Event{Type: typ, Time: time.Now(), Data: sc.Text()})
 	}
+	return sc.Err()
 }
 
 func normalizeInput(text string) string {

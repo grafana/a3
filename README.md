@@ -378,10 +378,11 @@ result, err := process.Wait(ctx)
 ```
 
 Use `client.Ask` for one-shot prompts, `client.Start` when you need the assistant
-stream and lifecycle control, `a3.NewPool` for batches of independent prompts
-with bounded concurrency, and `Client.StartTask` to track a process as named
-background work. Use `a3.DiscoverProviders(ctx)` to check which production
-provider CLIs are available before choosing one. See
+stream and lifecycle control, `client.StartCommand` when an integration supplies
+the exact command but still needs A3 lifecycle ownership, `a3.NewPool` for
+batches of independent prompts with bounded concurrency, and `Client.StartTask`
+to track a process as named background work. Use `a3.DiscoverProviders(ctx)` to
+check which production provider CLIs are available before choosing one. See
 [docs/api-lifecycle.md](docs/api-lifecycle.md) for the full `Client`,
 `Request`, `Process`, `Pool`, and `Result` reference.
 

@@ -59,8 +59,8 @@ fmt.Print(result.Message)
 ```
 
 `NewClient` returns the client and a `cleanup` function. Always `defer cleanup()`
-— it tears down every subprocess the client is still tracking, and it is safe to
-call exactly once.
+— it tears down every subprocess the client is still tracking and permanently
+closes the client. Later starts return `ErrClientClosed`. Cleanup is idempotent.
 
 ## Core types
 
@@ -117,6 +117,27 @@ if err := input.Close(); err != nil {
 	return err
 }
 ```
+
+Use `Client.StartCommand` when another integration must provide the exact
+executable, arguments, environment additions, and workdir while retaining A3's
+process lifecycle:
+
+```go
+process, err := client.StartCommand(ctx, a3.Request{
+	Provider: a3.ProviderCodex,
+	Prompt:   prompt,
+}, a3.CommandSpec{
+	Path:    "codex",
+	Args:    []string{"app-server", "--stdio"},
+	Workdir: repoDir,
+})
+```
+
+`StartCommand` does not call `BuildCommand` and does not merge command fields
+from `Request`. The request still supplies provider-aware stream and protocol
+behavior, lifecycle and result metadata, and output logging policy. Exact
+commands share the same concurrency limit, handlers, input, stop, wait,
+tracking, and cleanup behavior as `Start`.
 
 Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
 is UTC and the suffix is 12 lowercase hex characters. Provider-native assistant

@@ -2,6 +2,7 @@ package a3
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
 	"time"
@@ -177,6 +178,12 @@ type ProcessHandler interface {
 	Finished(context.Context, Result)
 }
 
+var (
+	// ErrClientClosed is returned when a process is started after the cleanup
+	// function returned by NewClient has closed the client.
+	ErrClientClosed = errors.New("a3: client closed")
+)
+
 // Client starts and tracks coding-agent subprocesses.
 //
 // A Client is safe for concurrent use. It owns every Process it starts until the
@@ -194,17 +201,27 @@ type Client struct {
 	maxConcurrent int
 	sem           chan struct{}
 
+	// lifecycleMu prevents cleanup from taking its ownership snapshot while a
+	// subprocess is being started and registered. Starts hold a read lock only
+	// around that short admission window, so independent starts remain concurrent.
+	lifecycleMu sync.RWMutex
+	closed      chan struct{}
+
 	mu      sync.Mutex
 	tracked map[*Process]struct{}
 	cleaned bool
 }
 
 // NewClient builds a Client and returns it alongside a cleanup function that
-// tears down every subprocess the client started and is still tracking. The
-// cleanup function is safe to call exactly once and is an idempotent no-op on
-// any subsequent call.
+// tears down every subprocess the client started and is still tracking. Cleanup
+// permanently closes the client, is safe to call more than once, and is an
+// idempotent no-op on subsequent calls.
 func NewClient(opts ...Option) (*Client, func() error) {
-	c := &Client{maxConcurrent: 3, tracked: make(map[*Process]struct{})}
+	c := &Client{
+		maxConcurrent: 3,
+		closed:        make(chan struct{}),
+		tracked:       make(map[*Process]struct{}),
+	}
 	for _, opt := range opts {
 		opt(c)
 	}
@@ -250,18 +267,22 @@ func (c *Client) trackedCount() int {
 // cleanup kills every still-tracked Process and stops tracking it. It is safe to
 // call more than once; calls after the first are no-ops.
 func (c *Client) cleanup() error {
+	c.lifecycleMu.Lock()
 	c.mu.Lock()
 	if c.cleaned {
 		c.mu.Unlock()
+		c.lifecycleMu.Unlock()
 		return nil
 	}
 	c.cleaned = true
+	close(c.closed)
 	processes := make([]*Process, 0, len(c.tracked))
 	for process := range c.tracked {
 		processes = append(processes, process)
 	}
 	c.tracked = make(map[*Process]struct{})
 	c.mu.Unlock()
+	c.lifecycleMu.Unlock()
 
 	for _, process := range processes {
 		if err := process.Kill(context.Background()); err != nil {

@@ -1,0 +1,18 @@
+# a3 Logo Options
+
+These are proposal assets only. They are separate from the generated production
+PNG logo assets in `docs/assets/` so the final mark can be selected before any
+replacement work begins.
+
+| Option | Preview | Rationale |
+| --- | --- | --- |
+| 01 Apex Braid | <img src="./a3-option-01-apex-braid.svg" alt="Apex Braid logo option" width="128"> | Three As share one summit and weave through overlapping diagonals. |
+| 02 Nested Delta | <img src="./a3-option-02-nested-delta.svg" alt="Nested Delta logo option" width="128"> | A compact mark where three As sit inside one another like versioned layers. |
+| 03 Pinwheel | <img src="./a3-option-03-pinwheel.svg" alt="Pinwheel logo option" width="128"> | Three As rotate around a shared center to suggest parallel agents. |
+| 04 Shared Crossbar | <img src="./a3-option-04-shared-crossbar.svg" alt="Shared Crossbar logo option" width="128"> | Three standing As become one system through a single crossbar. |
+| 05 Folded Ribbon | <img src="./a3-option-05-folded-ribbon.svg" alt="Folded Ribbon logo option" width="128"> | A continuous rhythm of peaks makes the three As feel like one folded strip. |
+| 06 Truss | <img src="./a3-option-06-truss.svg" alt="Truss logo option" width="128"> | The three As interlock as a stable scaffold, matching automation infrastructure. |
+| 07 Portal | <img src="./a3-option-07-portal.svg" alt="Portal logo option" width="128"> | Three open A-shaped portals share a single negative-space doorway. |
+| 08 Orbit | <img src="./a3-option-08-orbit.svg" alt="Orbit logo option" width="128"> | Three smaller As orbit one center, emphasizing coordinated providers. |
+| 09 Prism | <img src="./a3-option-09-prism.svg" alt="Prism logo option" width="128"> | Three translucent As combine into one faceted mark with depth. |
+| 10 Keystone | <img src="./a3-option-10-keystone.svg" alt="Keystone logo option" width="128"> | Three As lock around a central keystone counter for a tighter monogram. |

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Folded Ribbon</title>
+  <desc id="desc">Three A shapes are connected as a continuous folded ribbon.</desc>
+  <style>
+    .fold { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 19; }
+    .bar { fill: none; stroke-linecap: round; stroke-width: 13; }
+  </style>
+  <path class="fold" stroke="#111827" d="M24 216 64 54 104 216 128 54 168 216 192 54 232 216"/>
+  <path class="fold" stroke="#f97316" d="M24 216 64 54 104 216"/>
+  <path class="fold" stroke="#f59e0b" d="M88 216 128 54 168 216"/>
+  <path class="fold" stroke="#2563eb" d="M152 216 192 54 232 216"/>
+  <path class="bar" stroke="#111827" d="M43 148h42M107 148h42M171 148h42"/>
+</svg>

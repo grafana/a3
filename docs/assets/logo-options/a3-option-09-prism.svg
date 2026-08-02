@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Prism</title>
+  <desc id="desc">Three translucent A shapes combine into one faceted prism.</desc>
+  <defs>
+    <path id="a-prism" d="M128 30 222 218H181L162 174H94L75 218H34L128 30ZM109 138h38l-19-45-19 45Z"/>
+  </defs>
+  <use href="#a-prism" fill="#f97316" opacity=".86"/>
+  <use href="#a-prism" fill="#2563eb" opacity=".68" transform="translate(-18 18)"/>
+  <use href="#a-prism" fill="#f59e0b" opacity=".68" transform="translate(18 18)"/>
+  <path fill="none" stroke="#111827" stroke-linejoin="round" stroke-width="7" d="M128 30 222 218H181L162 174H94L75 218H34L128 30Z"/>
+</svg>

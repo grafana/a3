@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Apex Braid</title>
+  <desc id="desc">Three overlapping A shapes share one apex and braid outward.</desc>
+  <style>
+    .line { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 18; }
+  </style>
+  <path class="line" stroke="#2563eb" d="M34 208 112 48 190 208M72 144h80"/>
+  <path class="line" stroke="#f59e0b" d="M50 208 128 34 206 208M88 136h80"/>
+  <path class="line" stroke="#f97316" d="M66 208 144 48 222 208M104 144h80"/>
+  <circle cx="128" cy="34" r="8" fill="#111827"/>
+</svg>

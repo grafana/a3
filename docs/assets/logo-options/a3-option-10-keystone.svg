@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Keystone</title>
+  <desc id="desc">Three A shapes lock around a central keystone counter.</desc>
+  <style>
+    .a { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 17; }
+  </style>
+  <path class="a" stroke="#f97316" d="M28 214 86 54 144 214M57 145h58"/>
+  <path class="a" stroke="#111827" d="M70 214 128 34 186 214M98 142h60"/>
+  <path class="a" stroke="#f59e0b" d="M112 214 170 54 228 214M141 145h58"/>
+  <path fill="#ffffff" stroke="#111827" stroke-linejoin="round" stroke-width="6" d="M128 92 154 150 128 176 102 150z"/>
+</svg>

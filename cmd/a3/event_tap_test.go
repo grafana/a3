@@ -107,3 +107,19 @@ func TestClientAskClosesEventSubscriptionWhenProcessStartFails(t *testing.T) {
 		t.Fatal("clientAsk hung waiting for the event subscription after process start failed")
 	}
 }
+
+func TestCLIProcessEventTapClosesLateSubscriberAfterFinish(t *testing.T) {
+	t.Parallel()
+
+	tap := newCLIProcessEventTap()
+	tap.Finished(context.Background(), a3.Result{ID: "never-started"})
+
+	select {
+	case _, ok := <-tap.Subscribe("never-started"):
+		if ok {
+			t.Fatal("late subscriber received an event from an empty finished stream")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("late subscriber did not observe the finished stream")
+	}
+}

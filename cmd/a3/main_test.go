@@ -43,6 +43,39 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 }
 
+func TestCLIAskStreamingReturnsWhenProviderFailsToStart(t *testing.T) {
+	t.Parallel()
+
+	stateDir := t.TempDir()
+	missingBin := filepath.Join(t.TempDir(), "missing-a3-testecho")
+	var stdout, stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runWithConfig(
+			[]string{"ask", "--provider", "testecho", "hello"},
+			&stdout,
+			&stderr,
+			strings.NewReader(""),
+			runConfig{
+				stateDir:    stateDir,
+				testEchoBin: missingBin,
+			},
+		)
+	}()
+
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Fatalf("code = %d, want 1; stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "missing-a3-testecho") {
+			t.Fatalf("stderr = %q, want startup failure", stderr.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("streaming ask hung after provider startup failure")
+	}
+}
+
 func TestCLIAskColorWiring(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)

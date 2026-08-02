@@ -302,9 +302,11 @@ func (r *Process) finishBeforeStart(err error) {
 	r.result.FinishedAt = finishedAt
 	r.waitErr = err
 	r.finished = true
+	result := r.result
 	r.mu.Unlock()
 	r.markReady()
 	r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=-1 error=%v", err)})
+	r.finishHandler(result)
 	close(r.done)
 	r.closeEvents()
 	r.closeStream()

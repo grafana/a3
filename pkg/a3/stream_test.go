@@ -19,10 +19,10 @@ func TestProcessStreamFallsBackToPlainStdout(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,10 +56,10 @@ func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testin
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	process, err := client.Start(context.Background(), Request{Provider: ProviderClaude})
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderClaude})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,10 +195,10 @@ func TestProcessStreamReplaysEventsToLateSubscribers(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestClientAskReturnsResponseMessage(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
 	go func() {
@@ -261,9 +261,9 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 			t.Parallel()
 
 			fake := newFakeRunner()
-			client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+			client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 			defer cleanup()
-			process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+			process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -310,9 +310,9 @@ func TestDirectShutdownAndKillSettleAsStopped(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fake := newFakeRunner()
-			client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+			client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 			defer cleanup()
-			process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+			process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 			if err != nil {
 				t.Fatal(err)
 			}

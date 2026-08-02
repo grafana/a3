@@ -42,11 +42,10 @@ The task file selects the provider and prompt:
 
 ```yaml
 provider: codex
+model: gpt-5.5
+sandbox: workspace-write
 prompt_file: ../prompts/autodev.md
 workdir: .
-args:
-  - --model
-  - gpt-5.5
 ```
 
 Long prompts can live in a separate file:
@@ -60,6 +59,9 @@ workdir: .
 Supported fields:
 
 * `provider` (string) - the agent provider to run. Required.
+* `model` (string) - the provider model. Empty uses the provider default.
+* `sandbox` (string) - the Codex sandbox policy: `read-only`,
+  `workspace-write`, or `danger-full-access`.
 * `prompt` or `prompt_file` (string) - the prompt text inline, or a path to a
   file containing it. Set exactly one. Relative `prompt_file` paths resolve
   relative to the task file, so `.a3/tasks/autodev.yaml` can reference
@@ -67,7 +69,8 @@ Supported fields:
 * `workdir` (string) - the working directory the provider runs in.
 * `conversation` (string) - a conversation id to continue an existing session.
 * `output_log_dir` (string) - the directory to write provider output logs to.
-* `args` (list of strings) - extra arguments passed through to the provider.
+* `args` (list of strings) - extra native arguments not represented by a
+  managed task field.
 * `env` (map) - environment variables set for the provider process.
 * `o11y` (bool) - wrap the provider CLI with the agent o11y launcher. See
   [Agent o11y capture](#agent-o11y-capture).
@@ -339,15 +342,14 @@ Chromium invocation without running it. Supported `install-browser` values are
 `true` and `chromium`.
 
 Provider authentication, API keys, secrets, and workflow permissions belong to
-the consuming repository. grafana/a3 does not sandbox the agent; the prompt,
-provider CLI, installed tools, and workflow token determine what the run can do.
-The action prints a grouped request summary and streams provider stdout/stderr
-into the GitHub Actions log while still writing the same streams to
-`output-log-dir` for post-run inspection. While the provider is running, the
-action also emits a periodic heartbeat so a silent provider process is visible
-in the job log. For Claude Code, `a3 ask --stream-output` requests
-`stream-json` output with verbose partial messages by default so long-running
-Claude runs expose turn and token events as they happen.
+the consuming repository. The action adds no isolation of its own; a Codex task
+may set `sandbox` to request a Codex runtime policy, while credentials, installed
+tools, and workflow-token permissions still determine what the run can do. The
+action prints a grouped request summary and streams provider-neutral assistant
+text and activity updates into the GitHub Actions log. `--raw` instead emits raw
+provider stdout. `output-log-dir` retains raw stdout and stderr for post-run
+inspection. While the provider is running, the action also emits a periodic
+heartbeat so a silent provider process is visible in the job log.
 
 Use the `o11y`, `o11y-version`, and `o11y-tags` action inputs when the provider
 run should be captured through `agento11y`. Pass `AGENTO11Y_*` credentials

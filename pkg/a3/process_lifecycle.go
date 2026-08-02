@@ -12,7 +12,6 @@ import (
 
 	"github.com/grafana/a3/pkg/a3/internal/codexapp"
 	"github.com/grafana/a3/pkg/proc"
-	"github.com/grafana/a3/pkg/proclog"
 )
 
 // Process is a live provider subprocess.
@@ -26,12 +25,18 @@ type Process struct {
 	id        string
 	req       Request
 	spec      CommandSpec
+	native    bool
 	proc      proc.Process
 	stateDir  string
-	taskName  string
 	client    *Client
 	handler   ProcessHandler
+	ownerCtx  context.Context
 	startedAt time.Time
+	runCtx    context.Context
+	runCancel context.CancelFunc
+	ready     chan struct{}
+	readyOnce sync.Once
+	phase     schedulerPhase
 
 	events       chan Event
 	done         chan struct{}
@@ -41,6 +46,7 @@ type Process struct {
 	eventsClosed bool
 	inputMu      sync.Mutex
 	inputClosed  bool
+	inputDone    bool
 
 	streamMu          sync.Mutex
 	streamEvents      []StreamEvent
@@ -66,178 +72,6 @@ type Process struct {
 	stderr           bytes.Buffer
 }
 
-// Start launches a provider process and returns the managed process.
-//
-// The returned process has an ID like a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx,
-// where the timestamp is UTC and the suffix is 12 lowercase hex characters.
-// The process starts streaming immediately and remains owned by the client until
-// it exits or the client cleanup function stops it.
-func (c *Client) Start(ctx context.Context, req Request) (*Process, error) {
-	return c.start(ctx, req, "")
-}
-
-func (c *Client) start(ctx context.Context, req Request, taskName string) (*Process, error) {
-	if err := c.clientClosedError(); err != nil {
-		return nil, err
-	}
-	spec, err := BuildCommand(req)
-	if err != nil {
-		return nil, err
-	}
-	return c.startCommand(ctx, req, taskName, spec, true)
-}
-
-// StartCommand launches spec exactly as supplied and returns the managed process.
-//
-// Unlike Start, StartCommand does not call BuildCommand, select a native
-// provider protocol, or merge command fields from req into spec. The request is
-// retained for generic structured-output parsing, lifecycle handler metadata,
-// logging policy, and Result metadata. The process otherwise uses the same
-// client concurrency, tracking, cleanup, input, stop, and wait lifecycle.
-func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Process, error) {
-	return c.startCommand(ctx, req, "", spec, false)
-}
-
-func (c *Client) startCommand(ctx context.Context, req Request, taskName string, spec CommandSpec, nativeRuntime bool) (*Process, error) {
-	if err := c.clientClosedError(); err != nil {
-		return nil, err
-	}
-	req = requestSnapshot(req)
-	spec = commandSpecSnapshot(spec)
-	if c.sem != nil {
-		select {
-		case c.sem <- struct{}{}:
-		case <-c.closed:
-			return nil, ErrClientClosed
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-
-	// Cleanup takes the write side of this lock before closing the client and
-	// snapshotting tracked processes. Holding the read side across process start
-	// and registration gives the race a clear outcome: this start is either owned
-	// by cleanup or rejected as closed.
-	c.lifecycleMu.RLock()
-	if c.cleaned {
-		c.lifecycleMu.RUnlock()
-		c.release()
-		return nil, ErrClientClosed
-	}
-	subprocess, err := c.runner.StartProcess(ctx, spec)
-	if err != nil {
-		c.lifecycleMu.RUnlock()
-		c.release()
-		return nil, err
-	}
-	processID := newProcessID()
-	if req.OutputLogDir != "" {
-		subprocess = proclog.WrapProcess(ctx, proc.Command{
-			Path:    spec.Path,
-			Args:    spec.Args,
-			Env:     spec.Env,
-			Workdir: spec.Workdir,
-		}, subprocess, proclog.Recorder{Dir: req.OutputLogDir}, proclog.Metadata{
-			Provider: string(req.Provider),
-			ID:       processID,
-		})
-	}
-	startedAt := time.Now()
-	process := &Process{
-		id:           processID,
-		req:          req,
-		spec:         spec,
-		proc:         subprocess,
-		stateDir:     c.StateDir,
-		taskName:     taskName,
-		client:       c,
-		handler:      c.handler,
-		startedAt:    startedAt,
-		events:       make(chan Event, 64),
-		done:         make(chan struct{}),
-		streamNotify: make(chan struct{}),
-		streamActive: make(map[string]ActivityEvent),
-		result: Result{
-			Provider:     req.Provider,
-			Conversation: req.Conversation,
-		},
-	}
-	process.result.ID = process.id
-	if nativeRuntime && req.Provider == ProviderPi {
-		process.piRPC = newPiRPCTransport(subprocess.Stdin(), process.emitPiTransportEvent, process.updatePiConversation, process.setProtocolError)
-	}
-	if nativeRuntime && req.Provider == ProviderCodex {
-		conversation, err := req.Conversation.Get(ProviderCodex)
-		if err != nil {
-			killErr := subprocess.Kill()
-			c.lifecycleMu.RUnlock()
-			c.release()
-			return nil, errors.Join(err, killErr)
-		}
-		process.codexRPC = codexapp.New(subprocess.Stdin(), codexapp.Config{
-			Prompt:       req.Prompt,
-			Workdir:      spec.Workdir,
-			Conversation: conversation,
-		}, codexapp.Callbacks{
-			Text: func(event codexapp.Text) {
-				process.appendStreamDelta(event.ID, event.Delta)
-			},
-			Activity:     process.appendCodexActivity,
-			Conversation: process.updateCodexConversation,
-			Complete:     process.completeCodex,
-			Error: func(err error) {
-				process.setProtocolError(err)
-				process.shutdownCodex()
-			},
-		})
-	}
-	c.track(process)
-	c.lifecycleMu.RUnlock()
-	process.startHandler(ctx, startedAt)
-	process.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
-	if err := writeProcessState(c.StateDir, process, "running"); err != nil {
-		process.addStateError(fmt.Errorf("persist running process state: %w", err))
-	}
-	process.capWG.Add(2)
-	if process.piRPC != nil {
-		go process.capturePiRPC(subprocess.Stdout())
-	} else if process.codexRPC != nil {
-		go process.captureCodexRPC(subprocess.Stdout())
-	} else {
-		go process.capture(subprocess.Stdout(), EventStdout)
-	}
-	go process.capture(subprocess.Stderr(), EventStderr)
-	if process.piRPC != nil && req.Prompt != "" {
-		if err := process.writeInput(ctx, req.Prompt); err != nil {
-			process.piRPC.fail(fmt.Errorf("send initial pi prompt: %w", err))
-		}
-	}
-	if process.codexRPC != nil {
-		if err := process.codexRPC.Start(); err != nil {
-			process.setProtocolError(fmt.Errorf("start codex app-server protocol: %w", err))
-			process.shutdownCodex()
-		}
-	}
-	go process.wait()
-	go func() {
-		select {
-		case <-ctx.Done():
-			process.markStopped()
-		case <-process.done:
-		}
-	}()
-	return process, nil
-}
-
-func (c *Client) clientClosedError() error {
-	c.lifecycleMu.RLock()
-	defer c.lifecycleMu.RUnlock()
-	if c.cleaned {
-		return ErrClientClosed
-	}
-	return nil
-}
-
 func requestSnapshot(req Request) Request {
 	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
 	req.Env = append([]string(nil), req.Env...)
@@ -259,16 +93,18 @@ func (r *Process) ID() string {
 	return r.id
 }
 
-// PID returns the provider process ID, or 0 when no process is attached.
-func (r *Process) PID() int {
+func (r *Process) pid() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.proc == nil {
 		return 0
 	}
 	return r.proc.PID()
 }
 
-// PGID returns the provider process group ID, or 0 when no process is attached.
-func (r *Process) PGID() int {
+func (r *Process) pgid() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.proc == nil {
 		return 0
 	}
@@ -312,14 +148,26 @@ func (r *Process) writeInput(ctx context.Context, text string) error {
 		ctx = context.Background()
 	}
 	select {
+	case <-r.ready:
 	case <-r.done:
-		return errors.New("process is finished")
-	default:
+		return r.inputUnavailableError()
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 	r.inputMu.Lock()
 	defer r.inputMu.Unlock()
 	if r.inputClosed {
 		return errors.New("process input is closed")
+	}
+	r.mu.Lock()
+	subprocess := r.proc
+	finished := r.finished
+	r.mu.Unlock()
+	if subprocess == nil || finished {
+		return r.inputUnavailableError()
+	}
+	if r.codexRPC != nil {
+		return errors.New("process input is managed by the Codex runtime")
 	}
 	if r.piRPC != nil {
 		return r.piRPC.Send(ctx, text)
@@ -329,7 +177,7 @@ func (r *Process) writeInput(ctx context.Context, text string) error {
 		return ctx.Err()
 	default:
 	}
-	_, err := r.proc.Stdin().Write([]byte(normalizeInput(text)))
+	_, err := subprocess.Stdin().Write([]byte(normalizeInput(text)))
 	return err
 }
 
@@ -344,18 +192,63 @@ func (r *Process) closeInput() error {
 	if r.inputClosed {
 		return nil
 	}
+	r.inputClosed = true
+	select {
+	case <-r.ready:
+		return r.closeAttachedInputLocked()
+	default:
+		return nil
+	}
+}
+
+func (r *Process) finishInputStartup() {
+	r.inputMu.Lock()
+	defer r.inputMu.Unlock()
+	if r.inputClosed {
+		if err := r.closeAttachedInputLocked(); err != nil {
+			r.setProtocolError(fmt.Errorf("close provider input: %w", err))
+		}
+	}
+	r.markReady()
+}
+
+func (r *Process) closeAttachedInputLocked() error {
+	if r.inputDone {
+		return nil
+	}
+	if r.codexRPC != nil {
+		// The app-server runtime continues writing JSON-RPC requests throughout
+		// the turn. Public input close is therefore logical for Codex.
+		r.inputDone = true
+		return nil
+	}
 	if r.piRPC != nil {
 		if err := r.piRPC.finishInput(); err != nil {
 			return err
 		}
-		r.inputClosed = true
+		r.inputDone = true
 		return nil
 	}
-	if err := r.proc.Stdin().Close(); err != nil {
+	r.mu.Lock()
+	subprocess := r.proc
+	r.mu.Unlock()
+	if subprocess == nil {
+		return r.inputUnavailableError()
+	}
+	if err := subprocess.Stdin().Close(); err != nil {
 		return err
 	}
-	r.inputClosed = true
+	r.inputDone = true
 	return nil
+}
+
+func (r *Process) inputUnavailableError() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.waitErr != nil {
+		return r.waitErr
+	}
+	return errors.New("process is finished")
 }
 
 // Wait blocks until the process finishes or ctx is canceled.
@@ -376,32 +269,28 @@ func (r *Process) Wait(ctx context.Context) (Result, error) {
 //
 // Use Stop(false) unless the caller needs to control the wait context.
 func (r *Process) Shutdown(ctx context.Context) error {
-	if err := r.prepareStop(); err != nil {
-		return err
+	select {
+	case <-r.done:
+		return nil
+	default:
 	}
-	if err := r.proc.Signal(syscall.SIGTERM); err != nil {
-		return err
-	}
-	if err := waitContext(ctx, r.done); err != nil {
-		return err
-	}
-	return nil
+	stopErr := r.client.stopProcess(r, false)
+	waitErr := waitContext(ctx, r.done)
+	return errors.Join(stopErr, waitErr)
 }
 
 // Kill forces the provider process to terminate and waits for it.
 //
 // Use Stop(true) unless the caller needs to control the wait context.
 func (r *Process) Kill(ctx context.Context) error {
-	if err := r.prepareStop(); err != nil {
-		return err
+	select {
+	case <-r.done:
+		return nil
+	default:
 	}
-	if err := r.proc.Kill(); err != nil {
-		return err
-	}
-	if err := waitContext(ctx, r.done); err != nil {
-		return err
-	}
-	return nil
+	stopErr := r.client.stopProcess(r, true)
+	waitErr := waitContext(ctx, r.done)
+	return errors.Join(stopErr, waitErr)
 }
 
 func (r *Process) capture(reader io.Reader, typ EventType) {
@@ -508,13 +397,14 @@ func (r *Process) wait() {
 		r.emit(Event{Type: EventExit, Time: finishedAt, Data: "exit=0"})
 	}
 	r.finishHandler(result)
-	if r.client != nil {
-		r.client.untrack(r)
-		r.client.release()
-	}
+	r.runCancel()
+	r.markReady()
 	close(r.done)
 	r.closeEvents()
 	r.closeStream()
+	if r.client != nil {
+		r.client.processFinished(r)
+	}
 }
 
 func (r *Process) updatePiConversation(sessionID string) error {
@@ -580,7 +470,13 @@ func (r *Process) shutdownCodex() {
 	}
 	r.expectedShutdown = true
 	r.mu.Unlock()
-	if err := r.proc.Signal(syscall.SIGTERM); err != nil {
+	r.mu.Lock()
+	subprocess := r.proc
+	r.mu.Unlock()
+	if subprocess == nil {
+		return
+	}
+	if err := subprocess.Signal(syscall.SIGTERM); err != nil {
 		r.setProtocolError(fmt.Errorf("stop codex app-server: %w", err))
 	}
 }
@@ -662,19 +558,6 @@ func (r *Process) closeEvents() {
 	close(r.events)
 }
 
-// Err returns the final process error after the process has finished.
-//
-// It returns an error while the process is still active. Non-zero provider exits
-// are reported here and by Wait.
-func (r *Process) Err() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.finished {
-		return errors.New("process still active")
-	}
-	return r.waitErr
-}
-
 // Stop asks the provider process to finish and waits until it has exited.
 //
 // Stop(false) sends a graceful termination signal. Stop(true) forces the
@@ -702,7 +585,7 @@ func (r *Process) startHandler(ctx context.Context, startedAt time.Time) {
 	baseCtx := context.WithoutCancel(ctx)
 	info := ProcessInfo{
 		ID:              r.id,
-		Name:            r.taskName,
+		Name:            r.req.Name,
 		Provider:        r.req.Provider,
 		ModelName:       r.modelName(),
 		Prompt:          r.req.Prompt,
@@ -712,8 +595,8 @@ func (r *Process) startHandler(ctx context.Context, startedAt time.Time) {
 		CommandArgCount: len(r.spec.Args),
 		StartedAt:       startedAt,
 		UpdatedAt:       startedAt,
-		PID:             r.PID(),
-		PGID:            r.PGID(),
+		PID:             r.pid(),
+		PGID:            r.pgid(),
 		Status:          "running",
 		Conversation:    r.req.Conversation,
 	}

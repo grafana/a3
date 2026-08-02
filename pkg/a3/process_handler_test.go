@@ -25,7 +25,7 @@ func TestProcessHandlerReceivesLifecycle(t *testing.T) {
 	fake := newFakeRunner()
 	handler := &recordingProcessHandler{name: "primary"}
 	c, cleanup := NewClient(
-		WithProcessRunner(fake),
+		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
 		WithHandler(handler),
 	)
@@ -33,7 +33,7 @@ func TestProcessHandlerReceivesLifecycle(t *testing.T) {
 
 	workdir := t.TempDir()
 	conversation := EncodeConversation(map[string]string{"claude": "session-123"})
-	process, err := c.Start(context.Background(), Request{
+	process, err := c.Enqueue(context.Background(), Request{
 		Provider:     ProviderTestEcho,
 		Workdir:      workdir,
 		Conversation: conversation,
@@ -41,6 +41,8 @@ func TestProcessHandlerReceivesLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
+	<-process.ready
 
 	starts := handler.startsSnapshot()
 	if len(starts) != 1 {
@@ -71,7 +73,7 @@ func TestProcessHandlerReceivesLifecycle(t *testing.T) {
 
 	fake.last.stdout.WriteString("out\n")
 	fake.last.stderr.WriteString("err\n")
-	fake.last.finish(nil)
+	subprocess.finish(nil)
 
 	result, err := process.Wait(context.Background())
 	if err != nil {
@@ -118,14 +120,14 @@ func TestWithHandlerIsAdditive(t *testing.T) {
 	first := &recordingProcessHandler{name: "first"}
 	second := &recordingProcessHandler{name: "second"}
 	c, cleanup := NewClient(
-		WithProcessRunner(fake),
+		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
 		WithHandler(first),
 		WithHandler(second),
 	)
 	defer cleanup()
 
-	process, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,22 +148,25 @@ func TestProcessHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *tes
 	fake := newFakeRunner()
 	handler := &recordingProcessHandler{name: "capture"}
 	c, cleanup := NewClient(
-		WithProcessRunner(fake),
+		withProcessRunner(fake),
 		WithStateDir(stateDir),
 		WithHandler(handler),
 	)
 	defer cleanup()
 
-	process, err := c.Start(context.Background(), Request{
+	process, err := c.Enqueue(context.Background(), Request{
 		Provider:    ProviderClaude,
+		Model:       "claude-sonnet",
 		Prompt:      "summarize secret-token",
 		CommandPath: "/opt/a3/bin/claude",
-		ExtraArgs:   []string{"--model", "claude-sonnet", "--flag", "arg-secret-token"},
+		ExtraArgs:   []string{"--flag", "arg-secret-token"},
 		Env:         []string{"A3_SECRET=env-secret-token"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	subprocess := fake.waitForProcess(t)
+	<-process.ready
 
 	starts := handler.startsSnapshot()
 	if len(starts) != 1 {
@@ -202,7 +207,7 @@ func TestProcessHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *tes
 		t.Fatalf("process state did not include model_name: %s", state)
 	}
 
-	fake.last.finish(nil)
+	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -215,13 +220,13 @@ func TestMultiHandlerFansOutAndThreadsEachContext(t *testing.T) {
 	first := &recordingProcessHandler{name: "first"}
 	second := &recordingProcessHandler{name: "second"}
 	c, cleanup := NewClient(
-		WithProcessRunner(fake),
+		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
 		WithHandler(MultiHandler(first, second)),
 	)
 	defer cleanup()
 
-	process, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,14 +246,14 @@ func TestProcessHandlerPanicDoesNotAffectRunOrOtherHandlers(t *testing.T) {
 	fake := newFakeRunner()
 	healthy := &recordingProcessHandler{name: "healthy"}
 	c, cleanup := NewClient(
-		WithProcessRunner(fake),
+		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
 		WithHandler(panickingProcessHandler{}),
 		WithHandler(healthy),
 	)
 	defer cleanup()
 
-	process, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}

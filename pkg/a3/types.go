@@ -32,19 +32,42 @@ const (
 	ProviderTestEcho Provider = "testecho"
 )
 
+// Sandbox is a provider sandbox policy.
+//
+// Sandbox currently applies to Codex's native app-server runtime. The empty
+// value leaves policy selection to Codex.
+type Sandbox string
+
+const (
+	// SandboxReadOnly permits reads but prevents workspace writes.
+	SandboxReadOnly Sandbox = "read-only"
+	// SandboxWorkspaceWrite permits writes within the workspace.
+	SandboxWorkspaceWrite Sandbox = "workspace-write"
+	// SandboxDangerFullAccess disables filesystem sandbox restrictions.
+	SandboxDangerFullAccess Sandbox = "danger-full-access"
+)
+
 // Request describes one coding-agent process.
 //
-// A Request is a snapshot: Start, Ask, Pool, and task loading copy the values
+// A Request is a snapshot: Enqueue, Ask, and task loading copy the values
 // they need and do not observe later mutations. Prompt is the initial user
 // message. ExtraArgs are native provider arguments and are passed after the
 // arguments managed by a3.
 type Request struct {
+	// Name is an optional task name persisted with process state.
+	Name string
 	// Provider selects the coding-agent CLI to run.
 	Provider Provider
+	// Model selects the provider model. Empty uses the provider default.
+	Model string
+	// Sandbox selects the Codex app-server sandbox policy. Supported values are
+	// read-only, workspace-write, and danger-full-access. Empty uses Codex's
+	// default policy.
+	Sandbox Sandbox
 	// Prompt is the initial user message.
 	Prompt string
 	// Workdir is the child process working directory. Empty means the current
-	// process working directory at Start time.
+	// process working directory at enqueue time.
 	Workdir string
 	// CommandPath overrides the provider executable path.
 	CommandPath string
@@ -231,9 +254,12 @@ type ProcessHandler interface {
 }
 
 var (
-	// ErrClientClosed is returned when a process is started after the cleanup
+	// ErrClientClosed is returned when a process is enqueued after the cleanup
 	// function returned by NewClient has closed the client.
 	ErrClientClosed = errors.New("a3: client closed")
+	// ErrQueueFull is returned when all client slots are active and 1000
+	// processes are already waiting to start.
+	ErrQueueFull = errors.New("a3: client queue full")
 	// ErrStopped reports a process deliberately stopped by its owner, distinct
 	// from a provider or protocol failure.
 	ErrStopped = errors.New("a3: process stopped")
@@ -244,25 +270,17 @@ var (
 // A Client is safe for concurrent use. It owns every Process it starts until the
 // process finishes or the cleanup function returned by NewClient is called.
 type Client struct {
-	// StateDir stores process state for ListProcesses and SignalProcess. Empty uses the
-	// default user state directory.
-	StateDir string
+	stateDir string
 	runner   processRunner
 	handler  ProcessHandler
 
-	// maxConcurrent caps how many provider subprocesses may run at once.
-	// A value <= 0 means unlimited. sem is the counting semaphore enforcing
-	// that cap; it is nil when the limit is unlimited.
+	// maxConcurrent caps how many provider subprocesses may run at once. A
+	// value <= 0 means unlimited.
 	maxConcurrent int
-	sem           chan struct{}
-
-	// lifecycleMu prevents cleanup from taking its ownership snapshot while a
-	// subprocess is being started and registered. Starts hold a read lock only
-	// around that short admission window, so independent starts remain concurrent.
-	lifecycleMu sync.RWMutex
-	closed      chan struct{}
 
 	mu      sync.Mutex
+	queue   []*Process
+	active  int
 	tracked map[*Process]struct{}
 	cleaned bool
 }
@@ -274,7 +292,6 @@ type Client struct {
 func NewClient(opts ...Option) (*Client, func() error) {
 	c := &Client{
 		maxConcurrent: 3,
-		closed:        make(chan struct{}),
 		tracked:       make(map[*Process]struct{}),
 	}
 	for _, opt := range opts {
@@ -283,33 +300,7 @@ func NewClient(opts ...Option) (*Client, func() error) {
 	if c.runner == nil {
 		c.runner = osProcessRunner{}
 	}
-	if c.maxConcurrent > 0 {
-		c.sem = make(chan struct{}, c.maxConcurrent)
-	}
 	return c, c.cleanup
-}
-
-// track registers a Process so the client owns its lifecycle until the Process
-// finishes naturally or cleanup tears it down.
-func (c *Client) track(process *Process) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.tracked[process] = struct{}{}
-}
-
-// untrack removes a Process once it has finished on its own.
-func (c *Client) untrack(process *Process) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.tracked, process)
-}
-
-// release frees one concurrency slot. It is paired 1:1 with the acquire in
-// start and is a no-op when the limit is unlimited.
-func (c *Client) release() {
-	if c.sem != nil {
-		<-c.sem
-	}
 }
 
 // trackedCount reports how many processes the client is still tracking.
@@ -322,29 +313,25 @@ func (c *Client) trackedCount() int {
 // cleanup kills every still-tracked Process and stops tracking it. It is safe to
 // call more than once; calls after the first are no-ops.
 func (c *Client) cleanup() error {
-	c.lifecycleMu.Lock()
 	c.mu.Lock()
 	if c.cleaned {
 		c.mu.Unlock()
-		c.lifecycleMu.Unlock()
 		return nil
 	}
 	c.cleaned = true
-	close(c.closed)
 	processes := make([]*Process, 0, len(c.tracked))
 	for process := range c.tracked {
 		processes = append(processes, process)
 	}
-	c.tracked = make(map[*Process]struct{})
 	c.mu.Unlock()
-	c.lifecycleMu.Unlock()
 
+	var cleanupErr error
 	for _, process := range processes {
 		if err := process.Kill(context.Background()); err != nil {
-			return err
+			cleanupErr = errors.Join(cleanupErr, err)
 		}
 	}
-	return nil
+	return cleanupErr
 }
 
 // Option customizes a Client built by NewClient.
@@ -353,12 +340,10 @@ type Option func(*Client)
 // WithStateDir stores process state in dir instead of the default user state
 // directory.
 func WithStateDir(dir string) Option {
-	return func(c *Client) { c.StateDir = dir }
+	return func(c *Client) { c.stateDir = dir }
 }
 
-// WithProcessRunner replaces subprocess startup. It is mainly for tests and
-// alternate process supervisors inside this package.
-func WithProcessRunner(r processRunner) Option {
+func withProcessRunner(r processRunner) Option {
 	return func(c *Client) { c.runner = r }
 }
 
@@ -371,18 +356,18 @@ func WithHandler(handler ProcessHandler) Option {
 }
 
 // WithMaxConcurrent limits how many provider subprocesses the client runs at
-// once. Additional starts block until a slot frees. A value <= 0 disables the
-// limit (unlimited). The default is 3.
+// once. Additional processes wait in the client queue. A value <= 0 disables
+// the limit (unlimited). The default is 3.
 func WithMaxConcurrent(n int) Option {
 	return func(c *Client) { c.maxConcurrent = n }
 }
 
 // Ask runs one request to completion and returns the final result.
 //
-// Use Start when the caller needs streaming output, interactive input, or
+// Use Enqueue when the caller needs streaming output, interactive input, or
 // explicit stopping. Ask closes provider input after submitting the request.
 func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
-	process, err := c.Start(ctx, req)
+	process, err := c.Enqueue(ctx, req)
 	if err != nil {
 		return Result{}, err
 	}

@@ -18,6 +18,7 @@ type Config struct {
 	Prompt       string
 	Workdir      string
 	Conversation string
+	Model        string
 	Sandbox      string
 }
 
@@ -193,13 +194,17 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 				return
 			}
 		}
-		if err := r.writeRequest(3, "turn/start", map[string]any{
+		params := map[string]any{
 			"threadId": response.Thread.ID,
 			"input": []any{map[string]any{
 				"type": "text",
 				"text": r.config.Prompt,
 			}},
-		}); err != nil {
+		}
+		if r.config.Model != "" {
+			params["model"] = r.config.Model
+		}
+		if err := r.writeRequest(3, "turn/start", params); err != nil {
 			r.fail(fmt.Errorf("write codex turn/start: %w", err))
 		}
 	case "3":

@@ -210,7 +210,7 @@ func TestClientAskFailsOnStructuredProviderErrorWithSuccessfulExit(t *testing.T)
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 	go func() {
 		process := fake.waitForProcess(t)

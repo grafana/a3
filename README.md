@@ -223,7 +223,7 @@ The action supports direct prompts, prompt files, and structured task files:
     provider: codex
     prompt-file: .a3/prompts/autodev.md
     provider-args: |
-      --model
+      --codex-model
       gpt-5.5
     install-provider-tools: codex
     output-log-dir: ./.a3-logs
@@ -290,7 +290,7 @@ Closes #122
 - [Prompt files, task files, and GitHub Actions](docs/task-actions.md): action
   inputs, provider-tool installation, task YAML, and the autodev example.
 - [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Process`,
-  `Pool`, streaming events, conversations, cancellation, and
+  queued streaming events, conversations, cancellation, and
   `Result.OutputLogPaths`.
 - [Development and testing](docs/development.md): test-first workflow, local
   commands, generated docs, and release notes for contributors.
@@ -351,8 +351,8 @@ browser chat built with the Vercel AI SDK, use
 step.
 
 ```go
-process, err := client.Start(ctx, a3.Request{
-	Provider: a3.ProviderCodex,
+process, err := client.Enqueue(ctx, a3.Request{
+	Provider: a3.ProviderPi,
 	Prompt:   "Summarize this repository.",
 })
 if err != nil {
@@ -363,7 +363,12 @@ streamDone := make(chan struct{})
 go func() {
 	defer close(streamDone)
 	for event := range process.Stream(ctx) {
-		fmt.Print(event.Delta)
+		switch event := event.(type) {
+		case a3.TextEvent:
+			fmt.Print(event.Delta)
+		case a3.ActivityEvent:
+			fmt.Printf("[%s %s] %s @%d\n", event.Kind, event.Status, event.Label, event.TextOffset)
+		}
 	}
 }()
 
@@ -382,14 +387,13 @@ result, err := process.Wait(ctx)
 <-streamDone
 ```
 
-Use `client.Ask` for one-shot prompts, `client.Start` when you need the assistant
-stream and lifecycle control, `client.StartCommand` when an integration supplies
-the exact command but still needs A3 lifecycle ownership, `a3.NewPool` for
-batches of independent prompts with bounded concurrency, and `Client.StartTask`
-to track a process as named background work. Use `a3.DiscoverProviders(ctx)` to
+Use `client.Ask` for one-shot prompts, `client.Enqueue` when you need the assistant
+stream and lifecycle control, `client.EnqueueCommand` when an integration supplies
+the exact command but still needs A3 lifecycle ownership, and `Request.Name`
+to label persisted work. Use `a3.DiscoverProviders(ctx)` to
 check which production provider CLIs are available before choosing one. See
 [docs/api-lifecycle.md](docs/api-lifecycle.md) for the full `Client`,
-`Request`, `Process`, `Pool`, and `Result` reference.
+`Request`, `Process`, and `Result` reference.
 
 For batch work, configure concurrency on the client and enqueue each prompt as
 its own independent agent call:
@@ -398,18 +402,13 @@ its own independent agent call:
 client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
 defer cleanup()
 
-pool, err := a3.NewPool(client)
-if err != nil {
-	log.Fatal(err)
-}
-defer pool.Close()
-
-processes := make([]*a3.PoolProcess, 0, len(files))
+processes := make([]*a3.Process, 0, len(files))
 for _, path := range files {
-	process, err := pool.EnqueuePrompt(ctx, a3.Request{
+	process, err := client.Enqueue(ctx, a3.Request{
 		Provider: a3.ProviderCodex,
 		Workdir:  repoDir,
-	}, "Review "+path)
+		Prompt:   "Review " + path,
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -421,11 +420,11 @@ for _, process := range processes {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Print(result.Output)
+		fmt.Print(result.Message)
 }
 ```
 
-The CLI can use the same pool path by repeating `--prompt-file`:
+The CLI uses the same client queue when `--prompt-file` is repeated:
 
 ```sh
 a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.md
@@ -434,8 +433,9 @@ a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.m
 Repeated prompt files are independent agent calls. The CLI prints each result
 when it finishes, so output order is not guaranteed.
 
-When the pool's waiting queue is full, `Enqueue` and `EnqueuePrompt` return
-`a3.ErrPoolQueueFull` immediately.
+When 1000 processes are already waiting, `Enqueue` returns `a3.ErrQueueFull`
+immediately. `Request.Conversation` is preserved; leave it empty for independent
+batch sessions.
 
 ## Development
 

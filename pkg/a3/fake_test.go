@@ -26,9 +26,9 @@ import (
 func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,9 +65,9 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 func TestProcessInputControlsInputClosure(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestProcessDoesNotExposeRawEvents(t *testing.T) {
 func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 	go func() {
 		p := fake.waitForProcess(t)
@@ -161,7 +161,7 @@ func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
 func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 	go func() {
 		p := fake.waitForProcess(t)
@@ -186,9 +186,9 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 func TestProcessCancellationAndSignals(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,14 +210,14 @@ func TestProcessCancellationAndSignals(t *testing.T) {
 func TestConcurrentRunsAreIndependent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	run1, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	run1, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p1 := fake.last
-	run2, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	run2, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,21 +239,23 @@ func TestConcurrentRunsAreIndependent(t *testing.T) {
 	}
 }
 
-func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
+func TestClientEnqueueDefaultsWorkdirToCurrentDirectory(t *testing.T) {
 	stateDir := t.TempDir()
 	cwd := t.TempDir()
 	t.Chdir(cwd)
 
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(stateDir))
 	defer cleanup()
 
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fake.last.spec.Workdir != cwd {
-		t.Fatalf("Workdir = %q, want %q", fake.last.spec.Workdir, cwd)
+	subprocess := fake.waitForProcess(t)
+	<-run.ready
+	if subprocess.spec.Workdir != cwd {
+		t.Fatalf("Workdir = %q, want %q", subprocess.spec.Workdir, cwd)
 	}
 
 	runs, err := ListProcesses(stateDir)
@@ -267,7 +269,7 @@ func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
 		t.Fatalf("state Workdir = %q, want %q", runs[0].Workdir, cwd)
 	}
 
-	fake.last.finish(nil)
+	subprocess.finish(nil)
 	if _, err := run.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -278,9 +280,9 @@ func TestClientStartWritesOutputLogs(t *testing.T) {
 
 	logDir := t.TempDir()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{
+	run, err := c.Enqueue(context.Background(), Request{
 		Provider:     ProviderTestEcho,
 		OutputLogDir: logDir,
 	})
@@ -334,10 +336,10 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 
 	stateDir := t.TempDir()
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(stateDir))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(stateDir))
 	defer cleanup()
 	conversation := EncodeConversation(map[string]string{"codex": "keep-codex"})
-	run, err := client.Start(context.Background(), Request{
+	run, err := client.Enqueue(context.Background(), Request{
 		Provider:     ProviderPi,
 		Prompt:       "first prompt",
 		Conversation: conversation,
@@ -427,9 +429,9 @@ func TestPiRPCUnexpectedCleanExitFailsRun(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := client.Start(context.Background(), Request{Provider: ProviderPi, Prompt: "hello"})
+	run, err := client.Enqueue(context.Background(), Request{Provider: ProviderPi, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,9 +449,9 @@ func TestPiRPCUnexpectedProcessFailureTerminalizesTransport(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := client.Start(context.Background(), Request{Provider: ProviderPi, Prompt: "hello"})
+	run, err := client.Enqueue(context.Background(), Request{Provider: ProviderPi, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,9 +475,9 @@ func TestPiRPCProtocolErrorFailsRun(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := client.Start(context.Background(), Request{Provider: ProviderPi, Prompt: "hello"})
+	run, err := client.Enqueue(context.Background(), Request{Provider: ProviderPi, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -574,6 +576,12 @@ func (r *fakeRunner) waitForProcess(t *testing.T) *fakeProcess {
 		t.Fatal("timed out waiting for process")
 	}
 	return nil
+}
+
+func (r *fakeRunner) processCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.next
 }
 
 type fakeProcess struct {

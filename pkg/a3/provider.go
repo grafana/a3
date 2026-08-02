@@ -56,6 +56,9 @@ var (
 // arguments and environment additions are preserved, and enabled o11y wrapping
 // rewrites the command to launch through the selected backend.
 func BuildCommand(req Request) (CommandSpec, error) {
+	if err := validateRequestRuntimeOptions(req); err != nil {
+		return CommandSpec{}, err
+	}
 	if req.Workdir == "" {
 		workdir, err := os.Getwd()
 		if err != nil {
@@ -101,14 +104,42 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 }
 
 func internalProviderRequest(req Request) providercmd.Request {
+	extraArgs := append([]string(nil), req.ExtraArgs...)
+	if req.Model != "" && req.Provider != ProviderCodex {
+		extraArgs = append([]string{"--model", req.Model}, extraArgs...)
+	}
 	return providercmd.Request{
 		CommandPath:  req.CommandPath,
 		Prompt:       req.Prompt,
 		Workdir:      req.Workdir,
 		Conversation: func(provider string) (string, error) { return req.Conversation.Get(Provider(provider)) },
-		ExtraArgs:    req.ExtraArgs,
+		ExtraArgs:    extraArgs,
 		Env:          req.Env,
 		TestEchoMode: req.TestEchoMode,
+	}
+}
+
+func validateRequestRuntimeOptions(req Request) error {
+	if req.Provider != ProviderPi {
+		if err := providercmd.RejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
+			return err
+		}
+	} else if req.Model != "" {
+		if err := providercmd.RejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
+			return fmt.Errorf("Pi model set by both Request.Model and ExtraArgs: %w", err)
+		}
+	}
+	if req.Sandbox == "" {
+		return nil
+	}
+	if req.Provider != ProviderCodex {
+		return fmt.Errorf("sandbox is only supported by the Codex runtime")
+	}
+	switch req.Sandbox {
+	case SandboxReadOnly, SandboxWorkspaceWrite, SandboxDangerFullAccess:
+		return nil
+	default:
+		return fmt.Errorf("unsupported codex sandbox %q", req.Sandbox)
 	}
 }
 

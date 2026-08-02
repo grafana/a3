@@ -19,7 +19,7 @@ func TestRuntimeHandshakeStartsNewThreadAndTurn(t *testing.T) {
 
 	var stdin bytes.Buffer
 	var conversations []string
-	runtime := New(&stdin, Config{Prompt: "hello", Workdir: "/workspace", Sandbox: "read-only"}, Callbacks{
+	runtime := New(&stdin, Config{Prompt: "hello", Workdir: "/workspace", Model: "gpt-5.5", Sandbox: "read-only"}, Callbacks{
 		Conversation: func(id string) error {
 			conversations = append(conversations, id)
 			return nil
@@ -51,6 +51,7 @@ func TestRuntimeHandshakeStartsNewThreadAndTurn(t *testing.T) {
 	lines = rpcLines(t, stdin.String())
 	assertRPC(t, lines[3], "turn/start", map[string]any{
 		"threadId": "thread-1",
+		"model":    "gpt-5.5",
 		"input":    []any{map[string]any{"type": "text", "text": "hello"}},
 	})
 }

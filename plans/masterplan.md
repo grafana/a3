@@ -9,13 +9,14 @@ Use TDD throughout. First write failing tests for process lifecycle, signal hand
 ## Key Interfaces And Behavior
 
 - Public package `a3` exposes:
-  - `Client.Start(ctx, Request) (*Process, error)`
+  - `Client.Enqueue(ctx, Request) (*Process, error)`
   - `Process.Stream(ctx) <-chan StreamEvent`
   - `Process.Input() io.WriteCloser`
   - `Process.Wait(ctx) (Result, error)`
   - `Process.Stop(force) error`
-  - `Client.Ask(ctx, Request) (Result, error)` layered on `Start`.
-- Providers are process adapters for `claude`, `codex`, `opencode`, and `testecho`.
+  - `Client.Ask(ctx, Request) (Result, error)` layered on `Enqueue`.
+- Providers are process adapters for `claude`, `codex`, `gemini`, `qwen`,
+  `opencode`, `pi`, and `testecho`.
 - Terminal backend is a Go PTY/process abstraction. It must track process groups so child subprocesses are not orphaned when A3 exits, is interrupted, or kills a run.
 - Multiple sub-agents are independent `Process` values. Upstream code can start and manage any number of same-provider or mixed-provider processes concurrently.
 - Conversation IDs are base64url-encoded URL query strings, for example `claude=abc&codex=def&opencode=ghi`; unknown provider keys are preserved.

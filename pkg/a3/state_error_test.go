@@ -22,9 +22,9 @@ func TestProcessWaitSurfacesStatePersistenceErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(statePath))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(statePath))
 	defer cleanup()
-	process, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}

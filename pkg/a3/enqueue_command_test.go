@@ -17,13 +17,13 @@ import (
 	"time"
 )
 
-func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
+func TestEnqueueCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
 	handler := &recordingProcessHandler{name: "exact-command"}
 	client, cleanup := NewClient(
-		WithProcessRunner(fake),
+		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
 		WithHandler(handler),
 	)
@@ -52,20 +52,21 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 		Workdir: spec.Workdir,
 	}
 
-	process, err := client.StartCommand(context.Background(), req, spec)
+	process, err := client.EnqueueCommand(context.Background(), req, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// StartCommand is a snapshot and must not retain caller-owned slices.
+	// EnqueueCommand is a snapshot and must not retain caller-owned slices.
 	req.ExtraArgs[1] = "mutated-request-model"
 	spec.Args[0] = "mutated-command"
 	spec.Env[0] = "MUTATED=yes"
-	if got := fake.last.spec; !reflect.DeepEqual(got, wantSpec) {
+	subprocess := fake.waitForProcess(t)
+	if got := subprocess.spec; !reflect.DeepEqual(got, wantSpec) {
 		t.Fatalf("started spec = %#v, want exact %#v", got, wantSpec)
 	}
 
-	starts := handler.startsSnapshot()
+	starts := waitForHandlerStarts(t, handler, 1)
 	if len(starts) != 1 {
 		t.Fatalf("handler starts = %d, want 1", len(starts))
 	}
@@ -84,12 +85,12 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	if err := input.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if got := fake.last.stdin.String(); got != "{\"method\":\"initialize\"}\n" {
+	if got := subprocess.stdin.String(); got != "{\"method\":\"initialize\"}\n" {
 		t.Fatalf("stdin = %q", got)
 	}
 
-	fake.last.stdout.WriteString(`{"method":"item/agentMessage/delta","params":{"itemId":"message-1","delta":"hello"}}` + "\n")
-	fake.last.finish(nil)
+	subprocess.stdout.WriteString(`{"method":"item/agentMessage/delta","params":{"itemId":"message-1","delta":"hello"}}` + "\n")
+	subprocess.finish(nil)
 	result, err := process.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -102,14 +103,14 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	}
 }
 
-func TestStartCommandSupportsStopAndWait(t *testing.T) {
+func TestEnqueueCommandSupportsStopAndWait(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	process, err := client.StartCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
+	process, err := client.EnqueueCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,32 +131,27 @@ func TestStartCommandSupportsStopAndWait(t *testing.T) {
 	}
 }
 
-func TestStartCommandUsesClientConcurrencyLimit(t *testing.T) {
+func TestEnqueueCommandUsesClientQueue(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
 	client, cleanup := NewClient(
-		WithProcessRunner(fake),
+		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
 		WithMaxConcurrent(1),
 	)
 	defer cleanup()
 
-	first, err := client.StartCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "first"})
+	first, err := client.EnqueueCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	firstSubprocess := fake.waitForProcess(t)
 
-	type startResult struct {
-		process *Process
-		err     error
+	second, err := client.EnqueueCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "second"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	started := make(chan startResult, 1)
-	go func() {
-		process, err := client.StartCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "second"})
-		started <- startResult{process: process, err: err}
-	}()
 
 	select {
 	case subprocess := <-fake.started:
@@ -168,12 +164,22 @@ func TestStartCommandUsesClientConcurrencyLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondSubprocess := fake.waitForProcess(t)
-	secondStart := <-started
-	if secondStart.err != nil {
-		t.Fatal(secondStart.err)
-	}
 	secondSubprocess.finish(nil)
-	if _, err := secondStart.process.Wait(context.Background()); err != nil {
+	if _, err := second.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func waitForHandlerStarts(t *testing.T, handler *recordingProcessHandler, count int) []ProcessInfo {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		starts := handler.startsSnapshot()
+		if len(starts) >= count {
+			return starts
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %d handler starts", count)
+	return nil
 }

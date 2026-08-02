@@ -11,14 +11,13 @@ import (
 	"errors"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/grafana/a3/pkg/proc"
 )
 
 func TestNewClientReturnsCleanup(t *testing.T) {
 	t.Parallel()
-	c, cleanup := NewClient(WithProcessRunner(newFakeRunner()), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(newFakeRunner()), WithStateDir(t.TempDir()))
 	if c == nil {
 		t.Fatal("nil client")
 	}
@@ -33,12 +32,12 @@ func TestNewClientReturnsCleanup(t *testing.T) {
 func TestCleanupTearsDownTrackedRuns(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 
 	const n = 3
 	procs := make([]*fakeProcess, 0, n)
 	for i := 0; i < n; i++ {
-		if _, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho}); err != nil {
+		if _, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho}); err != nil {
 			t.Fatal(err)
 		}
 		procs = append(procs, fake.waitForProcess(t))
@@ -71,9 +70,9 @@ func TestCleanupTearsDownTrackedRuns(t *testing.T) {
 func TestCleanupSkipsFinishedRuns(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,9 +97,9 @@ func TestCleanupSkipsFinishedRuns(t *testing.T) {
 func TestCleanupIsIdempotent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 
-	if _, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho}); err != nil {
+	if _, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho}); err != nil {
 		t.Fatal(err)
 	}
 	p := fake.waitForProcess(t)
@@ -122,7 +121,7 @@ func TestClientStartsFailClosedAfterCleanup(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	if err := cleanup(); err != nil {
 		t.Fatal(err)
 	}
@@ -134,21 +133,21 @@ func TestClientStartsFailClosedAfterCleanup(t *testing.T) {
 		{
 			name: "provider command",
 			start: func() error {
-				_, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho})
+				_, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
 				return err
 			},
 		},
 		{
 			name: "exact command",
 			start: func() error {
-				_, err := client.StartCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
+				_, err := client.EnqueueCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
 				return err
 			},
 		},
 		{
 			name: "task",
 			start: func() error {
-				_, err := client.StartTask(context.Background(), TaskRequest{Name: "closed", Request: Request{Provider: ProviderTestEcho}})
+				_, err := client.Enqueue(context.Background(), Request{Name: "closed", Provider: ProviderTestEcho})
 				return err
 			},
 		},
@@ -175,17 +174,17 @@ func TestClientStartsFailClosedAfterCleanup(t *testing.T) {
 	}
 }
 
-func TestCleanupUnblocksQueuedStartWithoutLaunchingIt(t *testing.T) {
+func TestCleanupSettlesQueuedProcessWithoutLaunchingIt(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
 	client, cleanup := NewClient(
-		WithProcessRunner(fake),
+		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
 		WithMaxConcurrent(1),
 	)
 
-	if _, err := client.Start(context.Background(), Request{Provider: ProviderTestEcho}); err != nil {
+	if _, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho}); err != nil {
 		t.Fatal(err)
 	}
 	active := fake.waitForProcess(t)
@@ -194,20 +193,16 @@ func TestCleanupUnblocksQueuedStartWithoutLaunchingIt(t *testing.T) {
 		active.finish(nil)
 	}()
 
-	attempting := make(chan struct{})
-	startErr := make(chan error, 1)
-	go func() {
-		close(attempting)
-		_, err := client.StartCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "queued"})
-		startErr <- err
-	}()
-	<-attempting
+	queued, err := client.EnqueueCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "queued"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if err := cleanup(); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-startErr; !errors.Is(err, ErrClientClosed) {
-		t.Fatalf("queued start error = %v, want ErrClientClosed", err)
+	if _, err := queued.Wait(context.Background()); !errors.Is(err, ErrStopped) {
+		t.Fatalf("queued Wait error = %v, want ErrStopped", err)
 	}
 	select {
 	case subprocess := <-fake.started:
@@ -216,7 +211,7 @@ func TestCleanupUnblocksQueuedStartWithoutLaunchingIt(t *testing.T) {
 	}
 }
 
-func TestCleanupRacingInFlightStartOwnsTheProcess(t *testing.T) {
+func TestCleanupCancelsInFlightProcessStart(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -225,46 +220,24 @@ func TestCleanupRacingInFlightStartOwnsTheProcess(t *testing.T) {
 		entered:  make(chan struct{}),
 		proceed:  make(chan struct{}),
 	}
-	client, cleanup := NewClient(WithProcessRunner(runner), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(runner), WithStateDir(t.TempDir()))
 
-	type startResult struct {
-		process *Process
-		err     error
-	}
-	started := make(chan startResult, 1)
-	go func() {
-		process, err := client.StartCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "gated"})
-		started <- startResult{process: process, err: err}
-	}()
-	<-runner.entered
-
-	cleaned := make(chan error, 1)
-	go func() { cleaned <- cleanup() }()
-	select {
-	case err := <-cleaned:
-		t.Fatalf("cleanup returned before in-flight start was resolved: %v", err)
-	case <-time.After(20 * time.Millisecond):
-	}
-
-	close(runner.proceed)
-	subprocess := fake.waitForProcess(t)
-	go func() {
-		<-subprocess.killCh
-		subprocess.finish(nil)
-	}()
-
-	gotStart := <-started
-	if gotStart.err != nil {
-		t.Fatalf("start that won the cleanup race: %v", gotStart.err)
-	}
-	if err := <-cleaned; err != nil {
+	process, err := client.EnqueueCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "gated"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !subprocess.killed {
-		t.Fatal("cleanup did not kill the concurrently started process")
+	<-runner.entered
+
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := gotStart.process.Wait(context.Background()); !errors.Is(err, ErrStopped) {
+	if _, err := process.Wait(context.Background()); !errors.Is(err, ErrStopped) {
 		t.Fatalf("Wait error = %v, want ErrStopped", err)
+	}
+	select {
+	case subprocess := <-fake.started:
+		t.Fatalf("cleanup allowed starting process to launch: %#v", subprocess)
+	default:
 	}
 	if got := client.trackedCount(); got != 0 {
 		t.Fatalf("tracked processes after raced cleanup = %d, want 0", got)

@@ -21,11 +21,11 @@ type ProcessInfo struct {
 	// Process IDs look like a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the
 	// timestamp is UTC and the suffix is 12 lowercase hex characters.
 	ID string `json:"id"`
-	// Name is the optional task name supplied through StartTask.
+	// Name is the optional task name supplied in Request.
 	Name string `json:"name,omitempty"`
 	// Provider is the provider used by the process.
 	Provider Provider `json:"provider"`
-	// ModelName is the explicit model parsed from provider args when known.
+	// ModelName is the explicitly selected provider model when known.
 	ModelName string `json:"model_name,omitempty"`
 	// Prompt is available to in-process handlers but is never persisted.
 	Prompt string `json:"-"`
@@ -126,7 +126,7 @@ func writeProcessState(stateDir string, r *Process, status string) error {
 	}
 	info := ProcessInfo{
 		ID:              r.id,
-		Name:            r.taskName,
+		Name:            r.req.Name,
 		Provider:        r.req.Provider,
 		ModelName:       r.modelName(),
 		Workdir:         r.spec.Workdir,
@@ -134,8 +134,8 @@ func writeProcessState(stateDir string, r *Process, status string) error {
 		CommandArgCount: len(r.spec.Args),
 		StartedAt:       started,
 		UpdatedAt:       now,
-		PID:             r.PID(),
-		PGID:            r.PGID(),
+		PID:             r.pid(),
+		PGID:            r.pgid(),
 		Status:          status,
 		Conversation:    r.stateConversation(),
 	}
@@ -153,6 +153,9 @@ func (r *Process) stateConversation() ConversationID {
 }
 
 func (r *Process) modelName() string {
+	if r.req.Model != "" {
+		return r.req.Model
+	}
 	return explicitModelNameFromArgs(r.req.ExtraArgs)
 }
 

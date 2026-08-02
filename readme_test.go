@@ -161,7 +161,7 @@ func TestReadmeLeadsWithGitHubActionInstallGuide(t *testing.T) {
 	secretsStep := indexOrFatal(t, content, "### 3/4: Add provider credentials")
 	runStep := indexOrFatal(t, content, "### 4/4: Label an issue")
 	cliUsage := indexOrFatal(t, content, "a3 ask --provider")
-	goAPIExample := indexOrFatal(t, content, "client.Start(ctx, a3.Request")
+	goAPIExample := indexOrFatal(t, content, "client.Enqueue(ctx, a3.Request")
 
 	if actionInstall > cliUsage || actionInstall > goAPIExample {
 		t.Fatalf("README should lead with GitHub Action installation before local CLI and Go API examples")
@@ -631,14 +631,14 @@ func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
 	}
 }
 
-func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
+func TestClientQueueDocsCoverBatchUsage(t *testing.T) {
 	readme := readFile(t, "README.md")
 	readmeRequired := []string{
-		"a3.NewPool(client",
+		"client.Enqueue(ctx",
 		"a3.WithMaxConcurrent(4)",
-		"pool.EnqueuePrompt",
+		"a3.ErrQueueFull",
 		"output order is not guaranteed",
-		"independent prompts",
+		"Conversation` is preserved",
 	}
 	for _, want := range readmeRequired {
 		if !strings.Contains(readme, want) {
@@ -648,14 +648,12 @@ func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
 
 	api := readFile(t, "docs/api-lifecycle.md")
 	apiRequired := []string{
-		"Pool",
+		"Client queue",
 		"WithMaxConcurrent",
-		"PoolProcess",
-		"PoolProcess.Done",
-		"clears `Request.Conversation`",
-		"ErrPoolClosed",
-		"ErrPoolQueueFull",
-		"PoolMaxQueueSize",
+		"durable `Process` immediately",
+		"preserves `Request.Conversation`",
+		"ErrQueueFull",
+		"1000 waiting processes",
 	}
 	for _, want := range apiRequired {
 		if !strings.Contains(api, want) {
@@ -664,9 +662,9 @@ func TestPoolDocsCoverIndependentBatchUsage(t *testing.T) {
 	}
 
 	index := readFile(t, "docs/index.md")
-	for _, want := range []string{"Pool", "independent prompts"} {
+	for _, want := range []string{"Enqueue", "batches with bounded concurrency"} {
 		if !strings.Contains(index, want) {
-			t.Fatalf("docs index should mention Pool for independent prompt batches, missing %q", want)
+			t.Fatalf("docs index should mention the client queue for batches, missing %q", want)
 		}
 	}
 }
@@ -754,12 +752,11 @@ func TestDocsIndexGoAPICoversCoreFeatures(t *testing.T) {
 	required := []string{
 		"go get github.com/grafana/a3/pkg/a3",
 		"client.Ask",
-		"Client.Start",
+		"Client.Enqueue",
 		"Stream(ctx)",
 		"Input()",
 		"ProcessHandler",
-		"Pool",
-		"independent prompts",
+		"batches with bounded concurrency",
 		"EncodeConversation",
 		"Stop(force)",
 	}
@@ -1049,11 +1046,10 @@ func TestPackageA3ReadmeCoversCoreAPI(t *testing.T) {
 		"Client",
 		"Request",
 		"Process",
-		"Pool",
 		"Result",
 		"ProcessHandler",
 		"client.Ask",
-		"Client.Start",
+		"Client.Enqueue",
 		"Stream(ctx)",
 		"Input()",
 		"EncodeConversation",

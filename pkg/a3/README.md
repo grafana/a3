@@ -2,7 +2,7 @@
 
 `github.com/grafana/a3/pkg/a3` is the public Go package behind a3. It runs CLI
 coding agents — Claude, Codex, Gemini, Qwen, opencode, and Pi — as child processes
-and gives you one small, uniform API to start them, stream their output, manage
+and gives you one small, uniform API to enqueue them, stream their output, manage
 their lifecycle, and run batches of them concurrently.
 
 > **Experimental.** a3 is an early greenfield experiment. APIs, flags, and
@@ -24,12 +24,10 @@ fan-out batches of independent prompts with bounded concurrency.
 
 A few ideas anchor the rest of this document:
 
-- **`Client`** owns process tracking, the concurrency limit, and cleanup.
+- **`Client`** owns the process queue, concurrency limit, tracking, and cleanup.
 - **`Request`** describes one agent invocation in a provider-independent way.
-- **`Process`** is a single live invocation you can stream, write input to, wait on, and stop.
+- **`Process`** is a single invocation you can stream, write input to, wait on, and stop.
 - **`Result`** is the final outcome once a process has exited.
-- **`Pool`** queues many independent requests and runs them under the client's
-  concurrency limit.
 
 The high-level usage below gets you running; the [core types](#core-types) and
 [detailed topics](#detailed-topics) sections explain each piece in depth.
@@ -60,14 +58,14 @@ fmt.Print(result.Message)
 
 `NewClient` returns the client and a `cleanup` function. Always `defer cleanup()`
 — it tears down every subprocess the client is still tracking and permanently
-closes the client. Later starts return `ErrClientClosed`. Cleanup is idempotent.
+closes the client. Later enqueue calls return `ErrClientClosed`. Cleanup is idempotent.
 
 ## Core types
 
 ### Client
 
 `NewClient(opts ...Option)` builds a `Client` and a `cleanup` function. The
-client tracks every process it starts, enforces a concurrency cap (default 3), and
+client tracks every process it accepts, enforces a concurrency cap (default 3), and
 fans lifecycle callbacks out to any registered handlers. Useful options:
 
 - `WithMaxConcurrent(n)` caps how many provider subprocesses run at once.
@@ -83,6 +81,9 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 - `Provider` — one of `ProviderClaude`, `ProviderCodex`, `ProviderGemini`,
   `ProviderQwen`, `ProviderOpencode`, `ProviderPi`, or the test-only
   `ProviderTestEcho`.
+- `Model` — provider model name; empty uses the provider default.
+- `Sandbox` — a typed Codex policy such as `SandboxWorkspaceWrite`; empty uses
+  the Codex default.
 - `Prompt` — the text sent to the agent.
 - `Workdir` — working directory for the process; defaults to the current
   directory.
@@ -92,13 +93,13 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 - `O11y` — optional wrapping through an agent o11y launcher such as
   `grafana/agento11y`.
 
-Pi requests use the CLI's JSONL RPC mode. `Client.Start` sends the initial
+Pi requests use the CLI's JSONL RPC mode. `Client.Enqueue` sends the initial
 prompt, later `Process.Input` writes steer the active Pi session, and `Wait`
 returns the session ID in `Result.Conversation`.
 
 ### Process and Result
 
-`Client.Start` returns a `*Process`: a single live invocation. Use it when you
+`Client.Enqueue` returns a `*Process`: a single invocation. Use it when you
 need more than a captured string:
 
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
@@ -118,26 +119,27 @@ if err := input.Close(); err != nil {
 }
 ```
 
-Use `Client.StartCommand` when another integration must provide the exact
+Use `Client.EnqueueCommand` when another integration must provide the exact
 executable, arguments, environment additions, and workdir while retaining A3's
-process lifecycle:
+process lifecycle. Exact commands use generic output parsing and do not select
+a provider's managed native runtime:
 
 ```go
-process, err := client.StartCommand(ctx, a3.Request{
-	Provider: a3.ProviderCodex,
+process, err := client.EnqueueCommand(ctx, a3.Request{
+	Provider: a3.ProviderGemini,
 	Prompt:   prompt,
 }, a3.CommandSpec{
-	Path:    "codex",
-	Args:    []string{"app-server", "--stdio"},
+	Path:    "/opt/custom-agent",
+	Args:    []string{"--json"},
 	Workdir: repoDir,
 })
 ```
 
-`StartCommand` does not call `BuildCommand` and does not merge command fields
-from `Request`. The request still supplies provider-aware stream and protocol
-behavior, lifecycle and result metadata, and output logging policy. Exact
+`EnqueueCommand` does not call `BuildCommand` and does not merge command fields
+from `Request`. The request still supplies generic structured-output parsing,
+lifecycle and result metadata, and output logging policy. Exact
 commands share the same concurrency limit, handlers, input, stop, wait,
-tracking, and cleanup behavior as `Start`.
+tracking, and cleanup behavior as `Enqueue`.
 
 Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
 is UTC and the suffix is 12 lowercase hex characters. Provider-native assistant
@@ -152,38 +154,30 @@ though `Result.Message` contains normalized assistant text.
 `client.Ask` is the convenience wrapper around this lifecycle: it starts a process,
 optionally sends the prompt on stdin, and waits for the `Result`.
 
-### Pool
+### Client queue
 
-`NewPool(client)` queues independent requests and runs them through the client
-at its configured concurrency. The client must have a finite
-`WithMaxConcurrent` limit. Enqueue work and wait on each process:
+Every request enters the client's FIFO queue. Configure its active process
+limit once, enqueue each request, and wait on the returned durable process:
 
 ```go
 client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
 defer cleanup()
 
-pool, err := a3.NewPool(client)
-if err != nil {
-	log.Fatal(err)
-}
-defer pool.Close()
-
-process, err := pool.EnqueuePrompt(ctx, a3.Request{Provider: a3.ProviderCodex}, "Review main.go")
+process, err := client.Enqueue(ctx, a3.Request{
+	Provider: a3.ProviderCodex,
+	Prompt:   "Review main.go",
+})
 if err != nil {
 	log.Fatal(err)
 }
 result, err := process.Wait(ctx)
 ```
 
-Use `PoolProcess.Done()` with `PoolProcess.Wait()` when a batch can be handled in
-completion order instead of submission order.
-
-Pool process IDs look like `a3-pool-N`, where `N` is a pool-local decimal sequence.
-
-Each pool process runs as its own independent agent call: the pool clears
-`Request.Conversation` so processes never share provider context. `Enqueue` and
-`EnqueuePrompt` return `ErrPoolQueueFull` when the waiting queue is full and
-`ErrPoolClosed` after `Close`.
+Enqueue returns immediately, including while the process is waiting. Each
+process receives its final durable ID at admission. Requests retain their
+conversation state; pass an empty `Conversation` when a batch should start
+independent sessions. `Enqueue` returns `ErrQueueFull` when 1000 processes are
+already waiting behind active work.
 
 ## Detailed topics
 
@@ -203,8 +197,8 @@ through the `Process` control surface.
 
 ### Process state
 
-The client records each process as JSON under its state directory. `ListProcesses` and
-`ListTasks` read that state back — across processes — and `SignalProcess` stops a process
+The client records each process as JSON under its state directory. `ListProcesses`
+reads that state back across processes, and `SignalProcess` stops a process
 by id. Set `A3_STATE_DIR` to share process metadata across shells. Set
 `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
@@ -213,7 +207,7 @@ not on `PATH`.
 ## Related documentation
 
 - [API and lifecycle](../../docs/api-lifecycle.md) — the full `Client`,
-  `Request`, `Process`, `Pool`, and `Result` reference with lifecycle details.
+  `Request`, `Process`, and `Result` reference with lifecycle details.
 - [Documentation home page](../../docs/index.md) — the project overview, CLI
   usage, and GitHub Action setup.
 - [Repository README](../../README.md) — installing the GitHub Action and the

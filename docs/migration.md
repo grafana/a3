@@ -23,10 +23,10 @@ if err != nil {
 fmt.Print(result.Message)
 ```
 
-Long-running calls should use `Start`, `Stream`, `Input`, and `Wait`:
+Long-running calls should use `Enqueue`, `Stream`, `Input`, and `Wait`:
 
 ```go
-process, err := client.Start(ctx, req)
+process, err := client.Enqueue(ctx, req)
 if err != nil {
 	return err
 }
@@ -35,7 +35,12 @@ streamDone := make(chan struct{})
 go func() {
 	defer close(streamDone)
 	for event := range process.Stream(ctx) {
-		fmt.Print(event.Delta)
+		switch event := event.(type) {
+		case a3.TextEvent:
+			fmt.Print(event.Delta)
+		case a3.ActivityEvent:
+			fmt.Printf("[%s %s] %s\n", event.Kind, event.Status, event.Label)
+		}
 	}
 }()
 
@@ -72,10 +77,9 @@ if err := input.Close(); err != nil {
 Providers without native streaming use the same API. They emit the assistant
 text a3 can observe and close the stream when the process is done.
 
-Default provider-native stream events now use `StreamEvent.ID == "agent"`.
+Provider-native assistant stream events use `TextEvent.ID == "agent"`.
 Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, with a UTC timestamp
-and 12 lowercase hex characters. Pool process IDs look like `a3-pool-N`, where `N`
-is a pool-local decimal sequence. Pi RPC request IDs look like `a3-rpc-N`,
+and 12 lowercase hex characters. Pi RPC request IDs look like `a3-rpc-N`,
 where `N` is the transport-local decimal request sequence.
 
 Use `Stop(false)` for graceful stop and `Stop(true)` for forceful stop:

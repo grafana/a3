@@ -30,12 +30,12 @@ func TestProcessCaptureAcceptsSixteenMiBJSONLine(t *testing.T) {
 	}
 
 	client, cleanup := NewClient(
-		WithProcessRunner(&captureRunner{stdout: strings.NewReader(line + "\n")}),
+		withProcessRunner(&captureRunner{stdout: strings.NewReader(line + "\n")}),
 		WithStateDir(t.TempDir()),
 	)
 	defer cleanup()
 
-	process, err := client.StartCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
+	process, err := client.EnqueueCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,12 +54,12 @@ func TestProcessCaptureAcceptsSixteenMiBJSONLine(t *testing.T) {
 func TestProcessWaitReturnsScannerOverflow(t *testing.T) {
 	stdout := strings.NewReader(strings.Repeat("x", requiredJSONLineBytes+1) + "\n")
 	client, cleanup := NewClient(
-		WithProcessRunner(&captureRunner{stdout: stdout}),
+		withProcessRunner(&captureRunner{stdout: stdout}),
 		WithStateDir(t.TempDir()),
 	)
 	defer cleanup()
 
-	process, err := client.StartCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "codex"})
+	process, err := client.EnqueueCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "codex"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,12 +73,12 @@ func TestProcessWaitReturnsStdoutReadError(t *testing.T) {
 	wantErr := errors.New("read stdout failed")
 	stdout := io.MultiReader(strings.NewReader("partial output\n"), failingReader{err: wantErr})
 	client, cleanup := NewClient(
-		WithProcessRunner(&captureRunner{stdout: stdout}),
+		withProcessRunner(&captureRunner{stdout: stdout}),
 		WithStateDir(t.TempDir()),
 	)
 	defer cleanup()
 
-	process, err := client.StartCommand(context.Background(), Request{Provider: ProviderTestEcho}, CommandSpec{Path: "reader"})
+	process, err := client.EnqueueCommand(context.Background(), Request{Provider: ProviderTestEcho}, CommandSpec{Path: "reader"})
 	if err != nil {
 		t.Fatal(err)
 	}

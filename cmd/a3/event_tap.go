@@ -81,12 +81,7 @@ func (t *cliProcessEventTap) Finished(ctx context.Context, result a3.Result) {
 func (t *cliProcessEventTap) Subscribe(id string) <-chan a3.Event {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	stream := t.streams[id]
-	if stream == nil {
-		out := make(chan a3.Event)
-		close(out)
-		return out
-	}
+	stream := t.streamLocked(id)
 	out := make(chan a3.Event, len(stream.events)+64)
 	for _, event := range stream.events {
 		out <- event

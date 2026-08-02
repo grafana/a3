@@ -70,7 +70,7 @@ func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, re
 
 	// Process lifetime is deliberately detached from HTTP cancellation. The
 	// selected DisconnectPolicy below is the only place a disconnect stops A3.
-	process, err := client.Start(context.WithoutCancel(ctx), request)
+	process, err := client.Enqueue(context.WithoutCancel(ctx), request)
 	if err != nil {
 		return a3.Result{}, errors.Join(err, writeStartError(stream, options))
 	}

@@ -68,8 +68,8 @@ func TestClientAskUsesStructuredProviderCommand(t *testing.T) {
 	result, err := c.Ask(context.Background(), Request{
 		Provider:    ProviderGemini,
 		CommandPath: mockGemini.Command,
+		Model:       "gpt-5.5",
 		Prompt:      "Summarize this repository.",
-		ExtraArgs:   []string{"--model", "gpt-5.5"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestRealProcessStreamingOrder(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "slow"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "slow"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestRealProcessShutdownHang(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "hang"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestClientCleanupKillsSpawnedChild(t *testing.T) {
 	}
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "spawn"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestRealProcessReapsOrphanAfterExit(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := NewClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Start(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "orphan"})
+	run, err := c.Enqueue(context.Background(), Request{Provider: ProviderTestEcho, CommandPath: bin, TestEchoMode: "orphan"})
 	if err != nil {
 		t.Fatal(err)
 	}

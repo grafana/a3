@@ -19,9 +19,9 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.Start(context.Background(), Request{Provider: ProviderCodex, Prompt: "hello", Workdir: "/workspace"})
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderCodex, Prompt: "hello", Workdir: "/workspace"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,13 +85,53 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	}
 }
 
+func TestClientAskKeepsCodexAppServerInputOpenThroughTurn(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	type askResult struct {
+		result Result
+		err    error
+	}
+	done := make(chan askResult, 1)
+	go func() {
+		result, err := client.Ask(context.Background(), Request{Provider: ProviderCodex, Prompt: "hello"})
+		done <- askResult{result: result, err: err}
+	}()
+
+	subprocess := fake.waitForProcess(t)
+	waitForRPCCommands(t, subprocess.stdin, 1)
+	if subprocess.stdin.Closed() {
+		t.Fatal("Ask closed Codex app-server stdin after initialize")
+	}
+	subprocess.stdout.WriteString(`{"id":1,"result":{}}` + "\n")
+	waitForRPCCommands(t, subprocess.stdin, 3)
+	subprocess.stdout.WriteString(`{"id":2,"result":{"thread":{"id":"thread-ask"}}}` + "\n")
+	waitForRPCCommands(t, subprocess.stdin, 4)
+	subprocess.stdout.WriteString(`{"id":3,"result":{"turn":{"id":"turn-ask"}}}` + "\n")
+	subprocess.stdout.WriteString(`{"method":"item/agentMessage/delta","params":{"itemId":"message-1","delta":"done"}}` + "\n")
+	subprocess.stdout.WriteString(`{"method":"turn/completed","params":{"threadId":"thread-ask","turn":{"id":"turn-ask","status":"completed","items":[]}}}` + "\n")
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+	subprocess.finish(errors.New("signal: terminated"))
+
+	got := <-done
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	if got.result.Message != "done" {
+		t.Fatalf("Message = %q, want done", got.result.Message)
+	}
+}
+
 func TestCodexShutdownInterruptsTurnAndStopsActivities(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := NewClient(WithProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.Start(context.Background(), Request{Provider: ProviderCodex, Prompt: "hello"})
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderCodex, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +173,36 @@ func TestCodexShutdownInterruptsTurnAndStopsActivities(t *testing.T) {
 	}
 	if terminal.ID != "codex:command-1" || terminal.Status != ActivityStatusStopped {
 		t.Fatalf("terminal activity = %#v", terminal)
+	}
+}
+
+func TestCodexShutdownSignalsProcessWhenInterruptWriteFails(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderCodex, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	waitForRPCCommands(t, subprocess.stdin, 1)
+	subprocess.stdout.WriteString(`{"id":1,"result":{}}` + "\n")
+	waitForRPCCommands(t, subprocess.stdin, 3)
+	subprocess.stdout.WriteString(`{"id":2,"result":{"thread":{"id":"thread-1"}}}` + "\n")
+	waitForRPCCommands(t, subprocess.stdin, 4)
+	subprocess.stdout.WriteString(`{"id":3,"result":{"turn":{"id":"turn-1"}}}` + "\n")
+
+	subprocess.stdin.mu.Lock()
+	subprocess.stdin.writeErr = errors.New("stdin unavailable")
+	subprocess.stdin.mu.Unlock()
+	done := make(chan error, 1)
+	go func() { done <- process.Shutdown(context.Background()) }()
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+	subprocess.finish(errors.New("signal: terminated"))
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "stdin unavailable") {
+		t.Fatalf("Shutdown error = %v, want interrupt write error", err)
 	}
 }
 

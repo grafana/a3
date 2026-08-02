@@ -16,7 +16,7 @@ import (
 func TestBuildClaudeCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"claude": "abc", "codex": "keep"})
-	spec, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "sonnet"}})
+	spec, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, Model: "sonnet"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestBuildOpencodeCommand(t *testing.T) {
 
 func TestBuildGeminiCommand(t *testing.T) {
 	t.Parallel()
-	spec, err := BuildCommand(Request{Provider: ProviderGemini, CommandPath: "gemini", Prompt: "hello", ExtraArgs: []string{"--model", "gemini-2.5-pro", "--yolo"}})
+	spec, err := BuildCommand(Request{Provider: ProviderGemini, CommandPath: "gemini", Prompt: "hello", Model: "gemini-2.5-pro", ExtraArgs: []string{"--yolo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestBuildGeminiCommand(t *testing.T) {
 func TestBuildQwenCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"qwen": "jkl"})
-	spec, err := BuildCommand(Request{Provider: ProviderQwen, CommandPath: "qwen", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "qwen3-coder-plus"}})
+	spec, err := BuildCommand(Request{Provider: ProviderQwen, CommandPath: "qwen", Prompt: "hello", Conversation: conv, Model: "qwen3-coder-plus"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestBuildCommandWrapsWithO11y(t *testing.T) {
 	}{
 		{
 			name:     "claude forwards prompt, resume, and native flags after the separator",
-			req:      Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "sonnet"}, Env: []string{"AGENTO11Y_ENDPOINT=x"}, O11y: O11y{Enabled: true}},
+			req:      Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, Model: "sonnet", Env: []string{"AGENTO11Y_ENDPOINT=x"}, O11y: O11y{Enabled: true}},
 			wantArgs: []string{"claude", "--", "-p", "hello", "--resume", "abc", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "sonnet"},
 		},
 		{

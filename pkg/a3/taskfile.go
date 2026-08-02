@@ -19,6 +19,8 @@ type TaskFileDefaults struct {
 
 type taskFile struct {
 	Provider     string            `yaml:"provider"`
+	Model        string            `yaml:"model"`
+	Sandbox      string            `yaml:"sandbox"`
 	Prompt       string            `yaml:"prompt"`
 	PromptFile   string            `yaml:"prompt_file"`
 	Workdir      string            `yaml:"workdir"`
@@ -64,6 +66,8 @@ func LoadTaskFileWithDefaults(path string, defaults TaskFileDefaults) (Request, 
 
 	return Request{
 		Provider:     Provider(strings.TrimSpace(file.Provider)),
+		Model:        strings.TrimSpace(file.Model),
+		Sandbox:      Sandbox(strings.TrimSpace(file.Sandbox)),
 		Prompt:       prompt,
 		Workdir:      file.Workdir,
 		Conversation: ConversationID(file.Conversation),

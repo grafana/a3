@@ -19,14 +19,13 @@ func TestLoadTaskFileBuildsRequest(t *testing.T) {
 
 	taskFile := writeTaskFile(t, `
 provider: codex
+model: gpt-5.5
+sandbox: workspace-write
 prompt: |
   Review this repository.
 workdir: /tmp/repo
 conversation: codex=session-123
 output_log_dir: /tmp/a3-task-logs
-args:
-  - --model
-  - gpt-5.5
 env:
   ZED: last
   ALPHA: one
@@ -42,6 +41,9 @@ env:
 	if req.Provider != ProviderCodex {
 		t.Fatalf("Provider = %q, want codex", req.Provider)
 	}
+	if req.Model != "gpt-5.5" || req.Sandbox != SandboxWorkspaceWrite {
+		t.Fatalf("Model = %q Sandbox = %q", req.Model, req.Sandbox)
+	}
 	if req.Prompt != "Review this repository.\n" {
 		t.Fatalf("Prompt = %q", req.Prompt)
 	}
@@ -54,8 +56,8 @@ env:
 	if req.OutputLogDir != "/tmp/a3-task-logs" {
 		t.Fatalf("OutputLogDir = %q", req.OutputLogDir)
 	}
-	if want := []string{"--model", "gpt-5.5"}; !reflect.DeepEqual(req.ExtraArgs, want) {
-		t.Fatalf("ExtraArgs = %#v, want %#v", req.ExtraArgs, want)
+	if len(req.ExtraArgs) != 0 {
+		t.Fatalf("ExtraArgs = %#v, want empty", req.ExtraArgs)
 	}
 	if want := []string{"ALPHA=one", "ZED=last"}; !reflect.DeepEqual(req.Env, want) {
 		t.Fatalf("Env = %#v, want %#v", req.Env, want)

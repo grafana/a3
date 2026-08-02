@@ -307,24 +307,24 @@ func TestDirectShutdownAndKillSettleAsStopped(t *testing.T) {
 		{name: "kill", stop: func(process *Process) error { return process.Kill(context.Background()) }},
 	}
 	for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				fake := newFakeRunner()
-				client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
-				defer cleanup()
-				process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
-				if err != nil {
-					t.Fatal(err)
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := newFakeRunner()
+			client, cleanup := NewClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+			defer cleanup()
+			process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
+			if err != nil {
+				t.Fatal(err)
+			}
+			subprocess := fake.waitForProcess(t)
+			process.appendActivityAtCurrentText(ActivityEvent{ID: "tool-1", Kind: ActivityKindTool, Status: ActivityStatusRunning})
+			go func() {
+				select {
+				case <-subprocess.sigCh:
+				case <-subprocess.killCh:
 				}
-				subprocess := fake.waitForProcess(t)
-				process.appendActivityAtCurrentText(ActivityEvent{ID: "tool-1", Kind: ActivityKindTool, Status: ActivityStatusRunning})
-				go func() {
-					select {
-					case <-subprocess.sigCh:
-					case <-subprocess.killCh:
-					}
-					subprocess.finish(errors.New("terminated"))
-				}()
+				subprocess.finish(errors.New("terminated"))
+			}()
 			if err := tt.stop(process); err != nil {
 				t.Fatal(err)
 			}

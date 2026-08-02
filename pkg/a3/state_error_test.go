@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: process outcomes when conversation-state persistence fails.
+// These tests exercise persistence errors for both running and already-exited provider processes.
+// The suite protects callers from losing state failures behind otherwise successful process completion.
+
 package a3
 
 import (

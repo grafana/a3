@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the Codex app-server-backed process runtime exposed through pkg/a3.
+// These tests exercise live event projection, conversation capture, interruption, raw output, and terminal outcomes.
+// The suite protects the public process contract while the Codex protocol remains internal.
+
 package a3
 
 import (

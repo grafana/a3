@@ -16,11 +16,11 @@ import (
 func TestBuildClaudeCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"claude": "abc", "codex": "keep"})
-	spec, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "sonnet", "--json"}})
+	spec, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "sonnet"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-p", "hello", "--resume", "abc", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "sonnet", "--json"}
+	want := []string{"-p", "hello", "--resume", "abc", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "sonnet"}
 	if spec.Path != "claude" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want claude %#v", spec.Path, spec.Args, want)
 	}
@@ -29,11 +29,11 @@ func TestBuildClaudeCommand(t *testing.T) {
 func TestBuildCodexCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"codex": "def"})
-	spec, err := BuildCommand(Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"--model", "gpt-5.5", "--json"}})
+	spec, err := BuildCommand(Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"-c", `model="gpt-5.5"`, "--enable", "feature"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"app-server", "--stdio", "--model", "gpt-5.5", "--json"}
+	want := []string{"app-server", "--stdio", "-c", `model="gpt-5.5"`, "--enable", "feature"}
 	if spec.Path != "codex" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want codex %#v", spec.Path, spec.Args, want)
 	}
@@ -71,7 +71,7 @@ func TestBuildQwenCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--resume", "jkl", "--prompt", "hello", "--output-format", "stream-json", "--include-partial-messages", "--model", "qwen3-coder-plus"}
+	want := []string{"--resume", "jkl", "--prompt", "hello", "--output-format", "stream-json", "--model", "qwen3-coder-plus"}
 	if spec.Path != "qwen" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want qwen %#v", spec.Path, spec.Args, want)
 	}

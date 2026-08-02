@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: normalization of native provider streams into ordered pkg/a3 events.
+// These tests exercise text, tool activity, stable identifiers, conversation capture, and provider-specific event shapes.
+// The suite protects equivalent public behavior across Claude, Gemini, Qwen, OpenCode, and Pi.
+
 package a3
 
 import (

@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the ordered, replayable process event stream exposed by pkg/a3.
+// These tests exercise replay, live delivery, subscriber cancellation, activity settlement, and Unicode text offsets.
+// The suite protects event ordering and independent subscriber behavior across process lifecycles.
+
 package a3
 
 import (

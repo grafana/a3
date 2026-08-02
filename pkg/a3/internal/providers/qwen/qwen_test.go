@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: Qwen provider command builder.
-// These tests exercise resume, prompt, and extra argument mapping.
+// These tests exercise resume, prompt, structured output, and extra argument mapping.
 // The suite protects provider-specific CLI arguments from regressions.
 
 package qwen
@@ -27,7 +27,7 @@ func TestBuildAddsResumePromptAndExtraArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantArgs := []string{"--resume", "jkl", "--prompt", "hello", "--output-format", "stream-json", "--include-partial-messages", "--model", "qwen3-coder-plus"}
+	wantArgs := []string{"--resume", "jkl", "--prompt", "hello", "--output-format", "stream-json", "--model", "qwen3-coder-plus"}
 	if spec.Path != "qwen" || !reflect.DeepEqual(spec.Args, wantArgs) {
 		t.Fatalf("got %q %#v, want qwen %#v", spec.Path, spec.Args, wantArgs)
 	}

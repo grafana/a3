@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: construction of native structured-runtime commands for supported providers.
+// These tests exercise provider flags, resume arguments, managed-option rejection, and exact command overrides.
+// The suite protects production defaults while preserving StartCommand as an explicit escape hatch.
+
 package a3
 
 import (
@@ -16,7 +22,7 @@ func TestBuildCommandSelectsNativeStructuredRuntime(t *testing.T) {
 		{name: "claude", provider: ProviderClaude, wantArgs: []string{"-p", "hello", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}},
 		{name: "codex", provider: ProviderCodex, wantArgs: []string{"app-server", "--stdio"}},
 		{name: "gemini", provider: ProviderGemini, wantArgs: []string{"--prompt", "hello", "--output-format", "stream-json"}},
-		{name: "qwen", provider: ProviderQwen, wantArgs: []string{"--prompt", "hello", "--output-format", "stream-json", "--include-partial-messages"}},
+		{name: "qwen", provider: ProviderQwen, wantArgs: []string{"--prompt", "hello", "--output-format", "stream-json"}},
 		{name: "opencode", provider: ProviderOpencode, wantArgs: []string{"run", "--format", "json", "hello"}},
 		{name: "pi", provider: ProviderPi, wantArgs: []string{"--mode", "rpc"}},
 	}

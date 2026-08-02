@@ -1,3 +1,9 @@
+// Test overview:
+//
+// System under test: the internal Codex app-server JSON-RPC runtime.
+// These tests exercise initialization, thread and turn startup, event mapping, interruption, and terminal reconciliation.
+// The suite protects protocol sequencing and provider-neutral callbacks without exposing wire types publicly.
+
 package codexapp
 
 import (

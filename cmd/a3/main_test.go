@@ -10,12 +10,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -290,11 +292,56 @@ func TestCLIVersion(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
-			if stdout.String() != "a3 version 0.2.0\n" {
+			if stdout.String() != "a3 version devel\n" {
 				t.Fatalf("stdout = %q", stdout.String())
 			}
 			if stderr.String() != "" {
 				t.Fatalf("stderr = %q", stderr.String())
+			}
+		})
+	}
+}
+
+func TestResolveVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		override string
+		info     *debug.BuildInfo
+		infoOK   bool
+		want     string
+	}{
+		{
+			name:   "tagged module",
+			info:   &debug.BuildInfo{Main: debug.Module{Version: "v0.2.1"}},
+			infoOK: true,
+			want:   "v0.2.1",
+		},
+		{
+			name:     "linker override",
+			override: "9.8.7-test",
+			info:     &debug.BuildInfo{Main: debug.Module{Version: "v0.2.1"}},
+			infoOK:   true,
+			want:     "9.8.7-test",
+		},
+		{
+			name:   "local build",
+			info:   &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}},
+			infoOK: true,
+			want:   "devel",
+		},
+		{
+			name: "missing build info",
+			want: "devel",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := resolveVersion(tt.override, tt.info, tt.infoOK); got != tt.want {
+				t.Fatalf("resolveVersion() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -317,6 +364,46 @@ func TestCLIVersionUsesPackageVariable(t *testing.T) {
 	}
 	if stderr.String() != "" {
 		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestRunWithConfigReportsCleanupFailure(t *testing.T) {
+	t.Parallel()
+
+	cleanupErr := errors.New("close process handlers")
+	cfg := runConfig{
+		stateDir: t.TempDir(),
+		newClient: func(...a3.Option) (*a3.Client, func() error) {
+			return &a3.Client{}, func() error { return cleanupErr }
+		},
+	}
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"ps"}, &stdout, &stderr, strings.NewReader(""), cfg)
+	if code != 1 {
+		t.Fatalf("code = %d, want 1; stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "cleanup a3 client: close process handlers") {
+		t.Fatalf("stderr = %q, want cleanup error", stderr.String())
+	}
+}
+
+func TestRunWithConfigCleanupFailureDoesNotMaskCommandFailure(t *testing.T) {
+	t.Parallel()
+
+	cleanupErr := errors.New("close process handlers")
+	cfg := runConfig{
+		stateDir: t.TempDir(),
+		newClient: func(...a3.Option) (*a3.Client, func() error) {
+			return &a3.Client{}, func() error { return cleanupErr }
+		},
+	}
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"not-a-command"}, &stdout, &stderr, strings.NewReader(""), cfg)
+	if code != 2 {
+		t.Fatalf("code = %d, want original command code 2; stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "cleanup a3 client: close process handlers") {
+		t.Fatalf("stderr = %q, want cleanup error", stderr.String())
 	}
 }
 

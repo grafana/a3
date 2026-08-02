@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,7 +23,9 @@ import (
 	"github.com/grafana/a3/pkg/a3log"
 )
 
-var version = "0.2.0"
+// version may be set at link time with -ldflags "-X main.version=...".
+// Release builds installed from a module version use Go build metadata instead.
+var version string
 
 const processLifecycleLogFile = "a3-process-lifecycle.jsonl"
 
@@ -43,6 +46,7 @@ type runConfig struct {
 	stateDir    string
 	testEchoBin string
 	color       bool
+	newClient   func(...a3.Option) (*a3.Client, func() error)
 }
 
 func runConfigFromEnv() (runConfig, error) {
@@ -53,7 +57,7 @@ func runConfigFromEnv() (runConfig, error) {
 	}, nil
 }
 
-func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {
+func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) (code int) {
 	if len(args) == 0 {
 		usage(stderr)
 		return 2
@@ -66,12 +70,23 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 
 	stateDir := cfg.stateDir
 	eventTap := newCLIProcessEventTap()
-	client, cleanup := a3.NewClient(
+	newClient := cfg.newClient
+	if newClient == nil {
+		newClient = a3.NewClient
+	}
+	client, cleanup := newClient(
 		a3.WithStateDir(stateDir),
 		a3.WithHandler(eventTap),
 		a3.WithHandler(newCLIProcessLifecycleLogHandler(stderr)),
 	)
-	defer func() { _ = cleanup() }()
+	defer func() {
+		if err := cleanup(); err != nil {
+			fmt.Fprintf(stderr, "cleanup a3 client: %v\n", err)
+			if code == 0 {
+				code = 1
+			}
+		}
+	}()
 	ctx := context.Background()
 
 	switch args[0] {
@@ -99,8 +114,19 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "version accepts no arguments")
 		return 2
 	}
-	fmt.Fprintf(stdout, "a3 version %s\n", version)
+	info, ok := debug.ReadBuildInfo()
+	fmt.Fprintf(stdout, "a3 version %s\n", resolveVersion(version, info, ok))
 	return 0
+}
+
+func resolveVersion(override string, info *debug.BuildInfo, infoOK bool) string {
+	if override != "" {
+		return override
+	}
+	if !infoOK || info == nil || info.Main.Version == "" || info.Main.Version == "(devel)" {
+		return "devel"
+	}
+	return info.Main.Version
 }
 
 func runAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap, args []string, stdout, stderr io.Writer, stdin io.Reader, cfg runConfig) int {

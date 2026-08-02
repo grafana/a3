@@ -121,4 +121,3 @@ Prefer line-of-sight readability:
 - explicit errors with useful context.
 
 Avoid indirection that makes the happy path hard to scan.
-</content>

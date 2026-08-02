@@ -134,7 +134,8 @@ environment or `~/.config/agento11y/config.env`; set `A3_O11Y_BIN` when the
 - [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
   `a3 task run`, action installation, optional agent o11y capture, and the autodev
   example.
-- [Migration guide](migration.md): API and configuration changes for `0.2.0`.
+- [Migration guide](migration.md): breaking API and configuration changes after
+  `v0.2.1`.
 - [Development and testing](development.md): test-first workflow, local
   commands, integration helpers, and doc conventions.
 - [Vercel AI SDK adapter](../pkg/a3/ai-ui/README.md): serve A3 responses to

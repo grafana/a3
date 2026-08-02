@@ -194,6 +194,19 @@ func TestAgentWorkflowsNeverMergePullRequests(t *testing.T) {
 	}
 }
 
+func TestGenericPRReadinessWorkflowDoesNotClaimClaudeAttribution(t *testing.T) {
+	content := readFile(t, ".github/workflows/agent-pr-merge.yml")
+
+	for _, forbidden := range []string{"<a3:claude>", "AGENT_MARKER"} {
+		if strings.Contains(content, forbidden) {
+			t.Fatalf("generic AGENT-label workflow misattributes work with %q", forbidden)
+		}
+	}
+	if !strings.Contains(content, "AGENT pull request is ready for human review") {
+		t.Fatal("generic AGENT-label workflow is missing its unsigned readiness message")
+	}
+}
+
 func TestAgentWorkflowFiltersConfigurableIssueLabel(t *testing.T) {
 	content := readFile(t, ".github/workflows/agent.yml")
 

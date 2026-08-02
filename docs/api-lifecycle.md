@@ -342,4 +342,3 @@ codexID, err := id.Get(a3.ProviderCodex)
 ```go
 next, err := id.WithProvider(a3.ProviderClaude, "claude-session-id")
 ```
-</content>

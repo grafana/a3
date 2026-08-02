@@ -120,7 +120,8 @@ func (r *Process) eventStream() <-chan Event {
 // Write sends input and leaves input open for later writes. Close marks input
 // complete without stopping the process. For stdin-based providers, each write
 // is normalized to end with a newline. Pi uses its JSONL RPC transport and sends
-// each write as a steering prompt.
+// each write as a steering prompt. Managed Codex app-server processes reject
+// writes because their initial prompt and protocol input are owned by A3.
 func (r *Process) Input() io.WriteCloser {
 	return processInput{process: r}
 }

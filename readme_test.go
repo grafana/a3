@@ -23,6 +23,19 @@ const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
 
 const logoAssetDir = "docs/assets"
 
+func TestDocsDoNotContainToolArtifacts(t *testing.T) {
+	files, err := filepath.Glob("docs/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		content := readFile(t, file)
+		if strings.Contains(content, "</content>") {
+			t.Fatalf("%s contains a tool output artifact", file)
+		}
+	}
+}
+
 // regenerateLogo rewrites the published logo assets instead of asserting on
 // them, which is how a change to pkg/a3logo reaches docs/assets:
 //

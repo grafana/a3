@@ -1,3 +1,8 @@
+// Test overview:
+//
+// System under test: the experimental termview web example's index handler.
+// This test verifies that response write failures are surfaced instead of silently ignored.
+
 package main
 
 import (

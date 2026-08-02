@@ -1,3 +1,10 @@
+// Test overview:
+//
+// System under test: handler-only process output retention.
+// These tests exercise long raw event streams with result and replay capture
+// disabled. The suite protects incremental protocol consumers from retained
+// output growth while ensuring lifecycle handlers still receive every event.
+
 package a3
 
 import (

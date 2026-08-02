@@ -339,8 +339,9 @@ standard-stream bytes exactly and disables result, event-queue, and stream
 replay retention for stdout and stderr, so long-running protocol consumers can
 process output incrementally without A3 retaining a second copy in memory.
 SIGINT and SIGTERM are forwarded to the child process group, with bounded
-escalation to a forced stop. Integrations can require the current protocol by
-checking that
+escalation to a forced stop. Healthy output continues draining during graceful
+shutdown; forced escalation cancels blocked output delivery before waiting.
+Integrations can require the current protocol by checking that
 `a3 supervise --protocol-version` prints `a3-supervise/1`.
 
 a3 communicates with Pi through its JSONL RPC mode for both `ask` and
@@ -396,7 +397,8 @@ result, err := process.Wait(ctx)
 
 Use `client.Ask` for one-shot prompts, `client.Start` when you need the assistant
 stream and lifecycle control, `client.StartCommand` when an integration supplies
-the exact command but still needs A3 lifecycle ownership, `a3.NewPool` for
+an exact command with byte-exact stdio but still needs A3 lifecycle ownership,
+`a3.NewPool` for
 batches of independent prompts with bounded concurrency, and `Client.StartTask`
 to track a process as named background work. Use `a3.DiscoverProviders(ctx)` to
 check which production provider CLIs are available before choosing one. See

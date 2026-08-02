@@ -32,6 +32,7 @@ type Process struct {
 	client       *Client
 	handler      ProcessHandler
 	retainOutput bool
+	rawStdio     bool
 	startedAt    time.Time
 
 	events       chan Event
@@ -77,21 +78,23 @@ func (c *Client) start(ctx context.Context, req Request, taskName string) (*Proc
 	if err != nil {
 		return nil, err
 	}
-	return c.startCommand(ctx, req, taskName, spec)
+	return c.startCommand(ctx, req, taskName, spec, false)
 }
 
 // StartCommand launches spec exactly as supplied and returns the managed process.
 //
 // Unlike Start, StartCommand does not call BuildCommand or merge command fields
-// from req into spec. The request is retained for provider-aware stream and
-// protocol behavior, lifecycle handler metadata, logging policy, and Result
-// metadata. The process otherwise uses the same client concurrency, tracking,
-// cleanup, input, stop, and wait lifecycle as Start.
+// from req into spec. Standard input, output, and error are transported as exact
+// byte chunks: input is not newline-normalized, output has no line-size limit,
+// and provider-neutral stream parsing is disabled. The request is retained for
+// lifecycle handler metadata, logging policy, and Result metadata. The process
+// otherwise uses the same client concurrency, tracking, cleanup, input, stop,
+// and wait lifecycle as Start.
 func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Process, error) {
-	return c.startCommand(ctx, req, "", spec)
+	return c.startCommand(ctx, req, "", spec, true)
 }
 
-func (c *Client) startCommand(ctx context.Context, req Request, taskName string, spec CommandSpec) (*Process, error) {
+func (c *Client) startCommand(ctx context.Context, req Request, taskName string, spec CommandSpec, rawStdio bool) (*Process, error) {
 	if err := c.clientClosedError(); err != nil {
 		return nil, err
 	}
@@ -146,6 +149,7 @@ func (c *Client) startCommand(ctx context.Context, req Request, taskName string,
 		client:       c,
 		handler:      c.handler,
 		retainOutput: c.retainOutput,
+		rawStdio:     rawStdio,
 		startedAt:    startedAt,
 		events:       make(chan Event, 64),
 		done:         make(chan struct{}),
@@ -156,7 +160,7 @@ func (c *Client) startCommand(ctx context.Context, req Request, taskName string,
 		},
 	}
 	process.result.ID = process.id
-	if req.Provider == ProviderPi {
+	if !rawStdio && req.Provider == ProviderPi {
 		process.piRPC = newPiRPCTransport(subprocess.Stdin(), process.emit, process.updatePiConversation, process.setProtocolError)
 	}
 	c.track(process)
@@ -167,12 +171,12 @@ func (c *Client) startCommand(ctx context.Context, req Request, taskName string,
 	process.capWG.Add(2)
 	if process.piRPC != nil {
 		go process.capturePiRPC(subprocess.Stdout())
-	} else if spec.RawStdio {
+	} else if rawStdio {
 		go process.captureRaw(subprocess.Stdout(), EventStdout)
 	} else {
 		go process.capture(subprocess.Stdout(), EventStdout)
 	}
-	if spec.RawStdio {
+	if rawStdio {
 		go process.captureRaw(subprocess.Stderr(), EventStderr)
 	} else {
 		go process.capture(subprocess.Stderr(), EventStderr)
@@ -240,9 +244,9 @@ func (r *Process) eventStream() <-chan Event {
 //
 // Write sends input and leaves input open for later writes. Close marks input
 // complete without stopping the process. For stdin-based providers, each write
-// is normalized to end with a newline. RawStdio exact commands preserve each
-// write byte-for-byte. Pi uses its JSONL RPC transport and sends each write as a
-// steering prompt.
+// is normalized to end with a newline. StartCommand processes preserve each
+// write byte-for-byte. Pi provider runs use their JSONL RPC transport and send
+// each write as a steering prompt.
 func (r *Process) Input() io.WriteCloser {
 	return processInput{process: r}
 }
@@ -255,7 +259,7 @@ func (i processInput) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
-	if i.process.spec.RawStdio {
+	if i.process.rawStdio {
 		return i.process.writeRawInput(context.Background(), p)
 	}
 	if err := i.process.writeInput(context.Background(), string(p)); err != nil {
@@ -501,12 +505,12 @@ func (r *Process) emit(ev Event) {
 		switch ev.Type {
 		case EventStdout:
 			r.stdout.WriteString(ev.Data)
-			if !r.spec.RawStdio {
+			if !r.rawStdio {
 				r.stdout.WriteByte('\n')
 			}
 		case EventStderr:
 			r.stderr.WriteString(ev.Data)
-			if !r.spec.RawStdio {
+			if !r.rawStdio {
 				r.stderr.WriteByte('\n')
 			}
 		}
@@ -518,7 +522,7 @@ func (r *Process) emit(ev Event) {
 		}
 	}
 	r.mu.Unlock()
-	if r.retainOutput && !r.spec.RawStdio {
+	if r.retainOutput && !r.rawStdio {
 		r.appendStreamFromEvent(ev)
 	}
 	r.eventHandler(ev)

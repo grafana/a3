@@ -97,11 +97,11 @@ type EventType string
 const (
 	// EventStarted is emitted after the provider process starts.
 	EventStarted EventType = "started"
-	// EventStdout contains one decoded stdout line, or one arbitrary byte chunk
-	// for a CommandSpec with RawStdio enabled.
+	// EventStdout contains one decoded provider stdout line, or one arbitrary
+	// byte chunk for an exact StartCommand process.
 	EventStdout EventType = "stdout"
-	// EventStderr contains one decoded stderr line, or one arbitrary byte chunk
-	// for a CommandSpec with RawStdio enabled.
+	// EventStderr contains one decoded provider stderr line, or one arbitrary
+	// byte chunk for an exact StartCommand process.
 	EventStderr EventType = "stderr"
 	// EventExit is emitted after the process exits and buffers are captured.
 	EventExit EventType = "exit"
@@ -110,7 +110,7 @@ const (
 // Event is a raw lifecycle callback payload for ProcessHandler.
 //
 // Stdout and Stderr events normally contain one decoded line of provider output
-// in Data. RawStdio exact commands receive arbitrary byte chunks instead.
+// in Data. Exact StartCommand processes receive arbitrary byte chunks instead.
 // EventExit is emitted after the process has finished and buffers are settled.
 type Event struct {
 	// Type classifies the lifecycle or stream event.

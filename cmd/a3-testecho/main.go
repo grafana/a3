@@ -42,6 +42,8 @@ func main() {
 		hang()
 	case "signal-exit":
 		signalExit()
+	case "signal-output-exit":
+		signalOutputExit()
 	case "signal-default":
 		fmt.Println("ready")
 		for {
@@ -55,6 +57,10 @@ func main() {
 		}
 	case "spawn-ignore":
 		spawnIgnore()
+	case "spawn-flood-ignore":
+		spawnFloodIgnore()
+	case "flood-ignore":
+		floodIgnore()
 	case "error":
 		fmt.Fprintln(os.Stderr, "testecho error")
 		os.Exit(7)
@@ -140,6 +146,20 @@ func signalExit() {
 	}
 }
 
+func signalOutputExit() {
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	fmt.Println("ready")
+	<-sig
+	if _, err := os.Stdout.Write([]byte("final-stdout\r\npartial-stdout")); err != nil {
+		os.Exit(1)
+	}
+	if _, err := os.Stderr.Write([]byte("final-stderr\r\npartial-stderr")); err != nil {
+		os.Exit(1)
+	}
+	os.Exit(43)
+}
+
 func spawn() {
 	cmd := exec.Command(os.Args[0], "hang")
 	cmd.Stdout = os.Stdout
@@ -166,6 +186,55 @@ func spawnIgnore() {
 	fmt.Printf("child-pid: %d\n", cmd.Process.Pid)
 	for {
 		time.Sleep(time.Hour)
+	}
+}
+
+func spawnFloodIgnore() {
+	if len(os.Args) != 4 {
+		fmt.Fprintln(os.Stderr, "usage: a3-testecho spawn-flood-ignore <pid-file> <stdout|stderr>")
+		os.Exit(2)
+	}
+	pidFile := os.Args[2]
+	stream := os.Args[3]
+	cmd := exec.Command(os.Args[0], "flood-ignore", stream)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(pidFile, []byte(fmt.Sprintf("%d %d", os.Getpid(), cmd.Process.Pid)), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		_ = cmd.Process.Kill()
+		os.Exit(1)
+	}
+	signal.Ignore(os.Interrupt, syscall.SIGTERM)
+	for {
+		time.Sleep(time.Hour)
+	}
+}
+
+func floodIgnore() {
+	if len(os.Args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: a3-testecho flood-ignore <stdout|stderr>")
+		os.Exit(2)
+	}
+	var out io.Writer
+	switch os.Args[2] {
+	case "stdout":
+		out = os.Stdout
+	case "stderr":
+		out = os.Stderr
+	default:
+		fmt.Fprintf(os.Stderr, "unknown flood stream %q\n", os.Args[2])
+		os.Exit(2)
+	}
+	signal.Ignore(os.Interrupt, syscall.SIGTERM)
+	payload := make([]byte, 64*1024)
+	for {
+		if _, err := out.Write(payload); err != nil {
+			os.Exit(0)
+		}
 	}
 }
 

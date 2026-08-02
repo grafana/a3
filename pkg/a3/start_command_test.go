@@ -83,7 +83,7 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	if err := input.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if got := fake.last.stdin.String(); got != "{\"method\":\"initialize\"}\n" {
+	if got := fake.last.stdin.String(); got != "{\"method\":\"initialize\"}" {
 		t.Fatalf("stdin = %q", got)
 	}
 
@@ -96,12 +96,22 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	if result.Provider != ProviderCodex || result.Conversation != conversation {
 		t.Fatalf("result request metadata = provider %q conversation %q", result.Provider, result.Conversation)
 	}
-	if result.Message != "hello" {
-		t.Fatalf("result Message = %q, want provider-aware stream parsing", result.Message)
+	if result.Output != "{\"method\":\"item/agentMessage/delta\",\"params\":{\"itemId\":\"message-1\",\"delta\":\"hello\"}}\n" {
+		t.Fatalf("result Output = %q, want exact command bytes", result.Output)
+	}
+	if result.Message != "" {
+		t.Fatalf("result Message = %q, want raw exact command without stream parsing", result.Message)
 	}
 }
 
-func TestStartCommandRawStdioPreservesExactBytes(t *testing.T) {
+func TestCommandSpecSupportsOriginalFourFieldLiteral(t *testing.T) {
+	spec := CommandSpec{"command", []string{"arg"}, []string{"KEY=value"}, "/workdir"}
+	if spec.Path != "command" || spec.Workdir != "/workdir" {
+		t.Fatalf("four-field CommandSpec = %#v", spec)
+	}
+}
+
+func TestStartCommandPreservesExactStdioBytes(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -112,8 +122,7 @@ func TestStartCommandRawStdioPreservesExactBytes(t *testing.T) {
 	defer cleanup()
 
 	process, err := client.StartCommand(context.Background(), Request{}, CommandSpec{
-		Path:     "raw-command",
-		RawStdio: true,
+		Path: "raw-command",
 	})
 	if err != nil {
 		t.Fatal(err)

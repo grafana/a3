@@ -13,6 +13,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,7 +91,7 @@ func TestCLISupervisePreservesPartialStdoutAndStderr(t *testing.T) {
 	}
 }
 
-func TestCLISuperviseRawStdioHasNoLineSizeLimit(t *testing.T) {
+func TestCLISuperviseExactStdioHasNoLineSizeLimit(t *testing.T) {
 	bin := buildTestEcho(t)
 	for _, size := range []int{16 * 1024 * 1024, 16*1024*1024 + 1} {
 		t.Run(fmt.Sprintf("%d_bytes", size), func(t *testing.T) {
@@ -143,8 +144,12 @@ func TestFinishSupervisedProcessPrioritizesChildExitOverClosedInput(t *testing.T
 		result: a3.Result{ExitCode: 7},
 		err:    errors.New("exit status 7"),
 	}
+	handler := newSuperviseHandler(io.Discard, io.Discard)
+	handler.Finished(context.Background(), a3.Result{})
+	handler.Wait()
+	t.Cleanup(handler.Cancel)
 	var stderr bytes.Buffer
-	if got := finishSupervisedProcess(result, inputErr, &superviseHandler{}, &stderr); got != 7 {
+	if got := finishSupervisedProcess(result, inputErr, handler, &stderr); got != 7 {
 		t.Fatalf("exit code = %d, want child exit 7", got)
 	}
 	if stderr.Len() != 0 {

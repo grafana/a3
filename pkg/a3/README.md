@@ -134,19 +134,18 @@ process, err := client.StartCommand(ctx, a3.Request{
 	Path:     "codex",
 	Args:     []string{"app-server", "--stdio"},
 	Workdir:  repoDir,
-	RawStdio: true,
 })
 ```
 
 `StartCommand` does not call `BuildCommand` and does not merge command fields
-from `Request`. The request still supplies provider-aware stream and protocol
-behavior, lifecycle and result metadata, and output logging policy. Exact
+from `Request`. The request still supplies lifecycle and result metadata and
+output logging policy. Exact
 commands share the same concurrency limit, handlers, input, stop, wait,
 tracking, and cleanup behavior as `Start`.
 
-Set `RawStdio` for byte-exact input and output. Raw stdout and stderr handler
-events contain arbitrary chunks, retained results concatenate those chunks
-without adding delimiters, and provider-neutral stream parsing is disabled.
+`StartCommand` input and output are byte-exact. Stdout and stderr handler events
+contain arbitrary chunks, retained results concatenate those chunks without
+adding delimiters, and provider-neutral stream parsing is disabled.
 
 Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
 is UTC and the suffix is 12 lowercase hex characters. Provider-native assistant

@@ -30,7 +30,7 @@ func TestHandlerOnlyClientDoesNotRetainLongStream(t *testing.T) {
 		}
 	})
 
-	process, err := client.StartCommand(context.Background(), Request{Provider: ProviderCodex}, CommandSpec{Path: "codex"})
+	process, err := client.Start(context.Background(), Request{Provider: ProviderCodex, CommandPath: "codex"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestHandlerOnlyClientQueuesNoRawPayloads(t *testing.T) {
 		}
 	})
 
-	process, err := client.StartCommand(context.Background(), Request{}, CommandSpec{Path: "raw", RawStdio: true})
+	process, err := client.StartCommand(context.Background(), Request{}, CommandSpec{Path: "raw"})
 	if err != nil {
 		t.Fatal(err)
 	}

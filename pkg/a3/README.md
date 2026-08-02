@@ -75,9 +75,10 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 - `WithStateDir(dir)` controls where process metadata is written.
 - `WithHandler(h)` registers a best-effort lifecycle handler. It is additive,
   so call it more than once to attach several handlers.
-- `WithOutputRetention(false)` disables raw result capture and provider-neutral
-  stream replay state while preserving lifecycle handler events. Use it for
-  handler-only consumers that process long protocol streams incrementally.
+- `WithOutputRetention(false)` disables raw result capture, stdout/stderr event
+  queue payloads, and provider-neutral stream replay state while synchronously
+  preserving lifecycle handler events. Use it for handler-only consumers that
+  process long protocol streams incrementally.
 
 ### Request
 
@@ -130,9 +131,10 @@ process, err := client.StartCommand(ctx, a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   prompt,
 }, a3.CommandSpec{
-	Path:    "codex",
-	Args:    []string{"app-server", "--stdio"},
-	Workdir: repoDir,
+	Path:     "codex",
+	Args:     []string{"app-server", "--stdio"},
+	Workdir:  repoDir,
+	RawStdio: true,
 })
 ```
 
@@ -141,6 +143,10 @@ from `Request`. The request still supplies provider-aware stream and protocol
 behavior, lifecycle and result metadata, and output logging policy. Exact
 commands share the same concurrency limit, handlers, input, stop, wait,
 tracking, and cleanup behavior as `Start`.
+
+Set `RawStdio` for byte-exact input and output. Raw stdout and stderr handler
+events contain arbitrary chunks, retained results concatenate those chunks
+without adding delimiters, and provider-neutral stream parsing is disabled.
 
 Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
 is UTC and the suffix is 12 lowercase hex characters. Provider-native assistant

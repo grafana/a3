@@ -149,7 +149,8 @@ done.
 Raw stdout and stderr capture accepts line-delimited records up to 16 MiB. A
 scanner overflow or underlying stream read error is returned by `Wait`; complete
 lines captured before the failure remain available in `Result`, but the process
-is not reported as successful.
+is not reported as successful. Exact commands can opt into `RawStdio` to use
+arbitrary byte chunks instead, without a line-size limit.
 
 ### Exact Commands
 
@@ -161,10 +162,11 @@ process, err := client.StartCommand(ctx, a3.Request{
 	Provider: a3.ProviderCodex,
 	Prompt:   "Summarize this repository.",
 }, a3.CommandSpec{
-	Path:    "codex",
-	Args:    []string{"app-server", "--stdio"},
-	Env:     []string{"EXAMPLE=1"},
-	Workdir: repoDir,
+	Path:     "codex",
+	Args:     []string{"app-server", "--stdio"},
+	Env:      []string{"EXAMPLE=1"},
+	Workdir:  repoDir,
+	RawStdio: true,
 })
 if err != nil {
 	return err
@@ -179,18 +181,24 @@ state, and output logging policy. The returned `Process` uses the same
 concurrency limit, handlers, state tracking, input, stream, stop, wait, and
 cleanup path as `Start`.
 
+`CommandSpec.RawStdio` preserves input, output, CRLF sequences, and partial
+final records byte-for-byte. Stdout and stderr handler events contain arbitrary
+chunks in `Event.Data`, and retained `Result.Output` and `Result.Stderr` contain
+the exact concatenated bytes. Provider-neutral stream parsing is disabled for
+raw commands because chunk boundaries do not imply protocol record boundaries.
+
 Handler-only integrations can construct the client with
-`WithOutputRetention(false)`. Handlers still receive every lifecycle event, but
-A3 does not retain raw stdout, stderr, or cumulative stream replay state in the
-process result. This keeps retained memory bounded for consumers that parse
-long protocol streams as they arrive.
+`WithOutputRetention(false)`. Handlers still synchronously receive every
+lifecycle event, but A3 does not retain or enqueue stdout/stderr payloads and
+does not build raw result or cumulative stream replay state. This keeps retained
+memory bounded for consumers that parse long protocol streams as they arrive.
 
 `Input()` returns an `io.WriteCloser` for provider input. `Write` writes
 normalized input and leaves input open for later writes. `Close` marks provider
 input complete without stopping the process. `Wait` blocks until the process
 exits or the context is canceled and returns the final `Result`. A canceled wait
 does not kill the process; call `Stop(false)` or `Stop(true)` to stop the
-process.
+process. `Signal` forwards a specific signal to the process or process group.
 
 ## Ask
 

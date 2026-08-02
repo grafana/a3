@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -24,8 +25,36 @@ func main() {
 	switch mode {
 	case "echo":
 		echo()
+	case "raw":
+		if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "raw-output":
+		if _, err := os.Stdout.Write([]byte("stdout\r\npartial-stdout")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if _, err := os.Stderr.Write([]byte("stderr\r\npartial-stderr")); err != nil {
+			os.Exit(1)
+		}
 	case "hang":
 		hang()
+	case "signal-exit":
+		signalExit()
+	case "signal-default":
+		fmt.Println("ready")
+		for {
+			time.Sleep(time.Hour)
+		}
+	case "ignore":
+		signal.Ignore(os.Interrupt, syscall.SIGTERM)
+		fmt.Println("ready")
+		for {
+			time.Sleep(time.Hour)
+		}
+	case "spawn-ignore":
+		spawnIgnore()
 	case "error":
 		fmt.Fprintln(os.Stderr, "testecho error")
 		os.Exit(7)
@@ -97,6 +126,20 @@ func hang() {
 	fmt.Println("terminated")
 }
 
+func signalExit() {
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	fmt.Println("ready")
+	switch <-sig {
+	case os.Interrupt:
+		os.Exit(42)
+	case syscall.SIGTERM:
+		os.Exit(43)
+	default:
+		os.Exit(44)
+	}
+}
+
 func spawn() {
 	cmd := exec.Command(os.Args[0], "hang")
 	cmd.Stdout = os.Stdout
@@ -109,6 +152,21 @@ func spawn() {
 	hang()
 	_ = cmd.Process.Kill()
 	_, _ = cmd.Process.Wait()
+}
+
+func spawnIgnore() {
+	cmd := exec.Command(os.Args[0], "ignore")
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	signal.Ignore(os.Interrupt, syscall.SIGTERM)
+	fmt.Printf("child-pid: %d\n", cmd.Process.Pid)
+	for {
+		time.Sleep(time.Hour)
+	}
 }
 
 // orphan spawns a child that inherits stdout/stderr, then exits without stopping

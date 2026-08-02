@@ -10,7 +10,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,18 +45,19 @@ func TestCLIAskTestEcho(t *testing.T) {
 func TestCLISuperviseTransparentlyForwardsExactCommandStdio(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
+	input := "first\r\nsecond\npartial-final"
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig(
-		[]string{"supervise", "--", bin, "echo"},
+		[]string{"supervise", "--", bin, "raw"},
 		&stdout,
 		&stderr,
-		strings.NewReader("first\nsecond\n"),
+		strings.NewReader(input),
 		runConfig{stateDir: t.TempDir()},
 	)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if got, want := stdout.String(), "echo: first\necho: second\n"; got != want {
+	if got, want := stdout.String(), input; got != want {
 		t.Fatalf("stdout = %q, want %q", got, want)
 	}
 	if stderr.Len() != 0 {
@@ -62,23 +65,90 @@ func TestCLISuperviseTransparentlyForwardsExactCommandStdio(t *testing.T) {
 	}
 }
 
-func TestCLISupervisePreservesLongInputLine(t *testing.T) {
+func TestCLISupervisePreservesPartialStdoutAndStderr(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	line := strings.Repeat("x", 48*1024)
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig(
-		[]string{"supervise", "--", bin, "echo"},
+		[]string{"supervise", "--", bin, "raw-output"},
 		&stdout,
 		&stderr,
-		strings.NewReader(line+"\n"),
+		strings.NewReader(""),
 		runConfig{stateDir: t.TempDir()},
 	)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
-	if got, want := stdout.String(), "echo: "+line+"\n"; got != want {
-		t.Fatalf("stdout length = %d, want %d", len(got), len(want))
+	if got, want := stdout.String(), "stdout\r\npartial-stdout"; got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+	if got, want := stderr.String(), "stderr\r\npartial-stderr"; got != want {
+		t.Fatalf("stderr = %q, want %q", got, want)
+	}
+	if strings.HasSuffix(stdout.String(), "\n") || strings.HasSuffix(stderr.String(), "\n") {
+		t.Fatal("supervisor manufactured a final newline")
+	}
+}
+
+func TestCLISuperviseRawStdioHasNoLineSizeLimit(t *testing.T) {
+	bin := buildTestEcho(t)
+	for _, size := range []int{16 * 1024 * 1024, 16*1024*1024 + 1} {
+		t.Run(fmt.Sprintf("%d_bytes", size), func(t *testing.T) {
+			input := bytes.Repeat([]byte("x"), size)
+			var stdout, stderr bytes.Buffer
+			code := runWithConfig(
+				[]string{"supervise", "--", bin, "raw"},
+				&stdout,
+				&stderr,
+				bytes.NewReader(input),
+				runConfig{stateDir: t.TempDir()},
+			)
+			if code != 0 {
+				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+			}
+			if !bytes.Equal(stdout.Bytes(), input) {
+				t.Fatalf("stdout differs: got %d bytes, want %d", stdout.Len(), len(input))
+			}
+			if stderr.Len() != 0 {
+				t.Fatalf("stderr = %q", stderr.String())
+			}
+		})
+	}
+}
+
+func TestCLISupervisePrioritizesChildExitOverInputCloseRace(t *testing.T) {
+	bin := buildTestEcho(t)
+	input := bytes.Repeat([]byte("input that outlives child\n"), 8*1024)
+	for i := range 250 {
+		var stdout, stderr bytes.Buffer
+		code := runWithConfig(
+			[]string{"supervise", "--", bin, "error"},
+			&stdout,
+			&stderr,
+			bytes.NewReader(input),
+			runConfig{stateDir: t.TempDir()},
+		)
+		if code != 7 {
+			t.Fatalf("iteration %d: code = %d, want child exit 7; stderr = %q", i, code, stderr.String())
+		}
+		if stdout.Len() != 0 || stderr.String() != "testecho error\n" {
+			t.Fatalf("iteration %d: stdout = %q, stderr = %q", i, stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestFinishSupervisedProcessPrioritizesChildExitOverClosedInput(t *testing.T) {
+	inputErr := &os.PathError{Op: "close", Path: "|0", Err: os.ErrClosed}
+	result := superviseResult{
+		result: a3.Result{ExitCode: 7},
+		err:    errors.New("exit status 7"),
+	}
+	var stderr bytes.Buffer
+	if got := finishSupervisedProcess(result, inputErr, &superviseHandler{}, &stderr); got != 7 {
+		t.Fatalf("exit code = %d, want child exit 7", got)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want no closed-pipe diagnostic", stderr.String())
 	}
 }
 

@@ -326,18 +326,21 @@ a3 ps
 a3 kill <process-id> --hard
 ```
 
-Use `supervise` when another program supplies an exact line-oriented command
-and needs A3 to own its process lifecycle while transparently forwarding
-stdin, stdout, stderr, and the child exit code:
+Use `supervise` when another program supplies an exact command and needs A3 to
+own its process lifecycle while transparently forwarding stdin, stdout, stderr,
+signals, and the child exit code:
 
 ```sh
 a3 supervise --workdir /path/to/repo -- codex app-server --stdio
 ```
 
-`supervise` does not translate the command through a provider. It disables
-result and stream replay retention, so long-running protocol consumers can
-process stdout incrementally without A3 retaining a second copy in memory.
-Integrations can require the current line protocol by checking that
+`supervise` does not translate the command through a provider. It preserves
+standard-stream bytes exactly and disables result, event-queue, and stream
+replay retention for stdout and stderr, so long-running protocol consumers can
+process output incrementally without A3 retaining a second copy in memory.
+SIGINT and SIGTERM are forwarded to the child process group, with bounded
+escalation to a forced stop. Integrations can require the current protocol by
+checking that
 `a3 supervise --protocol-version` prints `a3-supervise/1`.
 
 a3 communicates with Pi through its JSONL RPC mode for both `ask` and

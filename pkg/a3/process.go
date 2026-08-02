@@ -14,6 +14,8 @@ import (
 
 const maxProcessLineBytes = 16 * 1024 * 1024
 
+const rawProcessChunkBytes = 64 * 1024
+
 type processRunner interface {
 	StartProcess(context.Context, CommandSpec) (proc.Process, error)
 }
@@ -42,6 +44,22 @@ func scanLines(r io.Reader, typ EventType, emit func(Event)) error {
 		emit(Event{Type: typ, Time: time.Now(), Data: sc.Text()})
 	}
 	return sc.Err()
+}
+
+func readChunks(r io.Reader, typ EventType, emit func(Event)) error {
+	buf := make([]byte, rawProcessChunkBytes)
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			emit(Event{Type: typ, Time: time.Now(), Data: string(buf[:n])})
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
 }
 
 func normalizeInput(text string) string {

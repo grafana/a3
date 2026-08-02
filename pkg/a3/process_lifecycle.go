@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"syscall"
 	"time"
@@ -166,10 +167,16 @@ func (c *Client) startCommand(ctx context.Context, req Request, taskName string,
 	process.capWG.Add(2)
 	if process.piRPC != nil {
 		go process.capturePiRPC(subprocess.Stdout())
+	} else if spec.RawStdio {
+		go process.captureRaw(subprocess.Stdout(), EventStdout)
 	} else {
 		go process.capture(subprocess.Stdout(), EventStdout)
 	}
-	go process.capture(subprocess.Stderr(), EventStderr)
+	if spec.RawStdio {
+		go process.captureRaw(subprocess.Stderr(), EventStderr)
+	} else {
+		go process.capture(subprocess.Stderr(), EventStderr)
+	}
 	if process.piRPC != nil && req.Prompt != "" {
 		if err := process.writeInput(ctx, req.Prompt); err != nil {
 			process.piRPC.fail(fmt.Errorf("send initial pi prompt: %w", err))
@@ -233,8 +240,9 @@ func (r *Process) eventStream() <-chan Event {
 //
 // Write sends input and leaves input open for later writes. Close marks input
 // complete without stopping the process. For stdin-based providers, each write
-// is normalized to end with a newline. Pi uses its JSONL RPC transport and sends
-// each write as a steering prompt.
+// is normalized to end with a newline. RawStdio exact commands preserve each
+// write byte-for-byte. Pi uses its JSONL RPC transport and sends each write as a
+// steering prompt.
 func (r *Process) Input() io.WriteCloser {
 	return processInput{process: r}
 }
@@ -247,10 +255,39 @@ func (i processInput) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+	if i.process.spec.RawStdio {
+		return i.process.writeRawInput(context.Background(), p)
+	}
 	if err := i.process.writeInput(context.Background(), string(p)); err != nil {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+func (r *Process) writeRawInput(ctx context.Context, data []byte) (int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-r.done:
+		return 0, errors.New("process is finished")
+	default:
+	}
+	r.inputMu.Lock()
+	defer r.inputMu.Unlock()
+	if r.inputClosed {
+		return 0, errors.New("process input is closed")
+	}
+	select {
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	default:
+	}
+	n, err := r.proc.Stdin().Write(data)
+	if n != len(data) && err == nil {
+		err = io.ErrShortWrite
+	}
+	return n, err
 }
 
 func (i processInput) Close() error {
@@ -326,13 +363,21 @@ func (r *Process) Wait(ctx context.Context) (Result, error) {
 //
 // Use Stop(false) unless the caller needs to control the wait context.
 func (r *Process) Shutdown(ctx context.Context) error {
-	if err := r.proc.Signal(syscall.SIGTERM); err != nil {
+	if err := r.Signal(syscall.SIGTERM); err != nil {
 		return err
 	}
 	if err := waitContext(ctx, r.done); err != nil {
 		return err
 	}
 	return nil
+}
+
+// Signal forwards sig to the provider process or its process group.
+func (r *Process) Signal(sig os.Signal) error {
+	if sig == nil {
+		return errors.New("process signal is nil")
+	}
+	return r.proc.Signal(sig)
 }
 
 // Kill forces the provider process to terminate and waits for it.
@@ -351,6 +396,13 @@ func (r *Process) Kill(ctx context.Context) error {
 func (r *Process) capture(reader io.Reader, typ EventType) {
 	defer r.capWG.Done()
 	if err := scanLines(reader, typ, r.emit); err != nil {
+		r.setCaptureError(fmt.Errorf("capture %s: %w", typ, err))
+	}
+}
+
+func (r *Process) captureRaw(reader io.Reader, typ EventType) {
+	defer r.capWG.Done()
+	if err := readChunks(reader, typ, r.emit); err != nil {
 		r.setCaptureError(fmt.Errorf("capture %s: %w", typ, err))
 	}
 }
@@ -449,18 +501,24 @@ func (r *Process) emit(ev Event) {
 		switch ev.Type {
 		case EventStdout:
 			r.stdout.WriteString(ev.Data)
-			r.stdout.WriteByte('\n')
+			if !r.spec.RawStdio {
+				r.stdout.WriteByte('\n')
+			}
 		case EventStderr:
 			r.stderr.WriteString(ev.Data)
-			r.stderr.WriteByte('\n')
+			if !r.spec.RawStdio {
+				r.stderr.WriteByte('\n')
+			}
 		}
 	}
-	select {
-	case r.events <- ev:
-	default:
+	if r.retainOutput || (ev.Type != EventStdout && ev.Type != EventStderr) {
+		select {
+		case r.events <- ev:
+		default:
+		}
 	}
 	r.mu.Unlock()
-	if r.retainOutput {
+	if r.retainOutput && !r.spec.RawStdio {
 		r.appendStreamFromEvent(ev)
 	}
 	r.eventHandler(ev)

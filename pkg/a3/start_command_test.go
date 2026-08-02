@@ -101,6 +101,57 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	}
 }
 
+func TestStartCommandRawStdioPreservesExactBytes(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := NewClient(
+		WithProcessRunner(fake),
+		WithStateDir(t.TempDir()),
+	)
+	defer cleanup()
+
+	process, err := client.StartCommand(context.Background(), Request{}, CommandSpec{
+		Path:     "raw-command",
+		RawStdio: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stdin := []byte("first\r\nsecond\npartial\x00final")
+	if n, err := process.Input().Write(stdin); err != nil {
+		t.Fatal(err)
+	} else if n != len(stdin) {
+		t.Fatalf("stdin write = %d bytes, want %d", n, len(stdin))
+	}
+	if err := process.Input().Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.last.stdin.String(); got != string(stdin) {
+		t.Fatalf("stdin = %q, want exact %q", got, stdin)
+	}
+
+	stdout := "stdout\r\npartial\x00final"
+	stderr := "stderr\r\npartial-final"
+	fake.last.stdout.WriteString(stdout)
+	fake.last.stderr.WriteString(stderr)
+	fake.last.finish(nil)
+	result, err := process.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != stdout {
+		t.Fatalf("stdout = %q, want exact %q", result.Output, stdout)
+	}
+	if result.Stderr != stderr {
+		t.Fatalf("stderr = %q, want exact %q", result.Stderr, stderr)
+	}
+	if result.Message != "" {
+		t.Fatalf("raw Message = %q, want empty provider-neutral stream", result.Message)
+	}
+}
+
 func TestStartCommandSupportsStopAndWait(t *testing.T) {
 	t.Parallel()
 

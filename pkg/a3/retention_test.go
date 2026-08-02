@@ -9,6 +9,7 @@ package a3
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -60,9 +61,66 @@ func TestHandlerOnlyClientDoesNotRetainLongStream(t *testing.T) {
 	}
 }
 
+func TestHandlerOnlyClientQueuesNoRawPayloads(t *testing.T) {
+	const eventCount = 70
+	payload := strings.Repeat("x", 16*1024*1024)
+	fake := newFakeRunner()
+	handler := &countingProcessHandler{}
+	client, cleanup := NewClient(
+		WithProcessRunner(fake),
+		WithStateDir(t.TempDir()),
+		WithHandler(handler),
+		WithOutputRetention(false),
+	)
+	t.Cleanup(func() {
+		if err := cleanup(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	process, err := client.StartCommand(context.Background(), Request{}, CommandSpec{Path: "raw", RawStdio: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range eventCount {
+		typ := EventStdout
+		if i%2 != 0 {
+			typ = EventStderr
+		}
+		process.emit(Event{Type: typ, Data: payload})
+	}
+
+	retainedPayloads := 0
+	retainedBytes := 0
+drain:
+	for {
+		select {
+		case event := <-process.eventStream():
+			if event.Type == EventStdout || event.Type == EventStderr {
+				retainedPayloads++
+				retainedBytes += len(event.Data)
+			}
+		default:
+			break drain
+		}
+	}
+	if retainedPayloads != 0 || retainedBytes != 0 {
+		t.Fatalf("queued raw payloads = %d events / %d bytes, want zero", retainedPayloads, retainedBytes)
+	}
+	if got := handler.rawCount(); got != eventCount {
+		t.Fatalf("handler raw events = %d, want %d", got, eventCount)
+	}
+
+	fake.last.finish(nil)
+	if _, err := process.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type countingProcessHandler struct {
 	mu     sync.Mutex
 	stdout int
+	raw    int
 }
 
 func (h *countingProcessHandler) Started(ctx context.Context, _ ProcessInfo) context.Context {
@@ -70,11 +128,14 @@ func (h *countingProcessHandler) Started(ctx context.Context, _ ProcessInfo) con
 }
 
 func (h *countingProcessHandler) Event(_ context.Context, event Event) {
-	if event.Type != EventStdout {
+	if event.Type != EventStdout && event.Type != EventStderr {
 		return
 	}
 	h.mu.Lock()
-	h.stdout++
+	h.raw++
+	if event.Type == EventStdout {
+		h.stdout++
+	}
 	h.mu.Unlock()
 }
 
@@ -84,4 +145,10 @@ func (h *countingProcessHandler) stdoutCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.stdout
+}
+
+func (h *countingProcessHandler) rawCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.raw
 }

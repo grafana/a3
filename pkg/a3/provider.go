@@ -20,7 +20,8 @@ import (
 //
 // Path is the executable a3 starts. Args exclude argv[0]. Env entries are
 // KEY=value additions passed to the child process, and Workdir is the child
-// process working directory.
+// process working directory. RawStdio opts exact-command callers into byte
+// chunks instead of the default line-oriented input and output transport.
 type CommandSpec struct {
 	// Path is the executable path a3 starts.
 	Path string
@@ -30,6 +31,10 @@ type CommandSpec struct {
 	Env []string
 	// Workdir is the child process working directory.
 	Workdir string
+	// RawStdio preserves stdin, stdout, and stderr bytes exactly. Handler output
+	// events contain arbitrary byte chunks in Data rather than decoded lines.
+	// Provider-neutral stream parsing is disabled in this mode.
+	RawStdio bool
 }
 
 var (

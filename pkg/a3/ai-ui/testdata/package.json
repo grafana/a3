@@ -1,0 +1,11 @@
+{
+  "name": "a3-ai-ui-protocol-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node verify.mjs"
+  },
+  "devDependencies": {
+    "ai": "7.0.48"
+  }
+}

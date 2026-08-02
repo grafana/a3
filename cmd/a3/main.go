@@ -62,6 +62,8 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	switch args[0] {
 	case "--version", "version":
 		return runVersion(args[1:], stdout, stderr)
+	case "supervise":
+		return runSupervise(context.Background(), args[1:], stdout, stderr, stdin, cfg)
 	}
 
 	stateDir := cfg.stateDir
@@ -1015,6 +1017,7 @@ func usage(w io.Writer) {
   a3 ask --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
   a3 run --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
   a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
+  a3 supervise [--workdir dir] -- <command> [args...]
   a3 ask --provider codex --codex-<native-flag> [value] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"

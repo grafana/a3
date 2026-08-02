@@ -179,6 +179,12 @@ state, and output logging policy. The returned `Process` uses the same
 concurrency limit, handlers, state tracking, input, stream, stop, wait, and
 cleanup path as `Start`.
 
+Handler-only integrations can construct the client with
+`WithOutputRetention(false)`. Handlers still receive every lifecycle event, but
+A3 does not retain raw stdout, stderr, or cumulative stream replay state in the
+process result. This keeps retained memory bounded for consumers that parse
+long protocol streams as they arrive.
+
 `Input()` returns an `io.WriteCloser` for provider input. `Write` writes
 normalized input and leaves input open for later writes. `Close` marks provider
 input complete without stopping the process. `Wait` blocks until the process

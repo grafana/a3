@@ -40,6 +40,85 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 }
 
+func TestCLISuperviseTransparentlyForwardsExactCommandStdio(t *testing.T) {
+	t.Parallel()
+	bin := buildTestEcho(t)
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"supervise", "--", bin, "echo"},
+		&stdout,
+		&stderr,
+		strings.NewReader("first\nsecond\n"),
+		runConfig{stateDir: t.TempDir()},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if got, want := stdout.String(), "echo: first\necho: second\n"; got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestCLISupervisePreservesLongInputLine(t *testing.T) {
+	t.Parallel()
+	bin := buildTestEcho(t)
+	line := strings.Repeat("x", 48*1024)
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"supervise", "--", bin, "echo"},
+		&stdout,
+		&stderr,
+		strings.NewReader(line+"\n"),
+		runConfig{stateDir: t.TempDir()},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if got, want := stdout.String(), "echo: "+line+"\n"; got != want {
+		t.Fatalf("stdout length = %d, want %d", len(got), len(want))
+	}
+}
+
+func TestCLISuperviseReturnsExactCommandFailure(t *testing.T) {
+	t.Parallel()
+	bin := buildTestEcho(t)
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"supervise", "--", bin, "error"},
+		&stdout,
+		&stderr,
+		strings.NewReader(""),
+		runConfig{stateDir: t.TempDir()},
+	)
+	if code != 7 {
+		t.Fatalf("code = %d, want 7; stderr = %q", code, stderr.String())
+	}
+	if stdout.Len() != 0 || stderr.String() != "testecho error\n" {
+		t.Fatalf("stdout = %q, stderr = %q", stdout.String(), stderr.String())
+	}
+}
+
+func TestCLISuperviseHelpDescribesExactCommandBoundary(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"supervise", "--help"},
+		&stdout,
+		&stderr,
+		strings.NewReader(""),
+		runConfig{stateDir: t.TempDir()},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+	if got := stderr.String(); !strings.Contains(got, "a3 supervise [--workdir dir] -- <command> [args...]") {
+		t.Fatalf("help = %q", got)
+	}
+}
+
 func TestCLIAskColorWiring(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)

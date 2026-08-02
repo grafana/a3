@@ -22,15 +22,16 @@ import (
 // from multiple goroutines unless a provider-specific transport documents
 // otherwise.
 type Process struct {
-	id        string
-	req       Request
-	spec      CommandSpec
-	proc      proc.Process
-	stateDir  string
-	taskName  string
-	client    *Client
-	handler   ProcessHandler
-	startedAt time.Time
+	id           string
+	req          Request
+	spec         CommandSpec
+	proc         proc.Process
+	stateDir     string
+	taskName     string
+	client       *Client
+	handler      ProcessHandler
+	retainOutput bool
+	startedAt    time.Time
 
 	events       chan Event
 	done         chan struct{}
@@ -143,6 +144,7 @@ func (c *Client) startCommand(ctx context.Context, req Request, taskName string,
 		taskName:     taskName,
 		client:       c,
 		handler:      c.handler,
+		retainOutput: c.retainOutput,
 		startedAt:    startedAt,
 		events:       make(chan Event, 64),
 		done:         make(chan struct{}),
@@ -443,20 +445,24 @@ func (r *Process) emit(ev Event) {
 		r.mu.Unlock()
 		return
 	}
-	switch ev.Type {
-	case EventStdout:
-		r.stdout.WriteString(ev.Data)
-		r.stdout.WriteByte('\n')
-	case EventStderr:
-		r.stderr.WriteString(ev.Data)
-		r.stderr.WriteByte('\n')
+	if r.retainOutput {
+		switch ev.Type {
+		case EventStdout:
+			r.stdout.WriteString(ev.Data)
+			r.stdout.WriteByte('\n')
+		case EventStderr:
+			r.stderr.WriteString(ev.Data)
+			r.stderr.WriteByte('\n')
+		}
 	}
 	select {
 	case r.events <- ev:
 	default:
 	}
 	r.mu.Unlock()
-	r.appendStreamFromEvent(ev)
+	if r.retainOutput {
+		r.appendStreamFromEvent(ev)
+	}
 	r.eventHandler(ev)
 }
 

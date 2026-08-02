@@ -191,9 +191,10 @@ var (
 type Client struct {
 	// StateDir stores process state for ListProcesses and SignalProcess. Empty uses the
 	// default user state directory.
-	StateDir string
-	runner   processRunner
-	handler  ProcessHandler
+	StateDir     string
+	runner       processRunner
+	handler      ProcessHandler
+	retainOutput bool
 
 	// maxConcurrent caps how many provider subprocesses may run at once.
 	// A value <= 0 means unlimited. sem is the counting semaphore enforcing
@@ -219,6 +220,7 @@ type Client struct {
 func NewClient(opts ...Option) (*Client, func() error) {
 	c := &Client{
 		maxConcurrent: 3,
+		retainOutput:  true,
 		closed:        make(chan struct{}),
 		tracked:       make(map[*Process]struct{}),
 	}
@@ -313,6 +315,15 @@ func WithHandler(handler ProcessHandler) Option {
 	return func(c *Client) {
 		c.handler = MultiHandler(c.handler, handler)
 	}
+}
+
+// WithOutputRetention controls whether processes retain raw stdout, stderr,
+// and provider-neutral stream replay state for Result and Process.Stream.
+// Disable it for handler-only consumers that process every event as it arrives.
+// Lifecycle handlers continue to receive all events when retention is disabled.
+// The default is true.
+func WithOutputRetention(retain bool) Option {
+	return func(c *Client) { c.retainOutput = retain }
 }
 
 // WithMaxConcurrent limits how many provider subprocesses the client runs at

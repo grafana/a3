@@ -75,6 +75,9 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 - `WithStateDir(dir)` controls where process metadata is written.
 - `WithHandler(h)` registers a best-effort lifecycle handler. It is additive,
   so call it more than once to attach several handlers.
+- `WithOutputRetention(false)` disables raw result capture and provider-neutral
+  stream replay state while preserving lifecycle handler events. Use it for
+  handler-only consumers that process long protocol streams incrementally.
 
 ### Request
 

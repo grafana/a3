@@ -64,6 +64,13 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	}
 
 	switch args[0] {
+	case "--help", "-h":
+		if len(args) != 1 {
+			fmt.Fprintln(stderr, "help accepts no arguments")
+			return 2
+		}
+		usage(stdout)
+		return 0
 	case "--version", "version":
 		return runVersion(args[1:], stdout, stderr)
 	}

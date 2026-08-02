@@ -324,6 +324,33 @@ func TestCLIVersion(t *testing.T) {
 	}
 }
 
+func TestCLITopLevelHelp(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"--help", "-h"} {
+		t.Run(arg, func(t *testing.T) {
+			t.Parallel()
+
+			var stdout, stderr bytes.Buffer
+			code := runWithConfig([]string{arg}, &stdout, &stderr, strings.NewReader(""), runConfig{
+				newClient: func(...a3.Option) (*a3.Client, func() error) {
+					t.Fatal("top-level help created an A3 client")
+					return nil, nil
+				},
+			})
+			if code != 0 {
+				t.Fatalf("code = %d, want 0; stderr = %q", code, stderr.String())
+			}
+			if !strings.HasPrefix(stdout.String(), "usage:\n") {
+				t.Fatalf("stdout = %q, want top-level usage", stdout.String())
+			}
+			if stderr.String() != "" {
+				t.Fatalf("stderr = %q, want empty", stderr.String())
+			}
+		})
+	}
+}
+
 func TestResolveVersion(t *testing.T) {
 	t.Parallel()
 

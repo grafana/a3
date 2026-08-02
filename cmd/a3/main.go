@@ -893,8 +893,8 @@ func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, s
 
 // splitO11yTags parses repeatable --o11y-tag values into trimmed key=value
 // entries, accepting comma-separated values as a migration convenience.
-// Format validation is left to
-// a3.BuildCommand so the error surfaces with the rest of the run setup.
+// Format validation is left to a3 request validation so the error surfaces
+// with the rest of the run setup.
 func splitO11yTags(raw []string) []string {
 	var tags []string
 	for _, value := range raw {

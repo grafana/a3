@@ -16,7 +16,7 @@ import (
 	"github.com/grafana/a3/pkg/a3/internal/providers/testecho"
 )
 
-// CommandSpec is the exact process command a Request resolves to.
+// CommandSpec is an exact process command supplied to EnqueueCommand.
 //
 // Path is the executable a3 starts. Args exclude argv[0]. Env entries are
 // KEY=value additions passed to the child process, and Workdir is the child
@@ -50,12 +50,12 @@ var (
 	ErrO11yTagsWithoutWrap = errors.New("o11y tags require o11y wrapping")
 )
 
-// BuildCommand resolves a Request into the subprocess command a3 will start.
+// buildCommand resolves a Request into the subprocess command a3 will start.
 //
 // Empty Workdir is resolved to the current working directory. Provider-native
 // arguments and environment additions are preserved, and enabled o11y wrapping
 // rewrites the command to launch through the selected backend.
-func BuildCommand(req Request) (CommandSpec, error) {
+func buildCommand(req Request) (CommandSpec, error) {
 	if err := validateRequestRuntimeOptions(req); err != nil {
 		return CommandSpec{}, err
 	}

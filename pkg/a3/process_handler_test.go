@@ -132,6 +132,7 @@ func TestWithHandlerIsAdditive(t *testing.T) {
 		t.Fatal(err)
 	}
 	subprocess := fake.waitForProcess(t)
+	<-process.ready
 	subprocess.stdout.WriteString("answer\n")
 	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {
@@ -214,7 +215,7 @@ func TestProcessHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *tes
 	}
 }
 
-func TestMultiHandlerFansOutAndThreadsEachContext(t *testing.T) {
+func TestWithHandlerFansOutAndThreadsEachContext(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
@@ -223,7 +224,8 @@ func TestMultiHandlerFansOutAndThreadsEachContext(t *testing.T) {
 	c, cleanup := NewClient(
 		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
-		WithHandler(MultiHandler(first, second)),
+		WithHandler(first),
+		WithHandler(second),
 	)
 	defer cleanup()
 
@@ -232,6 +234,7 @@ func TestMultiHandlerFansOutAndThreadsEachContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	subprocess := fake.waitForProcess(t)
+	<-process.ready
 	subprocess.stdout.WriteString("answer\n")
 	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {

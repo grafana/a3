@@ -34,7 +34,7 @@ func (c *Client) Enqueue(ctx context.Context, req Request) (*Process, error) {
 		return nil, err
 	}
 	req = requestSnapshot(req)
-	spec, err := BuildCommand(req)
+	spec, err := buildCommand(req)
 	if err != nil {
 		return nil, err
 	}
@@ -42,8 +42,8 @@ func (c *Client) Enqueue(ctx context.Context, req Request) (*Process, error) {
 }
 
 // EnqueueCommand admits spec exactly as supplied to the client's FIFO
-// scheduler. It does not call BuildCommand, select a native provider protocol,
-// or merge command fields from req into spec.
+// scheduler. It does not call the provider command builder, select a native
+// provider protocol, or merge command fields from req into spec.
 func (c *Client) EnqueueCommand(ctx context.Context, req Request, spec CommandSpec) (*Process, error) {
 	if ctx == nil {
 		ctx = context.Background()

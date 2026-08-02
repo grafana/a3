@@ -183,8 +183,8 @@ if err != nil {
 }
 ```
 
-`EnqueueCommand` launches the `CommandSpec` without calling `BuildCommand` or
-merging `Request.CommandPath`, `Request.ExtraArgs`, `Request.Env`,
+`EnqueueCommand` launches the `CommandSpec` without rebuilding it or merging
+`Request.CommandPath`, `Request.ExtraArgs`, `Request.Env`,
 `Request.Workdir`, or `Request.O11y`. The request remains the source of provider
 and prompt metadata, generic structured-output parsing, conversation state,
 and output logging policy. The returned `Process` uses the same

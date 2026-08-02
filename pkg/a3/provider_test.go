@@ -16,7 +16,7 @@ import (
 func TestBuildClaudeCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"claude": "abc", "codex": "keep"})
-	spec, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, Model: "sonnet"})
+	spec, err := buildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hello", Conversation: conv, Model: "sonnet"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestBuildClaudeCommand(t *testing.T) {
 func TestBuildCodexCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"codex": "def"})
-	spec, err := BuildCommand(Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"-c", `model="gpt-5.5"`, "--enable", "feature"}})
+	spec, err := buildCommand(Request{Provider: ProviderCodex, CommandPath: "codex", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"-c", `model="gpt-5.5"`, "--enable", "feature"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestBuildCodexCommand(t *testing.T) {
 func TestBuildOpencodeCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"opencode": "ghi"})
-	spec, err := BuildCommand(Request{Provider: ProviderOpencode, CommandPath: "opencode", Prompt: "hello", Conversation: conv})
+	spec, err := buildCommand(Request{Provider: ProviderOpencode, CommandPath: "opencode", Prompt: "hello", Conversation: conv})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestBuildOpencodeCommand(t *testing.T) {
 
 func TestBuildGeminiCommand(t *testing.T) {
 	t.Parallel()
-	spec, err := BuildCommand(Request{Provider: ProviderGemini, CommandPath: "gemini", Prompt: "hello", Model: "gemini-2.5-pro", ExtraArgs: []string{"--yolo"}})
+	spec, err := buildCommand(Request{Provider: ProviderGemini, CommandPath: "gemini", Prompt: "hello", Model: "gemini-2.5-pro", ExtraArgs: []string{"--yolo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestBuildGeminiCommand(t *testing.T) {
 func TestBuildQwenCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"qwen": "jkl"})
-	spec, err := BuildCommand(Request{Provider: ProviderQwen, CommandPath: "qwen", Prompt: "hello", Conversation: conv, Model: "qwen3-coder-plus"})
+	spec, err := buildCommand(Request{Provider: ProviderQwen, CommandPath: "qwen", Prompt: "hello", Conversation: conv, Model: "qwen3-coder-plus"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestBuildQwenCommand(t *testing.T) {
 func TestBuildPiCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"pi": "session-123", "codex": "keep"})
-	spec, err := BuildCommand(Request{
+	spec, err := buildCommand(Request{
 		Provider:     ProviderPi,
 		CommandPath:  "pi",
 		Prompt:       "hello",
@@ -108,7 +108,7 @@ func TestBuildPiCommandRejectsTransportOverrides(t *testing.T) {
 	t.Parallel()
 
 	for _, args := range [][]string{{"--mode", "json"}, {"--mode=print"}, {"--print"}, {"-p"}} {
-		_, err := BuildCommand(Request{Provider: ProviderPi, ExtraArgs: args})
+		_, err := buildCommand(Request{Provider: ProviderPi, ExtraArgs: args})
 		if err == nil || !strings.Contains(err.Error(), "pi transport flag") {
 			t.Fatalf("args %q: err = %v, want pi transport flag error", args, err)
 		}
@@ -118,7 +118,7 @@ func TestBuildPiCommandRejectsTransportOverrides(t *testing.T) {
 func TestBuildPiCommandRejectsInvalidConversation(t *testing.T) {
 	t.Parallel()
 
-	_, err := BuildCommand(Request{Provider: ProviderPi, Conversation: "%not-base64"})
+	_, err := buildCommand(Request{Provider: ProviderPi, Conversation: "%not-base64"})
 	if !errors.Is(err, ErrInvalidConversationID) {
 		t.Fatalf("err = %v, want ErrInvalidConversationID", err)
 	}
@@ -127,7 +127,7 @@ func TestBuildPiCommandRejectsInvalidConversation(t *testing.T) {
 func TestBuildPiCommandUsesEnvOverride(t *testing.T) {
 	t.Setenv("A3_PI_BIN", "/opt/bin/pi")
 
-	spec, err := BuildCommand(Request{Provider: ProviderPi})
+	spec, err := buildCommand(Request{Provider: ProviderPi})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestBuildGeminiAndQwenCommandsUseEnvOverrides(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			spec, err := BuildCommand(Request{Provider: tt.provider})
+			spec, err := buildCommand(Request{Provider: tt.provider})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -163,7 +163,7 @@ func TestBuildGeminiAndQwenCommandsUseEnvOverrides(t *testing.T) {
 
 func TestBuildTestEchoCommand(t *testing.T) {
 	t.Parallel()
-	spec, err := BuildCommand(Request{Provider: ProviderTestEcho, CommandPath: "a3-testecho", TestEchoMode: "slow", ExtraArgs: []string{"x"}})
+	spec, err := buildCommand(Request{Provider: ProviderTestEcho, CommandPath: "a3-testecho", TestEchoMode: "slow", ExtraArgs: []string{"x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestBuildCommandWrapsWithO11y(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			spec, err := BuildCommand(tt.req)
+			spec, err := buildCommand(tt.req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -223,7 +223,7 @@ func TestBuildCommandWrapsWithO11y(t *testing.T) {
 
 func TestBuildCommandO11yForwardsTags(t *testing.T) {
 	t.Parallel()
-	spec, err := BuildCommand(Request{
+	spec, err := buildCommand(Request{
 		Provider:    ProviderClaude,
 		CommandPath: "claude",
 		Prompt:      "hi",
@@ -242,7 +242,7 @@ func TestBuildCommandO11yForwardsTags(t *testing.T) {
 func TestBuildCommandO11yRejectsInvalidTag(t *testing.T) {
 	t.Parallel()
 	for _, tag := range []string{"noequals", "=novalue"} {
-		_, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", O11y: O11y{Enabled: true, Tags: []string{tag}}})
+		_, err := buildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", O11y: O11y{Enabled: true, Tags: []string{tag}}})
 		if !errors.Is(err, ErrO11yInvalidTag) {
 			t.Fatalf("tag %q: err = %v, want ErrO11yInvalidTag", tag, err)
 		}
@@ -251,7 +251,7 @@ func TestBuildCommandO11yRejectsInvalidTag(t *testing.T) {
 
 func TestBuildCommandO11yTagsRequireWrapping(t *testing.T) {
 	t.Parallel()
-	_, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", O11y: O11y{Tags: []string{"project=x"}}})
+	_, err := buildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", O11y: O11y{Tags: []string{"project=x"}}})
 	if !errors.Is(err, ErrO11yTagsWithoutWrap) {
 		t.Fatalf("err = %v, want ErrO11yTagsWithoutWrap", err)
 	}
@@ -259,7 +259,7 @@ func TestBuildCommandO11yTagsRequireWrapping(t *testing.T) {
 
 func TestBuildCommandO11yUsesBinOverride(t *testing.T) {
 	t.Setenv("A3_O11Y_BIN", "/opt/bin/agento11y")
-	spec, err := BuildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", O11y: O11y{Enabled: true}})
+	spec, err := buildCommand(Request{Provider: ProviderClaude, CommandPath: "claude", Prompt: "hi", O11y: O11y{Enabled: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestBuildCommandO11yUsesBinOverride(t *testing.T) {
 func TestBuildCommandO11yRejectsUnsupportedProvider(t *testing.T) {
 	t.Parallel()
 	for _, provider := range []Provider{ProviderGemini, ProviderQwen, ProviderTestEcho} {
-		_, err := BuildCommand(Request{Provider: provider, CommandPath: "x", Prompt: "hi", O11y: O11y{Enabled: true}})
+		_, err := buildCommand(Request{Provider: provider, CommandPath: "x", Prompt: "hi", O11y: O11y{Enabled: true}})
 		if !errors.Is(err, ErrO11yUnsupportedProvider) {
 			t.Fatalf("provider %s: err = %v, want ErrO11yUnsupportedProvider", provider, err)
 		}
@@ -281,7 +281,7 @@ func TestBuildCommandO11yRejectsUnsupportedProvider(t *testing.T) {
 func TestBuildCommandO11yRejectsUnknownBackend(t *testing.T) {
 	t.Parallel()
 
-	_, err := BuildCommand(Request{
+	_, err := buildCommand(Request{
 		Provider:    ProviderClaude,
 		CommandPath: "claude",
 		Prompt:      "hi",
@@ -294,7 +294,7 @@ func TestBuildCommandO11yRejectsUnknownBackend(t *testing.T) {
 
 func TestBuildCommandUsesExplicitCommandPath(t *testing.T) {
 	t.Parallel()
-	spec, err := BuildCommand(Request{Provider: ProviderTestEcho, CommandPath: "/tmp/a3-testecho"})
+	spec, err := buildCommand(Request{Provider: ProviderTestEcho, CommandPath: "/tmp/a3-testecho"})
 	if err != nil {
 		t.Fatal(err)
 	}

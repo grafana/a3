@@ -8,9 +8,17 @@ package a3
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestConversationIDDoesNotExposeCharacterOnlyValidityCheck(t *testing.T) {
+	t.Parallel()
+	if _, ok := reflect.TypeOf(ConversationID("")).MethodByName("IsRawURLEncoded"); ok {
+		t.Fatal("ConversationID exposes IsRawURLEncoded; use Values for validation")
+	}
+}
 
 func TestConversationIDRoundTripRawURLBase64(t *testing.T) {
 	t.Parallel()
@@ -22,7 +30,7 @@ func TestConversationIDRoundTripRawURLBase64(t *testing.T) {
 	if strings.ContainsAny(id.String(), "=+/") {
 		t.Fatalf("conversation id is not raw URL base64: %q", id)
 	}
-	values, err := ParseConversationID(id.String())
+	values, err := id.Values()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +57,7 @@ func TestConversationIDUpdatePreservesUnknownProviders(t *testing.T) {
 
 func TestConversationIDInvalidInput(t *testing.T) {
 	t.Parallel()
-	_, err := ParseConversationID("%not-base64")
+	_, err := ConversationID("%not-base64").Values()
 	if !errors.Is(err, ErrInvalidConversationID) {
 		t.Fatalf("got %v, want ErrInvalidConversationID", err)
 	}

@@ -28,12 +28,12 @@ func TestBuildCommandSelectsNativeStructuredRuntime(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			spec, err := BuildCommand(Request{Provider: tt.provider, Prompt: "hello", CommandPath: string(tt.provider), Workdir: "/workspace"})
+			spec, err := buildCommand(Request{Provider: tt.provider, Prompt: "hello", CommandPath: string(tt.provider), Workdir: "/workspace"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if spec.Path != string(tt.provider) || !reflect.DeepEqual(spec.Args, tt.wantArgs) {
-				t.Fatalf("BuildCommand = %q %#v, want %q %#v", spec.Path, spec.Args, tt.provider, tt.wantArgs)
+				t.Fatalf("buildCommand = %q %#v, want %q %#v", spec.Path, spec.Args, tt.provider, tt.wantArgs)
 			}
 		})
 	}
@@ -42,7 +42,7 @@ func TestBuildCommandSelectsNativeStructuredRuntime(t *testing.T) {
 func TestCodexAppServerAllowsNativeArguments(t *testing.T) {
 	t.Parallel()
 
-	spec, err := BuildCommand(Request{Provider: ProviderCodex, ExtraArgs: []string{"-c", `model="gpt-5"`, "--enable", "feature"}})
+	spec, err := buildCommand(Request{Provider: ProviderCodex, ExtraArgs: []string{"-c", `model="gpt-5"`, "--enable", "feature"}})
 	if err != nil {
 		t.Fatal(err)
 	}

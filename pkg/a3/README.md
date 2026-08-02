@@ -141,8 +141,8 @@ process, err := client.EnqueueCommand(ctx, a3.Request{
 })
 ```
 
-`EnqueueCommand` does not call `BuildCommand` and does not merge command fields
-from `Request`. The request still supplies generic structured-output parsing,
+`EnqueueCommand` does not rebuild the command or merge command fields from
+`Request`. The request still supplies generic structured-output parsing,
 lifecycle and result metadata, and output logging policy. Exact
 commands share the same concurrency limit, handlers, input, stop, wait,
 tracking, and cleanup behavior as `Enqueue`.
@@ -196,7 +196,8 @@ the next `Request.Conversation` to continue where the agent left off.
 
 A `ProcessHandler` receives `Started`, `Event`, and `Finished` callbacks for
 logging, metrics, or telemetry. Handlers are best-effort: panics are isolated
-from the process, and `MultiHandler` fans callbacks out to several handlers at once.
+from the process. Register multiple handlers by passing `WithHandler` more than
+once.
 Raw stdout, stderr, and lifecycle events are available to handlers rather than
 through the `Process` control surface.
 

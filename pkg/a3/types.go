@@ -90,7 +90,7 @@ type Request struct {
 
 // O11y configures optional wrapping through an agent o11y launcher.
 //
-// When Enabled is true, BuildCommand asks the selected Backend to launch the
+// When Enabled is true, a3 asks the selected Backend to launch the
 // provider and forwards the original provider arguments after `--`. Backends
 // only support providers they know how to start. Tags are backend-specific
 // key=value labels attached to the captured process.
@@ -351,7 +351,7 @@ func withProcessRunner(r processRunner) Option {
 // additive; pass it more than once to call multiple handlers for every process.
 func WithHandler(handler ProcessHandler) Option {
 	return func(c *Client) {
-		c.handler = MultiHandler(c.handler, handler)
+		c.handler = multiHandler(c.handler, handler)
 	}
 }
 

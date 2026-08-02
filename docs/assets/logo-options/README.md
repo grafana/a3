@@ -1,8 +1,9 @@
 # a3 Logo Options
 
-These are proposal assets only. They are separate from the generated production
-PNG logo assets in `docs/assets/` so the final mark can be selected before any
-replacement work begins.
+These are the proposal assets used to choose the project mark. Option 05
+Arrowhead Ribbon is now the selected production logo; the generated PNG logo and
+icon assets in `docs/assets/` are rendered from the same geometry in
+`pkg/a3logo`.
 
 | Option | Preview | Rationale |
 | --- | --- | --- |

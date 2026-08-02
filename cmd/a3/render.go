@@ -5,7 +5,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/grafana/a3/cmd/a3/internal/a3claude"
 	"github.com/grafana/a3/pkg/a3"
 )
 

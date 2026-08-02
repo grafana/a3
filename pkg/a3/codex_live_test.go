@@ -193,6 +193,8 @@ func TestCodexShutdownSignalsProcessWhenInterruptWriteFails(t *testing.T) {
 	subprocess.stdout.WriteString(`{"id":2,"result":{"thread":{"id":"thread-1"}}}` + "\n")
 	waitForRPCCommands(t, subprocess.stdin, 4)
 	subprocess.stdout.WriteString(`{"id":3,"result":{"turn":{"id":"turn-1"}}}` + "\n")
+	subprocess.stdout.WriteString(`{"method":"item/started","params":{"item":{"id":"command-1","type":"commandExecution","command":"go test","status":"inProgress"}}}` + "\n")
+	waitForActiveActivity(t, process, "codex:command-1")
 
 	subprocess.stdin.mu.Lock()
 	subprocess.stdin.writeErr = errors.New("stdin unavailable")

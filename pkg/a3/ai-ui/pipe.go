@@ -56,8 +56,8 @@ func Abort(reason string) Chunk {
 
 // PipeStream projects captured provider-neutral chunks into Vercel's UIMessage
 // SSE protocol. It is intended for applications that persist or fan out A3
-// events independently of an HTTP request. The source must end with exactly one
-// Finish or Abort chunk.
+// events independently of an HTTP request. The source must end with a Finish or
+// Abort chunk.
 func PipeStream(ctx context.Context, w http.ResponseWriter, chunks <-chan Chunk, options ChatOptions) (a3.Result, error) {
 	if ctx == nil {
 		ctx = context.Background()

@@ -1,4 +1,3 @@
-// Package aiui connects A3 processes to the Vercel AI SDK UIMessage protocol.
 package aiui
 
 import (
@@ -73,8 +72,8 @@ func DecodeMessage(r io.Reader) (Message, error) {
 // ChatID returns the caller-supplied chat identifier.
 func (m Message) ChatID() string { return m.chatID }
 
-// Trigger returns submit-message or regenerate-message when supplied by the
-// transport.
+// Trigger returns the transport trigger unchanged. DefaultChatTransport
+// currently sends submit-message or regenerate-message.
 func (m Message) Trigger() string { return m.trigger }
 
 // ID returns the caller-supplied ID of the message that triggered the request.

@@ -40,6 +40,26 @@ when an application needs to control the HTTP lifecycle itself.
 of the HTTP request. `CancelProcess` gracefully stops A3 when the request ends.
 In either case, `ServeChat` returns only after the A3 result has settled.
 
+The preparation callback receives a validated, deliberately small `Message`.
+Use `ChatID` to load conversation state, `ID` for the triggering message,
+`Trigger` to distinguish submit from regeneration, and `UserMetadata` for
+application-owned metadata. `NewHandler` sets `Request.Prompt` from `UserText`
+after preparation, so the callback only needs to supply trusted server-side A3
+settings.
+
+`ChatOptions` keeps transport customization explicit:
+
+- `MessageID` and `TextPartID` provide durable UI IDs. `ServeChat` derives empty
+  values from the A3 process; `PipeStream` generates them.
+- `MessageMetadata` is attached at message start and `FinishMetadata` can replace
+  it when the stream settles.
+- `InitialData` sends application data before process events. Use `NamedData`
+  for updates captured after the stream starts.
+- `PublicError` is the only backend error text sent to the browser. Detailed
+  errors remain in the return value and `Chat.Finished` callback.
+- `DisconnectPolicy` selects `ContinueProcess` or `CancelProcess` as described
+  above.
+
 ## Project a captured stream
 
 Durable workers can capture `a3.StreamEvent` values and the settled result,
@@ -74,9 +94,9 @@ stable ID, kind, status, label, detail, Unicode text offset, and timestamp.
 `NamedData` emits application-owned `data-{name}` updates but reserves
 `activity` for A3's normalized schema. `FinishMetadata` lets a durable stream
 replace partial message metadata with settled metadata on the final chunk.
-`PipeStream` requires one terminal `Finish` or `Abort`; a source that closes
-without one returns an error. Detailed errors remain in the return value while
-only `PublicError` is sent to the browser.
+`PipeStream` returns when it receives a terminal `Finish` or `Abort`; a source
+that closes without one returns an error. Detailed errors remain in the return
+value while only `PublicError` is sent to the browser.
 
 `PipeStream` does not own or cancel an A3 process. If its HTTP context ends, it
 returns `ErrAborted`; the application decides what happens to durable work.

@@ -341,7 +341,7 @@ func TestReadmeShowsIssueAndPullRequestFlowExamples(t *testing.T) {
 		"Closes #",
 		"Progress reporting workflow",
 		"Files to review",
-		"https://github.com/grafana/a3/blob/",
+		"[ci_workflow_test.go](ci_workflow_test.go)",
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
@@ -669,6 +669,60 @@ func TestClientQueueDocsCoverBatchUsage(t *testing.T) {
 	}
 }
 
+func TestMigrationDocsCoverUnifiedClientAndStream(t *testing.T) {
+	content := readFile(t, "docs/migration.md")
+
+	for _, want := range []string{
+		"after `v0.2.1`",
+		"`Client.Enqueue` replaces `Client.Start`",
+		"`Client.EnqueueCommand` replaces `Client.StartCommand`",
+		"`Pool`",
+		"one ordered `Process.Stream`",
+		"`TextEvent` and `ActivityEvent`",
+		"`Result.Message`",
+		"`Stop(ctx, force)`",
+		"`a3 task run` remains supported",
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("migration guide missing current API change %q", want)
+		}
+	}
+}
+
+func TestDesignPlansDescribeCurrentProviderSurface(t *testing.T) {
+	masterplan := readFile(t, "plans/masterplan.md")
+	for _, provider := range []string{"Claude", "Codex", "Gemini", "Qwen", "opencode", "Pi"} {
+		if !strings.Contains(masterplan, provider) {
+			t.Fatalf("master plan missing provider %q", provider)
+		}
+	}
+	for _, stale := range []string{
+		"Codex exec/resume command args",
+		"First-class production providers are Claude, Codex, and opencode",
+	} {
+		if strings.Contains(masterplan, stale) {
+			t.Fatalf("master plan contains stale design statement %q", stale)
+		}
+	}
+
+	trimming := readFile(t, "plans/trimming-for-github-action.md")
+	for _, want := range []string{"exp/examples/ai-ui/", "opencode, Pi, and testecho"} {
+		if !strings.Contains(trimming, want) {
+			t.Fatalf("trimming plan missing current project surface %q", want)
+		}
+	}
+	if strings.Contains(trimming, "86 files") {
+		t.Fatal("trimming plan contains a stale tracked-file count")
+	}
+}
+
+func TestReadmeDoesNotLinkDeletedAgentBranches(t *testing.T) {
+	content := readFile(t, "README.md")
+	if strings.Contains(content, "/blob/agent/") {
+		t.Fatal("README links a short-lived agent branch instead of a durable path")
+	}
+}
+
 func TestDocsSiteKeepsOnlyFocusedMarkdownPages(t *testing.T) {
 	files, err := filepath.Glob("docs/*.md")
 	if err != nil {
@@ -758,7 +812,7 @@ func TestDocsIndexGoAPICoversCoreFeatures(t *testing.T) {
 		"ProcessHandler",
 		"batches with bounded concurrency",
 		"EncodeConversation",
-		"Stop(force)",
+		"Stop(ctx, force)",
 	}
 	for _, want := range required {
 		if !strings.Contains(section, want) {
@@ -1077,6 +1131,32 @@ func TestPackageA3HasPackageDocComment(t *testing.T) {
 	for _, want := range []string{"coding agents", "README"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("pkg/a3 package doc comment missing %q", want)
+		}
+	}
+}
+
+func TestAIUIHasOneCanonicalPackageDocComment(t *testing.T) {
+	doc := readFile(t, "pkg/a3/ai-ui/doc.go")
+	if !strings.HasPrefix(doc, "// Package aiui ") {
+		t.Fatal("pkg/a3/ai-ui/doc.go should own the package documentation")
+	}
+
+	message := readFile(t, "pkg/a3/ai-ui/message.go")
+	if strings.HasPrefix(message, "// Package aiui ") {
+		t.Fatal("message.go duplicates the canonical aiui package documentation")
+	}
+}
+
+func TestAIUIReadmeCoversPublicWorkflowsAndOptions(t *testing.T) {
+	content := readFile(t, "pkg/a3/ai-ui/README.md")
+	for _, want := range []string{
+		"NewHandler", "ServeChat", "DecodeMessage", "PipeStream",
+		"NamedData", "FinishMetadata", "InitialData", "PublicError",
+		"MessageID", "TextPartID", "UserMetadata", "DefaultChatTransport",
+		"@ai-sdk/react", "@ai-sdk/svelte",
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("ai-ui README missing public workflow or option %q", want)
 		}
 	}
 }

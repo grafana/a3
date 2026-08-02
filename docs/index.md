@@ -61,7 +61,7 @@ go get github.com/grafana/a3/pkg/a3/ai-ui
 The core package is `github.com/grafana/a3/pkg/a3`. Its main types are
 `Client`, `Request`, `Process`, `Result`, and `StreamEvent`. Start with
 `client.Ask` for one-shot prompts, use `Client.Enqueue`
-when you need `Stream(ctx)`, `Input()` writes, or `Stop(force)`, and use
+when you need `Stream(ctx)`, `Input()` writes, or `Stop(ctx, force)`, and use
 `Client.EnqueueCommand` when another integration supplies the exact command but
 still needs A3 lifecycle ownership. Attach a `ProcessHandler` for logging,
 metrics, or telemetry.

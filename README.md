@@ -277,9 +277,9 @@ finish.
 
 ## Files to review
 
-- [.github/workflows/agent.yml](https://github.com/grafana/a3/blob/agent/issue-122/.github/workflows/agent.yml):
+- [.github/workflows/agent.yml](.github/workflows/agent.yml):
   updates issue reactions, the issue comment, and PR check babysitting.
-- [ci_workflow_test.go](https://github.com/grafana/a3/blob/agent/issue-122/ci_workflow_test.go):
+- [ci_workflow_test.go](ci_workflow_test.go):
   covers the workflow contract.
 
 Closes #122
@@ -420,7 +420,7 @@ for _, process := range processes {
 	if err != nil {
 		log.Fatal(err)
 	}
-		fmt.Print(result.Message)
+	fmt.Print(result.Message)
 }
 ```
 

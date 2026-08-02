@@ -81,6 +81,7 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 - `Provider` — one of `ProviderClaude`, `ProviderCodex`, `ProviderGemini`,
   `ProviderQwen`, `ProviderOpencode`, `ProviderPi`, or the test-only
   `ProviderTestEcho`.
+- `Name` — optional human-readable work name persisted with process state.
 - `Model` — provider model name; empty uses the provider default.
 - `Sandbox` — a typed Codex policy such as `SandboxWorkspaceWrite`; empty uses
   the Codex default.
@@ -105,9 +106,14 @@ need more than a captured string:
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
 - `Input()` returns an `io.WriteCloser` for provider input.
 - `Wait(ctx)` blocks until the process finishes and returns a `Result`.
-- `Stop(false)` asks the process to stop; `Stop(true)` forces it.
+- `Stop(ctx, false)` asks the process to stop; `Stop(ctx, true)` forces it. The
+  context bounds how long the caller waits.
 
 Close the input writer to mark input complete without stopping the process.
+Pi interprets each write as a steering prompt. Codex app-server owns its
+protocol stdin, so Codex input writes return an error; put its initial prompt in
+`Request.Prompt`. Other providers and exact commands receive normalized stdin
+when their CLI supports it.
 
 ```go
 input := process.Input()
@@ -142,17 +148,16 @@ commands share the same concurrency limit, handlers, input, stop, wait,
 tracking, and cleanup behavior as `Enqueue`.
 
 Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
-is UTC and the suffix is 12 lowercase hex characters. Provider-native assistant
-stream events use the logical stream ID `agent`; stdout fallback events use
-`stdout`.
+is UTC and the suffix is 12 lowercase hex characters. `TextEvent.ID` identifies
+the provider's logical assistant part; plain stdout fallback uses `stdout`.
 
 `Result` is the final outcome: `Message`, `Output`, `Stderr`, `ExitCode`, timing, the
 `Conversation` to resume from, and `OutputLogPaths` when log capture is on. Pi
 stdout log files contain raw RPC JSONL, including transcript and tool data, even
 though `Result.Message` contains normalized assistant text.
 
-`client.Ask` is the convenience wrapper around this lifecycle: it starts a process,
-optionally sends the prompt on stdin, and waits for the `Result`.
+`client.Ask` is the convenience wrapper around this lifecycle: it enqueues a
+process, completes provider input, and waits for the `Result`.
 
 ### Client queue
 

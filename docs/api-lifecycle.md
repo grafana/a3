@@ -62,11 +62,13 @@ Key fields:
 
 | Field | Purpose |
 | --- | --- |
+| `Name` | Optional human-readable name persisted with process state. |
 | `Provider` | One of `claude`, `codex`, `gemini`, `qwen`, `opencode`, `pi`, or `testecho`. |
 | `Model` | Provider model name. Empty uses the provider default. |
 | `Sandbox` | Typed Codex sandbox policy: `SandboxReadOnly`, `SandboxWorkspaceWrite`, or `SandboxDangerFullAccess`. Empty uses the Codex default. |
 | `Prompt` | Initial prompt or one-shot input. |
 | `Workdir` | Provider process working directory. |
+| `CommandPath` | Optional provider executable override. |
 | `Conversation` | Encoded provider session values. |
 | `ExtraArgs` | Native provider arguments not represented by a managed `Request` field. |
 | `Env` | Extra environment entries appended to the process environment. |
@@ -149,8 +151,8 @@ contains the new `Delta` and complete accumulated `Text`. `ActivityEvent`
 reuses a stable ID as its status moves from running to completed, failed, or
 stopped. Its `TextOffset` is a Unicode rune offset, so UIs can position activity
 among assistant text without counting UTF-8 bytes.
-Provider-native assistant events use the logical stream ID `agent`; plain
-stdout fallback events use `stdout`.
+`TextEvent.ID` identifies the provider's logical assistant part; plain stdout
+fallback events use `stdout`.
 Providers without native streaming still use the same API; a3 emits one or more
 events from the output it can observe and closes the stream when the process is
 done.
@@ -189,12 +191,15 @@ and output logging policy. The returned `Process` uses the same
 concurrency limit, handlers, state tracking, input, stream, stop, wait, and
 cleanup path as `Enqueue`.
 
-`Input()` returns an `io.WriteCloser` for provider input. `Write` writes
-normalized input and leaves input open for later writes. `Close` marks provider
-input complete without stopping the process. `Wait` blocks until the process
+`Input()` returns an `io.WriteCloser` for provider input. Pi interprets each
+write as a steering prompt. Codex app-server owns its protocol stdin, so Codex
+input writes return an error; supply the initial prompt in `Request.Prompt`.
+Other providers and exact commands receive newline-normalized stdin when their
+CLI supports it. `Close` marks provider input complete without stopping the
+process. `Wait` blocks until the process
 exits or the context is canceled and returns the final `Result`. A canceled wait
-does not kill the process; call `Stop(false)` or `Stop(true)` to stop the
-process.
+does not kill the process; call `Stop(ctx, false)` or `Stop(ctx, true)` to stop
+the process.
 
 ## Ask
 
@@ -261,7 +266,7 @@ The CLI uses this same mechanism when `a3 ask` receives multiple prompt files.
 | `Output` | Captured stdout with line endings. |
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
-| `Conversation` | Conversation ID for the request. |
+| `Conversation` | Provider continuation state after the process. |
 | `StartedAt` | Time the provider process started. |
 | `FinishedAt` | Time the process finished. |
 | `Duration` | Elapsed time from `StartedAt` to `FinishedAt`. |
@@ -296,41 +301,29 @@ but it is not persisted in process state. Full provider arguments and environmen
 values are not stored in `ProcessInfo`; a3 records the command path and argument
 count instead.
 
-## Shutdown And Kill
+## Stop
 
-Use `Stop` for the public API:
+Use one context-aware method for graceful and forceful termination:
 
 ```go
-if err := process.Stop(false); err != nil {
-	return err
+stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+err := process.Stop(stopCtx, false)
+cancel()
+if errors.Is(err, context.DeadlineExceeded) {
+	err = process.Stop(context.Background(), true)
 }
-
-if err := process.Stop(true); err != nil {
+if err != nil {
 	return err
 }
 ```
 
-`Stop(false)` sends the provider a graceful termination signal and waits for it
-to exit. `Stop(true)` forces termination and waits for exit. A completed process
-returns nil. Otherwise the error reports a failed signal or kill request. The
-agent's eventual non-zero exit status is returned by `Wait` or `Err`, not
-`Stop`. The CLI maps the same behavior to interrupts: first Ctrl+C starts
-graceful shutdown, second Ctrl+C forces the process to quit.
-
-`Shutdown` and `Kill` remain lower-level helpers for callers that need explicit
-contexts:
-
-```go
-ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-defer cancel()
-
-if err := process.Shutdown(ctx); err != nil {
-	_ = process.Kill(context.Background())
-}
-```
-
-`Shutdown` sends `SIGTERM` to the process group and waits for exit. `Kill` sends
-`SIGKILL` and waits for exit.
+`Stop(ctx, false)` requests graceful process-group termination and waits for the
+process to exit. `Stop(ctx, true)` forces termination and waits for exit. The
+context bounds that wait. A completed process returns nil. Otherwise the error
+reports a failed signal or kill request, or the context error. The agent's
+eventual non-zero exit status is returned by `Wait`, not `Stop`. The CLI maps
+the same behavior to interrupts: first Ctrl+C starts graceful shutdown, second
+Ctrl+C forces the process to quit.
 
 ## Conversations
 

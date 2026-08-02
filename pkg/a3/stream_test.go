@@ -275,6 +275,7 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 				t.Fatal(err)
 			}
 			subprocess := fake.waitForProcess(t)
+			<-process.ready
 
 			done := make(chan error, 1)
 			go func() {

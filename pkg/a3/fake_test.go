@@ -203,6 +203,7 @@ func TestProcessCancellationAndSignals(t *testing.T) {
 		t.Fatal(err)
 	}
 	subprocess := fake.waitForProcess(t)
+	<-run.ready
 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()
 	if _, err := run.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {

@@ -14,7 +14,7 @@ a3 runs coding agents from GitHub Actions, a local CLI, or a Go API.
 
 - [GitHub Actions](#install-the-github-action) — run coding agents from your GitHub workflow.
 - [CLI](#local-cli) — run and manage coding agents from your terminal.
-- [Go API](#go-api) — add coding agents to your Go programs.
+- [Go API](#go-api) — add coding agents to Go programs and Vercel AI SDK UIs.
 
 The most common setup is issue-driven: add an `AGENT` label to an issue, let the
 GitHub Action start a provider such as Claude or Codex, and review the pull
@@ -343,7 +343,12 @@ supported production provider CLIs found on the local machine.
 
 ## Go API
 
-The public package is `github.com/grafana/a3/pkg/a3`.
+The core package is [`github.com/grafana/a3/pkg/a3`](pkg/a3/README.md). For a
+browser chat built with the Vercel AI SDK, use
+[`github.com/grafana/a3/pkg/a3/ai-ui`](pkg/a3/ai-ui/README.md); it accepts
+`DefaultChatTransport` requests and streams the `UIMessage` protocol. The
+[complete React example](exp/examples/ai-ui) runs without a frontend build
+step.
 
 ```go
 process, err := client.Start(ctx, a3.Request{

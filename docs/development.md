@@ -35,7 +35,15 @@ The suite includes:
   protection.
 - CLI tests under `cmd/a3`.
 - package contract and integration tests under `pkg/a3`.
+- pinned Vercel AI SDK client compatibility tests under
+  `pkg/a3/ai-ui/testdata`.
 - process lifecycle coverage using `cmd/a3-testecho`.
+
+Run the same Vercel client check as CI with:
+
+```sh
+(cd pkg/a3/ai-ui/testdata && npm ci && npm test)
+```
 
 ## Agent Pull Request Checks
 

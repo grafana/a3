@@ -37,6 +37,25 @@ func TestGitHubActionsWorkflowRunsGoTestsOnPullRequests(t *testing.T) {
 	}
 }
 
+func TestGitHubActionsWorkflowVerifiesVercelAIClient(t *testing.T) {
+	content := readFile(t, ".github/workflows/test.yml")
+
+	required := []string{
+		"ai-ui-client-test:",
+		"actions/setup-node@820762786026740c76f36085b0efc47a31fe5020", // v7.0.0
+		"node-version: 22",
+		"cache-dependency-path: pkg/a3/ai-ui/testdata/package-lock.json",
+		"working-directory: pkg/a3/ai-ui/testdata",
+		"run: npm ci",
+		"run: npm test",
+	}
+	for _, want := range required {
+		if !strings.Contains(content, want) {
+			t.Fatalf("CI workflow missing Vercel client verification detail %q", want)
+		}
+	}
+}
+
 func TestGitHubActionsIssueAgentStreamsProviderLogs(t *testing.T) {
 	workflow, err := os.ReadFile(".github/workflows/agent.yml")
 	if err != nil {

@@ -1070,7 +1070,7 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 
 func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagName string, hasValue bool) {
 	flagPart, value, hasValue := strings.Cut(arg, "=")
-	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderGemini, a3.ProviderQwen, a3.ProviderOpencode, a3.ProviderPi} {
+	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderGemini, a3.ProviderCursor, a3.ProviderQwen, a3.ProviderOpencode, a3.ProviderPi} {
 		prefix := "--" + string(provider) + "-"
 		if name, ok := strings.CutPrefix(flagPart, prefix); ok && name != "" {
 			nativeArg := "--" + name
@@ -1092,6 +1092,7 @@ var providerValueFlags = map[a3.Provider]map[string]bool{
 	a3.ProviderClaude:   {"model": true},
 	a3.ProviderCodex:    {"model": true},
 	a3.ProviderGemini:   {"model": true},
+	a3.ProviderCursor:   {"model": true, "api-key": true, "endpoint": true, "resume": true},
 	a3.ProviderQwen:     {"model": true},
 	a3.ProviderOpencode: {"model": true},
 	a3.ProviderPi: {
@@ -1144,12 +1145,13 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Process) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
+  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--conversation id] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
   a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
   a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
+  a3 ask --provider cursor --cursor-<native-flag> [value] "prompt"
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
   a3 ask --provider pi --pi-<native-flag> [value] "prompt"
   a3 ask --provider claude --o11y [--o11y-tag key=value] "prompt"

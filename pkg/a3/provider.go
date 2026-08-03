@@ -9,6 +9,7 @@ import (
 	providercmd "github.com/grafana/a3/pkg/a3/internal/providers"
 	"github.com/grafana/a3/pkg/a3/internal/providers/claude"
 	"github.com/grafana/a3/pkg/a3/internal/providers/codex"
+	"github.com/grafana/a3/pkg/a3/internal/providers/cursor"
 	"github.com/grafana/a3/pkg/a3/internal/providers/gemini"
 	"github.com/grafana/a3/pkg/a3/internal/providers/opencode"
 	"github.com/grafana/a3/pkg/a3/internal/providers/pi"
@@ -88,6 +89,8 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 		return publicCommandSpec(codex.Build(providerReq))
 	case ProviderGemini:
 		return publicCommandSpec(gemini.Build(providerReq))
+	case ProviderCursor:
+		return publicCommandSpec(cursor.Build(providerReq))
 	case ProviderQwen:
 		return publicCommandSpec(qwen.Build(providerReq))
 	case ProviderOpencode:

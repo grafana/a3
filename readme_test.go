@@ -430,6 +430,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 		"Claude",
 		"Codex",
 		"Gemini",
+		"Cursor",
 		"Qwen",
 		"opencode",
 		"Pi",
@@ -446,6 +447,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 
 	required := []string{
 		"A3_GEMINI_BIN",
+		"A3_CURSOR_BIN",
 		"A3_QWEN_BIN",
 		"A3_PI_BIN",
 	}
@@ -740,7 +742,7 @@ func TestMigrationDocsCoverUnifiedClientAndStream(t *testing.T) {
 
 func TestDesignPlansDescribeCurrentProviderSurface(t *testing.T) {
 	masterplan := readFile(t, "plans/masterplan.md")
-	for _, provider := range []string{"Claude", "Codex", "Gemini", "Qwen", "opencode", "Pi"} {
+	for _, provider := range []string{"Claude", "Codex", "Gemini", "Cursor", "Qwen", "opencode", "Pi"} {
 		if !strings.Contains(masterplan, provider) {
 			t.Fatalf("master plan missing provider %q", provider)
 		}

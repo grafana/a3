@@ -90,13 +90,13 @@ for _, provider := range providers {
 }
 ```
 
-Discovery returns Claude, Codex, Gemini, Qwen, opencode, and Pi in stable
+Discovery returns Claude, Codex, Gemini, Cursor, Qwen, opencode, and Pi in stable
 order. It does not include the test-only `testecho` provider. Missing
 executables are returned with `Available` set to `false`; they do not fail the
 whole call.
 
 The checked command respects the same executable overrides used for process
-startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
+startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_CURSOR_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, and `A3_PI_BIN`.
 
 ## Enqueue, Stream, Input, Wait

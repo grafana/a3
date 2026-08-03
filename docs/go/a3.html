@@ -90,7 +90,7 @@
 			</div>
 			<div class="expanded">
 				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
-				<p>Package a3 runs CLI coding agents — Claude, Codex, Gemini, Qwen, opencode,
+				<p>Package a3 runs CLI coding agents — Claude, Codex, Gemini, Cursor, Qwen, opencode,
 and Pi — as child processes behind one small, uniform Go API.
 <p>At a high level you describe an invocation with a <a href="#Request">Request</a> (which
 <a href="#Provider">Provider</a> to run and what prompt to send) and hand it to a <a href="#Client">Client</a>. The
@@ -418,7 +418,7 @@ it kills the process group. os.ErrNotExist is returned when id is unknown.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=7031:7207#L185">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=7113:7289#L187">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -453,7 +453,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5843:5867#L155">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5925:5949#L157">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -490,7 +490,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=6483:6509#L171">ActivityStatus</a>
+			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=6565:6591#L173">ActivityStatus</a>
 				<a class="permalink" href="#ActivityStatus">&#xb6;</a>
 				
 				
@@ -521,7 +521,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=9957:10269#L258">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=10039:10351#L260">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -545,7 +545,7 @@ process finishes or the cleanup function returned by NewClient is called.
 
 			
 				
-				<h3 id="NewClient">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=10547:10601#L278">NewClient</a>
+				<h3 id="NewClient">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=10629:10683#L280">NewClient</a>
 					<a class="permalink" href="#NewClient">&#xb6;</a>
 					
 					
@@ -562,7 +562,7 @@ idempotent no-op on subsequent calls.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12732:12802#L355">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12814:12884#L357">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -609,7 +609,7 @@ provider protocol, or merge command fields from req into spec.
 		
 			
 			
-			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/provider.go?s=781:1075#L14">CommandSpec</a>
+			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/provider.go?s=839:1133#L15">CommandSpec</a>
 				<a class="permalink" href="#CommandSpec">&#xb6;</a>
 				
 				
@@ -739,7 +739,7 @@ raw-URL-base64 encoded so it can be passed through flags and JSON safely.
 		
 			
 			
-			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=4640:4868#L120">Event</a>
+			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=4722:4950#L122">Event</a>
 				<a class="permalink" href="#Event">&#xb6;</a>
 				
 				
@@ -772,7 +772,7 @@ EventExit is emitted after the process has finished and buffers are settled.
 		
 			
 			
-			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=4005:4026#L103">EventType</a>
+			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=4087:4108#L105">EventType</a>
 				<a class="permalink" href="#EventType">&#xb6;</a>
 				
 				
@@ -807,7 +807,7 @@ EventExit is emitted after the process has finished and buffers are settled.
 		
 			
 			
-			<h2 id="O11y">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=3369:3658#L83">O11y</a>
+			<h2 id="O11y">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=3451:3740#L85">O11y</a>
 				<a class="permalink" href="#O11y">&#xb6;</a>
 				
 				
@@ -842,7 +842,7 @@ key=value labels attached to the captured process.
 		
 			
 			
-			<h2 id="O11yBackend">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=3793:3816#L95">O11yBackend</a>
+			<h2 id="O11yBackend">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=3875:3898#L97">O11yBackend</a>
 				<a class="permalink" href="#O11yBackend">&#xb6;</a>
 				
 				
@@ -872,7 +872,7 @@ key=value labels attached to the captured process.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=11627:11652#L324">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=11709:11734#L326">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -891,7 +891,7 @@ key=value labels attached to the captured process.
 
 			
 				
-				<h3 id="WithHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12087:12134#L338">WithHandler</a>
+				<h3 id="WithHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12169:12216#L340">WithHandler</a>
 					<a class="permalink" href="#WithHandler">&#xb6;</a>
 					
 					
@@ -904,7 +904,7 @@ additive; pass it more than once to call multiple handlers for every process.
 				
 			
 				
-				<h3 id="WithMaxConcurrent">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12416:12452#L347">WithMaxConcurrent</a>
+				<h3 id="WithMaxConcurrent">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12498:12534#L349">WithMaxConcurrent</a>
 					<a class="permalink" href="#WithMaxConcurrent">&#xb6;</a>
 					
 					
@@ -918,7 +918,7 @@ the limit (unlimited). The default is 3.
 				
 			
 				
-				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=11746:11782#L328">WithStateDir</a>
+				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=11828:11864#L330">WithStateDir</a>
 					<a class="permalink" href="#WithStateDir">&#xb6;</a>
 					
 					
@@ -1046,7 +1046,7 @@ message when the process completes.
 		
 			
 			
-			<h2 id="ProcessHandler">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=8801:9210#L232">ProcessHandler</a>
+			<h2 id="ProcessHandler">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=8883:9292#L234">ProcessHandler</a>
 				<a class="permalink" href="#ProcessHandler">&#xb6;</a>
 				
 				
@@ -1175,6 +1175,8 @@ local process behavior.
     <span id="ProviderCodex">ProviderCodex</span> <a href="#Provider">Provider</a> = &#34;codex&#34;
     <span class="comment">// ProviderGemini runs the Gemini CLI.</span>
     <span id="ProviderGemini">ProviderGemini</span> <a href="#Provider">Provider</a> = &#34;gemini&#34;
+    <span class="comment">// ProviderCursor runs the Cursor Agent CLI.</span>
+    <span id="ProviderCursor">ProviderCursor</span> <a href="#Provider">Provider</a> = &#34;cursor&#34;
     <span class="comment">// ProviderQwen runs the Qwen CLI.</span>
     <span id="ProviderQwen">ProviderQwen</span> <a href="#Provider">Provider</a> = &#34;qwen&#34;
     <span class="comment">// ProviderOpencode runs the OpenCode CLI.</span>
@@ -1228,7 +1230,7 @@ available on this machine.
 
 			
 				
-				<h3 id="DiscoverProviders">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/provider_discovery.go?s=1294:1361#L29">DiscoverProviders</a>
+				<h3 id="DiscoverProviders">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/provider_discovery.go?s=1373:1440#L30">DiscoverProviders</a>
 					<a class="permalink" href="#DiscoverProviders">&#xb6;</a>
 					
 					
@@ -1246,7 +1248,7 @@ reported as unavailable entries instead of errors.
 		
 			
 			
-			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=1772:3019#L46">Request</a>
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=1854:3101#L48">Request</a>
 				<a class="permalink" href="#Request">&#xb6;</a>
 				
 				
@@ -1327,7 +1329,7 @@ arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=7531:8640#L202">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=7613:8722#L204">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
@@ -1380,7 +1382,7 @@ always populated once Wait returns, even when the returned error is non-nil.
 		
 			
 			
-			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=1090:1109#L29">Sandbox</a>
+			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=1172:1191#L31">Sandbox</a>
 				<a class="permalink" href="#Sandbox">&#xb6;</a>
 				
 				
@@ -1415,7 +1417,7 @@ value leaves policy selection to Codex.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5072:5117#L133">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5154:5199#L135">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
@@ -1470,7 +1472,7 @@ fields. Explicit task-file values always win over defaults.
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5486:5743#L143">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5568:5825#L145">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				

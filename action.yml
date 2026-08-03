@@ -50,7 +50,7 @@ inputs:
     required: false
     default: ""
   install-provider-tools:
-    description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, qwen, opencode, pi, or all.
+    description: Comma- or space-separated provider CLI tools to install before running the task. Supported values are claude, codex, gemini, cursor, qwen, opencode, pi, or all.
     required: false
     default: ""
   install-browser:
@@ -132,6 +132,7 @@ runs:
               tools[claude]=1
               tools[codex]=1
               tools[gemini]=1
+              tools[cursor]=1
               tools[qwen]=1
               tools[opencode]=1
               tools[pi]=1
@@ -145,6 +146,9 @@ runs:
             gemini|gemini-cli)
               tools[gemini]=1
               ;;
+            cursor|cursor-agent)
+              tools[cursor]=1
+              ;;
             qwen|qwen-code)
               tools[qwen]=1
               ;;
@@ -156,7 +160,7 @@ runs:
               ;;
             *)
               echo "unsupported provider CLI tool: $provider" >&2
-              echo "supported values: claude, codex, gemini, qwen, opencode, pi, all" >&2
+              echo "supported values: claude, codex, gemini, cursor, qwen, opencode, pi, all" >&2
               exit 2
               ;;
           esac
@@ -167,7 +171,7 @@ runs:
           exit 0
         fi
 
-        for tool in claude codex gemini qwen opencode pi; do
+        for tool in claude codex gemini cursor qwen opencode pi; do
           if [ -z "${tools[$tool]+x}" ]; then
             continue
           fi
@@ -181,6 +185,10 @@ runs:
               ;;
             gemini)
               npm install --global @google/gemini-cli
+              ;;
+            cursor)
+              curl https://cursor.com/install -fsS | bash
+              echo "$HOME/.local/bin" >> "$GITHUB_PATH"
               ;;
             qwen)
               npm install --global @qwen-code/qwen-code

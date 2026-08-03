@@ -498,6 +498,7 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 	t.Setenv("A3_CLAUDE_BIN", "")
 	t.Setenv("A3_CODEX_BIN", codexBin)
 	t.Setenv("A3_GEMINI_BIN", "")
+	t.Setenv("A3_CURSOR_BIN", "")
 	t.Setenv("A3_QWEN_BIN", "")
 	t.Setenv("A3_OPENCODE_BIN", "")
 	t.Setenv("A3_PI_BIN", "")
@@ -512,6 +513,7 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 		"claude\tyes\tclaude\t" + claudeBin,
 		"codex\tyes\t" + codexBin + "\t" + codexBin,
 		"gemini\tno\tgemini\t",
+		"cursor\tno\tcursor-agent\t",
 		"qwen\tno\tqwen\t",
 		"opencode\tno\topencode\t",
 		"pi\tno\tpi\t",
@@ -1240,6 +1242,11 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 			want: a3.Request{Provider: a3.ProviderGemini, Model: "gemini-2.5-pro"},
 		},
 		{
+			name: "cursor model",
+			args: []string{"--provider", "cursor", "--cursor-model", "gpt-5", "prompt"},
+			want: a3.Request{Provider: a3.ProviderCursor, Model: "gpt-5"},
+		},
+		{
 			name: "qwen equals form",
 			args: []string{"--provider", "qwen", "--qwen-model=qwen3-coder-plus"},
 			want: a3.Request{Provider: a3.ProviderQwen, Model: "qwen3-coder-plus"},
@@ -1573,7 +1580,8 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 	usage(&stderr)
 
 	for _, want := range []string{
-		"claude|codex|gemini|qwen|opencode|pi|testecho",
+		"claude|codex|gemini|cursor|qwen|opencode|pi|testecho",
+		"--cursor-<native-flag>",
 		"--gemini-<native-flag>",
 		"--qwen-<native-flag>",
 		"--pi-<native-flag>",

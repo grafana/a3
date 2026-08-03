@@ -191,13 +191,14 @@ CLI that should be installed for the run.
 | Claude | `claude` | `claude` | `ANTHROPIC_API_KEY` | [Claude Code setup](https://docs.claude.com/en/docs/claude-code/setup) |
 | Codex | `codex` | `codex` | OpenAI CLI credentials or `OPENAI_API_KEY` | [Codex CLI auth](https://github.com/openai/codex) |
 | Gemini | `gemini` | `gemini` | Gemini CLI credentials | [Gemini CLI auth](https://github.com/google-gemini/gemini-cli) |
+| Cursor | `cursor` | `cursor` | `CURSOR_API_KEY` | [Cursor CLI auth](https://docs.cursor.com/en/cli/reference/authentication) |
 | Qwen | `qwen` | `qwen` | Qwen Code credentials | [Qwen Code auth](https://github.com/QwenLM/qwen-code) |
 | opencode | `opencode` | `opencode` | opencode credentials | [opencode auth](https://opencode.ai/docs/providers/) |
 | Pi | `pi` | `pi` | Backing-provider credentials | [Pi provider auth](https://pi.dev/docs/latest/providers) |
 
 Use `install-provider-tools: all` when a workflow may choose among multiple
 providers. Use comma- or space-separated values such as
-`install-provider-tools: claude,codex` when you need a subset.
+`install-provider-tools: claude,cursor` when you need a subset.
 
 ### Capture Runs With Agent o11y
 

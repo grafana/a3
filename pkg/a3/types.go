@@ -22,6 +22,8 @@ const (
 	ProviderCodex Provider = "codex"
 	// ProviderGemini runs the Gemini CLI.
 	ProviderGemini Provider = "gemini"
+	// ProviderCursor runs the Cursor Agent CLI.
+	ProviderCursor Provider = "cursor"
 	// ProviderQwen runs the Qwen CLI.
 	ProviderQwen Provider = "qwen"
 	// ProviderOpencode runs the OpenCode CLI.

@@ -52,7 +52,7 @@ All of the following are part of the working project and stay:
 - **The full CLI surface** — `ask`, `task run`, `run`, `ps`, `kill`, and their
   supporting code in `cmd/a3` and `pkg/a3`. These are real product features.
   Keep.
-- **All providers** — claude, codex, gemini, qwen, opencode, Pi, and testecho
+- **All providers** — claude, codex, gemini, cursor, qwen, opencode, Pi, and testecho
   command builders in `pkg/a3/provider.go`, plus the provider-arg plumbing.
   `action.yml` advertises them as first-class. Keep.
 - **All dependencies** — including the `charm.land/bubbletea`, `lipgloss`,

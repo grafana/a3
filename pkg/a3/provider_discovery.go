@@ -28,6 +28,7 @@ var productionProviderExecutables = []providerExecutable{
 	{provider: ProviderClaude, envKey: "A3_CLAUDE_BIN", command: "claude"},
 	{provider: ProviderCodex, envKey: "A3_CODEX_BIN", command: "codex"},
 	{provider: ProviderGemini, envKey: "A3_GEMINI_BIN", command: "gemini"},
+	{provider: ProviderCursor, envKey: "A3_CURSOR_BIN", command: "cursor-agent"},
 	{provider: ProviderQwen, envKey: "A3_QWEN_BIN", command: "qwen"},
 	{provider: ProviderOpencode, envKey: "A3_OPENCODE_BIN", command: "opencode"},
 	{provider: ProviderPi, envKey: "A3_PI_BIN", command: "pi"},

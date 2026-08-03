@@ -1,7 +1,7 @@
 # a3
 
 `github.com/grafana/a3/pkg/a3` is the public Go package behind a3. It runs CLI
-coding agents — Claude, Codex, Gemini, Qwen, opencode, and Pi — as child processes
+coding agents — Claude, Codex, Gemini, Cursor, Qwen, opencode, and Pi — as child processes
 and gives you one small, uniform API to enqueue them, stream their output, manage
 their lifecycle, and run batches of them concurrently.
 
@@ -78,7 +78,7 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 
 `Request` describes one invocation independently of any provider's flags:
 
-- `Provider` — one of `ProviderClaude`, `ProviderCodex`, `ProviderGemini`,
+- `Provider` — one of `ProviderClaude`, `ProviderCodex`, `ProviderGemini`, `ProviderCursor`,
   `ProviderQwen`, `ProviderOpencode`, `ProviderPi`, or the test-only
   `ProviderTestEcho`.
 - `Name` — optional human-readable work name persisted with process state.
@@ -206,7 +206,7 @@ through the `Process` control surface.
 The client records each process as JSON under its state directory. `ListProcesses`
 reads that state back across processes, and `SignalProcess` stops a process
 by id. Set `A3_STATE_DIR` to share process metadata across shells. Set
-`A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
+`A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_CURSOR_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
 not on `PATH`.
 

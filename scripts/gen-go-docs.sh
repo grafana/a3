@@ -17,7 +17,7 @@ render_url() {
   (
     cd "${repo_root}"
     go tool godoc -url="${url}"
-  )
+  ) | sed '1{/^using module mode; GOMOD=/d;}'
 }
 
 rewrite_html() {
@@ -31,6 +31,7 @@ rewrite_html() {
     s{href="/pkg/([^"#]+?)/#([^"]+)"}{href="https://pkg.go.dev/$1#$2"}g;
     s{href="/pkg/([^"#]+?)/"}{href="https://pkg.go.dev/$1"}g;
     s{var goVersion = "[^"]*";}{var goVersion = "";}g;
+    s{Build version [^<]+\.<br>}{Build version Go.<br>}g;
   '
 }
 

@@ -74,7 +74,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - uses: grafana/a3@v0.2.1
+      - uses: grafana/a3@v0.3.0
         env:
           GH_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -150,7 +150,7 @@ steps:
       repo_secrets: |
         ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
 
-  - uses: grafana/a3@v0.2.1
+  - uses: grafana/a3@v0.3.0
     env:
       GH_TOKEN: ${{ github.token }}
       ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}
@@ -168,7 +168,7 @@ Store the Anthropic key at `/ci/repo/<org>/<repo>/anthropic-api-key` with field
 For reusable prompts, commit the prompt and point the action at it:
 
 ```yaml
-- uses: grafana/a3@v0.2.1
+- uses: grafana/a3@v0.3.0
   with:
     provider: codex
     prompt-file: .a3/prompts/autodev.md
@@ -190,7 +190,7 @@ args:
 Then run it from the action:
 
 ```yaml
-- uses: grafana/a3@v0.2.1
+- uses: grafana/a3@v0.3.0
   with:
     task-file: .a3/tasks/autodev.yaml
     install-provider-tools: codex

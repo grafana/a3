@@ -1,10 +1,10 @@
 # a3
 
-<p align="center">
+<p align="left">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/a3-logo-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/a3-logo-light.png">
-    <img alt="a3 logo" src="docs/assets/a3-logo.png" width="320">
+    <img alt="a3 logo" src="docs/assets/a3-logo.png" width="160">
   </picture>
 </p>
 

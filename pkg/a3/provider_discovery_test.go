@@ -45,6 +45,7 @@ func TestDiscoverProvidersReportsProductionProvidersInStableOrder(t *testing.T) 
 		ProviderClaude,
 		ProviderCodex,
 		ProviderGemini,
+		ProviderCursor,
 		ProviderQwen,
 		ProviderOpencode,
 		ProviderPi,
@@ -71,17 +72,18 @@ func TestDiscoverProvidersReportsProductionProvidersInStableOrder(t *testing.T) 
 		Path:      geminiBin,
 		Available: true,
 	})
-	assertProviderInfo(t, got[3], ProviderInfo{
+	assertProviderInfo(t, got[3], ProviderInfo{Provider: ProviderCursor, Command: "cursor-agent", Available: false})
+	assertProviderInfo(t, got[4], ProviderInfo{
 		Provider:  ProviderQwen,
 		Command:   missingQwenBin,
 		Available: false,
 	})
-	assertProviderInfo(t, got[4], ProviderInfo{
+	assertProviderInfo(t, got[5], ProviderInfo{
 		Provider:  ProviderOpencode,
 		Command:   "opencode",
 		Available: false,
 	})
-	assertProviderInfo(t, got[5], ProviderInfo{
+	assertProviderInfo(t, got[6], ProviderInfo{
 		Provider:  ProviderPi,
 		Command:   "pi",
 		Path:      piBin,
@@ -95,6 +97,7 @@ func TestDiscoverProvidersReturnsUnavailableProvidersWithoutFailing(t *testing.T
 		"A3_CLAUDE_BIN",
 		"A3_CODEX_BIN",
 		"A3_GEMINI_BIN",
+		"A3_CURSOR_BIN",
 		"A3_QWEN_BIN",
 		"A3_OPENCODE_BIN",
 		"A3_PI_BIN",
@@ -106,8 +109,8 @@ func TestDiscoverProvidersReturnsUnavailableProvidersWithoutFailing(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 6 {
-		t.Fatalf("len(got) = %d, want 6", len(got))
+	if len(got) != 7 {
+		t.Fatalf("len(got) = %d, want 7", len(got))
 	}
 	for _, info := range got {
 		if info.Available {

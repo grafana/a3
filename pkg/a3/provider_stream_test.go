@@ -49,6 +49,21 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 			},
 		},
 		{
+			name: "cursor", provider: ProviderCursor, wantText: "hello world",
+			lines: []string{
+				`{"type":"system","subtype":"init","session_id":"cursor-session"}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello "}]},"session_id":"cursor-session"}`,
+				`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"world"}]},"session_id":"cursor-session"}`,
+				`{"type":"tool_call","subtype":"started","call_id":"tool-1","tool_call":{"shellToolCall":{"args":{"command":"go test ./..."}}},"session_id":"cursor-session"}`,
+				`{"type":"tool_call","subtype":"completed","call_id":"tool-1","tool_call":{"shellToolCall":{"args":{"command":"go test ./..."},"result":{"success":{"exitCode":0}}}},"session_id":"cursor-session"}`,
+				`{"type":"result","subtype":"success","is_error":false,"result":"hello world","session_id":"cursor-session"}`,
+			},
+			wantEvents: []ActivityEvent{
+				{ID: "cursor:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 11},
+				{ID: "cursor:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 11},
+			},
+		},
+		{
 			name: "qwen", provider: ProviderQwen, wantText: "hello",
 			lines: []string{
 				`{"type":"stream_event","session_id":"qwen-session","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}}`,
@@ -163,6 +178,12 @@ func TestProviderStreamsSurfaceTerminalFailures(t *testing.T) {
 			provider: ProviderGemini,
 			line:     `{"type":"result","status":"error","error":{"message":"quota exhausted"}}`,
 			want:     "quota exhausted",
+		},
+		{
+			name:     "cursor result",
+			provider: ProviderCursor,
+			line:     `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"authentication failed"}`,
+			want:     "authentication failed",
 		},
 	}
 	for _, tt := range tests {

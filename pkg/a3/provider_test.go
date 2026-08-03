@@ -26,6 +26,31 @@ func TestBuildClaudeCommand(t *testing.T) {
 	}
 }
 
+func TestBuildCursorCommand(t *testing.T) {
+	t.Parallel()
+	conv := EncodeConversation(map[string]string{"cursor": "cursor-session"})
+	spec, err := buildCommand(Request{Provider: ProviderCursor, CommandPath: "cursor-agent", Prompt: "hello", Conversation: conv, Model: "gpt-5", ExtraArgs: []string{"--fullscreen"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-p", "--force", "--output-format", "stream-json", "--stream-partial-output", "--resume", "cursor-session", "hello", "--model", "gpt-5", "--fullscreen"}
+	if spec.Path != "cursor-agent" || !reflect.DeepEqual(spec.Args, want) {
+		t.Fatalf("got %q %#v, want cursor-agent %#v", spec.Path, spec.Args, want)
+	}
+}
+
+func TestBuildCursorCommandUsesEnvOverride(t *testing.T) {
+	t.Setenv("A3_CURSOR_BIN", "/opt/bin/cursor-agent")
+
+	spec, err := buildCommand(Request{Provider: ProviderCursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Path != "/opt/bin/cursor-agent" {
+		t.Fatalf("Path = %q, want /opt/bin/cursor-agent", spec.Path)
+	}
+}
+
 func TestBuildCodexCommand(t *testing.T) {
 	t.Parallel()
 	conv := EncodeConversation(map[string]string{"codex": "def"})

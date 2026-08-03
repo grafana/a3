@@ -154,12 +154,16 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"npm install --global @anthropic-ai/claude-code",
 		"npm install --global @openai/codex",
 		"npm install --global @google/gemini-cli",
+		"curl https://cursor.com/install -fsS | bash",
+		"sudo install -m 0755 \"$HOME/.local/bin/cursor-agent\" /usr/local/bin/cursor-agent",
+		"tools[cursor]=1",
+		"cursor|cursor-agent",
 		"npm install --global @qwen-code/qwen-code",
 		"npm install --global opencode-ai",
 		"npm install --global --ignore-scripts @earendil-works/pi-coding-agent",
 		"tools[pi]=1",
 		"pi|pi-coding-agent",
-		"for tool in claude codex gemini qwen opencode pi",
+		"for tool in claude codex gemini cursor qwen opencode pi",
 		"task-file cannot be combined with provider, prompt, prompt-file, or provider-args",
 		"prompt and prompt-file inputs are mutually exclusive",
 		"provider input is required when using prompt or prompt-file",
@@ -187,6 +191,9 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatalf("action.yml missing %q", want)
 		}
+	}
+	if strings.Contains(content, `>> "$GITHUB_PATH"`) {
+		t.Fatal("action.yml must not add the Cursor installer directory through GITHUB_PATH")
 	}
 }
 

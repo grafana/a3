@@ -11,7 +11,7 @@ coding agents through one CLI and Go API. Use the local CLI to run prompts,
 execute task files, or wire up GitHub Actions so a repository picks up issues
 and opens reviewable pull requests.
 
-Supported providers: Claude, Codex, Gemini, Qwen, opencode, Pi, and a test-only
+Supported providers: Claude, Codex, Gemini, Cursor, Qwen, opencode, Pi, and a test-only
 `testecho` provider. The public Go packages are the core
 `github.com/grafana/a3/pkg/a3` package and the Vercel AI SDK adapter
 `github.com/grafana/a3/pkg/a3/ai-ui`; the CLI entry point is `cmd/a3`.
@@ -111,13 +111,15 @@ auth docs to sign in or supply an API key before a run:
 - Codex: [Codex CLI auth](https://github.com/openai/codex) (OpenAI CLI login or
   `OPENAI_API_KEY`)
 - Gemini: [Gemini CLI auth](https://github.com/google-gemini/gemini-cli)
+- Cursor: [Cursor CLI auth](https://docs.cursor.com/en/cli/reference/authentication)
+  (`CURSOR_API_KEY`)
 - Qwen: [Qwen Code auth](https://github.com/QwenLM/qwen-code)
 - opencode: [opencode auth](https://opencode.ai/docs/providers/)
 - Pi: [Pi provider auth](https://pi.dev/docs/latest/providers); credentials come
   from the backing model provider selected through Pi.
 
 Set `A3_STATE_DIR` to share run metadata across shells or test processes. Set
-`A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_QWEN_BIN`,
+`A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_CURSOR_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
 not on the default path.
 

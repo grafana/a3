@@ -75,7 +75,7 @@ func (r *Process) appendStreamFromEvent(ev Event) {
 		r.setProtocolError(err)
 		return
 	}
-	fragments, ok := parseStreamFragments(ev.Data)
+	fragments, ok := parseStreamFragments(r.req.Provider, ev.Data)
 	if !ok {
 		r.appendStreamDelta("stdout", ev.Data+"\n")
 		return
@@ -247,7 +247,7 @@ func (r *Process) streamMessage() string {
 	return r.streamText
 }
 
-func parseStreamFragments(data string) ([]streamFragment, bool) {
+func parseStreamFragments(provider Provider, data string) ([]streamFragment, bool) {
 	trimmed := strings.TrimSpace(data)
 	if trimmed == "" || trimmed[0] != '{' {
 		return nil, false
@@ -270,6 +270,9 @@ func parseStreamFragments(data string) ([]streamFragment, bool) {
 		return parseClaudeTextEvent(envelope["event"]), true
 	case "assistant":
 		if text := assistantMessageText(envelope["message"]); text != "" {
+			if provider == ProviderCursor {
+				return []streamFragment{{id: defaultStreamID, delta: text}}, true
+			}
 			return []streamFragment{{id: defaultStreamID, text: text, complete: true}}, true
 		}
 		return nil, true

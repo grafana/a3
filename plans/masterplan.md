@@ -4,7 +4,7 @@
 
 Build a greenfield Go module `github.com/grafana/a3` with package `a3`, CLI
 `cmd/a3`, and a test-only echo agent binary. A3 wraps Claude, Codex, Gemini,
-Qwen, opencode, and Pi behind one async-first API for enqueueing, observing,
+Cursor, Qwen, opencode, and Pi behind one async-first API for enqueueing, observing,
 waiting on, and terminating coding-agent sessions.
 
 Use TDD throughout. First write failing tests for process lifecycle, signal handling, conversation IDs, provider command construction, and CLI behavior. Then implement the smallest code needed to pass.
@@ -18,7 +18,7 @@ Use TDD throughout. First write failing tests for process lifecycle, signal hand
   - `Process.Wait(ctx) (Result, error)`
   - `Process.Stop(ctx, force) error`
   - `Client.Ask(ctx, Request) (Result, error)` layered on `Enqueue`.
-- Providers are process adapters for `claude`, `codex`, `gemini`, `qwen`,
+- Providers are process adapters for `claude`, `codex`, `gemini`, `cursor`, `qwen`,
   `opencode`, `pi`, and `testecho`.
 - The process backend tracks process groups so child subprocesses are not
   orphaned when A3 exits, is interrupted, or kills a run.
@@ -50,7 +50,7 @@ Use it to test:
 
 ## CLI And Signals
 
-- `a3 ask --provider claude|codex|gemini|qwen|opencode|pi|testecho [--conversation <id>] [--workdir <dir>] "<prompt>"`
+- `a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--conversation <id>] [--workdir <dir>] "<prompt>"`
   - Runs non-interactive mode and prints final output.
 - `a3 run --provider ... [--conversation <id>] [--workdir <dir>] ["prompt"]`
   - Starts an interactive PTY-backed provider session.
@@ -99,7 +99,7 @@ Use it to test:
 
 - Module path is `github.com/grafana/a3`.
 - Package name is exactly `a3`.
-- First-class production providers are Claude, Codex, Gemini, Qwen, opencode,
+- First-class production providers are Claude, Codex, Gemini, Cursor, Qwen, opencode,
   and Pi.
 - `testecho` is for tests and local diagnostics; it should not complicate production provider APIs.
 - A3 normalizes lifecycle, streaming, and conversation identity, but advanced provider-specific flags pass through via structured `ExtraArgs`.

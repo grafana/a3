@@ -33,7 +33,12 @@ type providerEnvelope struct {
 	PiToolName string          `json:"toolName"`
 	Args       map[string]any  `json:"args"`
 	Parameters map[string]any  `json:"parameters"`
-	Event      struct {
+	CallID     string          `json:"call_id"`
+	ToolCall   map[string]struct {
+		Args   map[string]any `json:"args"`
+		Result map[string]any `json:"result"`
+	} `json:"tool_call"`
+	Event struct {
 		Type         string    `json:"type"`
 		ContentBlock toolBlock `json:"content_block"`
 	} `json:"event"`
@@ -61,7 +66,7 @@ func providerTerminalError(provider Provider, data string) error {
 	}
 	failed := false
 	switch provider {
-	case ProviderClaude, ProviderQwen:
+	case ProviderClaude, ProviderQwen, ProviderCursor:
 		failed = envelope.IsError
 	case ProviderGemini:
 		failed = strings.EqualFold(envelope.Status, "error")
@@ -145,6 +150,21 @@ func parseProviderActivities(provider Provider, data string) []activityFragment 
 				status = ActivityStatusFailed
 			}
 			activities = append(activities, activityFragment{id: prefix + envelope.ToolID, status: status})
+		}
+	case ProviderCursor:
+		if envelope.Type != "tool_call" {
+			break
+		}
+		for name, call := range envelope.ToolCall {
+			status := ActivityStatusRunning
+			if envelope.Subtype == "completed" {
+				status = ActivityStatusCompleted
+				if _, failed := call.Result["error"]; failed {
+					status = ActivityStatusFailed
+				}
+			}
+			activities = append(activities, toolActivity(prefix+envelope.CallID, name, call.Args, status))
+			break
 		}
 	case ProviderOpencode:
 		if envelope.Type == "tool_use" || envelope.Part.Type == "tool" {

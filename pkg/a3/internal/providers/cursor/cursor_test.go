@@ -1,3 +1,8 @@
+// Test overview:
+//
+// System under test: Cursor Agent CLI command construction.
+// These tests protect a3-managed headless transport flags from provider-native overrides.
+
 package cursor
 
 import (

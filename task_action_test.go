@@ -155,6 +155,7 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		"npm install --global @openai/codex",
 		"npm install --global @google/gemini-cli",
 		"curl https://cursor.com/install -fsS | bash",
+		"sudo install -m 0755 \"$HOME/.local/bin/cursor-agent\" /usr/local/bin/cursor-agent",
 		"tools[cursor]=1",
 		"cursor|cursor-agent",
 		"npm install --global @qwen-code/qwen-code",
@@ -190,6 +191,9 @@ func TestActionMetadataSupportsPromptAndTaskModes(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatalf("action.yml missing %q", want)
 		}
+	}
+	if strings.Contains(content, `>> "$GITHUB_PATH"`) {
+		t.Fatal("action.yml must not add the Cursor installer directory through GITHUB_PATH")
 	}
 }
 

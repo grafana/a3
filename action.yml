@@ -188,7 +188,7 @@ runs:
               ;;
             cursor)
               curl https://cursor.com/install -fsS | bash
-              echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+              sudo install -m 0755 "$HOME/.local/bin/cursor-agent" /usr/local/bin/cursor-agent
               ;;
             qwen)
               npm install --global @qwen-code/qwen-code

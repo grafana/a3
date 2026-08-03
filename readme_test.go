@@ -249,7 +249,7 @@ func TestReadmeActionInstallGuideIsCopyable(t *testing.T) {
 		"gh label create AGENT",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
-		"uses: grafana/a3@v0.2.1",
+		"uses: grafana/a3@v0.2.2",
 		"provider: claude",
 		"install-provider-tools: claude",
 		"ANTHROPIC_API_KEY",
@@ -277,7 +277,7 @@ func TestDocsExplainWhichActionCodeVersionRuns(t *testing.T) {
 		"uses: ./",
 		"source-dir: ${{ github.workspace }}",
 		"default branch",
-		"uses: grafana/a3@v0.2.1",
+		"uses: grafana/a3@v0.2.2",
 		"pinned",
 	}
 	for _, want := range readmeRequired {
@@ -321,7 +321,7 @@ func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
 		"gh label create AGENT",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
-		"uses: grafana/a3@v0.2.1",
+		"uses: grafana/a3@v0.2.2",
 		"provider:",
 		"install-provider-tools:",
 		"get-vault-secrets",

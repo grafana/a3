@@ -24,10 +24,10 @@ detailed reference pages below. For browser chat, start with the
 
 ## Contents
 
-- [Install the GitHub Action](#install-the-github-action) - pick up labelled
-  issues and open pull requests.
-- [Go API](#go-api) - call a3 from Go.
-- [CLI usage](#cli-usage) - install the binaries and run prompts from your
+- [GitHub Action](github-action.md) - pick up labelled issues and open pull
+  requests.
+- [Go API](go-api.md) - call a3 from Go.
+- [Local CLI](cli-usage.md) - install the binaries and run prompts from your
   shell.
 - [Providers](#providers) - supported agents, credentials, and run state.
 - [API and lifecycle](api-lifecycle.md) - `Client`, `Request`, `Process`,
@@ -46,7 +46,7 @@ detailed reference pages below. For browser chat, start with the
 Use the action when a repository should pick up GitHub issues, run an agent, and
 open reviewable pull requests. The copyable four-step setup - create the
 `AGENT` label, add the workflow, add provider credentials, and label an issue -
-lives in [`README.md`](../README.md).
+lives in the [GitHub Action guide](github-action.md).
 
 Reusable prompts belong under `.a3/prompts/`. Issue-specific runs use
 `.a3/prompts/issue-agent.md` so each generated PR body can describe the exact
@@ -70,9 +70,10 @@ metrics, or telemetry.
 
 Call `Enqueue` repeatedly for batches with bounded concurrency, and use
 `EncodeConversation` when a later request should resume a provider session. See
-[API and lifecycle](api-lifecycle.md) for complete examples and lifecycle
-details, or browse the [generated Go API reference](go/index.html) for every
-exported package symbol.
+the [Go API guide](go-api.md) for runnable streaming and batch examples,
+[API and lifecycle](api-lifecycle.md) for complete lifecycle details, or browse
+the [generated Go API reference](go/index.html) for every exported package
+symbol.
 
 The `github.com/grafana/a3/pkg/a3/ai-ui` package connects an A3 process to the
 Vercel AI SDK `UIMessage` protocol. Its HTTP handler accepts
@@ -99,7 +100,8 @@ interactive session; `ps` lists recorded runs and `kill` stops one. Pi uses one
 JSONL RPC process for the initial prompt and later input writes, and a3 captures
 the Pi session ID after input is closed so a later request can resume it.
 `a3-testecho` is a deterministic test helper for local lifecycle checks without
-a real agent CLI.
+a real agent CLI. The [Local CLI guide](cli-usage.md) covers installation, task
+files, Pi sessions, and provider logs in full.
 
 ## Providers
 

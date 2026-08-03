@@ -3,6 +3,9 @@ description: Documentation for running agent CLIs through one Go interface.
 url: https://fuzzy-carnival-p3vw26j.pages.github.io
 theme: minima
 header_pages:
+  - github-action.md
+  - cli-usage.md
+  - go-api.md
   - go/index.html
   - api-lifecycle.md
   - task-actions.md

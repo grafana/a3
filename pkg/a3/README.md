@@ -216,5 +216,8 @@ not on `PATH`.
   `Request`, `Process`, and `Result` reference with lifecycle details.
 - [Documentation home page](../../docs/index.md) — the project overview, CLI
   usage, and GitHub Action setup.
-- [Repository README](../../README.md) — installing the GitHub Action and the
-  local CLI.
+- [Go API guide](../../docs/go-api.md) — runnable streaming and batch examples
+  for this package.
+- [GitHub Action](../../docs/github-action.md) and
+  [Local CLI](../../docs/cli-usage.md) — the other ways to run a3.
+- [Repository README](../../README.md) — the project overview and its use cases.

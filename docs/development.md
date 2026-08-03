@@ -95,7 +95,10 @@ https://fuzzy-carnival-p3vw26j.pages.github.io/
 
 Source lives in `docs/`. Keep `docs/index.md` useful as the landing page and use
 focused subpages for longer material. Keep `README.md` concise and link to the
-Pages site instead of duplicating full guides.
+Pages site instead of duplicating full guides. One page owns each use case:
+`docs/github-action.md`, `docs/cli-usage.md`, and `docs/go-api.md`. Add new
+detail to the owning page and link it from the README rather than growing the
+README again.
 
 The Go API reference under `docs/go/` is generated from package documentation.
 Regenerate and verify it before committing public API or doc-comment changes:

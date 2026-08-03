@@ -326,15 +326,12 @@ func TestActionSupportsO11yLauncherWrapping(t *testing.T) {
 
 func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
 	// The GitHub Pages home page (docs/index.md) is a concise table of contents
-	// that links out to the detail pages (issue #279), so the full autodev CLI,
-	// action, and queue examples live on task-actions.md, the README, and the
-	// prompt file rather than being duplicated on the landing page.
-	files := []string{
-		"README.md",
-		"docs/task-actions.md",
-		".a3/prompts/autodev.md",
-	}
-	required := []string{
+	// that links out to the detail pages (issue #279), and the README links out
+	// to one page per use case (issue #368). The full autodev examples therefore
+	// live on task-actions.md and the prompt file, the action workflow snippet on
+	// the GitHub Action page, and the `a3 task run` invocation on the CLI page,
+	// while the README keeps the autodev behavior summary.
+	autodevExamples := []string{
 		"a3 task run .a3/tasks/autodev.yaml",
 		".a3/tasks/autodev.yaml",
 		"uses: grafana/a3@v0.2.2",
@@ -343,8 +340,21 @@ func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
 		"sub-agents",
 		"babysit",
 	}
+	files := map[string][]string{
+		"docs/task-actions.md":   autodevExamples,
+		".a3/prompts/autodev.md": autodevExamples,
+		"README.md": {
+			".a3/tasks/autodev.yaml",
+			"gh issue list",
+			"gh pr list",
+			"sub-agents",
+			"babysit",
+		},
+		"docs/github-action.md": {"uses: grafana/a3@v0.2.2"},
+		"docs/cli-usage.md":     {"a3 task run .a3/tasks/autodev.yaml"},
+	}
 
-	for _, file := range files {
+	for file, required := range files {
 		content := readFile(t, file)
 		for _, want := range required {
 			if !strings.Contains(content, want) {

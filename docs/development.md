@@ -97,6 +97,14 @@ Source lives in `docs/`. Keep `docs/index.md` useful as the landing page and use
 focused subpages for longer material. Keep `README.md` concise and link to the
 Pages site instead of duplicating full guides.
 
+The Go API reference under `docs/go/` is generated from package documentation.
+Regenerate and verify it before committing public API or doc-comment changes:
+
+```sh
+mise run go-docs
+./scripts/gen-go-docs.sh --check
+```
+
 ## Commit Style
 
 Use Conventional Commits:

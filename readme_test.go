@@ -12,6 +12,7 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,6 +23,34 @@ import (
 const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
 
 const logoAssetDir = "docs/assets"
+
+func TestGitHubPagesPublishesGeneratedGoDocs(t *testing.T) {
+	config := readFile(t, "docs/_config.yml")
+	if !strings.Contains(config, "  - go/index.md") {
+		t.Fatal("GitHub Pages header should link to the generated Go API reference")
+	}
+
+	index := readFile(t, "docs/go/index.md")
+	for _, packageName := range []string{
+		"github.com/grafana/a3/pkg/a3",
+		"github.com/grafana/a3/pkg/a3/ai-ui",
+		"github.com/grafana/a3/pkg/a3log",
+		"github.com/grafana/a3/pkg/a3logo",
+		"github.com/grafana/a3/pkg/mockproc",
+		"github.com/grafana/a3/pkg/proc",
+		"github.com/grafana/a3/pkg/proclog",
+	} {
+		if !strings.Contains(index, packageName) {
+			t.Fatalf("generated Go API index missing %q", packageName)
+		}
+	}
+
+	cmd := exec.Command("./scripts/gen-go-docs.sh", "--check")
+	cmd.Env = append(os.Environ(), "GOCACHE=/tmp/a3-godoc-test-cache")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generated Go API docs are stale: %v\n%s", err, out)
+	}
+}
 
 func TestDocsDoNotContainToolArtifacts(t *testing.T) {
 	files, err := filepath.Glob("docs/*.md")

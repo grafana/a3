@@ -1,0 +1,478 @@
+using module mode; GOMOD=/home/matryer/code/github.com/grafana/a3/go.mod
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#375EAB">
+
+  <title>mockproc - Go Documentation Server</title>
+
+<link type="text/css" rel="stylesheet" href="assets/style.css">
+
+<script>window.initFuncs = [];</script>
+<script src="assets/jquery.js" defer></script>
+
+
+
+<script>var goVersion = "";</script>
+<script src="assets/godocs.js" defer></script>
+</head>
+<body>
+
+<div id='lowframe' style="position: fixed; bottom: 0; left: 0; height: 0; width: 100%; border-top: thin solid grey; background-color: white; overflow: auto;">
+...
+</div><!-- #lowframe -->
+
+<div id="topbar" class="wide"><div class="container">
+<div class="top-heading" id="heading-wide"><a href="index.html">Go Documentation Server</a></div>
+<div class="top-heading" id="heading-narrow"><a href="index.html">GoDoc</a></div>
+<a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
+
+
+</div></div>
+
+
+
+<div id="page" class="wide">
+<div class="container">
+
+
+  <h1>
+    Package mockproc
+    <span class="text-muted"></span>
+  </h1>
+
+
+
+
+
+
+
+<div id="nav"></div>
+
+
+<!--
+	Copyright 2009 The Go Authors. All rights reserved.
+	Use of this source code is governed by a BSD-style
+	license that can be found in the LICENSE file.
+-->
+<!--
+	Note: Static (i.e., not template-generated) href and id
+	attributes start with "pkg-" to make it impossible for
+	them to conflict with generated attributes (some of which
+	correspond to Go identifiers).
+-->
+
+	<script>
+	document.ANALYSIS_DATA = null;
+	document.CALLGRAPH = null;
+	</script>
+
+	
+		
+		<div id="short-nav">
+			<dl>
+			<dd><code>import "github.com/grafana/a3/pkg/mockproc"</code></dd>
+			</dl>
+			<dl>
+			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
+			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
+			
+				<dd><a href="#pkg-examples" class="examplesLink">Examples</a></dd>
+			
+			
+			</dl>
+		</div>
+		<!-- The package's Name is printed as title by the top-level template -->
+		<div id="pkg-overview" class="toggleVisible">
+			<div class="collapsed">
+				<h2 class="toggleButton" title="Click to show Overview section">Overview ▹</h2>
+			</div>
+			<div class="expanded">
+				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
+				<p>Package mockproc creates temporary subprocess test doubles.
+
+				<div id="example_" class="toggle">
+	<div class="collapsed">
+		<p class="exampleHeading toggleButton">▹ <span class="text">Example</span></p>
+	</div>
+	<div class="expanded">
+		<p class="exampleHeading toggleButton">▾ <span class="text">Example</span></p>
+		
+		
+		
+			<p>Code:</p>
+			<pre class="code">mockGH, cleanup := mockproc.New(&#34;gh&#34;)
+defer cleanup()
+
+mockGH.On(
+    mockproc.Args(&#34;issue&#34;, &#34;list&#34;),
+    mockproc.Flags(&#34;--state&#34;, &#34;all&#34;),
+).Reply(&#34;Response&#34;)
+
+out, err := exec.Command(mockGH.Command, &#34;issue&#34;, &#34;list&#34;, &#34;--state&#34;, &#34;all&#34;).Output()
+if err != nil {
+    panic(err)
+}
+
+fmt.Print(string(out))
+
+<span class="comment"></pre>
+			
+			<p>Output:</p>
+			<pre class="output">Response
+</pre>
+			
+		
+	</div>
+</div>
+
+			</div>
+		</div>
+
+		<div id="pkg-index" class="toggleVisible">
+		<div class="collapsed">
+			<h2 class="toggleButton" title="Click to show Index section">Index ▹</h2>
+		</div>
+		<div class="expanded">
+			<h2 class="toggleButton" title="Click to hide Index section">Index ▾</h2>
+
+		<!-- Table of contents for API; must be named manual-nav to turn off auto nav. -->
+			<div id="manual-nav">
+			<dl>
+			
+			
+			
+			
+				
+				<dd><a href="#Call">type Call</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Matcher">type Matcher</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Args">func Args(values ...string) Matcher</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Flags">func Flags(values ...string) Matcher</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Mock">type Mock</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#New">func New(names ...string) (*Mock, func())</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#NewErr">func NewErr(names ...string) (*Mock, func(), error)</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Mock.Calls">func (m *Mock) Calls() ([]Call, error)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Mock.On">func (m *Mock) On(matchers ...Matcher) *Stub</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Mock.PrependPath">func (m *Mock) PrependPath(t envSetter)</a></dd>
+				
+			
+				
+				<dd><a href="#Stub">type Stub</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Stub.Exit">func (s *Stub) Exit(code int, stderr string) *Stub</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Stub.Reply">func (s *Stub) Reply(stdout string) *Stub</a></dd>
+				
+			
+			
+			</dl>
+			</div><!-- #manual-nav -->
+
+		
+		<div id="pkg-examples">
+			<h3>Examples</h3>
+			<div class="js-expandAll expandAll collapsed">(Expand All)</div>
+			<dl>
+			
+			<dd><a class="exampleLink" href="#example_">Package</a></dd>
+			
+			</dl>
+		</div>
+		
+
+		
+			<h3>Package files</h3>
+			<p>
+			<span style="font-size:90%">
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go">mockproc.go</a>
+			
+			</span>
+			</p>
+		
+		</div><!-- .expanded -->
+		</div><!-- #pkg-index -->
+
+		
+
+		
+		
+		
+		
+			
+			
+			<h2 id="Call">type <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=595:708#L24">Call</a>
+				<a class="permalink" href="#Call">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Call records one invocation of the generated command.
+
+			<pre>type Call struct {
+<span id="Call.Args"></span>    <span class="comment">// Args are the command arguments recorded for the invocation.</span>
+    Args []<a href="https://pkg.go.dev/builtin#string">string</a> `json:&#34;args&#34;`
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Matcher">type <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=786:841#L30">Matcher</a>
+				<a class="permalink" href="#Matcher">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Matcher describes part of a command invocation that a stub should match.
+
+			<pre>type Matcher struct {
+    <span class="comment">// contains filtered or unexported fields</span>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="Args">func <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=2838:2873#L114">Args</a>
+					<a class="permalink" href="#Args">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func Args(values ...<a href="https://pkg.go.dev/builtin#string">string</a>) <a href="#Matcher">Matcher</a></pre>
+				<p>Args matches the non-flag positional arguments exactly.
+
+				
+				
+			
+				
+				<h3 id="Flags">func <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=3029:3065#L119">Flags</a>
+					<a class="permalink" href="#Flags">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func Flags(values ...<a href="https://pkg.go.dev/builtin#string">string</a>) <a href="#Matcher">Matcher</a></pre>
+				<p>Flags matches a contiguous flag sequence, including --flag=value for pairs.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="Mock">type <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=272:536#L9">Mock</a>
+				<a class="permalink" href="#Mock">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Mock is a fake command process with configurable responses.
+
+			<pre>type Mock struct {
+<span id="Mock.Command"></span>    <span class="comment">// Command is the absolute path to the generated executable.</span>
+    Command <a href="https://pkg.go.dev/builtin#string">string</a>
+
+<span id="Mock.Dir"></span>    <span class="comment">// Dir is the temporary directory containing Command and its state files.</span>
+    Dir <a href="https://pkg.go.dev/builtin#string">string</a>
+    <span class="comment">// contains filtered or unexported fields</span>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=1557:1598#L66">New</a>
+					<a class="permalink" href="#New">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func New(names ...<a href="https://pkg.go.dev/builtin#string">string</a>) (*<a href="#Mock">Mock</a>, func())</pre>
+				<p>New creates a mock command and panics if setup fails.
+<p>The optional name sets the executable&apos;s basename, for example New(&quot;gh&quot;).
+
+				
+				
+			
+				
+				<h3 id="NewErr">func <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=1854:1905#L77">NewErr</a>
+					<a class="permalink" href="#NewErr">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func NewErr(names ...<a href="https://pkg.go.dev/builtin#string">string</a>) (*<a href="#Mock">Mock</a>, func(), <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>NewErr creates a mock command and returns setup errors to the caller.
+<p>The returned cleanup function removes the mock command and its state files.
+
+				
+				
+			
+
+			
+				
+				<h3 id="Mock.Calls">func (*Mock) <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=3565:3603#L138">Calls</a>
+					<a class="permalink" href="#Mock.Calls">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (m *<a href="#Mock">Mock</a>) Calls() ([]<a href="#Call">Call</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>Calls returns every invocation recorded by the mock command.
+
+				
+				
+				
+			
+				
+				<h3 id="Mock.On">func (*Mock) <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=3215:3259#L124">On</a>
+					<a class="permalink" href="#Mock.On">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (m *<a href="#Mock">Mock</a>) On(matchers ...<a href="#Matcher">Matcher</a>) *<a href="#Stub">Stub</a></pre>
+				<p>On creates a stub for command invocations that satisfy all matchers.
+
+				
+				
+				
+			
+				
+				<h3 id="Mock.PrependPath">func (*Mock) <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=4477:4516#L173">PrependPath</a>
+					<a class="permalink" href="#Mock.PrependPath">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (m *<a href="#Mock">Mock</a>) PrependPath(t envSetter)</pre>
+				<p>PrependPath puts the mock command directory first on PATH for a test.
+
+				
+				
+				
+			
+		
+			
+			
+			<h2 id="Stub">type <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=911:955#L36">Stub</a>
+				<a class="permalink" href="#Stub">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Stub configures the response for one matched command invocation.
+
+			<pre>type Stub struct {
+    <span class="comment">// contains filtered or unexported fields</span>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+				
+				<h3 id="Stub.Exit">func (*Stub) <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=4960:5010#L195">Exit</a>
+					<a class="permalink" href="#Stub.Exit">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (s *<a href="#Stub">Stub</a>) Exit(code <a href="https://pkg.go.dev/builtin#int">int</a>, stderr <a href="https://pkg.go.dev/builtin#string">string</a>) *<a href="#Stub">Stub</a></pre>
+				<p>Exit writes stderr and exits with code for this stub.
+
+				
+				
+				
+			
+				
+				<h3 id="Stub.Reply">func (*Stub) <a href="https://github.com/grafana/a3/blob/main/pkg/mockproc/mockproc.go?s=4725:4766#L184">Reply</a>
+					<a class="permalink" href="#Stub.Reply">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (s *<a href="#Stub">Stub</a>) Reply(stdout <a href="https://pkg.go.dev/builtin#string">string</a>) *<a href="#Stub">Stub</a></pre>
+				<p>Reply writes stdout and exits successfully for this stub.
+
+				
+				
+				
+			
+		
+	
+
+	
+
+
+
+
+
+
+
+<div id="footer">
+Build version go1.26.3-X:nodwarf5.<br>
+Except as <a href="https://developers.google.com/site-policies#restrictions">noted</a>,
+the content of this page is licensed under the
+Creative Commons Attribution 3.0 License,
+and code is licensed under a <a href="https://github.com/grafana/a3/blob/main/LICENSE">BSD license</a>.<br>
+<a href="https://golang.org/doc/tos.html">Terms of Service</a> |
+<a href="https://www.google.com/intl/en/policies/privacy/">Privacy Policy</a>
+</div>
+
+</div><!-- .container -->
+</div><!-- #page -->
+</body>
+</html>

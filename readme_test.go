@@ -26,22 +26,27 @@ const logoAssetDir = "docs/assets"
 
 func TestGitHubPagesPublishesGeneratedGoDocs(t *testing.T) {
 	config := readFile(t, "docs/_config.yml")
-	if !strings.Contains(config, "  - go/index.md") {
+	if !strings.Contains(config, "  - go/index.html") {
 		t.Fatal("GitHub Pages header should link to the generated Go API reference")
 	}
 
-	index := readFile(t, "docs/go/index.md")
-	for _, packageName := range []string{
-		"github.com/grafana/a3/pkg/a3",
-		"github.com/grafana/a3/pkg/a3/ai-ui",
-		"github.com/grafana/a3/pkg/a3log",
-		"github.com/grafana/a3/pkg/a3logo",
-		"github.com/grafana/a3/pkg/mockproc",
-		"github.com/grafana/a3/pkg/proc",
-		"github.com/grafana/a3/pkg/proclog",
+	index := readFile(t, "docs/go/index.html")
+	for _, want := range []string{"Go Documentation Server", "Package a3", "a3.html", "proc.html"} {
+		if !strings.Contains(index, want) {
+			t.Fatalf("rendered Go API index missing %q", want)
+		}
+	}
+
+	a3Docs := readFile(t, "docs/go/a3.html")
+	for _, want := range []string{
+		`<link type="text/css" rel="stylesheet" href="assets/style.css">`,
+		`id="pkg-overview"`,
+		`id="pkg-index"`,
+		`id="Client"`,
+		`href="#Client.Enqueue"`,
 	} {
-		if !strings.Contains(index, packageName) {
-			t.Fatalf("generated Go API index missing %q", packageName)
+		if !strings.Contains(a3Docs, want) {
+			t.Fatalf("rendered a3 package documentation missing %q", want)
 		}
 	}
 

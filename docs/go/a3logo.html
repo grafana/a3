@@ -1,0 +1,353 @@
+using module mode; GOMOD=/home/matryer/code/github.com/grafana/a3/go.mod
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#375EAB">
+
+  <title>a3logo - Go Documentation Server</title>
+
+<link type="text/css" rel="stylesheet" href="assets/style.css">
+
+<script>window.initFuncs = [];</script>
+<script src="assets/jquery.js" defer></script>
+
+
+
+<script>var goVersion = "";</script>
+<script src="assets/godocs.js" defer></script>
+</head>
+<body>
+
+<div id='lowframe' style="position: fixed; bottom: 0; left: 0; height: 0; width: 100%; border-top: thin solid grey; background-color: white; overflow: auto;">
+...
+</div><!-- #lowframe -->
+
+<div id="topbar" class="wide"><div class="container">
+<div class="top-heading" id="heading-wide"><a href="index.html">Go Documentation Server</a></div>
+<div class="top-heading" id="heading-narrow"><a href="index.html">GoDoc</a></div>
+<a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
+
+
+</div></div>
+
+
+
+<div id="page" class="wide">
+<div class="container">
+
+
+  <h1>
+    Package a3logo
+    <span class="text-muted"></span>
+  </h1>
+
+
+
+
+
+
+
+<div id="nav"></div>
+
+
+<!--
+	Copyright 2009 The Go Authors. All rights reserved.
+	Use of this source code is governed by a BSD-style
+	license that can be found in the LICENSE file.
+-->
+<!--
+	Note: Static (i.e., not template-generated) href and id
+	attributes start with "pkg-" to make it impossible for
+	them to conflict with generated attributes (some of which
+	correspond to Go identifiers).
+-->
+
+	<script>
+	document.ANALYSIS_DATA = null;
+	document.CALLGRAPH = null;
+	</script>
+
+	
+		
+		<div id="short-nav">
+			<dl>
+			<dd><code>import "github.com/grafana/a3/pkg/a3logo"</code></dd>
+			</dl>
+			<dl>
+			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
+			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
+			
+			
+			</dl>
+		</div>
+		<!-- The package's Name is printed as title by the top-level template -->
+		<div id="pkg-overview" class="toggleVisible">
+			<div class="collapsed">
+				<h2 class="toggleButton" title="Click to show Overview section">Overview ▹</h2>
+			</div>
+			<div class="expanded">
+				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
+				<p>Package a3logo draws the a3 mark: three overlapping A-shaped arrowheads, one
+A for each of the three ways to run a3.
+<p>The mark is generated rather than hand-drawn so the README logo, the docs
+site logo, and every icon size stay in step. Regenerate the PNGs in
+docs/assets with:
+<pre>go run ./cmd/a3-logo
+</pre>
+
+				
+			</div>
+		</div>
+
+		<div id="pkg-index" class="toggleVisible">
+		<div class="collapsed">
+			<h2 class="toggleButton" title="Click to show Index section">Index ▹</h2>
+		</div>
+		<div class="expanded">
+			<h2 class="toggleButton" title="Click to hide Index section">Index ▾</h2>
+
+		<!-- Table of contents for API; must be named manual-nav to turn off auto nav. -->
+			<div id="manual-nav">
+			<dl>
+			
+			
+			
+				
+				<dd><a href="#Render">func Render(size int, theme Theme) (*image.RGBA, error)</a></dd>
+			
+				
+				<dd><a href="#WriteAssets">func WriteAssets(dir string) error</a></dd>
+			
+			
+				
+				<dd><a href="#Asset">type Asset</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Assets">func Assets() []Asset</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Letter">type Letter</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Letters">func Letters() []Letter</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Theme">type Theme</a></dd>
+				
+				
+			
+			
+			</dl>
+			</div><!-- #manual-nav -->
+
+		
+
+		
+			<h3>Package files</h3>
+			<p>
+			<span style="font-size:90%">
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/assets.go">assets.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/logo.go">logo.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/raster.go">raster.go</a>
+			
+			</span>
+			</p>
+		
+		</div><!-- .expanded -->
+		</div><!-- #pkg-index -->
+
+		
+
+		
+		
+		
+			
+			
+			<h2 id="Render">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/logo.go?s=2691:2746#L83">Render</a>
+				<a class="permalink" href="#Render">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func Render(size <a href="https://pkg.go.dev/builtin#int">int</a>, theme <a href="#Theme">Theme</a>) (*<a href="https://pkg.go.dev/image">image</a>.<a href="https://pkg.go.dev/image#RGBA">RGBA</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+			<p>Render draws the mark centred on a transparent square canvas of size pixels.
+
+			
+			
+
+		
+			
+			
+			<h2 id="WriteAssets">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/assets.go?s=887:921#L29">WriteAssets</a>
+				<a class="permalink" href="#WriteAssets">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func WriteAssets(dir <a href="https://pkg.go.dev/builtin#string">string</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+			<p>WriteAssets renders every asset into dir, overwriting what is already there.
+
+			
+			
+
+		
+		
+			
+			
+			<h2 id="Asset">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/assets.go?s=129:328#L2">Asset</a>
+				<a class="permalink" href="#Asset">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Asset is one generated PNG under docs/assets.
+
+			<pre>type Asset struct {
+<span id="Asset.Name"></span>    <span class="comment">// Name is the output PNG filename.</span>
+    Name <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Asset.Size"></span>    <span class="comment">// Size is the square canvas size in pixels.</span>
+    Size <a href="https://pkg.go.dev/builtin#int">int</a>
+<span id="Asset.Theme"></span>    <span class="comment">// Theme selects the mark variant rendered for the asset.</span>
+    Theme <a href="#Theme">Theme</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="Assets">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/assets.go?s=375:396#L12">Assets</a>
+					<a class="permalink" href="#Assets">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func Assets() []<a href="#Asset">Asset</a></pre>
+				<p>Assets lists every PNG the mark ships as.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="Letter">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/logo.go?s=943:1351#L23">Letter</a>
+				<a class="permalink" href="#Letter">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Letter is one A-shaped arrowhead in the mark, positioned in letter units where
+an A is one unit tall.
+
+			<pre>type Letter struct {
+<span id="Letter.Left"></span>    <span class="comment">// Left is the x position in letter units.</span>
+    Left <a href="https://pkg.go.dev/builtin#float64">float64</a>
+<span id="Letter.Top"></span>    <span class="comment">// Top is the y position in letter units.</span>
+    Top <a href="https://pkg.go.dev/builtin#float64">float64</a>
+<span id="Letter.Width"></span>    <span class="comment">// Width is the arrowhead width in letter units.</span>
+    Width <a href="https://pkg.go.dev/builtin#float64">float64</a>
+<span id="Letter.Height"></span>    <span class="comment">// Height is the arrowhead height in letter units.</span>
+    Height <a href="https://pkg.go.dev/builtin#float64">float64</a>
+<span id="Letter.Start"></span>    <span class="comment">// Start is the colour at the top of the arrowhead.</span>
+    Start <a href="https://pkg.go.dev/image/color">color</a>.<a href="https://pkg.go.dev/image/color#RGBA">RGBA</a>
+<span id="Letter.End"></span>    <span class="comment">// End is the colour at the foot of the arrowhead.</span>
+    End <a href="https://pkg.go.dev/image/color">color</a>.<a href="https://pkg.go.dev/image/color#RGBA">RGBA</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="Letters">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/logo.go?s=2166:2189#L61">Letters</a>
+					<a class="permalink" href="#Letters">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func Letters() []<a href="#Letter">Letter</a></pre>
+				<p>Letters returns the three As from left to right. Later letters are painted on
+top so their background-coloured separators keep the overlaps readable.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="Theme">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3logo/logo.go?s=458:472#L9">Theme</a>
+				<a class="permalink" href="#Theme">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Theme selects how the mark is drawn for the background behind it.
+
+			<pre>type Theme <a href="https://pkg.go.dev/builtin#int">int</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// ThemeDark draws dark background-coloured separation around the arrowheads,</span>
+    <span class="comment">// which reads well on GitHub dark backgrounds and at icon sizes.</span>
+    <span id="ThemeDark">ThemeDark</span> <a href="#Theme">Theme</a> = <a href="https://pkg.go.dev/builtin#iota">iota</a>
+    <span class="comment">// ThemeLight draws white separation around the arrowheads so the mark keeps</span>
+    <span class="comment">// its overlapping shape against light backgrounds such as the README on</span>
+    <span class="comment">// github.com.</span>
+    <span id="ThemeLight">ThemeLight</span>
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+	
+
+	
+
+
+
+
+
+
+
+<div id="footer">
+Build version go1.26.3-X:nodwarf5.<br>
+Except as <a href="https://developers.google.com/site-policies#restrictions">noted</a>,
+the content of this page is licensed under the
+Creative Commons Attribution 3.0 License,
+and code is licensed under a <a href="https://github.com/grafana/a3/blob/main/LICENSE">BSD license</a>.<br>
+<a href="https://golang.org/doc/tos.html">Terms of Service</a> |
+<a href="https://www.google.com/intl/en/policies/privacy/">Privacy Policy</a>
+</div>
+
+</div><!-- .container -->
+</div><!-- #page -->
+</body>
+</html>

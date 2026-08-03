@@ -32,7 +32,7 @@ detailed reference pages below. For browser chat, start with the
 - [Providers](#providers) - supported agents, credentials, and run state.
 - [API and lifecycle](api-lifecycle.md) - `Client`, `Request`, `Process`,
   events, and lifecycle hooks.
-- [Generated Go API reference](go/index.md) - package documentation for every
+- [Generated Go API reference](go/index.html) - package documentation for every
   public Go package.
 - [Task files and GitHub Actions](task-actions.md) - `.a3/tasks/` files,
   `a3 task run`, action inputs, and optional agent o11y capture.
@@ -71,7 +71,7 @@ metrics, or telemetry.
 Call `Enqueue` repeatedly for batches with bounded concurrency, and use
 `EncodeConversation` when a later request should resume a provider session. See
 [API and lifecycle](api-lifecycle.md) for complete examples and lifecycle
-details, or browse the [generated Go API reference](go/index.md) for every
+details, or browse the [generated Go API reference](go/index.html) for every
 exported package symbol.
 
 The `github.com/grafana/a3/pkg/a3/ai-ui` package connects an A3 process to the

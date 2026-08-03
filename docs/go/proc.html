@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#375EAB">
+
+  <title>proc - Go Documentation Server</title>
+
+<link type="text/css" rel="stylesheet" href="assets/style.css">
+
+<script>window.initFuncs = [];</script>
+<script src="assets/jquery.js" defer></script>
+
+
+
+<script>var goVersion = "";</script>
+<script src="assets/godocs.js" defer></script>
+</head>
+<body>
+
+<div id='lowframe' style="position: fixed; bottom: 0; left: 0; height: 0; width: 100%; border-top: thin solid grey; background-color: white; overflow: auto;">
+...
+</div><!-- #lowframe -->
+
+<div id="topbar" class="wide"><div class="container">
+<div class="top-heading" id="heading-wide"><a href="index.html">Go Documentation Server</a></div>
+<div class="top-heading" id="heading-narrow"><a href="index.html">GoDoc</a></div>
+<a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
+
+
+</div></div>
+
+
+
+<div id="page" class="wide">
+<div class="container">
+
+
+  <h1>
+    Package proc
+    <span class="text-muted"></span>
+  </h1>
+
+
+
+
+
+
+
+<div id="nav"></div>
+
+
+<!--
+	Copyright 2009 The Go Authors. All rights reserved.
+	Use of this source code is governed by a BSD-style
+	license that can be found in the LICENSE file.
+-->
+<!--
+	Note: Static (i.e., not template-generated) href and id
+	attributes start with "pkg-" to make it impossible for
+	them to conflict with generated attributes (some of which
+	correspond to Go identifiers).
+-->
+
+	<script>
+	document.ANALYSIS_DATA = null;
+	document.CALLGRAPH = null;
+	</script>
+
+	
+		
+		<div id="short-nav">
+			<dl>
+			<dd><code>import "github.com/grafana/a3/pkg/proc"</code></dd>
+			</dl>
+			<dl>
+			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
+			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
+			
+			
+			</dl>
+		</div>
+		<!-- The package's Name is printed as title by the top-level template -->
+		<div id="pkg-overview" class="toggleVisible">
+			<div class="collapsed">
+				<h2 class="toggleButton" title="Click to show Overview section">Overview ▹</h2>
+			</div>
+			<div class="expanded">
+				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
+				<p>Package proc starts subprocesses with captured standard streams.
+
+				
+			</div>
+		</div>
+
+		<div id="pkg-index" class="toggleVisible">
+		<div class="collapsed">
+			<h2 class="toggleButton" title="Click to show Index section">Index ▹</h2>
+		</div>
+		<div class="expanded">
+			<h2 class="toggleButton" title="Click to hide Index section">Index ▾</h2>
+
+		<!-- Table of contents for API; must be named manual-nav to turn off auto nav. -->
+			<div id="manual-nav">
+			<dl>
+			
+			
+			
+				
+				<dd><a href="#ExitCode">func ExitCode(err error) int</a></dd>
+			
+			
+				
+				<dd><a href="#Command">type Command</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Process">type Process</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Start">func Start(ctx context.Context, spec Command) (Process, error)</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Runner">type Runner</a></dd>
+				
+				
+			
+				
+				<dd><a href="#RunnerFunc">type RunnerFunc</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#RunnerFunc.Start">func (f RunnerFunc) Start(ctx context.Context, spec Command) (Process, error)</a></dd>
+				
+			
+			
+			</dl>
+			</div><!-- #manual-nav -->
+
+		
+
+		
+			<h3>Package files</h3>
+			<p>
+			<span style="font-size:90%">
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/os_pipe.go">os_pipe.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/os_unix.go">os_unix.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go">proc.go</a>
+			
+			</span>
+			</p>
+		
+		</div><!-- .expanded -->
+		</div><!-- #pkg-index -->
+
+		
+
+		
+		
+		
+			
+			
+			<h2 id="ExitCode">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=1771:1799#L56">ExitCode</a>
+				<a class="permalink" href="#ExitCode">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func ExitCode(err <a href="https://pkg.go.dev/builtin#error">error</a>) <a href="https://pkg.go.dev/builtin#int">int</a></pre>
+			<p>ExitCode returns the process exit code represented by err.
+<p>Nil errors map to 0. Non-exit errors map to -1.
+
+			
+			
+
+		
+		
+			
+			
+			<h2 id="Command">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=182:461#L3">Command</a>
+				<a class="permalink" href="#Command">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Command describes a subprocess to start.
+
+			<pre>type Command struct {
+<span id="Command.Path"></span>    <span class="comment">// Path is the executable path.</span>
+    Path <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Command.Args"></span>    <span class="comment">// Args are command arguments excluding argv[0].</span>
+    Args []<a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Command.Env"></span>    <span class="comment">// Env contains KEY=value additions to the child environment.</span>
+    Env []<a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Command.Workdir"></span>    <span class="comment">// Workdir is the child process working directory.</span>
+    Workdir <a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Process">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=947:1501#L29">Process</a>
+				<a class="permalink" href="#Process">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Process is a started subprocess with captured streams.
+
+			<pre>type Process interface {
+    <span class="comment">// PID returns the process ID.</span>
+    PID() <a href="https://pkg.go.dev/builtin#int">int</a>
+    <span class="comment">// PGID returns the process group ID.</span>
+    PGID() <a href="https://pkg.go.dev/builtin#int">int</a>
+    <span class="comment">// Stdin returns the process standard input writer.</span>
+    Stdin() <a href="https://pkg.go.dev/io">io</a>.<a href="https://pkg.go.dev/io#WriteCloser">WriteCloser</a>
+    <span class="comment">// Stdout returns the process standard output reader.</span>
+    Stdout() <a href="https://pkg.go.dev/io">io</a>.<a href="https://pkg.go.dev/io#Reader">Reader</a>
+    <span class="comment">// Stderr returns the process standard error reader.</span>
+    Stderr() <a href="https://pkg.go.dev/io">io</a>.<a href="https://pkg.go.dev/io#Reader">Reader</a>
+    <span class="comment">// Wait waits for the process to exit.</span>
+    Wait() <a href="https://pkg.go.dev/builtin#error">error</a>
+    <span class="comment">// Signal sends sig to the process or process group.</span>
+    Signal(<a href="https://pkg.go.dev/os">os</a>.<a href="https://pkg.go.dev/os#Signal">Signal</a>) <a href="https://pkg.go.dev/builtin#error">error</a>
+    <span class="comment">// Kill forcefully terminates the process or process group.</span>
+    Kill() <a href="https://pkg.go.dev/builtin#error">error</a>
+}</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="Start">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=1562:1624#L49">Start</a>
+					<a class="permalink" href="#Start">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func Start(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, spec <a href="#Command">Command</a>) (<a href="#Process">Process</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>Start launches spec with the default OS process runner.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="Runner">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=517:646#L15">Runner</a>
+				<a class="permalink" href="#Runner">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Runner starts commands and returns live processes.
+
+			<pre>type Runner interface {
+    <span class="comment">// Start launches spec and returns the live process.</span>
+    Start(<a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, <a href="#Command">Command</a>) (<a href="#Process">Process</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)
+}</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="RunnerFunc">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=691:754#L21">RunnerFunc</a>
+				<a class="permalink" href="#RunnerFunc">&#xb6;</a>
+				
+				
+			</h2>
+			<p>RunnerFunc adapts a function to Runner.
+
+			<pre>type RunnerFunc func(<a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, <a href="#Command">Command</a>) (<a href="#Process">Process</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+				
+				<h3 id="RunnerFunc.Start">func (RunnerFunc) <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=785:862#L24">Start</a>
+					<a class="permalink" href="#RunnerFunc.Start">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (f <a href="#RunnerFunc">RunnerFunc</a>) Start(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, spec <a href="#Command">Command</a>) (<a href="#Process">Process</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>Start calls f(ctx, spec).
+
+				
+				
+				
+			
+		
+	
+
+	
+
+
+
+
+
+
+
+<div id="footer">
+Build version Go.<br>
+Except as <a href="https://developers.google.com/site-policies#restrictions">noted</a>,
+the content of this page is licensed under the
+Creative Commons Attribution 3.0 License,
+and code is licensed under a <a href="https://github.com/grafana/a3/blob/main/LICENSE">BSD license</a>.<br>
+<a href="https://golang.org/doc/tos.html">Terms of Service</a> |
+<a href="https://www.google.com/intl/en/policies/privacy/">Privacy Policy</a>
+</div>
+
+</div><!-- .container -->
+</div><!-- #page -->
+</body>
+</html>

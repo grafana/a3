@@ -293,7 +293,7 @@ Closes #122
 - [API and lifecycle](docs/api-lifecycle.md): `Client`, `Request`, `Process`,
   queued streaming events, conversations, cancellation, and
   `Result.OutputLogPaths`.
-- [Generated Go API reference](docs/go/index.md): package documentation for
+- [Generated Go API reference](docs/go/index.html): package documentation for
   every public Go package.
 - [Development and testing](docs/development.md): test-first workflow, local
   commands, generated docs, and release notes for contributors.

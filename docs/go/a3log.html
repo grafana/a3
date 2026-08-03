@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#375EAB">
+
+  <title>a3log - Go Documentation Server</title>
+
+<link type="text/css" rel="stylesheet" href="assets/style.css">
+
+<script>window.initFuncs = [];</script>
+<script src="assets/jquery.js" defer></script>
+
+
+
+<script>var goVersion = "";</script>
+<script src="assets/godocs.js" defer></script>
+</head>
+<body>
+
+<div id='lowframe' style="position: fixed; bottom: 0; left: 0; height: 0; width: 100%; border-top: thin solid grey; background-color: white; overflow: auto;">
+...
+</div><!-- #lowframe -->
+
+<div id="topbar" class="wide"><div class="container">
+<div class="top-heading" id="heading-wide"><a href="index.html">Go Documentation Server</a></div>
+<div class="top-heading" id="heading-narrow"><a href="index.html">GoDoc</a></div>
+<a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
+
+
+</div></div>
+
+
+
+<div id="page" class="wide">
+<div class="container">
+
+
+  <h1>
+    Package a3log
+    <span class="text-muted"></span>
+  </h1>
+
+
+
+
+
+
+
+<div id="nav"></div>
+
+
+<!--
+	Copyright 2009 The Go Authors. All rights reserved.
+	Use of this source code is governed by a BSD-style
+	license that can be found in the LICENSE file.
+-->
+<!--
+	Note: Static (i.e., not template-generated) href and id
+	attributes start with "pkg-" to make it impossible for
+	them to conflict with generated attributes (some of which
+	correspond to Go identifiers).
+-->
+
+	<script>
+	document.ANALYSIS_DATA = null;
+	document.CALLGRAPH = null;
+	</script>
+
+	
+		
+		<div id="short-nav">
+			<dl>
+			<dd><code>import "github.com/grafana/a3/pkg/a3log"</code></dd>
+			</dl>
+			<dl>
+			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
+			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
+			
+			
+			</dl>
+		</div>
+		<!-- The package's Name is printed as title by the top-level template -->
+		<div id="pkg-overview" class="toggleVisible">
+			<div class="collapsed">
+				<h2 class="toggleButton" title="Click to show Overview section">Overview ▹</h2>
+			</div>
+			<div class="expanded">
+				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
+				<p>Package a3log provides slog-based lifecycle logging for a3 processes.
+
+				
+			</div>
+		</div>
+
+		<div id="pkg-index" class="toggleVisible">
+		<div class="collapsed">
+			<h2 class="toggleButton" title="Click to show Index section">Index ▹</h2>
+		</div>
+		<div class="expanded">
+			<h2 class="toggleButton" title="Click to hide Index section">Index ▾</h2>
+
+		<!-- Table of contents for API; must be named manual-nav to turn off auto nav. -->
+			<div id="manual-nav">
+			<dl>
+			
+			
+			
+			
+				
+				<dd><a href="#Handler">type Handler</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#NewHandler">func NewHandler(logger *slog.Logger) *Handler</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Handler.Event">func (h *Handler) Event(ctx context.Context, event a3.Event)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Handler.Finished">func (h *Handler) Finished(ctx context.Context, result a3.Result)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Handler.Started">func (h *Handler) Started(ctx context.Context, info a3.ProcessInfo) context.Context</a></dd>
+				
+			
+			
+			</dl>
+			</div><!-- #manual-nav -->
+
+		
+
+		
+			<h3>Package files</h3>
+			<p>
+			<span style="font-size:90%">
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go">handler.go</a>
+			
+			</span>
+			</p>
+		
+		</div><!-- .expanded -->
+		</div><!-- #pkg-index -->
+
+		
+
+		
+		
+		
+		
+			
+			
+			<h2 id="Handler">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=282:326#L4">Handler</a>
+				<a class="permalink" href="#Handler">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Handler logs a3 process lifecycle callbacks with the standard library slog API.
+
+			<pre>type Handler struct {
+    <span class="comment">// contains filtered or unexported fields</span>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="NewHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=492:537#L10">NewHandler</a>
+					<a class="permalink" href="#NewHandler">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func NewHandler(logger *<a href="https://pkg.go.dev/log/slog">slog</a>.<a href="https://pkg.go.dev/log/slog#Logger">Logger</a>) *<a href="#Handler">Handler</a></pre>
+				<p>NewHandler returns a dependency-light a3 process handler that writes structured
+lifecycle logs. Prompt, stdout, and stderr content are not logged by default.
+
+				
+				
+			
+
+			
+				
+				<h3 id="Handler.Event">func (*Handler) <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=1105:1165#L29">Event</a>
+					<a class="permalink" href="#Handler.Event">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (h *<a href="#Handler">Handler</a>) Event(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, event <a href="a3.html">a3</a>.<a href="a3.html#Event">Event</a>)</pre>
+				<p>Event logs event metadata without logging raw event data.
+
+				
+				
+				
+			
+				
+				<h3 id="Handler.Finished">func (*Handler) <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=1541:1606#L41">Finished</a>
+					<a class="permalink" href="#Handler.Finished">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (h *<a href="#Handler">Handler</a>) Finished(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, result <a href="a3.html">a3</a>.<a href="a3.html#Result">Result</a>)</pre>
+				<p>Finished logs the final process result without logging raw output content.
+
+				
+				
+				
+			
+				
+				<h3 id="Handler.Started">func (*Handler) <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=747:830#L19">Started</a>
+					<a class="permalink" href="#Handler.Started">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (h *<a href="#Handler">Handler</a>) Started(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, info <a href="a3.html">a3</a>.<a href="a3.html#ProcessInfo">ProcessInfo</a>) <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a></pre>
+				<p>Started logs the process metadata and returns a context carrying stable process
+identity for later Event callbacks.
+
+				
+				
+				
+			
+		
+	
+
+	
+
+
+
+
+
+
+
+<div id="footer">
+Build version Go.<br>
+Except as <a href="https://developers.google.com/site-policies#restrictions">noted</a>,
+the content of this page is licensed under the
+Creative Commons Attribution 3.0 License,
+and code is licensed under a <a href="https://github.com/grafana/a3/blob/main/LICENSE">BSD license</a>.<br>
+<a href="https://golang.org/doc/tos.html">Terms of Service</a> |
+<a href="https://www.google.com/intl/en/policies/privacy/">Privacy Policy</a>
+</div>
+
+</div><!-- .container -->
+</div><!-- #page -->
+</body>
+</html>

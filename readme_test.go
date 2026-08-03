@@ -131,13 +131,14 @@ func decodePNG(t *testing.T, path string) image.Image {
 func TestReadmeShowsThemeAwareTransparentLogo(t *testing.T) {
 	content := readFile(t, "README.md")
 	required := []string{
+		`<p align="left">`,
 		"<picture>",
 		`media="(prefers-color-scheme: dark)"`,
 		`srcset="docs/assets/a3-logo-dark.png"`,
 		`media="(prefers-color-scheme: light)"`,
 		`srcset="docs/assets/a3-logo-light.png"`,
 		`alt="a3 logo"`,
-		`width="320"`,
+		`width="160"`,
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {

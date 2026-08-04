@@ -73,8 +73,8 @@ type Request struct {
 	Workdir string
 	// CommandPath overrides the provider executable path.
 	CommandPath string
-	// Conversation carries provider-specific continuation state.
-	Conversation ConversationID
+	// ConversationID carries provider-specific continuation state.
+	ConversationID ConversationID
 	// ExtraArgs are provider-native arguments appended after a3-managed args.
 	ExtraArgs []string
 	// Env contains KEY=value additions for the child process environment.

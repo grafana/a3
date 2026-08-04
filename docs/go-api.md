@@ -98,7 +98,7 @@ Repeated prompt files are independent agent calls. The CLI prints each result
 when it finishes, so output order is not guaranteed.
 
 When 1000 processes are already waiting, `Enqueue` returns `a3.ErrQueueFull`
-immediately. `Request.Conversation` is preserved; leave it empty for independent
+immediately. `Request.ConversationID` is preserved; leave it empty for independent
 batch sessions.
 
 ## Related Documentation

@@ -70,6 +70,20 @@ assistant text a3 can observe. `Result.Message` is the normalized assistant
 reply assembled from the stream; `Result.Output` and `Result.Stderr` remain the
 raw captured process streams.
 
+## Explicit request conversation IDs
+
+`Request.Conversation` has been renamed to `Request.ConversationID` so call
+sites make the opaque, provider-specific identifier explicit. Continue to read
+the updated identifier from `Result.Conversation`:
+
+```go
+result, err := client.Ask(ctx, a3.Request{
+	Provider:       a3.ProviderPi,
+	Prompt:         "Continue the review.",
+	ConversationID: previous.Conversation,
+})
+```
+
 ## Input and stopping
 
 `Process.Input` returns an `io.WriteCloser`. Pi treats each write as a steering

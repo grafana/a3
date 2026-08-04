@@ -88,7 +88,7 @@ fans lifecycle callbacks out to any registered handlers. Useful options:
 - `Prompt` — the text sent to the agent.
 - `Workdir` — working directory for the process; defaults to the current
   directory.
-- `Conversation` — a `ConversationID` used to resume a prior provider session.
+- `ConversationID` — encoded provider session values used to resume a request.
 - `ExtraArgs`, `Env`, `CommandPath`, `OutputLogDir` — provider-native flags,
   environment, an explicit binary path, and a directory for captured logs.
 - `O11y` — optional wrapping through an agent o11y launcher such as
@@ -180,7 +180,7 @@ result, err := process.Wait(ctx)
 
 Enqueue returns immediately, including while the process is waiting. Each
 process receives its final durable ID at admission. Requests retain their
-conversation state; pass an empty `Conversation` when a batch should start
+conversation state; pass an empty `ConversationID` when a batch should start
 independent sessions. `Enqueue` returns `ErrQueueFull` when 1000 processes are
 already waiting behind active work.
 
@@ -190,7 +190,7 @@ already waiting behind active work.
 
 Provider sessions resume through an opaque `ConversationID`. Build one with
 `EncodeConversation`, or read the one returned on a `Result` and pass it back in
-the next `Request.Conversation` to continue where the agent left off.
+the next `Request.ConversationID` to continue where the agent left off.
 
 ### Process handlers
 

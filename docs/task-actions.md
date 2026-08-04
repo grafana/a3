@@ -150,7 +150,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - uses: grafana/a3@v0.2.2
+      - uses: grafana/a3@v0.4.0
         with:
           provider: codex
           prompt-file: .a3/prompts/autodev.md
@@ -165,7 +165,7 @@ comments and related PRs, make the change with tests, and write a contextual
 Example workflow with an inline prompt:
 
 ```yaml
-- uses: grafana/a3@v0.2.2
+- uses: grafana/a3@v0.4.0
   with:
     provider: codex
     prompt: |
@@ -180,7 +180,7 @@ Provider-native CLI arguments can be passed in direct prompt mode with
 `--claude-permission-mode`; do not pass secrets this way.
 
 ```yaml
-- uses: grafana/a3@v0.2.2
+- uses: grafana/a3@v0.4.0
   with:
     provider: claude
     prompt-file: .a3/prompts/autodev.md
@@ -212,7 +212,7 @@ consumers do not need module download access to the grafana/a3 module. Set
 bundled source.
 
 Which a3 code that install produces depends on how the action is referenced. A
-consuming repository writes `uses: grafana/a3@v0.2.2`, so the bundled source is
+consuming repository writes `uses: grafana/a3@v0.4.0`, so the bundled source is
 that released tag and stays there until the workflow moves to another tag, SHA, or
 branch. The grafana/a3 repository dogfoods instead: its
 [agent workflow](https://github.com/grafana/a3/blob/main/.github/workflows/agent.yml)
@@ -253,7 +253,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - uses: grafana/a3@v0.2.2
+      - uses: grafana/a3@v0.4.0
         with:
           task-file: .a3/tasks/autodev.yaml
           install-provider-tools: codex
@@ -274,7 +274,7 @@ By default, grafana/a3 does not install provider CLIs. Set
 before the prompt or task runs:
 
 ```yaml
-- uses: grafana/a3@v0.2.2
+- uses: grafana/a3@v0.4.0
   with:
     provider: codex
     prompt-file: .a3/prompts/autodev.md
@@ -318,7 +318,7 @@ errors read like failures. Set `install-browser` to install a headless browser
 and put the `a3-screenshot` helper on `PATH`:
 
 ```yaml
-- uses: grafana/a3@v0.2.2
+- uses: grafana/a3@v0.4.0
   with:
     provider: claude
     prompt-file: .a3/prompts/issue-agent.md

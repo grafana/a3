@@ -337,7 +337,7 @@ func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
 	required := []string{
 		"a3 task run .a3/tasks/autodev.yaml",
 		".a3/tasks/autodev.yaml",
-		"uses: grafana/a3@v0.2.2",
+		"uses: grafana/a3@v0.4.0",
 		"gh issue list",
 		"gh pr list",
 		"sub-agents",

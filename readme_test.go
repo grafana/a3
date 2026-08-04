@@ -1,7 +1,7 @@
 // Test overview:
 //
-// System under test: the README, generated documentation site, and GitHub Pages configuration.
-// These tests exercise install-first guidance, provider coverage, issue and PR flow examples, module references, focused docs pages, published logo assets, and theme CSS.
+// System under test: the README, its GitHub Action, CLI, and Go API sub pages, the generated documentation site, and GitHub Pages configuration.
+// These tests exercise README-to-sub-page linking, install-first guidance, provider coverage, issue and PR flow examples, module references, focused docs pages, published logo assets, and theme CSS.
 // The suite protects the public documentation contract for installing and operating a3.
 
 package a3_test
@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -23,6 +24,14 @@ import (
 const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
 
 const logoAssetDir = "docs/assets"
+
+// The README is an overview that links out to one page per use case; each page
+// owns the detailed guide that used to be inlined in the README.
+const (
+	actionPage = "docs/github-action.md"
+	cliPage    = "docs/cli-usage.md"
+	goAPIPage  = "docs/go-api.md"
+)
 
 func TestGitHubPagesPublishesGeneratedGoDocs(t *testing.T) {
 	config := readFile(t, "docs/_config.yml")
@@ -196,26 +205,71 @@ func TestLogoIncludesReusableIconSizes(t *testing.T) {
 	}
 }
 
-func TestReadmeLeadsWithGitHubActionInstallGuide(t *testing.T) {
-	readme, err := os.ReadFile("README.md")
-	if err != nil {
-		t.Fatalf("read README: %v", err)
-	}
+func TestGitHubActionPageLeadsWithInstallGuide(t *testing.T) {
+	content := readFile(t, actionPage)
 
-	content := string(readme)
 	actionInstall := indexOrFatal(t, content, "## Install The GitHub Action")
 	labelStep := indexOrFatal(t, content, "### 1/4: Create the AGENT label")
 	workflowStep := indexOrFatal(t, content, "### 2/4: Add the workflow")
 	secretsStep := indexOrFatal(t, content, "### 3/4: Add provider credentials")
 	runStep := indexOrFatal(t, content, "### 4/4: Label an issue")
-	cliUsage := indexOrFatal(t, content, "a3 ask --provider")
-	goAPIExample := indexOrFatal(t, content, "client.Enqueue(ctx, a3.Request")
 
-	if actionInstall > cliUsage || actionInstall > goAPIExample {
-		t.Fatalf("README should lead with GitHub Action installation before local CLI and Go API examples")
-	}
 	if !(actionInstall < labelStep && labelStep < workflowStep && workflowStep < secretsStep && secretsStep < runStep) {
-		t.Fatalf("README install guide should be a 1/4 through 4/4 setup flow")
+		t.Fatalf("%s install guide should be a 1/4 through 4/4 setup flow", actionPage)
+	}
+}
+
+func TestReadmeLinksSubPagesInsteadOfInliningGuides(t *testing.T) {
+	// Issue #368: the GitHub Action, CLI, and Go API guides live on their own
+	// pages so the README stays an overview. Each guide must be linked from the
+	// README in use-case order, and the detail must sit on the page rather than
+	// being duplicated in the README.
+	content := readFile(t, "README.md")
+
+	action := indexOrFatal(t, content, "[GitHub Action]("+actionPage+")")
+	cli := indexOrFatal(t, content, "[CLI]("+cliPage+")")
+	goAPI := indexOrFatal(t, content, "[Go API]("+goAPIPage+")")
+	if !(action < cli && cli < goAPI) {
+		t.Fatalf("README should link the GitHub Action page before the CLI and Go API pages")
+	}
+
+	moved := map[string]string{
+		actionPage: "on:\n  issues:\n    types: [labeled]",
+		cliPage:    `a3 ask --provider codex "Summarize this repository."`,
+		goAPIPage:  "client.Enqueue(ctx, a3.Request",
+	}
+	for page, marker := range moved {
+		if strings.Contains(content, marker) {
+			t.Fatalf("README should link %s instead of inlining %q", page, marker)
+		}
+		if !strings.Contains(readFile(t, page), marker) {
+			t.Fatalf("%s missing moved content %q", page, marker)
+		}
+	}
+}
+
+func TestReadmeSubPagesArePublishedAndReachable(t *testing.T) {
+	config := readFile(t, "docs/_config.yml")
+
+	for _, page := range []string{actionPage, cliPage, goAPIPage} {
+		content := readFile(t, page)
+		if _, ok := frontMatterTitle(content); !ok {
+			t.Fatalf("%s missing front matter title for the Pages site", page)
+		}
+		if !strings.Contains(config, "  - "+strings.TrimPrefix(page, "docs/")+"\n") {
+			t.Fatalf("docs/_config.yml should list %s in header_pages", page)
+		}
+	}
+
+	// Splitting the README into sub pages moves links across directories, so
+	// every relative link must still resolve from the file that holds it.
+	for _, file := range []string{"README.md", "docs/index.md", actionPage, cliPage, goAPIPage} {
+		for _, link := range relativeMarkdownLinks(readFile(t, file)) {
+			target := filepath.Join(filepath.Dir(file), link)
+			if _, err := os.Stat(target); err != nil {
+				t.Fatalf("%s links missing path %s: %v", file, link, err)
+			}
+		}
 	}
 }
 
@@ -223,16 +277,16 @@ func TestReadmeIntroducesProjectAndLinksUseCases(t *testing.T) {
 	content := readFile(t, "README.md")
 	description := "a3 runs coding agents from GitHub Actions, a local CLI, or a Go API."
 	useCases := []string{
-		"[GitHub Actions](#install-the-github-action)",
-		"[CLI](#local-cli)",
-		"[Go API](#go-api)",
+		"[GitHub Action](" + actionPage + ")",
+		"[CLI](" + cliPage + ")",
+		"[Go API](" + goAPIPage + ")",
 	}
 
 	descriptionIndex := indexOrFatal(t, content, description)
 	useCasesIndex := indexOrFatal(t, content, "## Use Cases")
-	actionInstallIndex := indexOrFatal(t, content, "## Install The GitHub Action")
-	if !(descriptionIndex < useCasesIndex && useCasesIndex < actionInstallIndex) {
-		t.Fatalf("README should introduce a3, then link its use cases before the action guide")
+	issueFlowIndex := indexOrFatal(t, content, "## Issue And PR Flow")
+	if !(descriptionIndex < useCasesIndex && useCasesIndex < issueFlowIndex) {
+		t.Fatalf("README should introduce a3, then link its use cases before the rest of the guide")
 	}
 	for _, useCase := range useCases {
 		if !strings.Contains(content, useCase) {
@@ -244,8 +298,8 @@ func TestReadmeIntroducesProjectAndLinksUseCases(t *testing.T) {
 	}
 }
 
-func TestReadmeActionInstallGuideIsCopyable(t *testing.T) {
-	content := readFile(t, "README.md")
+func TestGitHubActionPageInstallGuideIsCopyable(t *testing.T) {
+	content := readFile(t, actionPage)
 	required := []string{
 		"gh label create AGENT",
 		"on:\n  issues:\n    types: [labeled]",
@@ -262,7 +316,7 @@ func TestReadmeActionInstallGuideIsCopyable(t *testing.T) {
 
 	for _, want := range required {
 		if !strings.Contains(content, want) {
-			t.Fatalf("README install guide missing %q", want)
+			t.Fatalf("%s install guide missing %q", actionPage, want)
 		}
 	}
 }
@@ -273,25 +327,25 @@ func TestDocsExplainWhichActionCodeVersionRuns(t *testing.T) {
 	// `source-dir: ${{ github.workspace }}`, so an AGENT-labelled issue here
 	// runs default-branch code, while consuming repositories stay pinned to
 	// whatever ref they put after `grafana/a3@`.
-	readme := readFile(t, "README.md")
-	readmeRequired := []string{
+	page := readFile(t, actionPage)
+	pageRequired := []string{
 		"uses: ./",
 		"source-dir: ${{ github.workspace }}",
 		"default branch",
 		"uses: grafana/a3@v0.4.0",
 		"pinned",
 	}
-	for _, want := range readmeRequired {
-		if !containsWords(readme, want) {
-			t.Fatalf("README does not explain which action code runs: missing %q", want)
+	for _, want := range pageRequired {
+		if !containsWords(page, want) {
+			t.Fatalf("%s does not explain which action code runs: missing %q", actionPage, want)
 		}
 	}
 
-	labelStep := indexOrFatal(t, readme, "### 4/4: Label an issue")
-	sourceNote := indexOrFatal(t, readme, "source-dir: ${{ github.workspace }}")
-	providerChoice := indexOrFatal(t, readme, "## Choose A Provider")
+	labelStep := indexOrFatal(t, page, "### 4/4: Label an issue")
+	sourceNote := indexOrFatal(t, page, "source-dir: ${{ github.workspace }}")
+	providerChoice := indexOrFatal(t, page, "## Choose A Provider")
 	if !(labelStep < sourceNote && sourceNote < providerChoice) {
-		t.Fatalf("README should explain the running action code inside the install guide, after the label step")
+		t.Fatalf("%s should explain the running action code inside the install guide, after the label step", actionPage)
 	}
 
 	actions := readFile(t, "docs/task-actions.md")
@@ -308,11 +362,11 @@ func TestDocsExplainWhichActionCodeVersionRuns(t *testing.T) {
 	}
 }
 
-func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
-	content := readFile(t, "README.md")
+func TestGitHubActionPageDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
+	content := readFile(t, actionPage)
 
 	// The primary use case is labelling a GitHub issue so a3 implements it and
-	// opens a PR. The README must document that trigger and the Vault-based
+	// opens a PR. The action page must document that trigger and the Vault-based
 	// Anthropic auth it depends on: the key lives at the repo Vault path
 	// /ci/repo/<org>/<repo>/anthropic-api-key (field ANTHROPIC_API_KEY), is
 	// fetched with the shared get-vault-secrets action, and the job needs the
@@ -333,19 +387,19 @@ func TestReadmeDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) {
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
-			t.Fatalf("README missing issue-agent workflow detail %q", want)
+			t.Fatalf("%s missing issue-agent workflow detail %q", actionPage, want)
 		}
 	}
 }
 
-func TestReadmeDocumentsGrafanaVaultSecretSeeding(t *testing.T) {
-	content := readFile(t, "README.md")
+func TestGitHubActionPageDocumentsGrafanaVaultSecretSeeding(t *testing.T) {
+	content := readFile(t, actionPage)
 
 	credentialsStep := indexOrFatal(t, content, "### 3/4: Add provider credentials")
 	seedingStep := indexOrFatal(t, content, "#### Seed the Vault secret")
 	labelStep := indexOrFatal(t, content, "### 4/4: Label an issue")
 	if !(credentialsStep < seedingStep && seedingStep < labelStep) {
-		t.Fatalf("README should document Vault seeding inside the provider credentials step")
+		t.Fatalf("%s should document Vault seeding inside the provider credentials step", actionPage)
 	}
 
 	required := []string{
@@ -369,7 +423,7 @@ func TestReadmeDocumentsGrafanaVaultSecretSeeding(t *testing.T) {
 	}
 	for _, want := range required {
 		if !strings.Contains(content, want) {
-			t.Fatalf("README missing Vault seeding detail %q", want)
+			t.Fatalf("%s missing Vault seeding detail %q", actionPage, want)
 		}
 	}
 }
@@ -437,7 +491,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 		"Pi",
 	}
 
-	for _, file := range []string{"README.md", "docs/index.md"} {
+	for _, file := range []string{"README.md", actionPage, "docs/index.md"} {
 		content := readFile(t, file)
 		for _, want := range providerNames {
 			if !strings.Contains(content, want) {
@@ -464,7 +518,7 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 }
 
 func TestDocsDescribePiRPCExecution(t *testing.T) {
-	for _, file := range []string{"README.md", "docs/index.md", "docs/api-lifecycle.md", "pkg/a3/README.md"} {
+	for _, file := range []string{cliPage, "docs/index.md", "docs/api-lifecycle.md", "pkg/a3/README.md"} {
 		content := readFile(t, file)
 		if !strings.Contains(content, "JSONL RPC") {
 			t.Fatalf("%s does not describe Pi JSONL RPC execution", file)
@@ -476,7 +530,7 @@ func TestDocsDescribePiRPCExecution(t *testing.T) {
 }
 
 func TestDocsWarnThatPiOutputLogsContainRawRPCData(t *testing.T) {
-	for _, file := range []string{"README.md", "docs/api-lifecycle.md", "docs/task-actions.md", "pkg/a3/README.md"} {
+	for _, file := range []string{cliPage, "docs/api-lifecycle.md", "docs/task-actions.md", "pkg/a3/README.md"} {
 		content := readFile(t, file)
 		if !strings.Contains(content, "raw RPC JSONL") {
 			t.Fatalf("%s does not describe sensitive Pi RPC output logs", file)
@@ -486,9 +540,10 @@ func TestDocsWarnThatPiOutputLogsContainRawRPCData(t *testing.T) {
 
 func TestDocsLinkProviderAuthDocs(t *testing.T) {
 	// Operators need to know where each provider's credentials come from. Both
-	// the README "Choose A Provider" table and the docs site providers section
-	// must link to the third-party authentication docs for every provider so a
-	// reader can follow a link straight to the right sign-in or API-key page.
+	// the GitHub Action page's "Choose A Provider" table and the docs site
+	// providers section must link to the third-party authentication docs for
+	// every provider so a reader can follow a link straight to the right
+	// sign-in or API-key page.
 	authLinks := map[string]string{
 		"Claude":   "https://docs.claude.com/en/docs/claude-code/setup",
 		"Codex":    "https://github.com/openai/codex",
@@ -498,7 +553,7 @@ func TestDocsLinkProviderAuthDocs(t *testing.T) {
 		"Pi":       "https://pi.dev/docs/latest/providers",
 	}
 
-	for _, file := range []string{"README.md", "docs/index.md"} {
+	for _, file := range []string{actionPage, "docs/index.md"} {
 		content := readFile(t, file)
 		for provider, link := range authLinks {
 			if !strings.Contains(content, link) {
@@ -642,6 +697,7 @@ func TestDevelopmentDocsExplainAgentPublishedGoTestsCheck(t *testing.T) {
 func TestDocsExamplesOmitDefaultWorkdir(t *testing.T) {
 	files := []string{
 		"README.md",
+		goAPIPage,
 		"docs/api-lifecycle.md",
 		"docs/index.md",
 	}
@@ -659,6 +715,9 @@ func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
 	files := []string{
 		"go.mod",
 		"README.md",
+		actionPage,
+		cliPage,
+		goAPIPage,
 		"docs/api-lifecycle.md",
 		"docs/index.md",
 		"cmd/a3/main.go",
@@ -684,17 +743,17 @@ func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
 }
 
 func TestClientQueueDocsCoverBatchUsage(t *testing.T) {
-	readme := readFile(t, "README.md")
-	readmeRequired := []string{
+	page := readFile(t, goAPIPage)
+	pageRequired := []string{
 		"client.Enqueue(ctx",
 		"a3.WithMaxConcurrent(4)",
 		"a3.ErrQueueFull",
 		"output order is not guaranteed",
 		"Conversation` is preserved",
 	}
-	for _, want := range readmeRequired {
-		if !strings.Contains(readme, want) {
-			t.Fatalf("README missing pool docs detail %q", want)
+	for _, want := range pageRequired {
+		if !strings.Contains(page, want) {
+			t.Fatalf("%s missing pool docs detail %q", goAPIPage, want)
 		}
 	}
 
@@ -783,7 +842,10 @@ func TestDocsSiteKeepsOnlyFocusedMarkdownPages(t *testing.T) {
 
 	want := []string{
 		"docs/api-lifecycle.md",
+		cliPage,
 		"docs/development.md",
+		actionPage,
+		goAPIPage,
 		"docs/index.md",
 		"docs/migration.md",
 		"docs/task-actions.md",
@@ -1231,6 +1293,28 @@ func indexOrFatal(t *testing.T, content, want string) int {
 		t.Fatalf("content missing %q", want)
 	}
 	return index
+}
+
+var markdownLink = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+
+// relativeMarkdownLinks returns the repository paths a markdown document links
+// to, dropping external URLs and same-page anchors.
+func relativeMarkdownLinks(content string) []string {
+	var paths []string
+	for _, match := range markdownLink.FindAllStringSubmatch(content, -1) {
+		target := match[1]
+		if strings.HasPrefix(target, "#") || strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
+			continue
+		}
+		if anchor := strings.Index(target, "#"); anchor >= 0 {
+			target = target[:anchor]
+		}
+		if target == "" {
+			continue
+		}
+		paths = append(paths, target)
+	}
+	return paths
 }
 
 func readFile(t *testing.T, name string) string {

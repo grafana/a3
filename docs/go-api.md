@@ -1,0 +1,112 @@
+---
+title: Go API
+---
+
+The core package is
+[`github.com/grafana/a3/pkg/a3`](../pkg/a3/README.md). For a browser chat built
+with the Vercel AI SDK, use
+[`github.com/grafana/a3/pkg/a3/ai-ui`](../pkg/a3/ai-ui/README.md); it accepts
+`DefaultChatTransport` requests and streams the `UIMessage` protocol. The
+[complete React example](../exp/examples/ai-ui) runs without a frontend build
+step.
+
+## Stream One Process
+
+```go
+process, err := client.Enqueue(ctx, a3.Request{
+	Provider: a3.ProviderPi,
+	Prompt:   "Summarize this repository.",
+})
+if err != nil {
+	return err
+}
+
+streamDone := make(chan struct{})
+go func() {
+	defer close(streamDone)
+	for event := range process.Stream(ctx) {
+		switch event := event.(type) {
+		case a3.TextEvent:
+			fmt.Print(event.Delta)
+		case a3.ActivityEvent:
+			fmt.Printf("[%s %s] %s @%d\n", event.Kind, event.Status, event.Label, event.TextOffset)
+		}
+	}
+}()
+
+input := process.Input()
+if _, err := io.WriteString(input, "Focus on the public API."); err != nil {
+	return err
+}
+if _, err := io.WriteString(input, "Call out migration risks."); err != nil {
+	return err
+}
+if err := input.Close(); err != nil {
+	return err
+}
+
+result, err := process.Wait(ctx)
+<-streamDone
+```
+
+Use `client.Ask` for one-shot prompts, `client.Enqueue` when you need the assistant
+stream and lifecycle control, `client.EnqueueCommand` when an integration supplies
+the exact command but still needs A3 lifecycle ownership, and `Request.Name`
+to label persisted work. Use `a3.DiscoverProviders(ctx)` to
+check which production provider CLIs are available before choosing one. See
+[API and lifecycle](api-lifecycle.md) for the full `Client`,
+`Request`, `Process`, and `Result` reference.
+
+## Run Batches
+
+For batch work, configure concurrency on the client and enqueue each prompt as
+its own independent agent call:
+
+```go
+client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
+defer cleanup()
+
+processes := make([]*a3.Process, 0, len(files))
+for _, path := range files {
+	process, err := client.Enqueue(ctx, a3.Request{
+		Provider: a3.ProviderCodex,
+		Workdir:  repoDir,
+		Prompt:   "Review " + path,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	processes = append(processes, process)
+}
+
+for _, process := range processes {
+	result, err := process.Wait(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Print(result.Message)
+}
+```
+
+The CLI uses the same client queue when `--prompt-file` is repeated:
+
+```sh
+a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.md
+```
+
+Repeated prompt files are independent agent calls. The CLI prints each result
+when it finishes, so output order is not guaranteed.
+
+When 1000 processes are already waiting, `Enqueue` returns `a3.ErrQueueFull`
+immediately. `Request.Conversation` is preserved; leave it empty for independent
+batch sessions.
+
+## Related Documentation
+
+- [`pkg/a3` package README](../pkg/a3/README.md): a high-level tour of `Client`,
+  `Request`, and `Process`.
+- [API and lifecycle](api-lifecycle.md): streams, input, results, lifecycle
+  hooks, conversations, and cancellation.
+- [Generated Go API reference](go/index.html): package documentation for every
+  public Go package.
+- [Migration guide](migration.md): breaking API changes after `v0.2.1`.

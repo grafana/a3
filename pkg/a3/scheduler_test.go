@@ -95,13 +95,14 @@ func TestQueuedProcessStreamReplaysAfterStart(t *testing.T) {
 	queuedSubprocess.stdout.WriteString("hello\n")
 	queuedSubprocess.finish(nil)
 
-	event, ok := <-stream
-	if !ok {
-		t.Fatal("queued stream closed without replaying text")
+	var text TextEvent
+	for event := range stream {
+		if streamed, ok := event.(TextEvent); ok {
+			text = streamed
+		}
 	}
-	text, ok := event.(TextEvent)
-	if !ok || text.Delta != "hello\n" {
-		t.Fatalf("stream event = %#v, want hello text", event)
+	if text.Delta != "hello\n" {
+		t.Fatalf("text event = %#v, want hello text", text)
 	}
 	if _, err := queued.Wait(context.Background()); err != nil {
 		t.Fatal(err)

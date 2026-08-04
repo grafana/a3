@@ -9,6 +9,7 @@ package a3
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -65,8 +66,22 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	}
 
 	var events []StreamEvent
+	var lifecycle []ProcessEvent
 	for event := range process.Stream(context.Background()) {
+		if processEvent, ok := event.(ProcessEvent); ok {
+			lifecycle = append(lifecycle, processEvent)
+			continue
+		}
 		events = append(events, event)
+	}
+	if len(lifecycle) != 3 {
+		t.Fatalf("process lifecycle = %#v, want queued, running, completed", lifecycle)
+	}
+	if got := []ProcessState{lifecycle[0].State, lifecycle[1].State, lifecycle[2].State}; !reflect.DeepEqual(got, []ProcessState{ProcessStateQueued, ProcessStateRunning, ProcessStateCompleted}) {
+		t.Fatalf("process lifecycle = %#v", lifecycle)
+	}
+	if terminal := lifecycle[2]; terminal.ExitCode != -1 {
+		t.Fatalf("terminal process event = %#v, want successful managed exit -1", terminal)
 	}
 	if len(events) != 3 {
 		t.Fatalf("stream events = %#v", events)

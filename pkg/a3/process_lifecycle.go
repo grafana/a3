@@ -381,6 +381,7 @@ func (r *Process) wait() {
 		result = r.result
 		r.mu.Unlock()
 	}
+	r.finishProcessStream(waitErr, result.ExitCode, finishedAt)
 	if waitErr != nil {
 		r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=%d error=%v", code, waitErr)})
 	} else {
@@ -396,9 +397,9 @@ func (r *Process) finishLifecycle() {
 	if r.client != nil {
 		r.client.processFinished(r)
 	}
-	close(r.done)
 	r.closeEvents()
 	r.closeStream()
+	close(r.done)
 }
 
 func (r *Process) updatePiConversation(sessionID string) error {

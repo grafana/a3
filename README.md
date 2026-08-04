@@ -33,15 +33,17 @@ the matching action inputs, typical secrets, and per-provider auth docs.
 A check means a3 has a first-class, tested integration. Numbered entries have
 limitations explained below.
 
-| Provider | Ask | Text stream | Tool activity | Conversation resume | Model | Live input | Sandbox | Agent o11y | Action install |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Claude | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | ✓ | ✓ |
-| Codex | ✓ | ✓ | ✓ | ✓ | ✓ | — [2] | ✓ | ✓ | ✓ |
-| Gemini | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | — [4] | ✓ |
-| Cursor | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | — [4] | ✓ |
-| Qwen | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | — [4] | ✓ |
-| opencode | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | ✓ | ✓ |
-| Pi | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ [1] | — | ✓ | ✓ |
+| Capability | Claude | Codex | Gemini | Cursor | Qwen | opencode | Pi |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Ask | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Text stream | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Tool activity | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Conversation resume | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Model | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Live input | [3] | — [2] | [3] | [3] | [3] | [3] | ✓ [1] |
+| Sandbox | — | ✓ | — | — | — | — | — |
+| Agent o11y | ✓ | ✓ | — [4] | — [4] | — [4] | ✓ | ✓ |
+| Action install | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 1. **[1] Pi live input:** Pi uses JSONL RPC. Each `Process.Input().Write`
    submits a steering prompt; close the input when no more prompts will be sent.

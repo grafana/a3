@@ -1,0 +1,2 @@
+# Generated godoc HTML contains template-owned whitespace-only lines.
+docs/go/*.html -whitespace

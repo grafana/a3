@@ -1024,7 +1024,7 @@ writes because their initial prompt and protocol input are owned by A3.
 				
 			
 				
-				<h3 id="Process.InterruptAgent">func (*Process) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/process_lifecycle.go?s=3833:3892#L131">InterruptAgent</a>
+				<h3 id="Process.InterruptAgent">func (*Process) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/process_lifecycle.go?s=3939:3998#L133">InterruptAgent</a>
 					<a class="permalink" href="#Process.InterruptAgent">&#xb6;</a>
 					
 					
@@ -1032,7 +1032,9 @@ writes because their initial prompt and protocol input are owned by A3.
 				<pre>func (r *<a href="#Process">Process</a>) InterruptAgent(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
 				<p>InterruptAgent asks a supported provider transport to interrupt its active
 agent turn. It does not directly stop the provider process or wait for it to
-exit; the provider decides how an interrupted turn settles.
+exit; the provider decides how an interrupted turn settles. Managed Codex
+exits after settling an interrupted turn, while Pi remains available for
+later input.
 <p>Codex and Pi processes created by Enqueue currently support interruption.
 Exact commands and other providers return ErrInterruptUnsupported. A
 supported process that is still queued returns ErrInterruptUnavailable.
@@ -1042,7 +1044,7 @@ supported process that is still queued returns ErrInterruptUnavailable.
 				
 			
 				
-				<h3 id="Process.Stop">func (*Process) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/process_lifecycle.go?s=8014:8075#L333">Stop</a>
+				<h3 id="Process.Stop">func (*Process) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/process_lifecycle.go?s=8120:8181#L335">Stop</a>
 					<a class="permalink" href="#Process.Stop">&#xb6;</a>
 					
 					
@@ -1073,7 +1075,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Process.Wait">func (*Process) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/process_lifecycle.go?s=7599:7658#L321">Wait</a>
+				<h3 id="Process.Wait">func (*Process) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/process_lifecycle.go?s=7705:7764#L323">Wait</a>
 					<a class="permalink" href="#Process.Wait">&#xb6;</a>
 					
 					

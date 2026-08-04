@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRuntimeHandshakeStartsNewThreadAndTurn(t *testing.T) {
@@ -205,6 +206,57 @@ func TestRuntimeCompletionClearsQueuedInterrupt(t *testing.T) {
 	if stdin.Len() != 0 {
 		t.Fatalf("stdin = %q, want no interrupt after completion", stdin.String())
 	}
+}
+
+func TestRuntimeCompletionCannotOvertakeInterruptWrite(t *testing.T) {
+	t.Parallel()
+
+	stdin := &blockingInterruptWriter{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	runtime := New(stdin, Config{}, Callbacks{})
+	runtime.threadID = "thread-1"
+	runtime.turnID = "turn-1"
+
+	interruptDone := make(chan error, 1)
+	go func() { interruptDone <- runtime.Interrupt() }()
+	<-stdin.started
+
+	completionDone := make(chan struct{})
+	go func() {
+		runtime.complete("completed", nil)
+		close(completionDone)
+	}()
+	select {
+	case <-completionDone:
+		close(stdin.release)
+		<-interruptDone
+		t.Fatal("completion overtook an in-flight interrupt write")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(stdin.release)
+	if err := <-interruptDone; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-completionDone:
+	case <-time.After(time.Second):
+		t.Fatal("completion remained blocked after interrupt write")
+	}
+}
+
+type blockingInterruptWriter struct {
+	bytes.Buffer
+	started chan struct{}
+	release chan struct{}
+}
+
+func (w *blockingInterruptWriter) Write(p []byte) (int, error) {
+	close(w.started)
+	<-w.release
+	return w.Buffer.Write(p)
 }
 
 func rpcLines(t *testing.T, raw string) []map[string]any {

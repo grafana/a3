@@ -128,24 +128,22 @@ func hasRPCID(id json.RawMessage) bool {
 // produced a turn yet, one interrupt is queued until the turn starts.
 func (r *Runtime) Interrupt() error {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.settled {
-		r.mu.Unlock()
 		return nil
 	}
-	threadID, turnID := r.threadID, r.turnID
-	if threadID == "" || turnID == "" {
+	if r.threadID == "" || r.turnID == "" {
 		r.interruptPending = true
-		r.mu.Unlock()
 		return nil
 	}
-	r.mu.Unlock()
-	return r.writeInterrupt(threadID, turnID)
+	return r.writeInterruptLocked()
 }
 
-func (r *Runtime) writeInterrupt(threadID, turnID string) error {
-	return r.writeRequest(r.takeID(), "turn/interrupt", map[string]any{
-		"threadId": threadID,
-		"turnId":   turnID,
+func (r *Runtime) writeInterruptLocked() error {
+	r.nextID++
+	return r.writeRequest(r.nextID, "turn/interrupt", map[string]any{
+		"threadId": r.threadID,
+		"turnId":   r.turnID,
 	})
 }
 
@@ -232,12 +230,13 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 		r.turnID = response.Turn.ID
 		interrupt := r.interruptPending && !r.settled
 		r.interruptPending = false
-		threadID, turnID := r.threadID, r.turnID
-		r.mu.Unlock()
+		var interruptErr error
 		if interrupt {
-			if err := r.writeInterrupt(threadID, turnID); err != nil {
-				r.fail(fmt.Errorf("write codex turn/interrupt: %w", err))
-			}
+			interruptErr = r.writeInterruptLocked()
+		}
+		r.mu.Unlock()
+		if interruptErr != nil {
+			r.fail(fmt.Errorf("write codex turn/interrupt: %w", interruptErr))
 		}
 	}
 }

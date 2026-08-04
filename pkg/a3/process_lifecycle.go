@@ -133,7 +133,9 @@ func (r *Process) Input() io.WriteCloser {
 
 // InterruptAgent asks a supported provider transport to interrupt its active
 // agent turn. It does not directly stop the provider process or wait for it to
-// exit; the provider decides how an interrupted turn settles.
+// exit; the provider decides how an interrupted turn settles. Managed Codex
+// exits after settling an interrupted turn, while Pi remains available for
+// later input.
 //
 // Codex and Pi processes created by Enqueue currently support interruption.
 // Exact commands and other providers return ErrInterruptUnsupported. A

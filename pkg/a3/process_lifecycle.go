@@ -482,10 +482,14 @@ func (r *Process) addStateError(err error) {
 	r.mu.Unlock()
 }
 
-func (r *Process) markStopped() {
+func (r *Process) markStopped() bool {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.finished {
+		return false
+	}
 	r.stopped = true
-	r.mu.Unlock()
+	return true
 }
 
 func (r *Process) wasStopped() bool {

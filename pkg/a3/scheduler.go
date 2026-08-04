@@ -147,7 +147,9 @@ func (c *Client) processFinished(process *Process) {
 }
 
 func (c *Client) stopProcess(process *Process, force bool) error {
-	process.markStopped()
+	if !process.markStopped() {
+		return nil
+	}
 
 	c.mu.Lock()
 	switch process.phase {

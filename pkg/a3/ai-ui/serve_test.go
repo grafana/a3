@@ -192,6 +192,7 @@ func TestChatOptionsValidateBeforeStartingAProcess(t *testing.T) {
 	tests := []ChatOptions{
 		{InitialData: []Data{{Name: "not valid"}}},
 		{InitialData: []Data{{Name: "activity"}}},
+		{InitialData: []Data{{Name: "process"}}},
 		{MessageMetadata: func() {}},
 		{FinishMetadata: func() {}},
 		{InitialData: []Data{{Name: "status", Value: func() {}}}},

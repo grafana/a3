@@ -5,11 +5,11 @@ SDK `UIMessage` protocol. It accepts the request body produced by
 `DefaultChatTransport` and writes the SSE stream consumed by `useChat` from
 `@ai-sdk/react` or `@ai-sdk/svelte`.
 
-The package projects A3's ordered provider-neutral stream, including live
-assistant text and coding activity, without exposing provider protocol types.
-Activity updates use stable IDs so the Vercel client reconciles lifecycle
-changes such as running to completed in place. Authentication, persistence,
-and fan-out remain in the application.
+The package projects A3's ordered provider-neutral stream, including process
+lifecycle, live assistant text, and coding activity, without exposing provider
+protocol types. Process and activity updates use stable IDs so the Vercel
+client reconciles lifecycle changes such as running to completed in place.
+Authentication, persistence, and fan-out remain in the application.
 
 ## Enqueue and serve a process
 
@@ -89,14 +89,47 @@ result, err := aiui.PipeStream(r.Context(), w, chunks, aiui.ChatOptions{
 
 `Chunk` is opaque: construct it with `Event`, `NamedData`, `Finish`, or `Abort`.
 `Event` accepts A3's closed provider-neutral stream interface and preserves
-event order. An `ActivityEvent` becomes persistent `data-activity` with its
-stable ID, kind, status, label, detail, Unicode text offset, and timestamp.
-`NamedData` emits application-owned `data-{name}` updates but reserves
-`activity` for A3's normalized schema. `FinishMetadata` lets a durable stream
-replace partial message metadata with settled metadata on the final chunk.
+event order. A `ProcessEvent` becomes persistent `data-process`, while an
+`ActivityEvent` becomes persistent `data-activity` with its stable ID, kind,
+status, label, detail, Unicode text offset, and timestamp. `NamedData` emits
+application-owned `data-{name}` updates but reserves `process` and `activity`
+for A3's normalized schemas. `FinishMetadata` lets a durable stream replace
+partial message metadata with settled metadata on the final chunk.
 `PipeStream` returns when it receives a terminal `Finish` or `Abort`; a source
 that closes without one returns an error. Detailed errors remain in the return
 value while only `PublicError` is sent to the browser.
+
+### Process data
+
+Every lifecycle snapshot uses the durable A3 process ID as its stable part ID,
+so the browser reconciles queued, running, and terminal updates in place. The
+full wire shape is:
+
+```json
+{
+  "type": "data-process",
+  "id": "a3-process-...",
+  "data": {
+    "state": "running",
+    "provider": "codex",
+    "pid": 43122,
+    "pgid": 43122,
+    "exitCode": -1,
+    "time": "2026-08-04T22:00:00Z"
+  }
+}
+```
+
+PID and PGID are exposed by default because A3 is a developer-oriented process
+manager. They are host-local, short-lived diagnostics and must not be used as
+browser-supplied control identifiers; use the durable A3 process ID for stop or
+lookup operations. Applications that expose this stream beyond a trusted local
+environment should account for that disclosure.
+
+The AI SDK's `finishReason: "stop"` means normal generation completion. It is
+separate from A3's `ProcessStateStopped`, which means the process was deliberately
+stopped or canceled. The terminal `data-process` domain event precedes the AI SDK
+finish, error, or abort transport chunk.
 
 `PipeStream` does not own or cancel an A3 process. If its HTTP context ends, it
 returns `ErrAborted`; the application decides what happens to durable work.

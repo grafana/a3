@@ -8,6 +8,7 @@ package aiui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -75,6 +76,131 @@ func TestPipeStreamProjectsTextAndReconcilesActivity(t *testing.T) {
 	}
 }
 
+func TestPipeStreamProjectsAndReconcilesProcessLifecycle(t *testing.T) {
+	t.Parallel()
+
+	when := time.Date(2026, time.August, 4, 22, 0, 0, 0, time.UTC)
+	result := a3.Result{ID: "a3-process-1", ExitCode: 0}
+	response := httptest.NewRecorder()
+	got, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.ProcessEvent{
+			ID:       "a3-process-1",
+			Provider: a3.ProviderCodex,
+			State:    a3.ProcessStateQueued,
+			ExitCode: -1,
+			Time:     when,
+		}),
+		Event(a3.ProcessEvent{
+			ID:       "a3-process-1",
+			Provider: a3.ProviderCodex,
+			State:    a3.ProcessStateRunning,
+			PID:      43122,
+			PGID:     43122,
+			ExitCode: -1,
+			Time:     when.Add(time.Second),
+		}),
+		Event(a3.ProcessEvent{
+			ID:       "a3-process-1",
+			Provider: a3.ProviderCodex,
+			State:    a3.ProcessStateCompleted,
+			PID:      43122,
+			PGID:     43122,
+			ExitCode: 0,
+			Time:     when.Add(2 * time.Second),
+		}),
+		Finish(result, nil),
+	), ChatOptions{MessageID: "assistant-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, result) {
+		t.Fatalf("result = %#v, want %#v", got, result)
+	}
+
+	wantFrames := []string{
+		`{"type":"start","messageId":"assistant-1"}`,
+		`{"type":"start-step"}`,
+		`{"type":"data-process","id":"a3-process-1","data":{"state":"queued","provider":"codex","pid":0,"pgid":0,"exitCode":-1,"time":"2026-08-04T22:00:00Z"}}`,
+		`{"type":"data-process","id":"a3-process-1","data":{"state":"running","provider":"codex","pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
+		`{"type":"data-process","id":"a3-process-1","data":{"state":"completed","provider":"codex","pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
+		`{"type":"finish-step"}`,
+		`{"type":"finish","finishReason":"stop"}`,
+		`[DONE]`,
+	}
+	if got := sseData(response.Body.String()); !equalStrings(got, wantFrames) {
+		t.Fatalf("frames = %#v, want %#v", got, wantFrames)
+	}
+}
+
+func TestPipeStreamProjectsFailedAndStoppedProcessStatesBeforeTransportTerminal(t *testing.T) {
+	t.Parallel()
+
+	when := time.Date(2026, time.August, 4, 22, 0, 0, 0, time.UTC)
+	tests := map[string]struct {
+		state     a3.ProcessState
+		exitCode  int
+		finishErr error
+		wantTail  []string
+	}{
+		"failed": {
+			state:     a3.ProcessStateFailed,
+			exitCode:  7,
+			finishErr: errors.New("provider failed"),
+			wantTail: []string{
+				`{"type":"finish-step"}`,
+				`{"type":"error","errorText":"The agent could not complete the request."}`,
+				`{"type":"finish","finishReason":"error"}`,
+				`[DONE]`,
+			},
+		},
+		"stopped": {
+			state:     a3.ProcessStateStopped,
+			exitCode:  -1,
+			finishErr: a3.ErrStopped,
+			wantTail: []string{
+				`{"type":"finish-step"}`,
+				`{"type":"abort","reason":"process stopped"}`,
+				`[DONE]`,
+			},
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			response := httptest.NewRecorder()
+			result := a3.Result{ID: "a3-process-1", ExitCode: test.exitCode}
+			got, err := PipeStream(context.Background(), response, chunkStream(
+				Event(a3.ProcessEvent{
+					ID:       "a3-process-1",
+					Provider: a3.ProviderCodex,
+					State:    test.state,
+					PID:      43122,
+					PGID:     43122,
+					ExitCode: test.exitCode,
+					Time:     when,
+				}),
+				Finish(result, test.finishErr),
+			), ChatOptions{})
+			if !errors.Is(err, test.finishErr) {
+				t.Fatalf("err = %v, want %v", err, test.finishErr)
+			}
+			if !reflect.DeepEqual(got, result) {
+				t.Fatalf("result = %#v, want %#v", got, result)
+			}
+
+			frames := sseData(response.Body.String())
+			wantProcess := `{"type":"data-process","id":"a3-process-1","data":{"state":"` + string(test.state) + `","provider":"codex","pid":43122,"pgid":43122,"exitCode":` + fmt.Sprint(test.exitCode) + `,"time":"2026-08-04T22:00:00Z"}}`
+			if len(frames) < 3 || frames[2] != wantProcess {
+				t.Fatalf("process frame = %#v, want %q", frames, wantProcess)
+			}
+			if !equalStrings(frames[3:], test.wantTail) {
+				t.Fatalf("frame tail = %#v, want %#v", frames[3:], test.wantTail)
+			}
+		})
+	}
+}
+
 func TestPipeStreamProjectsNamedDataAndFinishMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -121,6 +247,7 @@ func TestPipeStreamRejectsInvalidNamedDataWithoutLeakingDetails(t *testing.T) {
 
 	for name, data := range map[string]Data{
 		"reserved activity": {Name: "activity", Value: "spoofed"},
+		"reserved process":  {Name: "process", Value: "spoofed"},
 		"invalid name":      {Name: "not valid", Value: "value"},
 		"invalid JSON":      {Name: "lane-status", Value: func() {}},
 	} {
@@ -202,8 +329,9 @@ func TestPipeStreamRejectsEmptyEventWithoutLeakingDetails(t *testing.T) {
 	t.Parallel()
 
 	for name, value := range map[string]Chunk{
-		"nil event":  Event(nil),
-		"zero chunk": {},
+		"nil event":          Event(nil),
+		"process without ID": Event(a3.ProcessEvent{State: a3.ProcessStateQueued, ExitCode: -1}),
+		"zero chunk":         {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			response := httptest.NewRecorder()

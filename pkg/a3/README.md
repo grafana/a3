@@ -148,8 +148,18 @@ commands share the same concurrency limit, handlers, input, stop, wait,
 tracking, and cleanup behavior as `Enqueue`.
 
 Process IDs look like `a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx`, where the timestamp
-is UTC and the suffix is 12 lowercase hex characters. `TextEvent.ID` identifies
-the provider's logical assistant part; plain stdout fallback uses `stdout`.
+is UTC and the suffix is 12 lowercase hex characters. The ordered stream has
+three event types: `ProcessEvent` reports queued, running, and terminal process
+state; `TextEvent` reports assistant text; and `ActivityEvent` reports coding
+work. For an uncanceled subscriber, the terminal event is last before the
+stream closes. `TextEvent.ID` identifies the provider's logical assistant part;
+plain stdout fallback uses `stdout`.
+
+The shared scheduler emits `ProcessEvent` for every provider and exact command.
+Its PID and PGID are zero while queued and hold the last-known child identifiers
+after startup. State is authoritative: it remains independent from the OS exit
+code when startup, protocol, capture, or managed-shutdown behavior has no useful
+code.
 
 `Result` is the final outcome: `Message`, `Output`, `Stderr`, `ExitCode`, timing, the
 `Conversation` to resume from, and `OutputLogPaths` when log capture is on. Pi
@@ -157,7 +167,9 @@ stdout log files contain raw RPC JSONL, including transcript and tool data, even
 though `Result.Message` contains normalized assistant text.
 
 `client.Ask` is the convenience wrapper around this lifecycle: it enqueues a
-process, completes provider input, and waits for the `Result`.
+process, completes provider input, and waits for the `Result`. The same internal
+process events are generated, but `Ask` returns only the result; use `Enqueue`
+and `Stream` when the caller needs lifecycle events.
 
 ### Client queue
 
@@ -198,8 +210,8 @@ A `ProcessHandler` receives `Started`, `Event`, and `Finished` callbacks for
 logging, metrics, or telemetry. Handlers are best-effort: panics are isolated
 from the process. Register multiple handlers by passing `WithHandler` more than
 once.
-Raw stdout, stderr, and lifecycle events are available to handlers rather than
-through the `Process` control surface.
+Handler `Event` callbacks expose raw stdout and stderr records; the normalized
+process lifecycle is available from `Process.Stream` as `ProcessEvent` values.
 
 ### Process state
 

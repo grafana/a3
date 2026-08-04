@@ -522,16 +522,16 @@ func TestReadmeDocumentsProviderCapabilityMatrix(t *testing.T) {
 
 	for _, want := range []string{
 		"## Provider Capability Matrix",
-		"| Claude |",
-		"| Codex |",
-		"| Gemini |",
-		"| Cursor |",
-		"| Qwen |",
-		"| opencode |",
-		"| Pi |",
-		"Conversation resume",
-		"Live input",
-		"Agent o11y",
+		"| Capability | Claude | Codex | Gemini | Cursor | Qwen | opencode | Pi |",
+		"| Ask |",
+		"| Text stream |",
+		"| Tool activity |",
+		"| Conversation resume |",
+		"| Model |",
+		"| Live input |",
+		"| Sandbox |",
+		"| Agent o11y |",
+		"| Action install |",
 		"[1]",
 		"[2]",
 		"[3]",
@@ -814,7 +814,7 @@ func TestMigrationDocsCoverUnifiedClientAndStream(t *testing.T) {
 		"`Client.EnqueueCommand` replaces `Client.StartCommand`",
 		"`Pool`",
 		"one ordered `Process.Stream`",
-		"`TextEvent` and `ActivityEvent`",
+		"`ProcessEvent`, `TextEvent`, and `ActivityEvent`",
 		"`Result.Message`",
 		"`Stop(ctx, force)`",
 		"`a3 task run` remains supported",
@@ -1296,6 +1296,74 @@ func TestAIUIReadmeCoversPublicWorkflowsAndOptions(t *testing.T) {
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("ai-ui README missing public workflow or option %q", want)
+		}
+	}
+}
+
+func TestDocsDescribeProcessLifecycleEvents(t *testing.T) {
+	lifecycle := readFile(t, "docs/api-lifecycle.md")
+	for _, want := range []string{
+		"three provider-neutral event types",
+		"`ProcessEvent`",
+		"queued → running → completed | failed | stopped",
+		"queued → failed | stopped",
+		"State and `ExitCode` are independent",
+		"terminal `ProcessEvent` is the final item before stream closure",
+		"uncanceled",
+		"every provider and `EnqueueCommand`",
+		"same internal lifecycle events",
+		"returns only the `Result`",
+		"fails before admission",
+	} {
+		if !containsWords(lifecycle, want) {
+			t.Fatalf("docs/api-lifecycle.md missing process lifecycle detail %q", want)
+		}
+	}
+	for _, row := range []string{
+		"| `queued` | `0` | `0` | `-1` |",
+		"| `running` | actual | actual or `0` when unavailable | `-1` |",
+		"| `completed` | last known | last known | normally `0` |",
+		"| `failed` | last known, or `0` if startup failed | last known, or `0` | provider exit code or `-1` |",
+		"| `stopped` | last known, or `0` if stopped while queued | last known, or `0` | exit code or `-1` |",
+	} {
+		if !strings.Contains(lifecycle, row) {
+			t.Fatalf("docs/api-lifecycle.md missing process lifecycle value row %q", row)
+		}
+	}
+
+	for file, required := range map[string][]string{
+		"pkg/a3/README.md":  {"ProcessEvent", "terminal event", "Ask"},
+		"docs/go-api.md":    {"case a3.ProcessEvent:", "ProcessStateRunning", "terminal lifecycle event"},
+		"docs/migration.md": {"ProcessEvent", "three concrete implementations", "terminal event"},
+	} {
+		content := readFile(t, file)
+		for _, want := range required {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s missing process lifecycle detail %q", file, want)
+			}
+		}
+	}
+}
+
+func TestAIUIReadmeDocumentsProcessData(t *testing.T) {
+	content := readFile(t, "pkg/a3/ai-ui/README.md")
+	for _, want := range []string{
+		"`data-process`",
+		`"state": "running"`,
+		`"provider": "codex"`,
+		`"pid": 43122`,
+		`"pgid": 43122`,
+		`"exitCode": -1`,
+		`"time": "2026-08-04T22:00:00Z"`,
+		"host-local",
+		"short-lived",
+		"durable A3 process ID",
+		"reserves `process`",
+		"finishReason",
+		"ProcessStateStopped",
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("ai-ui README missing process data detail %q", want)
 		}
 	}
 }

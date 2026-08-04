@@ -31,14 +31,15 @@ type Chunk struct {
 	reason string
 }
 
-// Event projects one captured A3 stream event. Text becomes an incremental
-// assistant text part. Activity becomes persistent data-activity state.
+// Event projects one captured A3 stream event. Process and activity snapshots
+// become persistent data-process and data-activity state. Text becomes an
+// incremental assistant text part.
 func Event(event a3.StreamEvent) Chunk {
 	return Chunk{kind: projectEvent, event: event}
 }
 
-// NamedData projects one application-owned named data update. The activity
-// name is reserved for normalized A3 ActivityEvent values.
+// NamedData projects one application-owned named data update. The activity and
+// process names are reserved for normalized A3 stream events.
 func NamedData(data Data) Chunk {
 	return Chunk{kind: projectData, data: data}
 }
@@ -169,6 +170,26 @@ func (p *projector) project(next Chunk) (bool, a3.Result, error) {
 
 func (p *projector) writeEvent(event a3.StreamEvent) error {
 	switch event := event.(type) {
+	case a3.ProcessEvent:
+		if event.ID == "" {
+			return errors.New("ai-ui: process event has no ID")
+		}
+		process, err := newDataChunk(Data{
+			Name: "process",
+			ID:   event.ID,
+			Value: processData{
+				State:    event.State,
+				Provider: event.Provider,
+				PID:      event.PID,
+				PGID:     event.PGID,
+				ExitCode: event.ExitCode,
+				Time:     event.Time,
+			},
+		})
+		if err != nil {
+			return err
+		}
+		return p.write(process)
 	case a3.TextEvent:
 		if event.Delta == "" {
 			return nil
@@ -203,6 +224,15 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 	default:
 		return fmt.Errorf("ai-ui: unsupported A3 stream event %T", event)
 	}
+}
+
+type processData struct {
+	State    a3.ProcessState `json:"state"`
+	Provider a3.Provider     `json:"provider"`
+	PID      int             `json:"pid"`
+	PGID     int             `json:"pgid"`
+	ExitCode int             `json:"exitCode"`
+	Time     time.Time       `json:"time"`
 }
 
 type activityData struct {
@@ -286,8 +316,8 @@ func (p *projector) write(value chunk) error {
 }
 
 func newApplicationDataChunk(data Data) (chunk, error) {
-	if data.Name == "activity" {
-		return chunk{}, errors.New("ai-ui: data name activity is reserved for A3 stream events")
+	if data.Name == "activity" || data.Name == "process" {
+		return chunk{}, fmt.Errorf("ai-ui: data name %s is reserved for A3 stream events", data.Name)
 	}
 	dataChunk, err := newDataChunk(data)
 	if err != nil {

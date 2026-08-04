@@ -96,6 +96,7 @@ func (c *Client) enqueue(ctx context.Context, req Request, spec CommandSpec, nat
 	process.phase = schedulerQueued
 	c.tracked[process] = struct{}{}
 	c.queue = append(c.queue, process)
+	process.appendProcessEvent(ProcessStateQueued, -1, time.Now())
 	c.dispatchLocked()
 	c.mu.Unlock()
 
@@ -146,7 +147,9 @@ func (c *Client) processFinished(process *Process) {
 }
 
 func (c *Client) stopProcess(process *Process, force bool) error {
-	process.markStopped()
+	if !process.markStopped() {
+		return nil
+	}
 
 	c.mu.Lock()
 	switch process.phase {
@@ -219,6 +222,7 @@ func (r *Process) launch() {
 	r.startedAt = startedAt
 	r.result.StartedAt = startedAt
 	r.mu.Unlock()
+	r.appendProcessEvent(ProcessStateRunning, -1, startedAt)
 
 	if r.native && r.req.Provider == ProviderPi {
 		r.piRPC = newPiRPCTransport(subprocess.Stdin(), r.emitPiTransportEvent, r.updatePiConversation, r.setProtocolError)
@@ -308,6 +312,7 @@ func (r *Process) finishBeforeStart(err error) {
 	result := r.result
 	r.mu.Unlock()
 	r.markReady()
+	r.finishProcessStream(err, result.ExitCode, finishedAt)
 	r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=-1 error=%v", err)})
 	r.finishHandler(result)
 	r.finishLifecycle()

@@ -49,6 +49,41 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	queuedProcess, err := newDataChunk(Data{
+		Name: "process",
+		ID:   "a3-process-1",
+		Value: processData{
+			State: a3.ProcessStateQueued, Provider: a3.ProviderCodex,
+			ExitCode: -1, Time: time.Date(2026, time.August, 4, 22, 0, 0, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runningProcess, err := newDataChunk(Data{
+		Name: "process",
+		ID:   "a3-process-1",
+		Value: processData{
+			State: a3.ProcessStateRunning, Provider: a3.ProviderCodex,
+			PID: 43122, PGID: 43122, ExitCode: -1,
+			Time: time.Date(2026, time.August, 4, 22, 0, 1, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	completedProcess, err := newDataChunk(Data{
+		Name: "process",
+		ID:   "a3-process-1",
+		Value: processData{
+			State: a3.ProcessStateCompleted, Provider: a3.ProviderCodex,
+			PID: 43122, PGID: 43122, ExitCode: 0,
+			Time: time.Date(2026, time.August, 4, 22, 0, 2, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	lane, err := newDataChunk(Data{
 		Name: "lane-status", ID: "lane-1", Value: map[string]any{"phase": "queued"},
 	})
@@ -58,12 +93,15 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 	chunks := []chunk{
 		startChunk("assistant-1", map[string]any{"state": "partial"}),
 		{Type: chunkStartStep},
+		queuedProcess,
 		lane,
+		runningProcess,
 		{Type: chunkTextStart, ID: "text-1"},
 		{Type: chunkTextDelta, ID: "text-1", Delta: "hello "},
 		running,
 		{Type: chunkTextDelta, ID: "text-1", Delta: "world"},
 		completed,
+		completedProcess,
 		{Type: chunkTextEnd, ID: "text-1"},
 		{Type: chunkFinishStep},
 		finishChunk("stop", map[string]any{"state": "settled"}),
@@ -106,9 +144,34 @@ func TestChunkVariantsMatchCrossLanguageFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	failedProcess, err := newDataChunk(Data{
+		Name: "process",
+		ID:   "process-failed",
+		Value: processData{
+			State: a3.ProcessStateFailed, Provider: a3.ProviderClaude,
+			PID: 43123, PGID: 43123, ExitCode: 7,
+			Time: time.Date(2026, time.August, 4, 22, 1, 0, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stoppedProcess, err := newDataChunk(Data{
+		Name: "process",
+		ID:   "process-stopped",
+		Value: processData{
+			State: a3.ProcessStateStopped, Provider: a3.ProviderPi,
+			ExitCode: -1, Time: time.Date(2026, time.August, 4, 22, 2, 0, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	chunks := []chunk{
 		startChunk("assistant-1", nil),
 		data,
+		failedProcess,
+		stoppedProcess,
 		{Type: chunkStartStep},
 		{Type: chunkTextStart, ID: "text-1"},
 		{Type: chunkTextDelta, ID: "text-1", Delta: "hello"},

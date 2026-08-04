@@ -3,6 +3,7 @@ package a3
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ type streamFragment struct {
 	summary  bool
 }
 
-// Stream returns ordered provider-neutral text and activity events.
+// Stream returns ordered provider-neutral lifecycle, text, and activity events.
 //
 // The stream replays events that happened before the caller subscribed, emits
 // new events until the process finishes, and then closes. Canceling ctx stops this
@@ -105,6 +106,9 @@ func (r *Process) appendStreamDelta(id, delta string) {
 	}
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
+	if r.streamClosed {
+		return
+	}
 	r.startStreamSegmentLocked(id)
 	r.streamText += delta
 	r.streamSegmentText += delta
@@ -117,6 +121,9 @@ func (r *Process) appendStreamText(id, text string, summary bool) {
 	}
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
+	if r.streamClosed {
+		return
+	}
 	if summary && strings.HasSuffix(r.streamText, text) {
 		r.streamTextID = id
 		r.streamSegmentDone = true
@@ -169,6 +176,9 @@ func (r *Process) appendStreamSeparatorLocked(id string) {
 }
 
 func (r *Process) appendStreamLocked(event StreamEvent) {
+	if r.streamClosed {
+		return
+	}
 	r.streamEvents = append(r.streamEvents, event)
 	notify := r.streamNotify
 	r.streamNotify = make(chan struct{})
@@ -189,6 +199,9 @@ func (r *Process) appendActivity(event ActivityEvent) {
 }
 
 func (r *Process) appendActivityLocked(event ActivityEvent) {
+	if r.streamClosed {
+		return
+	}
 	if r.streamActive == nil {
 		r.streamActive = make(map[string]ActivityEvent)
 	}
@@ -214,6 +227,9 @@ func (r *Process) appendActivityLocked(event ActivityEvent) {
 func (r *Process) settleActivities(status ActivityStatus, at time.Time) {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
+	if r.streamClosed {
+		return
+	}
 	ids := make([]string, 0, len(r.streamActive))
 	for id := range r.streamActive {
 		ids = append(ids, id)
@@ -227,6 +243,58 @@ func (r *Process) settleActivities(status ActivityStatus, at time.Time) {
 		delete(r.streamActive, id)
 		r.appendStreamLocked(event)
 	}
+}
+
+func (r *Process) appendProcessEvent(state ProcessState, exitCode int, at time.Time) {
+	event := r.processEvent(state, exitCode, at)
+	r.streamMu.Lock()
+	defer r.streamMu.Unlock()
+	r.appendStreamLocked(event)
+}
+
+func (r *Process) finishProcessStream(waitErr error, exitCode int, at time.Time) {
+	event := r.processEvent(processStateForError(waitErr), exitCode, at)
+	r.streamMu.Lock()
+	defer r.streamMu.Unlock()
+	if r.streamClosed {
+		return
+	}
+	r.streamEvents = append(r.streamEvents, event)
+	r.streamClosed = true
+	notify := r.streamNotify
+	r.streamNotify = make(chan struct{})
+	close(notify)
+}
+
+func (r *Process) processEvent(state ProcessState, exitCode int, at time.Time) ProcessEvent {
+	r.mu.Lock()
+	subprocess := r.proc
+	r.mu.Unlock()
+	pid := 0
+	pgid := 0
+	if subprocess != nil {
+		pid = subprocess.PID()
+		pgid = subprocess.PGID()
+	}
+	return ProcessEvent{
+		ID:       r.id,
+		Provider: r.req.Provider,
+		State:    state,
+		PID:      pid,
+		PGID:     pgid,
+		ExitCode: exitCode,
+		Time:     at,
+	}
+}
+
+func processStateForError(err error) ProcessState {
+	if errors.Is(err, ErrStopped) {
+		return ProcessStateStopped
+	}
+	if err != nil {
+		return ProcessStateFailed
+	}
+	return ProcessStateCompleted
 }
 
 func (r *Process) closeStream() {

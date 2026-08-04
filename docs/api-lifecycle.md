@@ -39,8 +39,8 @@ logging, metrics, or telemetry. It receives `Started`, `Event`, and
 `Finished` callbacks for each process. `Started` may return a context that is
 passed to the later callbacks for that same process. `WithHandler` is additive,
 so callers can pass it more than once to notify multiple handlers.
-Raw stdout, stderr, and lifecycle events are available to handlers rather than
-through the `Process` control surface.
+Handler `Event` callbacks expose raw stdout and stderr records. The normalized
+process lifecycle is also available through `Process.Stream` as described below.
 
 ## Request
 
@@ -117,6 +117,9 @@ go func() {
 	defer close(streamDone)
 	for event := range process.Stream(ctx) {
 		switch event := event.(type) {
+		case a3.ProcessEvent:
+			fmt.Printf("[%s] pid=%d pgid=%d exit=%d\n",
+				event.State, event.PID, event.PGID, event.ExitCode)
 		case a3.TextEvent:
 			fmt.Print(event.Delta)
 		case a3.ActivityEvent:
@@ -145,16 +148,53 @@ result, err := process.Wait(ctx)
 Consume `Stream(ctx)` concurrently when you also need to write input,
 `Wait`, or `Stop`; ranging the stream inline blocks until the process is done.
 
-`Stream(ctx)` yields ordered provider-neutral `StreamEvent` values. `TextEvent`
-contains the new `Delta` and complete accumulated `Text`. `ActivityEvent`
-reuses a stable ID as its status moves from running to completed, failed, or
-stopped. Its `TextOffset` is a Unicode rune offset, so UIs can position activity
-among assistant text without counting UTF-8 bytes.
+`Stream(ctx)` yields ordered provider-neutral `StreamEvent` values. `ProcessEvent`
+joins `TextEvent` and `ActivityEvent` as the third stream event, so the closed
+interface has three provider-neutral event types. `TextEvent` contains the new
+`Delta` and complete accumulated `Text`. `ActivityEvent` reuses a stable ID as
+its status moves from running to completed, failed, or stopped. Its `TextOffset`
+is a Unicode rune offset, so UIs can position activity among assistant text
+without counting UTF-8 bytes.
 `TextEvent.ID` identifies the provider's logical assistant part; plain stdout
 fallback events use `stdout`.
 Providers without native streaming still use the same API; a3 emits one or more
 events from the output it can observe and closes the stream when the process is
 done.
+
+### Process lifecycle events
+
+`ProcessEvent` is a complete lifecycle snapshot. Its ID and provider remain
+stable while its state follows one of these paths:
+
+```text
+queued → running → completed | failed | stopped
+queued → failed | stopped
+```
+
+The fields have these values at each state:
+
+| State | PID | PGID | ExitCode |
+| --- | --- | --- | --- |
+| `queued` | `0` | `0` | `-1` |
+| `running` | actual | actual or `0` when unavailable | `-1` |
+| `completed` | last known | last known | normally `0` |
+| `failed` | last known, or `0` if startup failed | last known, or `0` | provider exit code or `-1` |
+| `stopped` | last known, or `0` if stopped while queued | last known, or `0` | exit code or `-1` |
+
+State and `ExitCode` are independent. A protocol or capture failure can have a
+zero OS exit code, while a successful managed shutdown can have no available
+exit code (`-1`). State is the authoritative outcome.
+
+For an uncanceled `Stream(ctx)` subscription, the terminal `ProcessEvent` is the
+final item before stream closure. A subscription whose context is canceled may
+observe only a prefix. The scheduler emits this same lifecycle for every
+provider and `EnqueueCommand`; it does not depend on provider output parsing.
+
+`Ask` is built on `Enqueue` and `Wait`, so it generates the same internal
+lifecycle events but returns only the `Result`; callers that need the events
+should use `Enqueue` and `Stream`. When a call fails before admission, such as
+because the client is closed or the queue is full, no `Process` exists and no
+`ProcessEvent` is emitted.
 
 Raw stdout and stderr capture accepts line-delimited records up to 16 MiB. A
 scanner overflow or underlying stream read error is returned by `Wait`; complete

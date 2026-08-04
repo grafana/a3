@@ -245,6 +245,11 @@ full list of types and options.
 				
 			
 				
+				<dd><a href="#ProcessEvent">type ProcessEvent</a></dd>
+				
+				
+			
+				
 				<dd><a href="#ProcessHandler">type ProcessHandler</a></dd>
 				
 				
@@ -254,6 +259,11 @@ full list of types and options.
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#ListProcesses">func ListProcesses(stateDir string) ([]ProcessInfo, error)</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ProcessState">type ProcessState</a></dd>
 				
 				
 			
@@ -418,7 +428,7 @@ it kills the process group. os.ErrNotExist is returned when id is unknown.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=7117:7293#L187">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=8746:8922#L228">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -453,7 +463,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5929:5953#L157">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=7558:7582#L198">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -490,7 +500,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=6569:6595#L173">ActivityStatus</a>
+			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=8198:8224#L214">ActivityStatus</a>
 				<a class="permalink" href="#ActivityStatus">&#xb6;</a>
 				
 				
@@ -521,7 +531,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=10043:10355#L260">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=11672:11984#L301">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -545,7 +555,7 @@ process finishes or the cleanup function returned by NewClient is called.
 
 			
 				
-				<h3 id="NewClient">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=10633:10687#L280">NewClient</a>
+				<h3 id="NewClient">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12262:12316#L321">NewClient</a>
 					<a class="permalink" href="#NewClient">&#xb6;</a>
 					
 					
@@ -562,7 +572,7 @@ idempotent no-op on subsequent calls.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12818:12888#L357">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=14447:14517#L398">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -872,7 +882,7 @@ key=value labels attached to the captured process.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=11713:11738#L326">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=13342:13367#L367">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -891,7 +901,7 @@ key=value labels attached to the captured process.
 
 			
 				
-				<h3 id="WithHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12173:12220#L340">WithHandler</a>
+				<h3 id="WithHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=13802:13849#L381">WithHandler</a>
 					<a class="permalink" href="#WithHandler">&#xb6;</a>
 					
 					
@@ -904,7 +914,7 @@ additive; pass it more than once to call multiple handlers for every process.
 				
 			
 				
-				<h3 id="WithMaxConcurrent">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12502:12538#L349">WithMaxConcurrent</a>
+				<h3 id="WithMaxConcurrent">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=14131:14167#L390">WithMaxConcurrent</a>
 					<a class="permalink" href="#WithMaxConcurrent">&#xb6;</a>
 					
 					
@@ -918,7 +928,7 @@ the limit (unlimited). The default is 3.
 				
 			
 				
-				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=11832:11868#L330">WithStateDir</a>
+				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=13461:13497#L371">WithStateDir</a>
 					<a class="permalink" href="#WithStateDir">&#xb6;</a>
 					
 					
@@ -1012,13 +1022,13 @@ process to quit. A completed process returns nil.
 				
 			
 				
-				<h3 id="Process.Stream">func (*Process) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/stream.go?s=526:590#L17">Stream</a>
+				<h3 id="Process.Stream">func (*Process) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/stream.go?s=548:612#L18">Stream</a>
 					<a class="permalink" href="#Process.Stream">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func (r *<a href="#Process">Process</a>) Stream(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>) &lt;-chan <a href="#StreamEvent">StreamEvent</a></pre>
-				<p>Stream returns ordered provider-neutral text and activity events.
+				<p>Stream returns ordered provider-neutral lifecycle, text, and activity events.
 <p>The stream replays events that happened before the caller subscribed, emits
 new events until the process finishes, and then closes. Canceling ctx stops this
 subscriber only; it does not stop the process.
@@ -1046,7 +1056,50 @@ message when the process completes.
 		
 			
 			
-			<h2 id="ProcessHandler">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=8887:9296#L234">ProcessHandler</a>
+			<h2 id="ProcessEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=6265:6794#L161">ProcessEvent</a>
+				<a class="permalink" href="#ProcessEvent">&#xb6;</a>
+				
+				
+			</h2>
+			<p>ProcessEvent is one provider-neutral process lifecycle snapshot.
+<p>ID and Provider remain stable for the process. PID and PGID are zero until a
+child starts. ExitCode is -1 until a process code is available. State is the
+authoritative outcome; ExitCode may be zero for a non-process failure or -1
+for a successful managed shutdown.
+
+			<pre>type ProcessEvent struct {
+<span id="ProcessEvent.ID"></span>    <span class="comment">// ID is the durable A3 process identifier.</span>
+    ID <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="ProcessEvent.Provider"></span>    <span class="comment">// Provider is the provider used by the process.</span>
+    Provider <a href="#Provider">Provider</a>
+<span id="ProcessEvent.State"></span>    <span class="comment">// State is the lifecycle state represented by this snapshot.</span>
+    State <a href="#ProcessState">ProcessState</a>
+<span id="ProcessEvent.PID"></span>    <span class="comment">// PID is the provider process ID, or zero if no child started.</span>
+    PID <a href="https://pkg.go.dev/builtin#int">int</a>
+<span id="ProcessEvent.PGID"></span>    <span class="comment">// PGID is the provider process group ID, or zero if no child started.</span>
+    PGID <a href="https://pkg.go.dev/builtin#int">int</a>
+<span id="ProcessEvent.ExitCode"></span>    <span class="comment">// ExitCode is the process exit code, or -1 when unavailable.</span>
+    ExitCode <a href="https://pkg.go.dev/builtin#int">int</a>
+<span id="ProcessEvent.Time"></span>    <span class="comment">// Time is when the process entered State.</span>
+    Time <a href="https://pkg.go.dev/time">time</a>.<a href="https://pkg.go.dev/time#Time">Time</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ProcessHandler">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=10516:10925#L275">ProcessHandler</a>
 				<a class="permalink" href="#ProcessHandler">&#xb6;</a>
 				
 				
@@ -1148,6 +1201,43 @@ directories are treated as an empty process list.
 
 				
 				
+			
+
+			
+		
+			
+			
+			<h2 id="ProcessState">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5297:5321#L140">ProcessState</a>
+				<a class="permalink" href="#ProcessState">&#xb6;</a>
+				
+				
+			</h2>
+			<p>ProcessState describes the provider-neutral lifecycle state of a process.
+
+			<pre>type ProcessState <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// ProcessStateQueued means the process is admitted but has no running child.</span>
+    <span id="ProcessStateQueued">ProcessStateQueued</span> <a href="#ProcessState">ProcessState</a> = &#34;queued&#34;
+    <span class="comment">// ProcessStateRunning means the provider process has started.</span>
+    <span id="ProcessStateRunning">ProcessStateRunning</span> <a href="#ProcessState">ProcessState</a> = &#34;running&#34;
+    <span class="comment">// ProcessStateCompleted means the process settled successfully.</span>
+    <span id="ProcessStateCompleted">ProcessStateCompleted</span> <a href="#ProcessState">ProcessState</a> = &#34;completed&#34;
+    <span class="comment">// ProcessStateFailed means the process settled with an error.</span>
+    <span id="ProcessStateFailed">ProcessStateFailed</span> <a href="#ProcessState">ProcessState</a> = &#34;failed&#34;
+    <span class="comment">// ProcessStateStopped means the process was deliberately stopped or canceled.</span>
+    <span id="ProcessStateStopped">ProcessStateStopped</span> <a href="#ProcessState">ProcessState</a> = &#34;stopped&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
 			
 
 			
@@ -1329,7 +1419,7 @@ arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=7617:8726#L204">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=9246:10355#L245">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
@@ -1417,14 +1507,14 @@ value leaves policy selection to Codex.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5158:5203#L135">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5173:5218#L135">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
 			</h2>
 			<p>StreamEvent is one ordered provider-neutral process stream event.
 <p>Implementations are closed to this package. Callers consume concrete
-TextEvent and ActivityEvent values with a type switch.
+ProcessEvent, TextEvent, and ActivityEvent values with a type switch.
 
 			<pre>type StreamEvent interface {
     <span class="comment">// contains filtered or unexported methods</span>
@@ -1472,7 +1562,7 @@ fields. Explicit task-file values always win over defaults.
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=5572:5829#L145">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=7201:7458#L186">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				

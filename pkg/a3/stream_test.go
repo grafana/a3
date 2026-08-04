@@ -381,11 +381,14 @@ func collectStream(t *testing.T, stream <-chan StreamEvent) []TextEvent {
 	t.Helper()
 	var events []TextEvent
 	for raw := range stream {
-		event, ok := raw.(TextEvent)
-		if !ok {
-			t.Fatalf("stream event = %T, want TextEvent", raw)
+		switch event := raw.(type) {
+		case ProcessEvent:
+			continue
+		case TextEvent:
+			events = append(events, event)
+		default:
+			t.Fatalf("stream event = %T, want ProcessEvent or TextEvent", raw)
 		}
-		events = append(events, event)
 	}
 	return events
 }

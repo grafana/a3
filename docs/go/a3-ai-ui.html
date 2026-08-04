@@ -91,7 +91,9 @@
 				<p>Package aiui connects A3&apos;s ordered provider-neutral process stream to the
 Vercel AI SDK UIMessage protocol. ServeChat enqueues and owns a process for
 one HTTP chat response; PipeStream projects application-captured Event,
-NamedData, Finish, and Abort chunks without taking process ownership.
+NamedData, Finish, and Abort chunks without taking process ownership. Process
+lifecycle snapshots are persistent data-process parts whose data includes
+host-local process and process-group identifiers.
 
 				
 			</div>
@@ -247,7 +249,7 @@ bodies are limited to 1 MiB.
 		
 			
 			
-			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1614:1734#L51">PipeStream</a>
+			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1662:1782#L52">PipeStream</a>
 				<a class="permalink" href="#PipeStream">&#xb6;</a>
 				
 				
@@ -379,7 +381,7 @@ NamedData, Finish, or Abort.
 
 			
 				
-				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1274:1305#L43">Abort</a>
+				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1322:1353#L44">Abort</a>
 					<a class="permalink" href="#Abort">&#xb6;</a>
 					
 					
@@ -391,20 +393,21 @@ NamedData, Finish, or Abort.
 				
 			
 				
-				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=622:660#L26">Event</a>
+				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=663:701#L27">Event</a>
 					<a class="permalink" href="#Event">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func Event(event <a href="a3.html">a3</a>.<a href="a3.html#StreamEvent">StreamEvent</a>) <a href="#Chunk">Chunk</a></pre>
-				<p>Event projects one captured A3 stream event. Text becomes an incremental
-assistant text part. Activity becomes persistent data-activity state.
+				<p>Event projects one captured A3 stream event. Process and activity snapshots
+become persistent data-process and data-activity state. Text becomes an
+incremental assistant text part.
 
 				
 				
 			
 				
-				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1081:1127#L38">Finish</a>
+				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1129:1175#L39">Finish</a>
 					<a class="permalink" href="#Finish">&#xb6;</a>
 					
 					
@@ -417,14 +420,14 @@ error. PipeStream sends only ChatOptions.PublicError to the browser.
 				
 			
 				
-				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=850:881#L32">NamedData</a>
+				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=898:929#L33">NamedData</a>
 					<a class="permalink" href="#NamedData">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func NamedData(data <a href="#Data">Data</a>) <a href="#Chunk">Chunk</a></pre>
-				<p>NamedData projects one application-owned named data update. The activity
-name is reserved for normalized A3 ActivityEvent values.
+				<p>NamedData projects one application-owned named data update. The activity and
+process names are reserved for normalized A3 stream events.
 
 				
 				
@@ -434,7 +437,7 @@ name is reserved for normalized A3 ActivityEvent values.
 		
 			
 			
-			<h2 id="Data">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/sse.go?s=1087:1458#L39">Data</a>
+			<h2 id="Data">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/sse.go?s=1087:1473#L39">Data</a>
 				<a class="permalink" href="#Data">&#xb6;</a>
 				
 				
@@ -443,8 +446,8 @@ name is reserved for normalized A3 ActivityEvent values.
 NamedData.
 
 			<pre>type Data struct {
-<span id="Data.Name"></span>    <span class="comment">// Name becomes the chunk type data-{name}. &#34;activity&#34; is reserved for</span>
-    <span class="comment">// provider-neutral A3 stream events.</span>
+<span id="Data.Name"></span>    <span class="comment">// Name becomes the chunk type data-{name}. &#34;activity&#34; and &#34;process&#34; are</span>
+    <span class="comment">// reserved for provider-neutral A3 stream events.</span>
     Name <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Data.ID"></span>    <span class="comment">// ID optionally identifies stateful data that later chunks can reconcile.</span>
     ID <a href="https://pkg.go.dev/builtin#string">string</a>

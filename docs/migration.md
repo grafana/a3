@@ -45,12 +45,16 @@ waiter or subscriber.
 ## One ordered process stream
 
 Each process exposes one ordered `Process.Stream`. It yields the closed
-`StreamEvent` interface; consume its `TextEvent` and `ActivityEvent`
-implementations with a type switch:
+`StreamEvent` interface, which now has three concrete implementations:
+`ProcessEvent`, `TextEvent`, and `ActivityEvent`. Consume them with a type
+switch:
 
 ```go
 for event := range process.Stream(ctx) {
 	switch event := event.(type) {
+	case a3.ProcessEvent:
+		fmt.Printf("[%s] pid=%d pgid=%d exit=%d\n",
+			event.State, event.PID, event.PGID, event.ExitCode)
 	case a3.TextEvent:
 		fmt.Print(event.Delta)
 	case a3.ActivityEvent:
@@ -59,6 +63,12 @@ for event := range process.Stream(ctx) {
 	}
 }
 ```
+
+`ProcessEvent` progresses from queued to running and then to completed, failed,
+or stopped; startup failure and queued cancellation can skip running. For an
+uncanceled subscriber, the terminal event is the final stream item. Code with
+an exhaustive type switch should add the new case. `Ask` produces the same
+internal lifecycle but continues to return only `Result`.
 
 `TextEvent.Delta` is newly available text and `TextEvent.Text` is the complete
 assistant message accumulated so far. An activity keeps the same ID as its

@@ -26,6 +26,9 @@ go func() {
 	defer close(streamDone)
 	for event := range process.Stream(ctx) {
 		switch event := event.(type) {
+		case a3.ProcessEvent:
+			fmt.Printf("[%s] pid=%d pgid=%d exit=%d\n",
+				event.State, event.PID, event.PGID, event.ExitCode)
 		case a3.TextEvent:
 			fmt.Print(event.Delta)
 		case a3.ActivityEvent:
@@ -49,6 +52,12 @@ result, err := process.Wait(ctx)
 <-streamDone
 ```
 
+`ProcessEvent` reports the provider-neutral queued, running, and terminal
+lifecycle around the text and activity stream. `a3.ProcessStateRunning` is the
+first state with a child PID; the terminal lifecycle event is the final stream
+item for an uncanceled subscriber. See [API and lifecycle](api-lifecycle.md) for
+the exact state and field-value contract.
+
 Use `client.Ask` for one-shot prompts, `client.Enqueue` when you need the assistant
 stream and lifecycle control, `client.EnqueueCommand` when an integration supplies
 the exact command but still needs A3 lifecycle ownership, and `Request.Name`
@@ -56,6 +65,10 @@ to label persisted work. Use `a3.DiscoverProviders(ctx)` to
 check which production provider CLIs are available before choosing one. See
 [API and lifecycle](api-lifecycle.md) for the full `Client`,
 `Request`, `Process`, and `Result` reference.
+
+`Ask` still creates the same internal process lifecycle, but its convenience API
+returns only `Result`. Use `Enqueue` when the caller needs to consume those
+events.
 
 ## Run Batches
 

@@ -40,3 +40,22 @@ func TestIndexUsesOfficialVercelReactClient(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexRendersOneReconciledProcessPart(t *testing.T) {
+	t.Parallel()
+
+	for _, want := range []string{
+		`function renderProcess(part)`,
+		`part.type === "data-process"`,
+		`.find(part => part.type === "data-process")`,
+		`process.state`,
+		`process.provider`,
+		`process.pid`,
+		`process.pgid`,
+		`process.exitCode`,
+	} {
+		if !strings.Contains(indexHTML, want) {
+			t.Fatalf("index.html does not render process lifecycle detail %q", want)
+		}
+	}
+}

@@ -155,6 +155,58 @@ func TestRuntimeInterruptsKnownTurn(t *testing.T) {
 	assertRPC(t, rpcLines(t, stdin.String())[0], "turn/interrupt", map[string]any{"threadId": "thread-1", "turnId": "turn-1"})
 }
 
+func TestRuntimeQueuesOneInterruptUntilTurnStarts(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	runtime := New(&stdin, Config{}, Callbacks{})
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{}}`)
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"thread-1"}}}`)
+	if err := runtime.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn-1"}}}`)
+
+	lines := rpcLines(t, stdin.String())
+	var interrupts []map[string]any
+	for _, line := range lines {
+		if line["method"] == "turn/interrupt" {
+			interrupts = append(interrupts, line)
+		}
+	}
+	if len(interrupts) != 1 {
+		t.Fatalf("interrupts = %#v, want one queued interrupt", interrupts)
+	}
+	assertRPC(t, interrupts[0], "turn/interrupt", map[string]any{"threadId": "thread-1", "turnId": "turn-1"})
+}
+
+func TestRuntimeCompletionClearsQueuedInterrupt(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	runtime := New(&stdin, Config{}, Callbacks{})
+	runtime.threadID = "thread-1"
+	if err := runtime.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.complete("stopped", nil)
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn-1"}}}`)
+
+	if stdin.Len() != 0 {
+		t.Fatalf("stdin = %q, want no interrupt after completion", stdin.String())
+	}
+}
+
 func rpcLines(t *testing.T, raw string) []map[string]any {
 	t.Helper()
 	var lines []map[string]any

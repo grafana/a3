@@ -34,6 +34,7 @@ type piRPCTransport struct {
 	completed                 bool
 	failed                    error
 	failureRecorded           chan struct{}
+	pendingAborts             []string
 }
 
 func newPiRPCTransport(stdin io.WriteCloser, emit func(Event), updateConversation func(string) error, setError func(error)) *piRPCTransport {
@@ -81,6 +82,42 @@ func (p *piRPCTransport) Send(ctx context.Context, text string) error {
 	}
 	if err := p.writeJSON(command); err != nil {
 		p.fail(fmt.Errorf("write pi rpc prompt: %w", err))
+		return err
+	}
+	return nil
+}
+
+func (p *piRPCTransport) Abort(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+
+	p.mu.Lock()
+	if p.failed != nil {
+		err := p.failed
+		p.mu.Unlock()
+		return err
+	}
+	if p.stdinClosed {
+		p.mu.Unlock()
+		return errPiRPCInputClosed
+	}
+	id := p.nextRequestIDLocked()
+	p.pendingAborts = append(p.pendingAborts, id)
+	p.mu.Unlock()
+
+	command := struct {
+		ID   string `json:"id"`
+		Type string `json:"type"`
+	}{ID: id, Type: "abort"}
+	if err := p.writeJSON(command); err != nil {
+		p.finishAbort(id)
+		p.fail(fmt.Errorf("write pi rpc abort: %w", err))
 		return err
 	}
 	return nil
@@ -160,6 +197,9 @@ func (p *piRPCTransport) HandleLine(line string) {
 }
 
 func (p *piRPCTransport) handleResponse(id, command string, success *bool, errorMessage string, data json.RawMessage) {
+	if command == "abort" {
+		p.finishAbort(id)
+	}
 	if success == nil {
 		p.fail(errors.New("decode pi rpc response: missing success"))
 		return
@@ -266,6 +306,9 @@ func (p *piRPCTransport) handleMessage(raw json.RawMessage) {
 		return
 	}
 	if message.StopReason == "error" || message.StopReason == "aborted" {
+		if message.StopReason == "aborted" && p.consumeExpectedAbort() {
+			return
+		}
 		if message.ErrorMessage == "" && message.StopReason == "error" {
 			message.ErrorMessage = "assistant generation failed"
 		}
@@ -283,6 +326,31 @@ func (p *piRPCTransport) handleMessage(raw json.RawMessage) {
 		for _, line := range strings.Split(text, "\n") {
 			p.emit(Event{Type: EventStdout, Time: time.Now(), Data: strings.TrimSuffix(line, "\r")})
 		}
+	}
+}
+
+func (p *piRPCTransport) consumeExpectedAbort() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.pendingAborts) == 0 {
+		return false
+	}
+	p.pendingAborts[0] = ""
+	p.pendingAborts = p.pendingAborts[1:]
+	return true
+}
+
+func (p *piRPCTransport) finishAbort(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i, pending := range p.pendingAborts {
+		if pending != id {
+			continue
+		}
+		copy(p.pendingAborts[i:], p.pendingAborts[i+1:])
+		p.pendingAborts[len(p.pendingAborts)-1] = ""
+		p.pendingAborts = p.pendingAborts[:len(p.pendingAborts)-1]
+		return
 	}
 }
 

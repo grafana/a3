@@ -24,7 +24,7 @@ func TestInstallA3SkillAuthoredInHatchSource(t *testing.T) {
 	required := []string{
 		"gh label create AGENT",
 		"working...",
-		"uses: grafana/a3@v0.5.0",
+		"uses: grafana/a3@v0.6.0",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
 		"GH_TOKEN: ${{ github.token }}",
@@ -85,7 +85,7 @@ func assertInstallA3SkillTarget(t *testing.T, file string) {
 	if !strings.Contains(content, "source: .hatch/_skills/install-a3/SKILL.md") {
 		t.Fatalf("%s missing hatch source metadata", file)
 	}
-	if !strings.Contains(content, "uses: grafana/a3@v0.5.0") {
+	if !strings.Contains(content, "uses: grafana/a3@v0.6.0") {
 		t.Fatalf("%s missing install-a3 body content", file)
 	}
 }

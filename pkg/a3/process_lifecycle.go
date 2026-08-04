@@ -22,10 +22,15 @@ import (
 // from multiple goroutines unless a provider-specific transport documents
 // otherwise.
 type Process struct {
+	// Supports is the process capability snapshot. Callers should treat it as
+	// read-only and use operation errors as authoritative.
+	Supports ProcessSupport `json:"-"`
+
 	id        string
 	req       Request
 	spec      CommandSpec
 	native    bool
+	supports  ProcessSupport
 	proc      proc.Process
 	stateDir  string
 	client    *Client
@@ -124,6 +129,72 @@ func (r *Process) eventStream() <-chan Event {
 // writes because their initial prompt and protocol input are owned by A3.
 func (r *Process) Input() io.WriteCloser {
 	return processInput{process: r}
+}
+
+// InterruptAgent asks a supported provider transport to interrupt its active
+// agent turn. It does not directly stop the provider process or wait for it to
+// exit; the provider decides how an interrupted turn settles.
+//
+// Codex and Pi processes created by Enqueue currently support interruption.
+// Exact commands and other providers return ErrInterruptUnsupported. A
+// supported process that is still queued returns ErrInterruptUnavailable.
+func (r *Process) InterruptAgent(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r.mu.Lock()
+	finished := r.finished
+	r.mu.Unlock()
+	if finished {
+		return nil
+	}
+	if !r.supports.Interrupt {
+		return ErrInterruptUnsupported
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	r.client.mu.Lock()
+	phase := r.phase
+	r.client.mu.Unlock()
+	if phase == schedulerQueued {
+		return ErrInterruptUnavailable
+	}
+	if phase == schedulerFinished {
+		return nil
+	}
+
+	select {
+	case <-r.ready:
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	r.mu.Lock()
+	finished = r.finished
+	r.mu.Unlock()
+	if finished {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if r.codexRPC != nil {
+		if err := r.codexRPC.Interrupt(); err != nil {
+			return fmt.Errorf("interrupt Codex agent: %w", err)
+		}
+		return nil
+	}
+	if r.piRPC != nil {
+		if err := r.piRPC.Abort(ctx); err != nil {
+			return fmt.Errorf("interrupt Pi agent: %w", err)
+		}
+		return nil
+	}
+	return ErrInterruptUnavailable
 }
 
 type processInput struct {

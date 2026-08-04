@@ -180,6 +180,10 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			Value: processData{
 				State:    event.State,
 				Provider: event.Provider,
+				Supports: processSupportData{
+					Interrupt: event.Supports.Interrupt,
+					Input:     event.Supports.Input,
+				},
 				PID:      event.PID,
 				PGID:     event.PGID,
 				ExitCode: event.ExitCode,
@@ -227,12 +231,18 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 }
 
 type processData struct {
-	State    a3.ProcessState `json:"state"`
-	Provider a3.Provider     `json:"provider"`
-	PID      int             `json:"pid"`
-	PGID     int             `json:"pgid"`
-	ExitCode int             `json:"exitCode"`
-	Time     time.Time       `json:"time"`
+	State    a3.ProcessState    `json:"state"`
+	Provider a3.Provider        `json:"provider"`
+	Supports processSupportData `json:"supports"`
+	PID      int                `json:"pid"`
+	PGID     int                `json:"pgid"`
+	ExitCode int                `json:"exitCode"`
+	Time     time.Time          `json:"time"`
+}
+
+type processSupportData struct {
+	Interrupt bool `json:"interrupt"`
+	Input     bool `json:"input"`
 }
 
 type activityData struct {

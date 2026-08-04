@@ -313,8 +313,9 @@ func assertSuccessfulProcessFrames(t *testing.T, frames []projectedProcessFrame,
 		t.Fatalf("process frames = %#v, want queued, running, completed", frames)
 	}
 	wantStates := []a3.ProcessState{a3.ProcessStateQueued, a3.ProcessStateRunning, a3.ProcessStateCompleted}
+	wantSupports := processSupportData{Input: true}
 	for i, frame := range frames {
-		if frame.ID != result.ID || frame.Data.Provider != a3.ProviderTestEcho || frame.Data.State != wantStates[i] || frame.Data.Time.IsZero() {
+		if frame.ID != result.ID || frame.Data.Provider != a3.ProviderTestEcho || frame.Data.State != wantStates[i] || frame.Data.Supports != wantSupports || frame.Data.Time.IsZero() {
 			t.Fatalf("process frame %d = %#v", i, frame)
 		}
 	}

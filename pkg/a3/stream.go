@@ -279,6 +279,7 @@ func (r *Process) processEvent(state ProcessState, exitCode int, at time.Time) P
 	return ProcessEvent{
 		ID:       r.id,
 		Provider: r.req.Provider,
+		Supports: r.supports,
 		State:    state,
 		PID:      pid,
 		PGID:     pgid,

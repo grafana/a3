@@ -41,6 +41,7 @@ limitations explained below.
 | Conversation resume | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Model | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Live input | [3] | — [2] | [3] | [3] | [3] | [3] | ✓ [1] |
+| Agent interrupt | — | ✓ [5] | — | — | — | — | ✓ [5] |
 | Sandbox | — | ✓ | — | — | — | — | — |
 | Agent o11y | ✓ | ✓ | — [4] | — [4] | — [4] | ✓ | ✓ |
 | Action install | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -54,6 +55,10 @@ limitations explained below.
    conversation resume when strict request/reply ordering matters.
 4. **[4] Agent o11y:** the current `grafana_agent` backend only wraps Claude,
    Codex, opencode, and Pi.
+5. **[5] Agent interrupt:** Codex and Pi expose provider-native interruption
+   through `Process.InterruptAgent`. Check `Process.Supports.Interrupt` before
+   offering the operation; other providers remain unadvertised until their
+   headless interrupt behavior has a tested contract.
 
 ## Issue And PR Flow
 

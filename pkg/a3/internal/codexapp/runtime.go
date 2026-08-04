@@ -59,13 +59,14 @@ type Runtime struct {
 	config    Config
 	callbacks Callbacks
 
-	writeMu  sync.Mutex
-	mu       sync.Mutex
-	nextID   int64
-	threadID string
-	turnID   string
-	active   map[string]Activity
-	settled  bool
+	writeMu          sync.Mutex
+	mu               sync.Mutex
+	nextID           int64
+	threadID         string
+	turnID           string
+	active           map[string]Activity
+	settled          bool
+	interruptPending bool
 }
 
 // New creates a Codex app-server runtime over stdin.
@@ -124,14 +125,24 @@ func hasRPCID(id json.RawMessage) bool {
 }
 
 // Interrupt asks app-server to stop the active turn. If the handshake has not
-// produced a turn yet, process termination remains the cancellation mechanism.
+// produced a turn yet, one interrupt is queued until the turn starts.
 func (r *Runtime) Interrupt() error {
 	r.mu.Lock()
-	threadID, turnID := r.threadID, r.turnID
-	r.mu.Unlock()
-	if threadID == "" || turnID == "" {
+	if r.settled {
+		r.mu.Unlock()
 		return nil
 	}
+	threadID, turnID := r.threadID, r.turnID
+	if threadID == "" || turnID == "" {
+		r.interruptPending = true
+		r.mu.Unlock()
+		return nil
+	}
+	r.mu.Unlock()
+	return r.writeInterrupt(threadID, turnID)
+}
+
+func (r *Runtime) writeInterrupt(threadID, turnID string) error {
 	return r.writeRequest(r.takeID(), "turn/interrupt", map[string]any{
 		"threadId": threadID,
 		"turnId":   turnID,
@@ -219,7 +230,15 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 		}
 		r.mu.Lock()
 		r.turnID = response.Turn.ID
+		interrupt := r.interruptPending && !r.settled
+		r.interruptPending = false
+		threadID, turnID := r.threadID, r.turnID
 		r.mu.Unlock()
+		if interrupt {
+			if err := r.writeInterrupt(threadID, turnID); err != nil {
+				r.fail(fmt.Errorf("write codex turn/interrupt: %w", err))
+			}
+		}
 	}
 }
 
@@ -394,6 +413,7 @@ func (r *Runtime) complete(status string, err error) {
 		return
 	}
 	r.settled = true
+	r.interruptPending = false
 	active := make([]Activity, 0, len(r.active))
 	ids := make([]string, 0, len(r.active))
 	for id := range r.active {

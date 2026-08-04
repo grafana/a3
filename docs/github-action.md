@@ -49,7 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - uses: grafana/a3@v0.5.0
+      - uses: grafana/a3@v0.6.0
         env:
           GH_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -73,7 +73,7 @@ issue-agent prompt in [.a3/prompts/issue-agent.md](../.a3/prompts/issue-agent.md
 ### 3/4: Add provider credentials
 
 Each provider authenticates through its own CLI environment variables. Pass those
-variables into the `grafana/a3@v0.5.0` step with `env`.
+variables into the `grafana/a3@v0.6.0` step with `env`.
 
 For Grafana repositories, source secrets from Vault rather than GitHub Secrets:
 
@@ -91,7 +91,7 @@ steps:
       repo_secrets: |
         ANTHROPIC_API_KEY=anthropic-api-key:ANTHROPIC_API_KEY
 
-  - uses: grafana/a3@v0.5.0
+  - uses: grafana/a3@v0.6.0
     env:
       GH_TOKEN: ${{ github.token }}
       ANTHROPIC_API_KEY: ${{ fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY }}
@@ -151,7 +151,7 @@ and waits for checks before asking for review.
 
 ### Which a3 Code Runs
 
-A repository that writes `uses: grafana/a3@v0.5.0` is pinned to that released
+A repository that writes `uses: grafana/a3@v0.6.0` is pinned to that released
 action tag, so a labelled issue runs that ref's code until the workflow moves to
 another tag, SHA, or branch. Pin a SHA when a run must be reproducible, or
 track a branch to pick up new a3 behavior as soon as it lands.
@@ -202,7 +202,7 @@ Label runs with repeatable `--o11y-tag key=value` (`o11y_tags` in a task file,
 The action supports direct prompts, prompt files, and structured task files:
 
 ```yaml
-- uses: grafana/a3@v0.5.0
+- uses: grafana/a3@v0.6.0
   with:
     provider: codex
     prompt-file: .a3/prompts/autodev.md
@@ -214,7 +214,7 @@ The action supports direct prompts, prompt files, and structured task files:
 ```
 
 ```yaml
-- uses: grafana/a3@v0.5.0
+- uses: grafana/a3@v0.6.0
   with:
     task-file: .a3/tasks/autodev.yaml
     install-provider-tools: codex

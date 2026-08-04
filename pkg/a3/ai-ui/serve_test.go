@@ -46,18 +46,23 @@ func TestServeChatStreamsA3ProcessAsUIMessage(t *testing.T) {
 		`{"type":"start","messageId":"assistant-1"}`,
 		`{"type":"data-queue","data":"running","transient":true}`,
 		`{"type":"start-step"}`,
+		`data-process:queued`,
+		`data-process:running`,
 		`{"type":"text-start","id":"text-1"}`,
 		`{"type":"text-delta","id":"text-1","delta":"slow-1\n"}`,
 		`{"type":"text-delta","id":"text-1","delta":"slow-2\n"}`,
 		`{"type":"text-delta","id":"text-1","delta":"slow-3\n"}`,
+		`data-process:completed`,
 		`{"type":"text-end","id":"text-1"}`,
 		`{"type":"finish-step"}`,
 		`{"type":"finish","finishReason":"stop"}`,
 		`[DONE]`,
 	}
-	if got := sseData(response.Body.String()); !equalStrings(got, wantFrames) {
+	got, processes := normalizeProcessFrames(t, sseData(response.Body.String()))
+	if !equalStrings(got, wantFrames) {
 		t.Fatalf("frames = %#v, want %#v", got, wantFrames)
 	}
+	assertSuccessfulProcessFrames(t, processes, result)
 }
 
 func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
@@ -78,6 +83,10 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 		t.Fatalf("result = %#v", result)
 	}
 	frames := sseData(response.Body.String())
+	_, processes := normalizeProcessFrames(t, frames)
+	if len(processes) != 3 || processes[2].Data.State != a3.ProcessStateFailed || processes[2].Data.ExitCode != 7 {
+		t.Fatalf("process frames = %#v, want queued, running, failed with exit 7", processes)
+	}
 	if !containsString(frames, `{"type":"error","errorText":"Agent unavailable"}`) {
 		t.Fatalf("frames do not contain safe error: %#v", frames)
 	}
@@ -104,6 +113,10 @@ func TestServeChatStreamsSafeEnqueueError(t *testing.T) {
 			t.Fatalf("err = %v, want ErrUnknownProvider", err)
 		}
 		frames := sseData(response.Body.String())
+		_, processes := normalizeProcessFrames(t, frames)
+		if len(processes) != 0 {
+			t.Fatalf("enqueue rejection emitted process frames: %#v", processes)
+		}
 		if len(frames) != 6 {
 			t.Fatalf("frames = %#v, want six", frames)
 		}
@@ -267,4 +280,55 @@ func containsString(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+type projectedProcessFrame struct {
+	ID   string      `json:"id"`
+	Data processData `json:"data"`
+}
+
+func normalizeProcessFrames(t *testing.T, frames []string) ([]string, []projectedProcessFrame) {
+	t.Helper()
+
+	normalized := append([]string(nil), frames...)
+	var processes []projectedProcessFrame
+	for i, frame := range frames {
+		if !strings.HasPrefix(frame, `{"type":"data-process"`) {
+			continue
+		}
+		var process projectedProcessFrame
+		if err := json.Unmarshal([]byte(frame), &process); err != nil {
+			t.Fatalf("decode process frame %d: %v", i, err)
+		}
+		processes = append(processes, process)
+		normalized[i] = "data-process:" + string(process.Data.State)
+	}
+	return normalized, processes
+}
+
+func assertSuccessfulProcessFrames(t *testing.T, frames []projectedProcessFrame, result a3.Result) {
+	t.Helper()
+
+	if len(frames) != 3 {
+		t.Fatalf("process frames = %#v, want queued, running, completed", frames)
+	}
+	wantStates := []a3.ProcessState{a3.ProcessStateQueued, a3.ProcessStateRunning, a3.ProcessStateCompleted}
+	for i, frame := range frames {
+		if frame.ID != result.ID || frame.Data.Provider != a3.ProviderTestEcho || frame.Data.State != wantStates[i] || frame.Data.Time.IsZero() {
+			t.Fatalf("process frame %d = %#v", i, frame)
+		}
+	}
+	queued, running, completed := frames[0].Data, frames[1].Data, frames[2].Data
+	if queued.PID != 0 || queued.PGID != 0 || queued.ExitCode != -1 {
+		t.Fatalf("queued process data = %#v", queued)
+	}
+	if running.PID <= 0 || running.PGID <= 0 || running.ExitCode != -1 {
+		t.Fatalf("running process data = %#v", running)
+	}
+	if completed.PID != running.PID || completed.PGID != running.PGID || completed.ExitCode != result.ExitCode {
+		t.Fatalf("completed process data = %#v, running = %#v", completed, running)
+	}
+	if running.Time.Before(queued.Time) || completed.Time.Before(running.Time) {
+		t.Fatalf("process times = queued %v, running %v, completed %v", queued.Time, running.Time, completed.Time)
+	}
 }

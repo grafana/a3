@@ -141,10 +141,51 @@ type Event struct {
 // StreamEvent is one ordered provider-neutral process stream event.
 //
 // Implementations are closed to this package. Callers consume concrete
-// TextEvent and ActivityEvent values with a type switch.
+// ProcessEvent, TextEvent, and ActivityEvent values with a type switch.
 type StreamEvent interface {
 	streamEvent()
 }
+
+// ProcessState describes the provider-neutral lifecycle state of a process.
+type ProcessState string
+
+const (
+	// ProcessStateQueued means the process is admitted but has no running child.
+	ProcessStateQueued ProcessState = "queued"
+	// ProcessStateRunning means the provider process has started.
+	ProcessStateRunning ProcessState = "running"
+	// ProcessStateCompleted means the process settled successfully.
+	ProcessStateCompleted ProcessState = "completed"
+	// ProcessStateFailed means the process settled with an error.
+	ProcessStateFailed ProcessState = "failed"
+	// ProcessStateStopped means the process was deliberately stopped or canceled.
+	ProcessStateStopped ProcessState = "stopped"
+)
+
+// ProcessEvent is one provider-neutral process lifecycle snapshot.
+//
+// ID and Provider remain stable for the process. PID and PGID are zero until a
+// child starts. ExitCode is -1 until a process code is available. State is the
+// authoritative outcome; ExitCode may be zero for a non-process failure or -1
+// for a successful managed shutdown.
+type ProcessEvent struct {
+	// ID is the durable A3 process identifier.
+	ID string
+	// Provider is the provider used by the process.
+	Provider Provider
+	// State is the lifecycle state represented by this snapshot.
+	State ProcessState
+	// PID is the provider process ID, or zero if no child started.
+	PID int
+	// PGID is the provider process group ID, or zero if no child started.
+	PGID int
+	// ExitCode is the process exit code, or -1 when unavailable.
+	ExitCode int
+	// Time is when the process entered State.
+	Time time.Time
+}
+
+func (ProcessEvent) streamEvent() {}
 
 // TextEvent is an incremental provider-neutral assistant text update.
 //

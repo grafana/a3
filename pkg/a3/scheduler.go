@@ -75,7 +75,7 @@ func (c *Client) enqueue(ctx context.Context, req Request, spec CommandSpec, nat
 		result: Result{
 			ID:           "",
 			Provider:     req.Provider,
-			Conversation: req.Conversation,
+			Conversation: req.ConversationID,
 			ExitCode:     -1,
 		},
 	}
@@ -272,7 +272,7 @@ func (r *Process) launch() {
 }
 
 func (r *Process) configureCodex(subprocess proc.Process) {
-	conversation, err := r.req.Conversation.Get(ProviderCodex)
+	conversation, err := r.req.ConversationID.Get(ProviderCodex)
 	if err != nil {
 		r.setProtocolError(err)
 		return

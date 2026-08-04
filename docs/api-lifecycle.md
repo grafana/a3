@@ -52,7 +52,7 @@ req := a3.Request{
 	Model:        "gpt-5.5",
 	Sandbox:      a3.SandboxWorkspaceWrite,
 	Prompt:       "Summarize this repository.",
-	Conversation: conversationID,
+	ConversationID: conversationID,
 	Env:          []string{"EXAMPLE=1"},
 	OutputLogDir: "/tmp/a3-agent-logs",
 }
@@ -63,13 +63,13 @@ Key fields:
 | Field | Purpose |
 | --- | --- |
 | `Name` | Optional human-readable name persisted with process state. |
-| `Provider` | One of `claude`, `codex`, `gemini`, `qwen`, `opencode`, `pi`, or `testecho`. |
+| `Provider` | One of `claude`, `codex`, `gemini`, `cursor`, `qwen`, `opencode`, `pi`, or `testecho`. |
 | `Model` | Provider model name. Empty uses the provider default. |
 | `Sandbox` | Typed Codex sandbox policy: `SandboxReadOnly`, `SandboxWorkspaceWrite`, or `SandboxDangerFullAccess`. Empty uses the Codex default. |
 | `Prompt` | Initial prompt or one-shot input. |
 | `Workdir` | Provider process working directory. |
 | `CommandPath` | Optional provider executable override. |
-| `Conversation` | Encoded provider session values. |
+| `ConversationID` | Encoded provider session values used to resume a request. |
 | `ExtraArgs` | Native provider arguments not represented by a managed `Request` field. |
 | `Env` | Extra environment entries appended to the process environment. |
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
@@ -249,7 +249,10 @@ for _, path := range paths {
 
 A finite client accepts up to 1000 waiting processes and then returns `ErrQueueFull`; processes that can start immediately do not count against that waiting limit. Startup failures are asynchronous and are returned by `Process.Wait`. Canceling the context passed to Enqueue stops queued or running work, while canceling a `Wait` or `Stream` context only detaches that waiter or subscriber.
 
-The queue preserves `Request.Conversation` and optional `Request.Name`. Leave Conversation empty explicitly when batch entries should start independent sessions. A queued process already has its final ID, and its stream subscribers remain attached until it starts or settles.
+The queue preserves `Request.ConversationID` and optional `Request.Name`. Leave
+`ConversationID` empty explicitly when batch entries should start independent
+sessions. A queued process already has its final ID, and its stream subscribers
+remain attached until it starts or settles.
 
 The CLI uses this same mechanism when `a3 ask` receives multiple prompt files.
 

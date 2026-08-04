@@ -517,6 +517,31 @@ func TestDocsCoverSupportedCLIProviders(t *testing.T) {
 	}
 }
 
+func TestReadmeDocumentsProviderCapabilityMatrix(t *testing.T) {
+	content := readFile(t, "README.md")
+
+	for _, want := range []string{
+		"## Provider Capability Matrix",
+		"| Claude |",
+		"| Codex |",
+		"| Gemini |",
+		"| Cursor |",
+		"| Qwen |",
+		"| opencode |",
+		"| Pi |",
+		"Conversation resume",
+		"Live input",
+		"Agent o11y",
+		"[1]",
+		"[2]",
+		"[3]",
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("README capability matrix missing %q", want)
+		}
+	}
+}
+
 func TestDocsDescribePiRPCExecution(t *testing.T) {
 	for _, file := range []string{cliPage, "docs/index.md", "docs/api-lifecycle.md", "pkg/a3/README.md"} {
 		content := readFile(t, file)
@@ -749,7 +774,7 @@ func TestClientQueueDocsCoverBatchUsage(t *testing.T) {
 		"a3.WithMaxConcurrent(4)",
 		"a3.ErrQueueFull",
 		"output order is not guaranteed",
-		"Conversation` is preserved",
+		"Request.ConversationID` is preserved",
 	}
 	for _, want := range pageRequired {
 		if !strings.Contains(page, want) {
@@ -762,7 +787,7 @@ func TestClientQueueDocsCoverBatchUsage(t *testing.T) {
 		"Client queue",
 		"WithMaxConcurrent",
 		"durable `Process` immediately",
-		"preserves `Request.Conversation`",
+		"preserves `Request.ConversationID`",
 		"ErrQueueFull",
 		"1000 waiting processes",
 	}

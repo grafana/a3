@@ -838,12 +838,12 @@ func (v *requestFlagValues) request() a3.Request {
 		extraArgs = append([]string{v.mode}, extraArgs...)
 	}
 	req := a3.Request{
-		Provider:     a3.Provider(v.provider),
-		Model:        v.model,
-		Sandbox:      a3.Sandbox(v.sandbox),
-		Conversation: a3.ConversationID(v.conversation),
-		Workdir:      v.workdir,
-		ExtraArgs:    extraArgs,
+		Provider:       a3.Provider(v.provider),
+		Model:          v.model,
+		Sandbox:        a3.Sandbox(v.sandbox),
+		ConversationID: a3.ConversationID(v.conversation),
+		Workdir:        v.workdir,
+		ExtraArgs:      extraArgs,
 		O11y: a3.O11y{
 			Enabled: v.o11y,
 			Backend: a3.O11yBackend(strings.TrimSpace(v.o11yBackend)),

@@ -353,9 +353,9 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	defer cleanup()
 	conversation := EncodeConversation(map[string]string{"codex": "keep-codex"})
 	run, err := client.Enqueue(context.Background(), Request{
-		Provider:     ProviderPi,
-		Prompt:       "first prompt",
-		Conversation: conversation,
+		Provider:       ProviderPi,
+		Prompt:         "first prompt",
+		ConversationID: conversation,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -28,6 +28,31 @@ a3 drives Claude, Codex, Gemini, Cursor, Qwen, opencode, and Pi through their
 own CLIs. See [Choose a provider](docs/github-action.md#choose-a-provider) for
 the matching action inputs, typical secrets, and per-provider auth docs.
 
+## Provider Capability Matrix
+
+A check means a3 has a first-class, tested integration. Numbered entries have
+limitations explained below.
+
+| Provider | Ask | Text stream | Tool activity | Conversation resume | Model | Live input | Sandbox | Agent o11y | Action install |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | ✓ | ✓ |
+| Codex | ✓ | ✓ | ✓ | ✓ | ✓ | — [2] | ✓ | ✓ | ✓ |
+| Gemini | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | — [4] | ✓ |
+| Cursor | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | — [4] | ✓ |
+| Qwen | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | — [4] | ✓ |
+| opencode | ✓ | ✓ | ✓ | ✓ | ✓ | [3] | — | ✓ | ✓ |
+| Pi | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ [1] | — | ✓ | ✓ |
+
+1. **[1] Pi live input:** Pi uses JSONL RPC. Each `Process.Input().Write`
+   submits a steering prompt; close the input when no more prompts will be sent.
+2. **[2] Codex input:** Codex app-server owns protocol stdin, so public input
+   writes are rejected. Resume another request for strict multi-turn exchanges.
+3. **[3] Provider stdin:** a3 forwards newline-normalized writes, but these
+   headless CLI modes provide no provider-neutral turn-completion signal. Use
+   conversation resume when strict request/reply ordering matters.
+4. **[4] Agent o11y:** the current `grafana_agent` backend only wraps Claude,
+   Codex, opencode, and Pi.
+
 ## Issue And PR Flow
 
 This repository's Claude-backed agent workflow uses the `by <a3:claude>` suffix

@@ -575,7 +575,7 @@ func (r *Process) startHandler(ctx context.Context, startedAt time.Time) {
 		PID:             r.pid(),
 		PGID:            r.pgid(),
 		Status:          "running",
-		Conversation:    r.req.Conversation,
+		Conversation:    r.req.ConversationID,
 	}
 	r.handlerCtx = safeStarted(r.handler, baseCtx, info)
 }

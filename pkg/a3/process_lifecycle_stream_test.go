@@ -299,6 +299,51 @@ func TestProcessStreamRejectsLateMutationsAfterTerminal(t *testing.T) {
 	}
 }
 
+func TestStopAfterTerminalProcessEventDoesNotSignalProcess(t *testing.T) {
+	fake := newFakeRunner()
+	handler := &finishedBarrierHandler{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	client, cleanup := NewClient(
+		withProcessRunner(fake),
+		WithStateDir(t.TempDir()),
+		WithHandler(handler),
+	)
+	defer cleanup()
+	defer func() {
+		select {
+		case <-handler.release:
+		default:
+			close(handler.release)
+		}
+	}()
+
+	process, err := client.Enqueue(context.Background(), Request{Provider: ProviderTestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	subprocess.finish(nil)
+	events := collectLifecycleStream(process.Stream(context.Background()))
+	requireProcessEvent(t, events[len(events)-1], ProcessStateCompleted)
+	<-handler.entered
+
+	stopDone := make(chan error, 1)
+	go func() {
+		stopDone <- process.Stop(context.Background(), false)
+	}()
+	select {
+	case signal := <-subprocess.sigCh:
+		t.Fatalf("Stop signaled a process after terminal event: %v", signal)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(handler.release)
+	if err := <-stopDone; err != nil {
+		t.Fatalf("Stop after terminal event: %v", err)
+	}
+}
+
 func assertLifecycle(t *testing.T, process *Process, want []ProcessState, terminalPID, terminalPGID, terminalExit int) {
 	t.Helper()
 	events := collectLifecycleStream(process.Stream(context.Background()))

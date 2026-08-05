@@ -55,11 +55,11 @@ for package in "${packages[@]}"; do
   slug="${relative//\//-}"
   find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
     perl -pi \
-      -e "s|href=\"${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
+      -e "s|href=\"pkg/${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
 done
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
   perl -pi \
-    -e 's|href="https://pkg.go.dev/github.com/grafana/a3#|href="index.html#|g; s|href="https://pkg.go.dev/github.com/grafana/a3"|href="index.html"|g' {} +
+    -e 's|href="https://pkg.go.dev/github.com/grafana/a3#|href="index.html#|g; s|href="https://pkg.go.dev/github.com/grafana/a3"|href="index.html"|g; s{href="((?:cmd|codex|exp|pkg)/[^"]*/)"}{href="https://github.com/grafana/a3/tree/main/$1"}g; s{href="(cmd|codex|exp|pkg)/"}{href="https://github.com/grafana/a3/tree/main/$1/"}g' {} +
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
   perl -pi -e 's|href="/LICENSE"|href="https://github.com/grafana/a3/blob/main/LICENSE"|g' {} +
 

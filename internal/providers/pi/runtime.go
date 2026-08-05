@@ -16,27 +16,22 @@ import (
 var ErrInputClosed = errors.New("pi rpc input is closed")
 
 var (
-	// ErrInteractionResponded reports a second native reply for one Pi dialog.
 	ErrInteractionResponded = errors.New("interaction already responded")
-	// ErrInvalidInteractionResponse reports an answer that cannot be represented by the Pi dialog protocol.
 	ErrInvalidInteractionResponse = errors.New("invalid interaction response")
 )
 
-// Choice is one selectable option in a provider-normalized Pi interaction.
 type Choice struct {
 	ID          string
 	Label       string
 	Description string
 }
 
-// Response is a caller answer waiting to be translated to a Pi UI response.
 type Response struct {
 	ChoiceIDs []string
 	Text      string
 	Cancel    bool
 }
 
-// Interaction is one provider-normalized Pi extension dialog.
 type Interaction struct {
 	ID        string
 	ThreadID  string
@@ -47,7 +42,6 @@ type Interaction struct {
 	AllowText bool
 	Multiple  bool
 	Secret    bool
-	// Respond translates one normalized reply to Pi's extension UI protocol.
 	Respond func(context.Context, Response) error
 }
 

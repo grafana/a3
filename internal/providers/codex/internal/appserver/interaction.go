@@ -11,27 +11,22 @@ import (
 )
 
 var (
-	// ErrInteractionResponded reports a second native reply for one Codex prompt.
 	ErrInteractionResponded = errors.New("interaction already responded")
-	// ErrInvalidInteractionResponse reports an answer that cannot be represented by the Codex protocol.
 	ErrInvalidInteractionResponse = errors.New("invalid interaction response")
 )
 
-// Choice is one selectable option in a provider-normalized Codex interaction.
 type Choice struct {
 	ID          string
 	Label       string
 	Description string
 }
 
-// Response is a caller answer waiting to be translated to Codex JSON-RPC.
 type Response struct {
 	ChoiceIDs []string
 	Text      string
 	Cancel    bool
 }
 
-// Interaction is one provider-normalized Codex prompt with its native reply path.
 type Interaction struct {
 	ID        string
 	ThreadID  string
@@ -42,7 +37,6 @@ type Interaction struct {
 	AllowText bool
 	Multiple  bool
 	Secret    bool
-	// Respond translates one normalized answer to the pending JSON-RPC request.
 	Respond func(context.Context, Response) error
 }
 
@@ -208,8 +202,6 @@ type userInputQuestion struct {
 	allowText bool
 }
 
-// handleUserInput publishes one interaction per question while retaining the
-// shared JSON-RPC response until every question has an answer.
 func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
 	var request userInputRequest
 	if err := json.Unmarshal(raw, &request); err != nil || request.ItemID == "" || len(request.Questions) == 0 {
@@ -263,7 +255,6 @@ func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
 	}
 }
 
-// respond records one question answer and writes the native result after the batch is complete.
 func (g *userInputGroup) respond(ctx context.Context, questionID string, response Response) error {
 	if err := interactionContextError(ctx); err != nil {
 		return err

@@ -167,13 +167,10 @@ type Completion struct {
 	Err    error
 }
 
-// Choice is one provider-normalized option in a Codex interaction.
 type Choice = appserver.Choice
 
-// Response is a caller decision translated by the Codex runtime.
 type Response = appserver.Response
 
-// Interaction is one provider-normalized Codex prompt with its native reply path.
 type Interaction = appserver.Interaction
 
 // RuntimeCallbacks project Codex protocol events into root orchestration.

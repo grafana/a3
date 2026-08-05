@@ -7,7 +7,6 @@ import (
 	"sync"
 )
 
-// uiRequest captures the Pi RPC fields used by interactive extension dialogs.
 type uiRequest struct {
 	ID          string   `json:"id"`
 	Method      string   `json:"method"`
@@ -18,7 +17,6 @@ type uiRequest struct {
 	Prefill     string   `json:"prefill"`
 }
 
-// handleUIRequest converts one reply-bearing extension UI request without waiting for its answer.
 func (p *Runtime) handleUIRequest(raw []byte) {
 	var request uiRequest
 	if err := json.Unmarshal(raw, &request); err != nil {

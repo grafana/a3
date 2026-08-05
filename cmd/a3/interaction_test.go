@@ -1,9 +1,3 @@
-// Test overview:
-//
-// System under test: CLI interaction policy and interactive response routing.
-// These tests protect unattended fail-closed behavior, user response parsing,
-// and the single stdin owner used by the interactive command.
-
 package main
 
 import (

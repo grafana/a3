@@ -37,7 +37,7 @@
 //
 // A3 can continue a conversation that was started directly with a provider.
 // [Continuation] is intentionally the selected provider's opaque native
-// session or thread ID, not an A3-only token. Set [Request.Provider] to the
+// session or thread ID, not an A3-only token. Set Request.Provider to the
 // provider that created the ID; A3 passes it through that provider's native
 // resume mechanism:
 //
@@ -57,7 +57,7 @@
 //	fmt.Println(result.Message)
 //
 // Because the continuation is known at startup, the conversation emits a
-// replayable [ContinuationEvent] promptly. [Result.Continuation] retains the
+// replayable [ContinuationEvent] promptly. Result.Continuation retains the
 // provider's latest/final native ID after completion.
 //
 // Advanced use starts a live conversation. Stream returns lifecycle, text, and

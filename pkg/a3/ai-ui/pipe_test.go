@@ -86,14 +86,6 @@ func TestPipeStreamProjectsAndReconcilesProcessLifecycle(t *testing.T) {
 		Event(a3.ProcessEvent{
 			ID:       "a3-process-1",
 			Provider: a3.Codex,
-			State:    a3.ProcessStateQueued,
-			Supports: a3.ProcessSupport{Interrupt: true},
-			ExitCode: -1,
-			Time:     when,
-		}),
-		Event(a3.ProcessEvent{
-			ID:       "a3-process-1",
-			Provider: a3.Codex,
 			State:    a3.ProcessStateRunning,
 			Supports: a3.ProcessSupport{Interrupt: true},
 			PID:      43122,
@@ -123,7 +115,6 @@ func TestPipeStreamProjectsAndReconcilesProcessLifecycle(t *testing.T) {
 	wantFrames := []string{
 		`{"type":"start","messageId":"assistant-1"}`,
 		`{"type":"start-step"}`,
-		`{"type":"data-process","id":"a3-process-1","data":{"state":"queued","provider":"codex","supports":{"interrupt":true,"input":false},"pid":0,"pgid":0,"exitCode":-1,"time":"2026-08-04T22:00:00Z"}}`,
 		`{"type":"data-process","id":"a3-process-1","data":{"state":"running","provider":"codex","supports":{"interrupt":true,"input":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
 		`{"type":"data-process","id":"a3-process-1","data":{"state":"completed","provider":"codex","supports":{"interrupt":true,"input":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
 		`{"type":"finish-step"}`,
@@ -333,7 +324,7 @@ func TestPipeStreamRejectsEmptyEventWithoutLeakingDetails(t *testing.T) {
 
 	for name, value := range map[string]Chunk{
 		"nil event":          Event(nil),
-		"process without ID": Event(a3.ProcessEvent{State: a3.ProcessStateQueued, ExitCode: -1}),
+		"process without ID": Event(a3.ProcessEvent{State: a3.ProcessStateRunning, ExitCode: -1}),
 		"zero chunk":         {},
 	} {
 		t.Run(name, func(t *testing.T) {

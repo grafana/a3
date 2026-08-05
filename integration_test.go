@@ -126,7 +126,7 @@ func TestRealProcessStreamingOrder(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"slow"}})
+	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"slow"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestRealProcessShutdownHang(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
+	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
+	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestClientCleanupKillsSpawnedChild(t *testing.T) {
 	}
 	bin := buildTestEcho(t)
 	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
-	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
+	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestRealProcessReapsOrphanAfterExit(t *testing.T) {
 	bin := buildTestEcho(t)
 	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
 	defer cleanup()
-	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"orphan"}})
+	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"orphan"}})
 	if err != nil {
 		t.Fatal(err)
 	}

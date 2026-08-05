@@ -22,7 +22,7 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.Enqueue(context.Background(), Request{Provider: Codex, Prompt: "hello", Workdir: "/workspace"})
+	process, err := client.Start(context.Background(), Request{Provider: Codex, Prompt: "hello", Workdir: "/workspace"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,13 +74,13 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 		}
 		events = append(events, event)
 	}
-	if len(lifecycle) != 3 {
-		t.Fatalf("process lifecycle = %#v, want queued, running, completed", lifecycle)
+	if len(lifecycle) != 2 {
+		t.Fatalf("process lifecycle = %#v, want running, completed", lifecycle)
 	}
-	if got := []ProcessState{lifecycle[0].State, lifecycle[1].State, lifecycle[2].State}; !reflect.DeepEqual(got, []ProcessState{ProcessStateQueued, ProcessStateRunning, ProcessStateCompleted}) {
+	if got := []ProcessState{lifecycle[0].State, lifecycle[1].State}; !reflect.DeepEqual(got, []ProcessState{ProcessStateRunning, ProcessStateCompleted}) {
 		t.Fatalf("process lifecycle = %#v", lifecycle)
 	}
-	if terminal := lifecycle[2]; terminal.ExitCode != -1 {
+	if terminal := lifecycle[1]; terminal.ExitCode != -1 {
 		t.Fatalf("terminal process event = %#v, want successful managed exit -1", terminal)
 	}
 	if len(events) != 3 {
@@ -146,7 +146,7 @@ func TestCodexShutdownInterruptsTurnAndStopsActivities(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.Enqueue(context.Background(), Request{Provider: Codex, Prompt: "hello"})
+	process, err := client.Start(context.Background(), Request{Provider: Codex, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestCodexShutdownSignalsProcessWhenInterruptWriteFails(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.Enqueue(context.Background(), Request{Provider: Codex, Prompt: "hello"})
+	process, err := client.Start(context.Background(), Request{Provider: Codex, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}

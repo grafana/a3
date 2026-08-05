@@ -35,7 +35,7 @@ func TestProcessCaptureAcceptsSixteenMiBJSONLine(t *testing.T) {
 	)
 	defer cleanup()
 
-	process, err := client.EnqueueCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
+	process, err := client.StartCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestProcessWaitReturnsScannerOverflow(t *testing.T) {
 	)
 	defer cleanup()
 
-	process, err := client.EnqueueCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "codex"})
+	process, err := client.StartCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "codex"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestProcessWaitReturnsStdoutReadError(t *testing.T) {
 	)
 	defer cleanup()
 
-	process, err := client.EnqueueCommand(context.Background(), Request{Provider: TestEcho}, CommandSpec{Path: "reader"})
+	process, err := client.StartCommand(context.Background(), Request{Provider: TestEcho}, CommandSpec{Path: "reader"})
 	if err != nil {
 		t.Fatal(err)
 	}

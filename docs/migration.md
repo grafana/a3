@@ -27,26 +27,22 @@ its implementation moved to the module root. Update imports to
 `github.com/grafana/a3`; request, process, event, and result behavior is
 otherwise unchanged.
 
-## One client-owned queue
+## Immediate process start
 
-`Client.Enqueue` replaces `Client.Start`.
-`Client.EnqueueCommand` replaces `Client.StartCommand`.
-Every provider-built request and exact command now enters the
-same client-owned FIFO queue. Configure its active-process limit once with
-`WithMaxConcurrent`; `Enqueue` returns a durable `Process` immediately even when that
-process is waiting for a slot.
+In `v0.9.0`, `Client.Start` replaces `Client.Enqueue`, and
+`Client.StartCommand` replaces `Client.EnqueueCommand`. The client no longer
+owns a queue or concurrency policy. `WithMaxConcurrent`, `ErrQueueFull`, and
+`ProcessStateQueued` were removed.
 
-`Pool`, `PoolProcess`, `NewPool`, and the separate task-process API were removed.
-For a batch, call `Enqueue` once per independent request and wait on the returned
-processes. `Request.Name` labels persisted work when an application needs a
-human-readable name. The task-file and CI use case remains:
-`a3 task run` remains supported and uses the same client queue.
+`Start` now returns after the child process has launched. A startup failure is
+returned directly with a nil process instead of being deferred to
+`Process.Wait`. Successful streams begin with `ProcessStateRunning`.
 
 ```go
-client := a3.New(a3.WithMaxConcurrent(4))
+client := a3.New()
 defer client.Close()
 
-process, err := client.Enqueue(ctx, a3.Request{
+process, err := client.Start(ctx, a3.Request{
 	Provider: a3.Codex,
 	Prompt:   "Summarize this repository.",
 })
@@ -60,9 +56,13 @@ if err != nil {
 fmt.Print(result.Message)
 ```
 
-Canceling the context passed to `Enqueue` cancels that queued or running
-process. Canceling a context passed to `Wait` or `Stream` detaches only that
-waiter or subscriber.
+For a batch, put the desired worker or semaphore limit around `Start` in the
+application. The A3 CLI owns a three-process limit for repeated prompt files.
+`Request.Name` still labels persisted work when an application needs a
+human-readable name, and `a3 task run` remains supported.
+
+Canceling the context passed to `Start` stops that running process. Canceling a
+context passed to `Wait` or `Stream` detaches only that waiter or subscriber.
 
 ## One ordered process stream
 
@@ -86,10 +86,9 @@ for event := range process.Stream(ctx) {
 }
 ```
 
-`ProcessEvent` progresses from queued to running and then to completed, failed,
-or stopped; startup failure and queued cancellation can skip running. For an
+`ProcessEvent` progresses from running to completed, failed, or stopped. For an
 uncanceled subscriber, the terminal event is the final stream item. Code with
-an exhaustive type switch should add the new case. `Ask` produces the same
+an exhaustive type switch should handle `ProcessEvent`. `Ask` produces the same
 internal lifecycle but continues to return only `Result`.
 
 `TextEvent.Delta` is newly available text and `TextEvent.Text` is the complete
@@ -153,7 +152,7 @@ policy: `SandboxReadOnly`, `SandboxWorkspaceWrite`, or
 `sandbox`.
 
 Codex now uses its managed app-server protocol for normalized text, activity,
-conversation, model, sandbox, and cancellation behavior. `EnqueueCommand` is
+conversation, model, sandbox, and cancellation behavior. `StartCommand` is
 still available for integrations that truly own an exact command, but it uses
 generic structured-output parsing and does not enable a provider's managed
 native runtime.
@@ -171,7 +170,7 @@ Supported wrapped providers are `claude`, `codex`, `opencode`, and `pi`.
 
 ## Vercel AI SDK UI
 
-The `pkg/a3/ai-ui` handler now uses `Client.Enqueue` and the same ordered stream
+The `pkg/a3/ai-ui` handler now uses `Client.Start` and the same ordered stream
 for every provider. `NewHandler` decodes the standard `DefaultChatTransport`
 request and delegates process ownership to `ServeChat`.
 

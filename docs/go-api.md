@@ -15,7 +15,7 @@ step.
 client := a3.New()
 defer client.Close()
 
-process, err := client.Enqueue(ctx, a3.Request{
+process, err := client.Start(ctx, a3.Request{
 	Provider: a3.Pi,
 	Prompt:   "Summarize this repository.",
 })
@@ -71,14 +71,14 @@ Codex and Pi currently implement native agent interruption. See
 capability semantics, errors, and the distinction between interruption and
 stopping a process.
 
-`ProcessEvent` reports the provider-neutral queued, running, and terminal
-lifecycle around the text and activity stream. `a3.ProcessStateRunning` is the
-first state with a child PID; the terminal lifecycle event is the final stream
-item for an uncanceled subscriber. See [API and lifecycle](api-lifecycle.md) for
-the exact state and field-value contract.
+`ProcessEvent` reports the provider-neutral running and terminal lifecycle
+around the text and activity stream. The terminal lifecycle event is the final
+stream item for an uncanceled subscriber. See
+[API and lifecycle](api-lifecycle.md) for the exact state and field-value
+contract.
 
-Use `client.Ask` for one-shot prompts, `client.Enqueue` when you need the assistant
-stream and lifecycle control, `client.EnqueueCommand` when an integration supplies
+Use `client.Ask` for one-shot prompts, `client.Start` when you need the assistant
+stream and lifecycle control, `client.StartCommand` when an integration supplies
 the exact command but still needs A3 lifecycle ownership, and `Request.Name`
 to label persisted work. Use `a3.DiscoverProviders(ctx)` to
 check which production provider CLIs are available before choosing one. See
@@ -86,52 +86,63 @@ check which production provider CLIs are available before choosing one. See
 `Request`, `Process`, and `Result` reference.
 
 `Ask` still creates the same internal process lifecycle, but its convenience API
-returns only `Result`. Use `Enqueue` when the caller needs to consume those
+returns only `Result`. Use `Start` when the caller needs to consume those
 events.
 
 ## Run Batches
 
-For batch work, configure concurrency on the client and enqueue each prompt as
-its own independent agent call:
+`Client` deliberately has no queue or concurrency policy. For batch work, put
+the limit in the application and start each prompt as its own independent agent
+call:
 
 ```go
-client := a3.New(a3.WithMaxConcurrent(4))
+client := a3.New()
 defer client.Close()
 
-processes := make([]*a3.Process, 0, len(files))
+type outcome struct {
+	result a3.Result
+	err    error
+}
+limit := make(chan struct{}, 4)
+outcomes := make(chan outcome, len(files))
 for _, path := range files {
-	process, err := client.Enqueue(ctx, a3.Request{
-		Provider: a3.Codex,
-		Workdir:  repoDir,
-		Prompt:   "Review " + path,
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	processes = append(processes, process)
+	path := path
+	go func() {
+		limit <- struct{}{}
+		defer func() { <-limit }()
+
+		process, err := client.Start(ctx, a3.Request{
+			Provider: a3.Codex,
+			Workdir:  repoDir,
+			Prompt:   "Review " + path,
+		})
+		if err != nil {
+			outcomes <- outcome{err: err}
+			return
+		}
+		result, err := process.Wait(ctx)
+		outcomes <- outcome{result: result, err: err}
+	}()
 }
 
-for _, process := range processes {
-	result, err := process.Wait(ctx)
-	if err != nil {
-		log.Fatal(err)
+for range files {
+	got := <-outcomes
+	if got.err != nil {
+		return got.err
 	}
-	fmt.Print(result.Message)
+	fmt.Print(got.result.Message)
 }
 ```
 
-The CLI uses the same client queue when `--prompt-file` is repeated:
+The CLI owns a three-process batch limit when `--prompt-file` is repeated:
 
 ```sh
 a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.md
 ```
 
 Repeated prompt files are independent agent calls. The CLI prints each result
-when it finishes, so output order is not guaranteed.
-
-When 1000 processes are already waiting, `Enqueue` returns `a3.ErrQueueFull`
-immediately. `Request.Conversation` is preserved; leave it empty for independent
-batch sessions.
+when it finishes, so output order is not guaranteed. `Request.Conversation` is
+preserved; leave it empty for independent batch sessions.
 
 ## Related Documentation
 

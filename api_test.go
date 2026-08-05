@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/grafana/a3"
@@ -31,8 +32,20 @@ func TestPrimaryAPIUsesRootPackageAndShortNames(t *testing.T) {
 	if err := client.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
-	if _, err := client.Enqueue(t.Context(), a3.Request{Provider: a3.TestEcho}); !errors.Is(err, a3.ErrClientClosed) {
-		t.Fatalf("Enqueue after Close error = %v, want ErrClientClosed", err)
+	if _, err := client.Start(t.Context(), a3.Request{Provider: a3.TestEcho}); !errors.Is(err, a3.ErrClientClosed) {
+		t.Fatalf("Start after Close error = %v, want ErrClientClosed", err)
+	}
+}
+
+func TestPrimaryAPIDoesNotExposeQueueOperations(t *testing.T) {
+	t.Parallel()
+
+	clientType := reflect.TypeOf(a3.New())
+	if _, ok := clientType.MethodByName("Enqueue"); ok {
+		t.Fatal("Client exposes Enqueue; use Start")
+	}
+	if _, ok := clientType.MethodByName("EnqueueCommand"); ok {
+		t.Fatal("Client exposes EnqueueCommand; use StartCommand")
 	}
 }
 
@@ -63,7 +76,7 @@ func primaryAPIExample(ctx context.Context, prompt string) error {
 	}
 	_ = result
 
-	process, err := client.Enqueue(ctx, a3.Request{
+	process, err := client.Start(ctx, a3.Request{
 		Provider: a3.Codex,
 		Prompt:   prompt,
 	})

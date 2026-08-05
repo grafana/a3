@@ -11,7 +11,7 @@ protocol types. Process and activity updates use stable IDs so the Vercel
 client reconciles lifecycle changes such as running to completed in place.
 Authentication, persistence, and fan-out remain in the application.
 
-## Enqueue and serve a process
+## Start and serve a process
 
 ```go
 http.Handle("/api/chat", aiui.NewHandler(client,
@@ -102,7 +102,7 @@ value while only `PublicError` is sent to the browser.
 ### Process data
 
 Every lifecycle snapshot uses the durable A3 process ID as its stable part ID,
-so the browser reconciles queued, running, and terminal updates in place. The
+so the browser reconciles running and terminal updates in place. The
 full wire shape is:
 
 ```json
@@ -125,7 +125,7 @@ full wire shape is:
 ```
 
 `supports` is the process capability snapshot and remains stable across its
-queued, running, and terminal updates. Capabilities describe whether the
+running and terminal updates. Capabilities describe whether the
 process mode implements an operation, not whether the operation is currently
 valid; applications should also consider lifecycle state and handle errors from
 the operation itself. Frontends reading process parts persisted by older A3

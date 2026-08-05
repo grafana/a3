@@ -12,21 +12,17 @@ import (
 	"github.com/grafana/a3/pkg/proclog"
 )
 
-const clientMaxQueueSize = 1000
-
-type schedulerPhase uint8
+type processPhase uint8
 
 const (
-	schedulerQueued schedulerPhase = iota
-	schedulerStarting
-	schedulerRunning
-	schedulerFinished
+	processStarting processPhase = iota
+	processRunning
+	processFinished
 )
 
-// Enqueue admits a provider request to the client's FIFO scheduler and returns
-// its managed process immediately. Process startup failures are reported by
-// Wait because the request may still be waiting when Enqueue returns.
-func (c *Client) Enqueue(ctx context.Context, req Request) (*Process, error) {
+// Start launches a provider request immediately and returns its managed
+// process. Startup failures are returned directly.
+func (c *Client) Start(ctx context.Context, req Request) (*Process, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -38,23 +34,23 @@ func (c *Client) Enqueue(ctx context.Context, req Request) (*Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.enqueue(ctx, req, spec, true)
+	return c.start(ctx, req, spec, true)
 }
 
-// EnqueueCommand admits spec exactly as supplied to the client's FIFO
-// scheduler. It does not call the provider command builder, select a native
-// provider protocol, or merge command fields from req into spec.
-func (c *Client) EnqueueCommand(ctx context.Context, req Request, spec CommandSpec) (*Process, error) {
+// StartCommand launches spec exactly as supplied. It does not call the provider
+// command builder, select a native provider protocol, or merge command fields
+// from req into spec.
+func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Process, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return c.enqueue(ctx, requestSnapshot(req), commandSpecSnapshot(spec), false)
+	return c.start(ctx, requestSnapshot(req), commandSpecSnapshot(spec), false)
 }
 
-func (c *Client) enqueue(ctx context.Context, req Request, spec CommandSpec, native bool) (*Process, error) {
+func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, native bool) (*Process, error) {
 	runCtx, runCancel := context.WithCancel(context.WithoutCancel(ctx))
 	supports := processSupport(req.Provider, native)
 	process := &Process{
@@ -90,17 +86,8 @@ func (c *Client) enqueue(ctx context.Context, req Request, spec CommandSpec, nat
 		runCancel()
 		return nil, ErrClientClosed
 	}
-	canStart := c.maxConcurrent <= 0 || c.active < c.maxConcurrent
-	if !canStart && len(c.queue) >= clientMaxQueueSize {
-		c.mu.Unlock()
-		runCancel()
-		return nil, ErrQueueFull
-	}
-	process.phase = schedulerQueued
+	process.phase = processStarting
 	c.tracked[process] = struct{}{}
-	c.queue = append(c.queue, process)
-	process.appendProcessEvent(ProcessStateQueued, -1, time.Now())
-	c.dispatchLocked()
 	c.mu.Unlock()
 
 	if ctx.Done() != nil {
@@ -111,6 +98,9 @@ func (c *Client) enqueue(ctx context.Context, req Request, spec CommandSpec, nat
 			case <-process.done:
 			}
 		}()
+	}
+	if err := process.launch(); err != nil {
+		return nil, err
 	}
 	return process, nil
 }
@@ -133,29 +123,14 @@ func (r *Process) cancelOwner() {
 	}
 }
 
-func (c *Client) dispatchLocked() {
-	for len(c.queue) > 0 && !c.cleaned && (c.maxConcurrent <= 0 || c.active < c.maxConcurrent) {
-		process := c.queue[0]
-		c.queue[0] = nil
-		c.queue = c.queue[1:]
-		process.phase = schedulerStarting
-		c.active++
-		go process.launch()
-	}
-}
-
 func (c *Client) processFinished(process *Process) {
 	c.mu.Lock()
-	if process.phase == schedulerFinished {
+	if process.phase == processFinished {
 		c.mu.Unlock()
 		return
 	}
-	if process.phase == schedulerStarting || process.phase == schedulerRunning {
-		c.active--
-	}
-	process.phase = schedulerFinished
+	process.phase = processFinished
 	delete(c.tracked, process)
-	c.dispatchLocked()
 	c.mu.Unlock()
 }
 
@@ -166,26 +141,11 @@ func (c *Client) stopProcess(process *Process, force bool) error {
 
 	c.mu.Lock()
 	switch process.phase {
-	case schedulerQueued:
-		for i, queued := range c.queue {
-			if queued != process {
-				continue
-			}
-			copy(c.queue[i:], c.queue[i+1:])
-			c.queue[len(c.queue)-1] = nil
-			c.queue = c.queue[:len(c.queue)-1]
-			break
-		}
-		process.phase = schedulerFinished
-		delete(c.tracked, process)
-		c.mu.Unlock()
-		process.finishBeforeStart(ErrStopped)
-		return nil
-	case schedulerStarting:
+	case processStarting:
 		process.runCancel()
 		c.mu.Unlock()
 		return nil
-	case schedulerRunning:
+	case processRunning:
 		c.mu.Unlock()
 		protocolErr := process.prepareStop()
 		process.mu.Lock()
@@ -199,7 +159,7 @@ func (c *Client) stopProcess(process *Process, force bool) error {
 			return errors.Join(protocolErr, subprocess.Kill())
 		}
 		return errors.Join(protocolErr, subprocess.Signal(syscall.SIGTERM))
-	case schedulerFinished:
+	case processFinished:
 		c.mu.Unlock()
 		return nil
 	default:
@@ -208,14 +168,14 @@ func (c *Client) stopProcess(process *Process, force bool) error {
 	}
 }
 
-func (r *Process) launch() {
+func (r *Process) launch() error {
 	subprocess, err := r.client.runner.StartProcess(r.runCtx, r.spec)
 	if err != nil {
 		if r.wasStopped() {
 			err = errors.Join(ErrStopped, err)
 		}
 		r.finishBeforeStart(err)
-		return
+		return err
 	}
 	if r.req.OutputLogDir != "" {
 		subprocess = proclog.WrapProcess(r.runCtx, proc.Command{
@@ -274,8 +234,8 @@ func (r *Process) launch() {
 	r.markReady()
 
 	r.client.mu.Lock()
-	if r.phase == schedulerStarting {
-		r.phase = schedulerRunning
+	if r.phase == processStarting {
+		r.phase = processRunning
 	}
 	r.client.mu.Unlock()
 	stopped := r.wasStopped()
@@ -286,6 +246,7 @@ func (r *Process) launch() {
 			r.setProtocolError(fmt.Errorf("stop process during startup: %w", err))
 		}
 	}
+	return nil
 }
 
 func (r *Process) configureCodex(subprocess proc.Process) {
@@ -326,8 +287,6 @@ func (r *Process) finishBeforeStart(err error) {
 	r.mu.Unlock()
 	r.markReady()
 	r.finishProcessStream(err, result.ExitCode, finishedAt)
-	r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=-1 error=%v", err)})
-	r.finishHandler(result)
 	r.finishLifecycle()
 }
 

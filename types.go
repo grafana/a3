@@ -51,7 +51,7 @@ const (
 
 // Request describes one coding-agent process.
 //
-// A Request is a snapshot: Enqueue, Ask, and task loading copy the values
+// A Request is a snapshot: Start, Ask, and task loading copy the values
 // they need and do not observe later mutations. Prompt is the initial user
 // message. ExtraArgs are native provider arguments and are passed after the
 // arguments managed by a3.
@@ -69,7 +69,7 @@ type Request struct {
 	// Prompt is the initial user message.
 	Prompt string
 	// Workdir is the child process working directory. Empty means the current
-	// process working directory at enqueue time.
+	// process working directory at start time.
 	Workdir string
 	// CommandPath overrides the provider executable path.
 	CommandPath string
@@ -150,8 +150,6 @@ type StreamEvent interface {
 type ProcessState string
 
 const (
-	// ProcessStateQueued means the process is admitted but has no running child.
-	ProcessStateQueued ProcessState = "queued"
 	// ProcessStateRunning means the provider process has started.
 	ProcessStateRunning ProcessState = "running"
 	// ProcessStateCompleted means the process settled successfully.
@@ -164,7 +162,7 @@ const (
 
 // ProcessSupport describes the operations supported by one Process.
 //
-// Values are fixed when the process is enqueued. Callers should treat the
+// Values are fixed when the process starts. Callers should treat the
 // exported Process.Supports snapshot as read-only. Operation errors remain
 // authoritative because process state can change after a capability check.
 type ProcessSupport struct {
@@ -308,12 +306,9 @@ type ProcessHandler interface {
 }
 
 var (
-	// ErrClientClosed is returned when a process is enqueued after the client is
+	// ErrClientClosed is returned when a process is started after the client is
 	// closed.
 	ErrClientClosed = errors.New("a3: client closed")
-	// ErrQueueFull is returned when all client slots are active and 1000
-	// processes are already waiting to start.
-	ErrQueueFull = errors.New("a3: client queue full")
 	// ErrStopped reports a process deliberately stopped by its owner, distinct
 	// from a provider or protocol failure.
 	ErrStopped = errors.New("a3: process stopped")
@@ -334,13 +329,7 @@ type Client struct {
 	runner   processRunner
 	handler  ProcessHandler
 
-	// maxConcurrent caps how many provider subprocesses may run at once. A
-	// value <= 0 means unlimited.
-	maxConcurrent int
-
 	mu      sync.Mutex
-	queue   []*Process
-	active  int
 	tracked map[*Process]struct{}
 	cleaned bool
 }
@@ -349,8 +338,7 @@ type Client struct {
 // client when it is no longer needed to stop and release owned processes.
 func New(opts ...Option) *Client {
 	c := &Client{
-		maxConcurrent: 3,
-		tracked:       make(map[*Process]struct{}),
+		tracked: make(map[*Process]struct{}),
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -419,19 +407,12 @@ func WithHandler(handler ProcessHandler) Option {
 	}
 }
 
-// WithMaxConcurrent limits how many provider subprocesses the client runs at
-// once. Additional processes wait in the client queue. A value <= 0 disables
-// the limit (unlimited). The default is 3.
-func WithMaxConcurrent(n int) Option {
-	return func(c *Client) { c.maxConcurrent = n }
-}
-
 // Ask runs one request to completion and returns the final result.
 //
-// Use Enqueue when the caller needs streaming output, interactive input, or
+// Use Start when the caller needs streaming output, interactive input, or
 // explicit stopping. Ask closes provider input after submitting the request.
 func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
-	process, err := c.Enqueue(ctx, req)
+	process, err := c.Start(ctx, req)
 	if err != nil {
 		return Result{}, err
 	}

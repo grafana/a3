@@ -49,18 +49,6 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queuedProcess, err := newDataChunk(Data{
-		Name: "process",
-		ID:   "a3-process-1",
-		Value: processData{
-			State: a3.ProcessStateQueued, Provider: a3.Codex,
-			Supports: processSupportData{Interrupt: true},
-			ExitCode: -1, Time: time.Date(2026, time.August, 4, 22, 0, 0, 0, time.UTC),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	runningProcess, err := newDataChunk(Data{
 		Name: "process",
 		ID:   "a3-process-1",
@@ -96,7 +84,6 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 	chunks := []chunk{
 		startChunk("assistant-1", map[string]any{"state": "partial"}),
 		{Type: chunkStartStep},
-		queuedProcess,
 		lane,
 		runningProcess,
 		{Type: chunkTextStart, ID: "text-1"},

@@ -33,7 +33,7 @@ func TestProcessHandlerReceivesLifecycle(t *testing.T) {
 
 	workdir := t.TempDir()
 	conversation := EncodeConversation(map[string]string{"claude": "session-123"})
-	process, err := c.Enqueue(context.Background(), Request{
+	process, err := c.Start(context.Background(), Request{
 		Provider:     TestEcho,
 		Workdir:      workdir,
 		Conversation: conversation,
@@ -127,7 +127,7 @@ func TestWithHandlerIsAdditive(t *testing.T) {
 	)
 	defer cleanup()
 
-	process, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	process, err := c.Start(context.Background(), Request{Provider: TestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestProcessHandlerReceivesSafeCapturePayloadWithoutPersistingSecrets(t *tes
 	)
 	defer cleanup()
 
-	process, err := c.Enqueue(context.Background(), Request{
+	process, err := c.Start(context.Background(), Request{
 		Provider:    Claude,
 		Model:       "claude-sonnet",
 		Prompt:      "summarize secret-token",
@@ -229,7 +229,7 @@ func TestWithHandlerFansOutAndThreadsEachContext(t *testing.T) {
 	)
 	defer cleanup()
 
-	process, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	process, err := c.Start(context.Background(), Request{Provider: TestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestProcessHandlerPanicDoesNotAffectRunOrOtherHandlers(t *testing.T) {
 	)
 	defer cleanup()
 
-	process, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	process, err := c.Start(context.Background(), Request{Provider: TestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,103 +276,35 @@ func TestProcessHandlerPanicDoesNotAffectRunOrOtherHandlers(t *testing.T) {
 	assertHandledProcess(t, healthy, "healthy")
 }
 
-func TestProcessHandlerFinishesProcessThatNeverStarted(t *testing.T) {
+func TestProcessHandlerIgnoresProcessThatFailsToStart(t *testing.T) {
 	t.Parallel()
 
-	t.Run("start failure", func(t *testing.T) {
-		fake := newFakeRunner()
-		fake.failNext = 1
-		healthy := &recordingProcessHandler{name: "healthy"}
-		client, cleanup := newTestClient(
-			withProcessRunner(fake),
-			WithStateDir(t.TempDir()),
-			WithHandler(panickingProcessHandler{}),
-			WithHandler(healthy),
-		)
-		defer cleanup()
+	fake := newFakeRunner()
+	fake.failNext = 1
+	healthy := &recordingProcessHandler{name: "healthy"}
+	client, cleanup := newTestClient(
+		withProcessRunner(fake),
+		WithStateDir(t.TempDir()),
+		WithHandler(panickingProcessHandler{}),
+		WithHandler(healthy),
+	)
+	defer cleanup()
 
-		process, err := client.Enqueue(context.Background(), Request{Provider: TestEcho})
-		if err != nil {
-			t.Fatal(err)
-		}
-		result, err := process.Wait(context.Background())
-		if err == nil || !strings.Contains(err.Error(), "fake start failure") {
-			t.Fatalf("Wait error = %v, want fake start failure", err)
-		}
-		assertFinishedWithoutStart(t, healthy, result)
-	})
-
-	for _, test := range []struct {
-		name   string
-		cancel func(*Process, context.CancelFunc) error
-	}{
-		{name: "stop", cancel: func(process *Process, _ context.CancelFunc) error {
-			return process.Stop(context.Background(), false)
-		}},
-		{name: "owner context", cancel: func(_ *Process, cancel context.CancelFunc) error {
-			cancel()
-			return nil
-		}},
-	} {
-		t.Run("queued cancellation/"+test.name, func(t *testing.T) {
-			fake := newFakeRunner()
-			healthy := &recordingProcessHandler{name: "healthy"}
-			client, cleanup := newTestClient(
-				withProcessRunner(fake),
-				WithStateDir(t.TempDir()),
-				WithMaxConcurrent(1),
-				WithHandler(panickingProcessHandler{}),
-				WithHandler(healthy),
-			)
-			defer cleanup()
-
-			active, err := client.Enqueue(context.Background(), Request{Provider: TestEcho})
-			if err != nil {
-				t.Fatal(err)
-			}
-			activeSubprocess := fake.waitForProcess(t)
-			ownerCtx, cancelOwner := context.WithCancel(context.Background())
-			defer cancelOwner()
-			queued, err := client.Enqueue(ownerCtx, Request{Provider: TestEcho})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := test.cancel(queued, cancelOwner); err != nil {
-				t.Fatal(err)
-			}
-			result, err := queued.Wait(context.Background())
-			if !errors.Is(err, ErrStopped) {
-				t.Fatalf("Wait error = %v, want ErrStopped", err)
-			}
-			activeSubprocess.finish(nil)
-			if _, err := active.Wait(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			assertFinishedWithoutStart(t, healthy, result)
-		})
+	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
+	if err == nil || !strings.Contains(err.Error(), "fake start failure") {
+		t.Fatalf("Start error = %v, want fake start failure", err)
 	}
-}
-
-func assertFinishedWithoutStart(t *testing.T, handler *recordingProcessHandler, result Result) {
-	t.Helper()
-
-	for _, start := range handler.startsSnapshot() {
-		if start.ID == result.ID {
-			t.Fatalf("Started called for process %q that never started", result.ID)
-		}
+	if process != nil {
+		t.Fatalf("Start process = %#v, want nil", process)
 	}
-	count := 0
-	for _, finish := range handler.finishesSnapshot() {
-		if finish.ID != result.ID {
-			continue
-		}
-		count++
-		if !reflect.DeepEqual(finish, result) {
-			t.Fatalf("finish result = %#v, want %#v", finish, result)
-		}
+	if got := len(healthy.startsSnapshot()); got != 0 {
+		t.Fatalf("handler starts = %d, want 0", got)
 	}
-	if count != 1 {
-		t.Fatalf("Finished calls for %q = %d, want 1", result.ID, count)
+	if got := len(healthy.finishesSnapshot()); got != 0 {
+		t.Fatalf("handler finishes = %d, want 0", got)
+	}
+	if got := len(healthy.eventsSnapshot()); got != 0 {
+		t.Fatalf("handler events = %d, want 0", got)
 	}
 }
 

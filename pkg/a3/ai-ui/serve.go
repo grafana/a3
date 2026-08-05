@@ -54,9 +54,9 @@ type ChatOptions struct {
 	DisconnectPolicy DisconnectPolicy
 }
 
-// ServeChat enqueues A3 and projects its ordered provider-neutral stream into
+// ServeChat starts A3 and projects its ordered provider-neutral stream into
 // Vercel's UIMessage format. It always returns a settled A3 Result after a
-// successful enqueue, including when the browser disconnects.
+// successful start, including when the browser disconnects.
 func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, request a3.Request, options ChatOptions) (a3.Result, error) {
 	if err := validateOptions(options); err != nil {
 		return a3.Result{}, err
@@ -73,7 +73,7 @@ func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, re
 
 	// Process lifetime is deliberately detached from HTTP cancellation. The
 	// selected DisconnectPolicy below is the only place a disconnect stops A3.
-	process, err := client.Enqueue(context.WithoutCancel(ctx), request)
+	process, err := client.Start(context.WithoutCancel(ctx), request)
 	if err != nil {
 		return PipeStream(context.Background(), w, oneChunk(Finish(a3.Result{}, err)), options)
 	}

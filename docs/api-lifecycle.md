@@ -10,8 +10,8 @@ independent `Process` started by a `Client`.
 `a3.New` returns a client. The client owns the lifecycle of every subprocess it
 starts; `Close` tears down any runs it is still tracking and permanently closes
 the client. `Close` is idempotent, so `defer client.Close()` is the usual
-pattern. Any later `Enqueue`,
-`EnqueueCommand` or `Ask` call returns `a3.ErrClientClosed`.
+pattern. Any later `Start`, `StartCommand`, or `Ask` call returns
+`a3.ErrClientClosed`.
 
 Create a client with defaults:
 
@@ -34,11 +34,13 @@ client := a3.New(a3.WithHandler(handler))
 defer client.Close()
 ```
 
-`ProcessHandler` is a small provider-neutral hook for best-effort consumers such as
-logging, metrics, or telemetry. It receives `Started`, `Event`, and
-`Finished` callbacks for each process. `Started` may return a context that is
-passed to the later callbacks for that same process. `WithHandler` is additive,
-so callers can pass it more than once to notify multiple handlers.
+`ProcessHandler` is a small provider-neutral hook for best-effort consumers such
+as logging, metrics, or telemetry. It receives `Started`, `Event`, and
+`Finished` callbacks for each successfully started process. A startup failure
+returns directly from `Start` and does not call the handler. `Started` may
+return a context that is passed to the later callbacks for that same process.
+`WithHandler` is additive, so callers can pass it more than once to notify
+multiple handlers.
 Handler `Event` callbacks expose raw stdout and stderr records. The normalized
 process lifecycle is also available through `Process.Stream` as described below.
 
@@ -99,12 +101,12 @@ The checked command respects the same executable overrides used for process
 startup: `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_CURSOR_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, and `A3_PI_BIN`.
 
-## Enqueue, Stream, Input, Wait
+## Start, Stream, Input, Wait
 
-Use `Enqueue` for streaming assistant text or interactive input:
+Use `Start` for streaming assistant text or interactive input:
 
 ```go
-process, err := client.Enqueue(ctx, a3.Request{
+process, err := client.Start(ctx, a3.Request{
 	Provider: a3.Pi,
 	Prompt:   "Summarize this repository.",
 })
@@ -163,12 +165,12 @@ if process.Supports.Interrupt {
 
 Native Codex and Pi processes currently support `InterruptAgent(ctx)`. Codex
 uses its app-server turn interrupt and Pi uses its RPC abort command; no raw
-control byte is written to stdin. Other providers and every `EnqueueCommand`
+control byte is written to stdin. Other providers and every `StartCommand`
 process return `ErrInterruptUnsupported`. A supported process that has not
-started returns `ErrInterruptUnavailable`, and calling the method after the
-process has settled is harmless. Frontends should enable an interrupt action
-only when `Supports.Interrupt` is true and the latest lifecycle state is
-`running`.
+started its provider-native turn may return `ErrInterruptUnavailable`, and
+calling the method after the process has settled is harmless. Frontends should
+enable an interrupt action only when `Supports.Interrupt` is true and the latest
+lifecycle state is `running`.
 
 Interruption asks the agent to end its active operation without directly
 stopping the subprocess. Codex normally settles the interrupted turn and then
@@ -198,19 +200,17 @@ done.
 these paths:
 
 ```text
-queued → running → completed | failed | stopped
-queued → failed | stopped
+running → completed | failed | stopped
 ```
 
 The fields have these values at each state:
 
 | State | PID | PGID | ExitCode |
 | --- | --- | --- | --- |
-| `queued` | `0` | `0` | `-1` |
 | `running` | actual | actual or `0` when unavailable | `-1` |
 | `completed` | last known | last known | normally `0` |
-| `failed` | last known, or `0` if startup failed | last known, or `0` | provider exit code or `-1` |
-| `stopped` | last known, or `0` if stopped while queued | last known, or `0` | exit code or `-1` |
+| `failed` | last known | last known | provider exit code or `-1` |
+| `stopped` | last known | last known | exit code or `-1` |
 
 State and `ExitCode` are independent. A protocol or capture failure can have a
 zero OS exit code, while a successful managed shutdown can have no available
@@ -218,14 +218,14 @@ exit code (`-1`). State is the authoritative outcome.
 
 For an uncanceled `Stream(ctx)` subscription, the terminal `ProcessEvent` is the
 final item before stream closure. A subscription whose context is canceled may
-observe only a prefix. The scheduler emits this same lifecycle for every
-provider and `EnqueueCommand`; it does not depend on provider output parsing.
+observe only a prefix. A3 emits this same lifecycle for every provider and
+`StartCommand`; it does not depend on provider output parsing.
 
-`Ask` is built on `Enqueue` and `Wait`, so it generates the same internal
+`Ask` is built on `Start` and `Wait`, so it generates the same internal
 lifecycle events but returns only the `Result`; callers that need the events
-should use `Enqueue` and `Stream`. When a call fails before admission, such as
-because the client is closed or the queue is full, no `Process` exists and no
-`ProcessEvent` is emitted.
+should use `Start` and `Stream`. When startup fails, `Start` returns the error
+directly; no `Process` exists and no `ProcessEvent` or handler callback is
+emitted.
 
 Raw stdout and stderr capture accepts line-delimited records up to 16 MiB. A
 scanner overflow or underlying stream read error is returned by `Wait`; complete
@@ -234,12 +234,12 @@ is not reported as successful.
 
 ### Exact Commands
 
-Use `EnqueueCommand` when an integration already has the exact subprocess command
+Use `StartCommand` when an integration already has the exact subprocess command
 but still needs A3 to own its lifecycle. Exact commands use generic output
 parsing and do not select a provider's managed native runtime:
 
 ```go
-process, err := client.EnqueueCommand(ctx, a3.Request{
+process, err := client.StartCommand(ctx, a3.Request{
 	Provider: a3.Gemini,
 	Prompt:   "Summarize this repository.",
 }, a3.CommandSpec{
@@ -253,13 +253,12 @@ if err != nil {
 }
 ```
 
-`EnqueueCommand` launches the `CommandSpec` without rebuilding it or merging
+`StartCommand` launches the `CommandSpec` without rebuilding it or merging
 `Request.CommandPath`, `Request.ExtraArgs`, `Request.Env`,
 `Request.Workdir`, or `Request.O11y`. The request remains the source of provider
 and prompt metadata, generic structured-output parsing, conversation state,
-and output logging policy. The returned `Process` uses the same
-concurrency limit, handlers, state tracking, input, stream, stop, wait, and
-cleanup path as `Enqueue`.
+and output logging policy. The returned `Process` uses the same handlers, state
+tracking, input, stream, stop, wait, and cleanup path as `Start`.
 
 `Input()` returns an `io.WriteCloser` for provider input. Pi interprets each
 write as a steering prompt. Codex app-server owns its protocol stdin, so Codex
@@ -287,45 +286,27 @@ if err != nil {
 fmt.Print(result.Message)
 ```
 
-`Ask` is layered on `Enqueue` and `Wait`. For `testecho` echo mode it sends the
+`Ask` is layered on `Start` and `Wait`. For `testecho` echo mode it sends the
 prompt through stdin, since that helper is designed to exercise stdin/stdout
-behavior. Pi uses JSONL RPC: `Enqueue` sends the initial prompt, later input
+behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, later input
 writes submit steering prompts, input `Close` marks input complete, and `Wait`
 returns the session ID in `Result.Conversation`.
 Select Pi's backing provider with `ExtraArgs: []string{"--provider",
 "anthropic"}` and its backing model with `Model: "claude-sonnet-4-5"`;
 authentication comes from that backing provider.
 
-## Client queue
+## Concurrency
 
-Every `Enqueue` and `EnqueueCommand` call uses the same client-owned FIFO queue. `WithMaxConcurrent` controls active provider processes; the default is 3 and a value of 0 allows unlimited concurrency. Enqueue returns a durable `Process` immediately, including while it waits for a slot.
+`Start` and `StartCommand` launch immediately. The client has no queue,
+concurrency limit, retry policy, or admission cap; applications own those
+choices and can place a semaphore or worker pool around `Start`. The
+[Go API guide](go-api.md#run-batches) includes a bounded batch example.
 
-```go
-client := a3.New(a3.WithMaxConcurrent(4))
-defer client.Close()
-
-processes := make([]*a3.Process, 0, len(paths))
-for _, path := range paths {
-	process, err := client.Enqueue(ctx, a3.Request{
-		Provider: a3.Codex,
-		Workdir: repoDir,
-		Prompt: "Review " + path,
-	})
-	if err != nil {
-		return err
-	}
-	processes = append(processes, process)
-}
-```
-
-A finite client accepts up to 1000 waiting processes and then returns `ErrQueueFull`; processes that can start immediately do not count against that waiting limit. Startup failures are asynchronous and are returned by `Process.Wait`. Canceling the context passed to Enqueue stops queued or running work, while canceling a `Wait` or `Stream` context only detaches that waiter or subscriber.
-
-The queue preserves `Request.Conversation` and optional `Request.Name`. Leave
-`Conversation` empty explicitly when batch entries should start independent
-sessions. A queued process already has its final ID, and its stream subscribers
-remain attached until it starts or settles.
-
-The CLI uses this same mechanism when `a3 ask` receives multiple prompt files.
+Startup failures return directly from `Start`. Canceling the context passed to
+`Start` stops the running process, while canceling a `Wait` or `Stream` context
+only detaches that waiter or subscriber. `Request.Conversation` and optional
+`Request.Name` remain attached to each independently started process. The CLI
+owns a three-process limit when `a3 ask` receives multiple prompt files.
 
 ## Result
 

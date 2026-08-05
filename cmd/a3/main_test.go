@@ -171,10 +171,10 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 	}
 }
 
-func TestRunAskBatchPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
+func TestRunAskBatchLimitsConcurrentPromptFiles(t *testing.T) {
 	t.Parallel()
 
-	queue := &recordingPromptQueue{maxOutstanding: 2}
+	starter := &recordingPromptStarter{}
 	prompts := []promptValue{
 		{Source: "one.md", Text: "one"},
 		{Source: "two.md", Text: "two"},
@@ -184,7 +184,7 @@ func TestRunAskBatchPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.Codex}, prompts, &stdout, &stderr, false)
+	code := runAskBatchProcesses(context.Background(), starter, a3.Request{Provider: a3.Codex}, prompts, &stdout, &stderr, false)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -194,36 +194,43 @@ func TestRunAskBatchPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("stdout prompts = %#v, want %#v in any order\nstdout: %q", got, want, stdout.String())
 	}
-	if queue.maxSeen > queue.maxOutstanding {
-		t.Fatalf("max outstanding = %d, want <= %d", queue.maxSeen, queue.maxOutstanding)
+	if starter.maxSeen > cliBatchConcurrency {
+		t.Fatalf("max outstanding = %d, want <= %d", starter.maxSeen, cliBatchConcurrency)
 	}
 }
 
 func TestRunAskBatchPrintsPromptFilesAsTheyFinish(t *testing.T) {
 	t.Parallel()
 
-	queue := newManualPromptQueue()
+	starter := newManualPromptStarter()
 	prompts := []promptValue{
 		{Source: "one.md", Text: "one"},
 		{Source: "two.md", Text: "two"},
 		{Source: "three.md", Text: "three"},
+		{Source: "four.md", Text: "four"},
 	}
 
 	stdout := newStreamCapture()
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.Codex}, prompts, stdout, &stderr, false)
+		done <- runAskBatchProcesses(context.Background(), starter, a3.Request{Provider: a3.Codex}, prompts, stdout, &stderr, false)
 	}()
 
-	first := queue.nextProcess(t)
-	second := queue.nextProcess(t)
-	third := queue.nextProcess(t)
+	first := starter.nextProcess(t)
+	second := starter.nextProcess(t)
+	third := starter.nextProcess(t)
+	select {
+	case process := <-starter.processes:
+		t.Fatalf("fourth process started before a batch slot freed: %#v", process)
+	case <-time.After(25 * time.Millisecond):
+	}
 
 	second.finish(a3.Result{Output: "out two\n"}, nil)
 	if got := stdout.nextLine(t); got != "out two" {
 		t.Fatalf("first output line = %q, want out two", got)
 	}
+	fourth := starter.nextProcess(t)
 
 	first.finish(a3.Result{Output: "out one\n"}, nil)
 	if got := stdout.nextLine(t); got != "out one" {
@@ -233,6 +240,11 @@ func TestRunAskBatchPrintsPromptFilesAsTheyFinish(t *testing.T) {
 	third.finish(a3.Result{Output: "out three\n"}, nil)
 	if got := stdout.nextLine(t); got != "out three" {
 		t.Fatalf("third output line = %q, want out three", got)
+	}
+
+	fourth.finish(a3.Result{Output: "out four\n"}, nil)
+	if got := stdout.nextLine(t); got != "out four" {
+		t.Fatalf("fourth output line = %q, want out four", got)
 	}
 
 	select {
@@ -248,15 +260,15 @@ func TestRunAskBatchPrintsPromptFilesAsTheyFinish(t *testing.T) {
 func TestRunAskBatchPrintsNormalizedProviderMessages(t *testing.T) {
 	t.Parallel()
 
-	queue := newManualPromptQueue()
+	starter := newManualPromptStarter()
 	stdout := newStreamCapture()
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.Gemini}, []promptValue{{Source: "one.md", Text: "one"}}, stdout, &stderr, false)
+		done <- runAskBatchProcesses(context.Background(), starter, a3.Request{Provider: a3.Gemini}, []promptValue{{Source: "one.md", Text: "one"}}, stdout, &stderr, false)
 	}()
 
-	process := queue.nextProcess(t)
+	process := starter.nextProcess(t)
 	process.finish(a3.Result{
 		Message: "friendly answer\n",
 		Output:  `{"type":"message","role":"assistant","content":"friendly answer","delta":true}` + "\n",
@@ -1115,7 +1127,7 @@ func TestCLIKillKnownRun(t *testing.T) {
 	eventTap := newCLIProcessEventTap()
 	client := a3.New(a3.WithStateDir(stateDir), a3.WithHandler(eventTap))
 	defer client.Close()
-	run, err := client.Enqueue(t.Context(), a3.Request{Provider: a3.TestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
+	run, err := client.Start(t.Context(), a3.Request{Provider: a3.TestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1691,49 +1703,43 @@ func writeCLITaskFile(t *testing.T, body string) string {
 	return path
 }
 
-type recordingPromptQueue struct {
-	mu             sync.Mutex
-	maxOutstanding int
-	outstanding    int
-	maxSeen        int
+type recordingPromptStarter struct {
+	mu          sync.Mutex
+	outstanding int
+	maxSeen     int
 }
 
-func (p *recordingPromptQueue) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliQueuedProcess, error) {
+func (p *recordingPromptStarter) StartPrompt(_ context.Context, _ a3.Request, prompt string) (cliStartedProcess, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.outstanding >= p.maxOutstanding {
-		return nil, a3.ErrQueueFull
-	}
 	p.outstanding++
 	if p.outstanding > p.maxSeen {
 		p.maxSeen = p.outstanding
 	}
-	return &recordingPromptProcess{queue: p, prompt: prompt}, nil
+	return &recordingPromptProcess{starter: p, prompt: prompt}, nil
 }
 
-func (p *recordingPromptQueue) Close() {}
-
 type recordingPromptProcess struct {
-	queue  *recordingPromptQueue
-	prompt string
+	starter *recordingPromptStarter
+	prompt  string
 }
 
 func (c *recordingPromptProcess) Wait(context.Context) (a3.Result, error) {
-	c.queue.mu.Lock()
-	c.queue.outstanding--
-	c.queue.mu.Unlock()
+	c.starter.mu.Lock()
+	c.starter.outstanding--
+	c.starter.mu.Unlock()
 	return a3.Result{Output: "out " + c.prompt + "\n"}, nil
 }
 
-type manualPromptQueue struct {
+type manualPromptStarter struct {
 	processes chan *manualPromptProcess
 }
 
-func newManualPromptQueue() *manualPromptQueue {
-	return &manualPromptQueue{processes: make(chan *manualPromptProcess, 16)}
+func newManualPromptStarter() *manualPromptStarter {
+	return &manualPromptStarter{processes: make(chan *manualPromptProcess, 16)}
 }
 
-func (p *manualPromptQueue) EnqueuePrompt(_ context.Context, _ a3.Request, prompt string) (cliQueuedProcess, error) {
+func (p *manualPromptStarter) StartPrompt(_ context.Context, _ a3.Request, prompt string) (cliStartedProcess, error) {
 	process := &manualPromptProcess{
 		prompt: prompt,
 		done:   make(chan struct{}),
@@ -1742,9 +1748,7 @@ func (p *manualPromptQueue) EnqueuePrompt(_ context.Context, _ a3.Request, promp
 	return process, nil
 }
 
-func (p *manualPromptQueue) Close() {}
-
-func (p *manualPromptQueue) nextProcess(t *testing.T) *manualPromptProcess {
+func (p *manualPromptStarter) nextProcess(t *testing.T) *manualPromptProcess {
 	t.Helper()
 	select {
 	case process := <-p.processes:

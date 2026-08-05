@@ -54,7 +54,6 @@ func TestRendererDoesNotPrintProcessLifecycleEvents(t *testing.T) {
 	var buf bytes.Buffer
 	renderer := newStreamRenderer(&buf, false, false)
 	for _, event := range []a3.ProcessEvent{
-		{ID: "a3-process-example", Provider: a3.Codex, State: a3.ProcessStateQueued, ExitCode: -1},
 		{ID: "a3-process-example", Provider: a3.Codex, State: a3.ProcessStateRunning, PID: 43122, PGID: 43122, ExitCode: -1},
 		{ID: "a3-process-example", Provider: a3.Codex, State: a3.ProcessStateCompleted, PID: 43122, PGID: 43122, ExitCode: 0},
 	} {

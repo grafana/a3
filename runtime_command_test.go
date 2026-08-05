@@ -2,7 +2,7 @@
 //
 // System under test: construction of native structured-runtime commands for supported providers.
 // These tests exercise provider flags, resume arguments, managed-option rejection, and exact command overrides.
-// The suite protects production defaults while preserving EnqueueCommand as an explicit escape hatch.
+// The suite protects production defaults while preserving StartCommand as an explicit escape hatch.
 
 package a3
 

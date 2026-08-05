@@ -27,7 +27,7 @@ func TestProcessLifecycleStreamSuccessAndReplay(t *testing.T) {
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
 
-	process, err := client.Enqueue(context.Background(), Request{Provider: TestEcho})
+	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,22 +41,20 @@ func TestProcessLifecycleStreamSuccessAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := collectLifecycleStream(live)
-	if len(got) != 4 {
-		t.Fatalf("events = %#v, want queued, running, text, completed", got)
+	if len(got) != 3 {
+		t.Fatalf("events = %#v, want running, text, completed", got)
 	}
 
-	queued := requireProcessEvent(t, got[0], ProcessStateQueued)
-	assertProcessSnapshot(t, queued, process.ID(), TestEcho, 0, 0, -1)
-	running := requireProcessEvent(t, got[1], ProcessStateRunning)
+	running := requireProcessEvent(t, got[0], ProcessStateRunning)
 	assertProcessSnapshot(t, running, process.ID(), TestEcho, subprocess.pid, subprocess.pgid, -1)
-	text, ok := got[2].(TextEvent)
+	text, ok := got[1].(TextEvent)
 	if !ok || text.Delta != "hello\n" {
-		t.Fatalf("text event = %#v, want hello delta", got[2])
+		t.Fatalf("text event = %#v, want hello delta", got[1])
 	}
-	completed := requireProcessEvent(t, got[3], ProcessStateCompleted)
+	completed := requireProcessEvent(t, got[2], ProcessStateCompleted)
 	assertProcessSnapshot(t, completed, process.ID(), TestEcho, subprocess.pid, subprocess.pgid, result.ExitCode)
-	if queued.Time.IsZero() || running.Time.Before(queued.Time) || completed.Time.Before(running.Time) {
-		t.Fatalf("event times = queued %v, running %v, completed %v", queued.Time, running.Time, completed.Time)
+	if running.Time.IsZero() || completed.Time.Before(running.Time) {
+		t.Fatalf("event times = running %v, completed %v", running.Time, completed.Time)
 	}
 
 	process.streamMu.Lock()
@@ -73,28 +71,12 @@ func TestProcessLifecycleStreamSuccessAndReplay(t *testing.T) {
 }
 
 func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
-	t.Run("startup failure", func(t *testing.T) {
-		fake := newFakeRunner()
-		fake.failNext = 1
-		client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
-		defer cleanup()
-
-		process, err := client.Enqueue(context.Background(), Request{Provider: Gemini})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := process.Wait(context.Background()); err == nil || !strings.Contains(err.Error(), "fake start failure") {
-			t.Fatalf("Wait error = %v, want startup failure", err)
-		}
-		assertLifecycle(t, process, []ProcessState{ProcessStateQueued, ProcessStateFailed}, 0, 0, -1)
-	})
-
 	t.Run("running process failure", func(t *testing.T) {
 		fake := newFakeRunner()
 		client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 		defer cleanup()
 
-		process, err := client.Enqueue(context.Background(), Request{Provider: Claude})
+		process, err := client.Start(context.Background(), Request{Provider: Claude})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +93,7 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		if result.ExitCode != 23 {
 			t.Fatalf("ExitCode = %d, want 23", result.ExitCode)
 		}
-		assertLifecycle(t, process, []ProcessState{ProcessStateQueued, ProcessStateRunning, ProcessStateFailed}, subprocess.pid, subprocess.pgid, 23)
+		assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateFailed}, subprocess.pid, subprocess.pgid, 23)
 	})
 
 	t.Run("non-process failure with zero exit", func(t *testing.T) {
@@ -123,7 +105,7 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(statePath))
 		defer cleanup()
 
-		process, err := client.Enqueue(context.Background(), Request{Provider: Cursor})
+		process, err := client.Start(context.Background(), Request{Provider: Cursor})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -136,7 +118,7 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		if result.ExitCode != 0 {
 			t.Fatalf("ExitCode = %d, want 0", result.ExitCode)
 		}
-		assertLifecycle(t, process, []ProcessState{ProcessStateQueued, ProcessStateRunning, ProcessStateFailed}, subprocess.pid, subprocess.pgid, 0)
+		assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateFailed}, subprocess.pid, subprocess.pgid, 0)
 	})
 
 	t.Run("running stop", func(t *testing.T) {
@@ -144,7 +126,7 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 		defer cleanup()
 
-		process, err := client.Enqueue(context.Background(), Request{Provider: Qwen})
+		process, err := client.Start(context.Background(), Request{Provider: Qwen})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,38 +141,8 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		if _, err := process.Wait(context.Background()); !errors.Is(err, ErrStopped) {
 			t.Fatalf("Wait error = %v, want ErrStopped", err)
 		}
-		assertLifecycle(t, process, []ProcessState{ProcessStateQueued, ProcessStateRunning, ProcessStateStopped}, subprocess.pid, subprocess.pgid, 0)
+		assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateStopped}, subprocess.pid, subprocess.pgid, 0)
 	})
-}
-
-func TestQueuedProcessLifecycleStopsWithoutIdentifiers(t *testing.T) {
-	t.Parallel()
-
-	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()), WithMaxConcurrent(1))
-	defer cleanup()
-
-	active, err := client.Enqueue(context.Background(), Request{Provider: TestEcho})
-	if err != nil {
-		t.Fatal(err)
-	}
-	activeSubprocess := fake.waitForProcess(t)
-	queued, err := client.Enqueue(context.Background(), Request{Provider: Opencode})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := queued.Stop(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := queued.Wait(context.Background()); !errors.Is(err, ErrStopped) {
-		t.Fatalf("Wait error = %v, want ErrStopped", err)
-	}
-	assertLifecycle(t, queued, []ProcessState{ProcessStateQueued, ProcessStateStopped}, 0, 0, -1)
-
-	activeSubprocess.finish(nil)
-	if _, err := active.Wait(context.Background()); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestProcessLifecycleIsSharedByEveryProvider(t *testing.T) {
@@ -211,7 +163,7 @@ func TestProcessLifecycleIsSharedByEveryProvider(t *testing.T) {
 			fake := newFakeRunner()
 			client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 			defer cleanup()
-			process, err := client.EnqueueCommand(context.Background(), Request{Provider: provider}, CommandSpec{Path: "agent"})
+			process, err := client.StartCommand(context.Background(), Request{Provider: provider}, CommandSpec{Path: "agent"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -220,7 +172,7 @@ func TestProcessLifecycleIsSharedByEveryProvider(t *testing.T) {
 			if _, err := process.Wait(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			assertLifecycle(t, process, []ProcessState{ProcessStateQueued, ProcessStateRunning, ProcessStateCompleted}, subprocess.pid, subprocess.pgid, 0)
+			assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateCompleted}, subprocess.pid, subprocess.pgid, 0)
 		})
 	}
 }
@@ -261,7 +213,7 @@ func TestAskUsesSharedProcessLifecycle(t *testing.T) {
 	if got.result.Message != "answer\n" {
 		t.Fatalf("Message = %q, want answer", got.result.Message)
 	}
-	assertLifecycle(t, process, []ProcessState{ProcessStateQueued, ProcessStateRunning, ProcessStateCompleted}, subprocess.pid, subprocess.pgid, 0)
+	assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateCompleted}, subprocess.pid, subprocess.pgid, 0)
 }
 
 func TestProcessStreamRejectsLateMutationsAfterTerminal(t *testing.T) {
@@ -270,7 +222,7 @@ func TestProcessStreamRejectsLateMutationsAfterTerminal(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.Enqueue(context.Background(), Request{Provider: TestEcho})
+	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +271,7 @@ func TestStopAfterTerminalProcessEventDoesNotSignalProcess(t *testing.T) {
 		}
 	}()
 
-	process, err := client.Enqueue(context.Background(), Request{Provider: TestEcho})
+	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}

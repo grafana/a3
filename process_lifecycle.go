@@ -41,7 +41,7 @@ type Process struct {
 	runCancel context.CancelFunc
 	ready     chan struct{}
 	readyOnce sync.Once
-	phase     schedulerPhase
+	phase     processPhase
 
 	events       chan Event
 	done         chan struct{}
@@ -137,9 +137,8 @@ func (r *Process) Input() io.WriteCloser {
 // exits after settling an interrupted turn, while Pi remains available for
 // later input.
 //
-// Codex and Pi processes created by Enqueue currently support interruption.
-// Exact commands and other providers return ErrInterruptUnsupported. A
-// supported process that is still queued returns ErrInterruptUnavailable.
+// Codex and Pi processes created by Start currently support interruption.
+// Exact commands and other providers return ErrInterruptUnsupported.
 func (r *Process) InterruptAgent(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -155,16 +154,6 @@ func (r *Process) InterruptAgent(ctx context.Context) error {
 	}
 	if err := ctx.Err(); err != nil {
 		return err
-	}
-
-	r.client.mu.Lock()
-	phase := r.phase
-	r.client.mu.Unlock()
-	if phase == schedulerQueued {
-		return ErrInterruptUnavailable
-	}
-	if phase == schedulerFinished {
-		return nil
 	}
 
 	select {

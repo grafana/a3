@@ -46,7 +46,6 @@ func TestServeChatStreamsA3ProcessAsUIMessage(t *testing.T) {
 		`{"type":"start","messageId":"assistant-1"}`,
 		`{"type":"data-queue","data":"running","transient":true}`,
 		`{"type":"start-step"}`,
-		`data-process:queued`,
 		`data-process:running`,
 		`{"type":"text-start","id":"text-1"}`,
 		`{"type":"text-delta","id":"text-1","delta":"slow-1\n"}`,
@@ -84,8 +83,8 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 	}
 	frames := sseData(response.Body.String())
 	_, processes := normalizeProcessFrames(t, frames)
-	if len(processes) != 3 || processes[2].Data.State != a3.ProcessStateFailed || processes[2].Data.ExitCode != 7 {
-		t.Fatalf("process frames = %#v, want queued, running, failed with exit 7", processes)
+	if len(processes) != 2 || processes[1].Data.State != a3.ProcessStateFailed || processes[1].Data.ExitCode != 7 {
+		t.Fatalf("process frames = %#v, want running, failed with exit 7", processes)
 	}
 	if !containsString(frames, `{"type":"error","errorText":"Agent unavailable"}`) {
 		t.Fatalf("frames do not contain safe error: %#v", frames)
@@ -98,7 +97,7 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 	}
 }
 
-func TestServeChatStreamsSafeEnqueueError(t *testing.T) {
+func TestServeChatStreamsSafeStartError(t *testing.T) {
 	t.Parallel()
 
 	client := a3.New(a3.WithStateDir(t.TempDir()))
@@ -115,7 +114,7 @@ func TestServeChatStreamsSafeEnqueueError(t *testing.T) {
 		frames := sseData(response.Body.String())
 		_, processes := normalizeProcessFrames(t, frames)
 		if len(processes) != 0 {
-			t.Fatalf("enqueue rejection emitted process frames: %#v", processes)
+			t.Fatalf("start rejection emitted process frames: %#v", processes)
 		}
 		if len(frames) != 6 {
 			t.Fatalf("frames = %#v, want six", frames)
@@ -309,27 +308,24 @@ func normalizeProcessFrames(t *testing.T, frames []string) ([]string, []projecte
 func assertSuccessfulProcessFrames(t *testing.T, frames []projectedProcessFrame, result a3.Result) {
 	t.Helper()
 
-	if len(frames) != 3 {
-		t.Fatalf("process frames = %#v, want queued, running, completed", frames)
+	if len(frames) != 2 {
+		t.Fatalf("process frames = %#v, want running, completed", frames)
 	}
-	wantStates := []a3.ProcessState{a3.ProcessStateQueued, a3.ProcessStateRunning, a3.ProcessStateCompleted}
+	wantStates := []a3.ProcessState{a3.ProcessStateRunning, a3.ProcessStateCompleted}
 	wantSupports := processSupportData{Input: true}
 	for i, frame := range frames {
 		if frame.ID != result.ID || frame.Data.Provider != a3.TestEcho || frame.Data.State != wantStates[i] || frame.Data.Supports != wantSupports || frame.Data.Time.IsZero() {
 			t.Fatalf("process frame %d = %#v", i, frame)
 		}
 	}
-	queued, running, completed := frames[0].Data, frames[1].Data, frames[2].Data
-	if queued.PID != 0 || queued.PGID != 0 || queued.ExitCode != -1 {
-		t.Fatalf("queued process data = %#v", queued)
-	}
+	running, completed := frames[0].Data, frames[1].Data
 	if running.PID <= 0 || running.PGID <= 0 || running.ExitCode != -1 {
 		t.Fatalf("running process data = %#v", running)
 	}
 	if completed.PID != running.PID || completed.PGID != running.PGID || completed.ExitCode != result.ExitCode {
 		t.Fatalf("completed process data = %#v, running = %#v", completed, running)
 	}
-	if running.Time.Before(queued.Time) || completed.Time.Before(running.Time) {
-		t.Fatalf("process times = queued %v, running %v, completed %v", queued.Time, running.Time, completed.Time)
+	if completed.Time.Before(running.Time) {
+		t.Fatalf("process times = running %v, completed %v", running.Time, completed.Time)
 	}
 }

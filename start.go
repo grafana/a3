@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/grafana/a3/internal/providers"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/pkg/proc"
@@ -30,6 +31,9 @@ func (c *Client) Start(ctx context.Context, req Request) (*Conversation, error) 
 		return nil, err
 	}
 	req = requestSnapshot(req)
+	if err := validateInteractionMode(req.Interactions, req.Provider, true); err != nil {
+		return nil, err
+	}
 	spec, err := buildCommand(req)
 	if err != nil {
 		return nil, err
@@ -47,6 +51,9 @@ func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := validateInteractionMode(req.Interactions, req.Provider, false); err != nil {
+		return nil, err
+	}
 	return c.start(ctx, requestSnapshot(req), commandSpecSnapshot(spec), false)
 }
 
@@ -62,7 +69,7 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		return nil, err
 	}
 	runCtx, runCancel := context.WithCancel(context.WithoutCancel(ctx))
-	capabilities := processCapabilities(req.Provider, native)
+	capabilities := processCapabilities(req, native)
 	process := &Conversation{
 		Capabilities: capabilities,
 		id:           newConversationID(),
@@ -88,6 +95,7 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		},
 	}
 	process.result.ID = process.id
+	process.interactions = newInteractionBroker(process)
 
 	c.mu.Lock()
 	if c.cleaned {
@@ -114,13 +122,14 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 	return process, nil
 }
 
-func processCapabilities(provider Provider, native bool) Capabilities {
+func processCapabilities(req Request, native bool) Capabilities {
 	if !native {
 		return Capabilities{FollowUp: true}
 	}
 	return Capabilities{
-		Interrupt: provider == Codex || provider == Pi,
-		FollowUp:  provider != Codex,
+		Interrupt:    req.Provider == Codex || req.Provider == Pi,
+		FollowUp:     req.Provider != Codex,
+		Interactions: req.Interactions == InteractionRelay,
 	}
 }
 
@@ -202,6 +211,7 @@ func (r *Conversation) launch() error {
 			Stderr: func(data string) {
 				r.emit(Event{Type: EventStderr, Time: time.Now(), Data: data})
 			},
+			Interaction: r.providerInteractionCallback(),
 		})
 	}
 	if r.native && r.req.Provider == Codex {
@@ -250,6 +260,13 @@ func (r *Conversation) launch() error {
 	return nil
 }
 
+func (r *Conversation) providerInteractionCallback() func(providers.Interaction) providers.InteractionHandle {
+	if r.req.Interactions != InteractionRelay {
+		return nil
+	}
+	return r.registerProviderInteraction
+}
+
 func (r *Conversation) configureCodex(subprocess proc.Process) {
 	r.codexRPC = providercodex.NewRuntime(subprocess.Stdin(), providercodex.RuntimeConfig{
 		Prompt:       r.req.Prompt,
@@ -278,6 +295,9 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 
 func (r *Conversation) finishBeforeStart(err error) {
 	r.runCancel()
+	if r.interactions != nil {
+		r.interactions.close()
+	}
 	r.settleActivities(activityStatusForError(err), time.Now())
 	finishedAt := time.Now()
 	r.mu.Lock()

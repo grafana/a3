@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/grafana/a3/internal/providers"
 )
 
 // ErrInputClosed reports a write after the Pi RPC input has begun closing.
@@ -21,15 +24,17 @@ type RuntimeCallbacks struct {
 	Continuation func(string) error
 	Error        func(error)
 	Stderr       func(string)
+	Interaction  func(providers.Interaction) providers.InteractionHandle
 }
 
 // Runtime manages one Pi JSONL RPC session.
 type Runtime struct {
-	stdin              io.WriteCloser
-	emitText           func(string)
-	updateConversation func(string) error
-	setError           func(error)
-	emitStderr         func(string)
+	stdin               io.WriteCloser
+	emitText            func(string)
+	updateConversation  func(string) error
+	setError            func(error)
+	emitStderr          func(string)
+	registerInteraction func(providers.Interaction) providers.InteractionHandle
 
 	writeMu sync.Mutex
 	mu      sync.Mutex
@@ -63,12 +68,13 @@ func NewRuntime(stdin io.WriteCloser, callbacks RuntimeCallbacks) *Runtime {
 		callbacks.Stderr = func(string) {}
 	}
 	return &Runtime{
-		stdin:              stdin,
-		emitText:           callbacks.Text,
-		updateConversation: callbacks.Continuation,
-		setError:           callbacks.Error,
-		emitStderr:         callbacks.Stderr,
-		failureRecorded:    make(chan struct{}),
+		stdin:               stdin,
+		emitText:            callbacks.Text,
+		updateConversation:  callbacks.Continuation,
+		setError:            callbacks.Error,
+		emitStderr:          callbacks.Stderr,
+		registerInteraction: callbacks.Interaction,
+		failureRecorded:     make(chan struct{}),
 	}
 }
 
@@ -196,14 +202,19 @@ func (p *Runtime) Read(input io.Reader) {
 
 func (p *Runtime) HandleLine(line string) {
 	var envelope struct {
-		Type    string          `json:"type"`
-		ID      string          `json:"id"`
-		Command string          `json:"command"`
-		Success *bool           `json:"success"`
-		Error   string          `json:"error"`
-		Data    json.RawMessage `json:"data"`
-		Method  string          `json:"method"`
-		Message json.RawMessage `json:"message"`
+		Type        string          `json:"type"`
+		ID          string          `json:"id"`
+		Command     string          `json:"command"`
+		Success     *bool           `json:"success"`
+		Error       string          `json:"error"`
+		Data        json.RawMessage `json:"data"`
+		Method      string          `json:"method"`
+		Message     json.RawMessage `json:"message"`
+		Title       string          `json:"title"`
+		Options     []string        `json:"options"`
+		Timeout     int64           `json:"timeout"`
+		Placeholder string          `json:"placeholder"`
+		Prefill     string          `json:"prefill"`
 	}
 	if err := json.Unmarshal([]byte(line), &envelope); err != nil {
 		p.fail(fmt.Errorf("decode pi rpc line: %w", err))
@@ -218,7 +229,8 @@ func (p *Runtime) HandleLine(line string) {
 	case "message_end":
 		p.handleMessage(envelope.Message)
 	case "extension_ui_request":
-		p.handleUIRequest(envelope.ID, envelope.Method)
+		p.handleUIRequest(envelope.ID, envelope.Method, envelope.Title, envelope.Message,
+			envelope.Options, envelope.Timeout, envelope.Placeholder, envelope.Prefill)
 	}
 }
 
@@ -380,18 +392,114 @@ func (p *Runtime) finishAbort(id string) {
 	}
 }
 
-func (p *Runtime) handleUIRequest(id, method string) {
+func (p *Runtime) handleUIRequest(id, method, title string, rawMessage json.RawMessage, options []string, timeout int64, placeholder, prefill string) {
 	switch method {
 	case "select", "confirm", "input", "editor":
-		response := struct {
+	default:
+		return
+	}
+	if p.registerInteraction == nil {
+		if err := p.writeUIResponse(id, providers.InteractionResponse{Cancel: true}, method, options); err != nil {
+			p.fail(fmt.Errorf("cancel pi rpc dialog: %w", err))
+		}
+		return
+	}
+	var message string
+	if len(rawMessage) > 0 {
+		_ = json.Unmarshal(rawMessage, &message)
+	}
+	kind := providers.InteractionQuestionText
+	prompt := title
+	switch method {
+	case "confirm":
+		kind = providers.InteractionQuestionConfirm
+	case "editor":
+		kind = providers.InteractionQuestionEditor
+	case "select":
+		kind = providers.InteractionQuestionSelect
+	}
+	questionOptions := make([]providers.InteractionOption, 0, len(options))
+	for _, option := range options {
+		questionOptions = append(questionOptions, providers.InteractionOption{Label: option})
+	}
+	detail := placeholder
+	if method == "editor" {
+		detail = prefill
+	}
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(time.Duration(timeout) * time.Millisecond)
+	}
+	p.registerInteraction(providers.Interaction{
+		Kind:     providers.InteractionKindQuestion,
+		Title:    title,
+		Message:  firstNonEmpty(message, detail),
+		Deadline: deadline,
+		Questions: []providers.InteractionQuestion{{
+			Prompt: prompt, Kind: kind, Required: true, Options: questionOptions,
+		}},
+		Respond: func(ctx context.Context, response providers.InteractionResponse) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return p.writeUIResponse(id, response, method, options)
+		},
+	})
+}
+
+func (p *Runtime) writeUIResponse(id string, response providers.InteractionResponse, method string, options []string) error {
+	if response.Cancel {
+		return p.writeJSON(struct {
 			Type      string `json:"type"`
 			ID        string `json:"id"`
 			Cancelled bool   `json:"cancelled"`
-		}{Type: "extension_ui_response", ID: id, Cancelled: true}
-		if err := p.writeJSON(response); err != nil {
-			p.fail(fmt.Errorf("cancel pi rpc dialog: %w", err))
+		}{Type: "extension_ui_response", ID: id, Cancelled: true})
+	}
+	if len(response.Answers) != 1 || response.Answers[0].Question != 0 {
+		return errors.New("invalid normalized Pi dialog response")
+	}
+	answer := response.Answers[0]
+	if method == "confirm" {
+		if len(answer.Values) != 1 {
+			return errors.New("invalid normalized Pi confirmation response")
+		}
+		confirmed, err := strconv.ParseBool(answer.Values[0])
+		if err != nil {
+			return errors.New("invalid normalized Pi confirmation response")
+		}
+		return p.writeJSON(struct {
+			Type      string `json:"type"`
+			ID        string `json:"id"`
+			Confirmed bool   `json:"confirmed"`
+		}{Type: "extension_ui_response", ID: id, Confirmed: confirmed})
+	}
+	if method == "select" {
+		if len(answer.Options) != 1 || answer.Options[0] < 0 || answer.Options[0] >= len(options) {
+			return errors.New("invalid normalized Pi selection response")
+		}
+		return p.writeJSON(struct {
+			Type  string `json:"type"`
+			ID    string `json:"id"`
+			Value string `json:"value"`
+		}{Type: "extension_ui_response", ID: id, Value: options[answer.Options[0]]})
+	}
+	if len(answer.Values) != 1 {
+		return errors.New("invalid normalized Pi text response")
+	}
+	return p.writeJSON(struct {
+		Type  string `json:"type"`
+		ID    string `json:"id"`
+		Value string `json:"value"`
+	}{Type: "extension_ui_response", ID: id, Value: answer.Values[0]})
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
 		}
 	}
+	return ""
 }
 
 func (p *Runtime) requestState() error {

@@ -67,6 +67,7 @@ type Conversation struct {
 	streamSegmentDone  bool
 	streamActive       map[string]ActivityEvent
 	streamThreads      map[ThreadID]ThreadEvent
+	interactions       *interactionBroker
 
 	mu               sync.Mutex
 	result           Result
@@ -429,6 +430,9 @@ func (r *Conversation) captureCodexRPC(reader io.Reader) {
 func (r *Conversation) wait() {
 	processErr := r.proc.Wait()
 	r.capWG.Wait()
+	if r.interactions != nil {
+		r.interactions.close()
+	}
 	if r.piRPC != nil && !r.piRPC.Completed() {
 		r.setProtocolError(errors.New("unexpected pi rpc EOF before session state was captured"))
 	}

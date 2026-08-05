@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/grafana/a3/internal/providers"
 )
 
 type testEventType string
@@ -289,6 +291,114 @@ func TestPiRPCTransportCancelsDialogRequests(t *testing.T) {
 		t.Fatalf("response = %#v, want %#v", lines[0], want)
 	}
 }
+
+func TestPiRPCTransportRelaysSelectDialog(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	var interaction providers.Interaction
+	transport := NewRuntime(stdin, RuntimeCallbacks{
+		Interaction: func(request providers.Interaction) providers.InteractionHandle {
+			interaction = request
+			return testInteractionHandle{}
+		},
+	})
+	transport.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"select","title":"Allow command?","options":["Allow","Block"]}`)
+
+	if interaction.Title != "Allow command?" || len(interaction.Questions) != 1 {
+		t.Fatalf("interaction = %#v", interaction)
+	}
+	question := interaction.Questions[0]
+	if question.Kind != providers.InteractionQuestionSelect || len(question.Options) != 2 || question.Options[1].Label != "Block" {
+		t.Fatalf("question = %#v", question)
+	}
+	if err := interaction.Respond(context.Background(), providers.InteractionResponse{
+		Decision: -1,
+		Answers:  []providers.InteractionAnswer{{Question: 0, Options: []int{1}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	lines := decodeJSONLines(t, stdin.String())
+	want := map[string]any{"type": "extension_ui_response", "id": "dialog-1", "value": "Block"}
+	if len(lines) != 1 || !reflect.DeepEqual(lines[0], want) {
+		t.Fatalf("response = %#v, want %#v", lines, want)
+	}
+}
+
+func TestPiRPCTransportMapsDialogAnswers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		request    string
+		wantKind   providers.InteractionQuestionKind
+		answer     providers.InteractionAnswer
+		wantResult map[string]any
+	}{
+		{
+			name:     "negative confirmation",
+			request:  `{"type":"extension_ui_request","id":"confirm-1","method":"confirm","title":"Continue?","message":"Run it?"}`,
+			wantKind: providers.InteractionQuestionConfirm,
+			answer:   providers.InteractionAnswer{Question: 0, Values: []string{"false"}},
+			wantResult: map[string]any{
+				"type": "extension_ui_response", "id": "confirm-1", "confirmed": false,
+			},
+		},
+		{
+			name:     "input",
+			request:  `{"type":"extension_ui_request","id":"input-1","method":"input","title":"Name","placeholder":"type a name"}`,
+			wantKind: providers.InteractionQuestionText,
+			answer:   providers.InteractionAnswer{Question: 0, Values: []string{"Ada"}},
+			wantResult: map[string]any{
+				"type": "extension_ui_response", "id": "input-1", "value": "Ada",
+			},
+		},
+		{
+			name:     "editor",
+			request:  `{"type":"extension_ui_request","id":"editor-1","method":"editor","title":"Edit","prefill":"before"}`,
+			wantKind: providers.InteractionQuestionEditor,
+			answer:   providers.InteractionAnswer{Question: 0, Values: []string{"after"}},
+			wantResult: map[string]any{
+				"type": "extension_ui_response", "id": "editor-1", "value": "after",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stdin := &recordingWriteCloser{}
+			var interaction providers.Interaction
+			transport := NewRuntime(stdin, RuntimeCallbacks{
+				Interaction: func(request providers.Interaction) providers.InteractionHandle {
+					interaction = request
+					return testInteractionHandle{}
+				},
+			})
+			transport.HandleLine(tt.request)
+			if len(interaction.Questions) != 1 || interaction.Questions[0].Kind != tt.wantKind {
+				t.Fatalf("interaction = %#v", interaction)
+			}
+			if err := interaction.Respond(context.Background(), providers.InteractionResponse{
+				Decision: -1,
+				Answers:  []providers.InteractionAnswer{tt.answer},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			lines := decodeJSONLines(t, stdin.String())
+			if len(lines) != 1 || !reflect.DeepEqual(lines[0], tt.wantResult) {
+				t.Fatalf("response = %#v, want %#v", lines, tt.wantResult)
+			}
+		})
+	}
+}
+
+type testInteractionHandle struct{}
+
+func (testInteractionHandle) Resolve()   {}
+func (testInteractionHandle) Cancel()    {}
+func (testInteractionHandle) Fail(error) {}
 
 func TestPiRPCTransportSurfacesAssistantFailure(t *testing.T) {
 	t.Parallel()

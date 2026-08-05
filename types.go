@@ -66,6 +66,9 @@ type Request struct {
 	// Tags are provider-neutral labels for this conversation. Hooks may use them
 	// as telemetry dimensions. They are copied when the conversation starts.
 	Tags map[string]string
+	// Interactions controls whether supported provider-initiated requests are
+	// denied automatically or relayed through Conversation.Stream.
+	Interactions InteractionMode
 }
 
 // EventType classifies raw provider lifecycle and stream events.
@@ -147,6 +150,9 @@ type Capabilities struct {
 	// FollowUp reports whether Input can deliver additional user messages to this
 	// already-running conversation. It does not describe the initial Request.Prompt.
 	FollowUp bool
+	// Interactions reports whether provider-initiated requests can be answered
+	// through RespondInteraction.
+	Interactions bool
 }
 
 // ConversationEvent is one provider-neutral conversation lifecycle snapshot.
@@ -490,6 +496,9 @@ func WithHook(hook Hook) Option {
 // Use Start when the caller needs streaming output, interactive input, or
 // explicit stopping. Ask closes provider input after submitting the request.
 func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
+	if req.Interactions == InteractionRelay {
+		return Result{}, ErrInteractionUnsupported
+	}
 	process, err := c.Start(ctx, req)
 	if err != nil {
 		return Result{}, err

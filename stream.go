@@ -27,7 +27,7 @@ func (r *Conversation) Stream(ctx context.Context) <-chan StreamEvent {
 		for {
 			r.streamMu.Lock()
 			for next < len(r.streamEvents) {
-				event := r.streamEvents[next]
+				event := cloneStreamEvent(r.streamEvents[next])
 				next++
 				r.streamMu.Unlock()
 				select {

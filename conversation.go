@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -360,7 +361,7 @@ func (r *Conversation) inputUnavailableError() error {
 // the caller owns closing input. The returned result includes captured output
 // and the assembled assistant message when the process completes.
 func (r *Conversation) Wait(ctx context.Context) (Result, error) {
-	if err := r.closeUnrequestedInput(); err != nil {
+	if err := r.closeUnrequestedInput(); err != nil && !errors.Is(err, os.ErrClosed) {
 		// A transport can fail while Wait is closing automatic input. Preserve
 		// that error, but still wait for the process lifecycle to finish so the
 		// caller receives its final captured result.

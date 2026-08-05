@@ -156,6 +156,30 @@ waitForClose:
 	}
 }
 
+func TestProcessWaitIgnoresAlreadyClosedUnrequestedInput(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	run, err := c.Start(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	subprocess.stdin.closeErr = os.ErrClosed
+
+	waitDone := make(chan error, 1)
+	go func() {
+		_, err := run.Wait(context.Background())
+		waitDone <- err
+	}()
+	waitForClosedStdin(t, subprocess.stdin)
+	subprocess.finish(nil)
+	if err := <-waitDone; err != nil {
+		t.Fatalf("Wait error = %v, want nil", err)
+	}
+}
+
 func TestProcessWaitLeavesRequestedInputOpen(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()

@@ -1,95 +1,683 @@
 package a3
 
 import (
-	"encoding/base64"
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
-	"net/url"
+	"io"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/grafana/a3/internal/codexapp"
+	"github.com/grafana/a3/pkg/proc"
 )
 
-// Conversation stores provider-specific continuation tokens in one portable
-// value.
+// Conversation is one live coding-agent conversation.
 //
-// The encoded form is safe to pass through CLI flags, task files, and JSON
-// state. Each provider owns only its own entry, so a process can update one
-// provider's token without discarding the others.
-type Conversation string
+// Callers can consume provider-neutral Stream events, write input to interactive
+// providers, Stop the conversation, or Wait for the final Result. Passive
+// lifecycle callbacks are delivered through ConversationHooks. Conversation
+// methods are safe to call from multiple goroutines unless a provider-specific
+// transport documents otherwise.
+type Conversation struct {
+	// Supports is the conversation capability snapshot. Callers should treat it as
+	// read-only and use operation errors as authoritative.
+	Supports ConversationSupport `json:"-"`
 
-// ErrInvalidConversationID reports malformed encoded conversation state.
-var ErrInvalidConversationID = errors.New("invalid conversation id")
+	id        string
+	req       Request
+	spec      CommandSpec
+	native    bool
+	supports  ConversationSupport
+	proc      proc.Process
+	stateDir  string
+	client    *Client
+	hooks     []ConversationHooks
+	ownerCtx  context.Context
+	startedAt time.Time
+	runCtx    context.Context
+	runCancel context.CancelFunc
+	ready     chan struct{}
+	readyOnce sync.Once
+	phase     processPhase
 
-// EncodeConversation encodes provider continuation tokens into one ID.
+	events       chan Event
+	done         chan struct{}
+	capWG        sync.WaitGroup
+	piRPC        *piRPCTransport
+	codexRPC     *codexapp.Runtime
+	eventsClosed bool
+	inputMu      sync.Mutex
+	inputClosed  bool
+	inputDone    bool
+
+	streamMu          sync.Mutex
+	streamEvents      []StreamEvent
+	streamNotify      chan struct{}
+	streamClosed      bool
+	streamText        string
+	streamTextID      string
+	streamSegmentText string
+	streamSegmentDone bool
+	streamActive      map[string]ActivityEvent
+
+	mu               sync.Mutex
+	result           Result
+	waitErr          error
+	protocolErr      error
+	captureErr       error
+	stateErr         error
+	finished         bool
+	stopped          bool
+	expectedShutdown bool
+	hookMu           sync.Mutex
+	hookCtxs         []context.Context
+	stdout           bytes.Buffer
+	stderr           bytes.Buffer
+}
+
+func requestSnapshot(req Request) Request {
+	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
+	req.Env = append([]string(nil), req.Env...)
+	return req
+}
+
+func commandSpecSnapshot(spec CommandSpec) CommandSpec {
+	spec.Args = append([]string(nil), spec.Args...)
+	spec.Env = append([]string(nil), spec.Env...)
+	return spec
+}
+
+// ID returns the durable conversation identifier.
 //
-// Empty provider names and empty values are omitted. The returned value is
-// raw-URL-base64 encoded so it can be passed through flags and JSON safely.
-func EncodeConversation(values map[string]string) Conversation {
-	q := url.Values{}
-	for k, v := range values {
-		if k == "" || v == "" {
-			continue
+// Conversation IDs look like a3-conversation-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the
+// timestamp is UTC and the suffix is 12 lowercase hex characters.
+func (r *Conversation) ID() string {
+	return r.id
+}
+
+func (r *Conversation) pid() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.proc == nil {
+		return 0
+	}
+	return r.proc.PID()
+}
+
+func (r *Conversation) pgid() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.proc == nil {
+		return 0
+	}
+	return r.proc.PGID()
+}
+
+func (r *Conversation) eventStream() <-chan Event {
+	return r.events
+}
+
+// Input returns a writer for provider input.
+//
+// Write sends input and leaves input open for later writes. Close marks input
+// complete without stopping the process. For stdin-based providers, each write
+// is normalized to end with a newline. Pi uses its JSONL RPC transport and sends
+// each write as a steering prompt. Managed Codex app-server processes reject
+// writes because their initial prompt and protocol input are owned by A3.
+func (r *Conversation) Input() io.WriteCloser {
+	return processInput{process: r}
+}
+
+// InterruptAgent asks a supported provider transport to interrupt its active
+// agent turn. It does not directly stop the provider process or wait for it to
+// exit; the provider decides how an interrupted turn settles. Managed Codex
+// exits after settling an interrupted turn, while Pi remains available for
+// later input.
+//
+// Codex and Pi processes created by Start currently support interruption.
+// Exact commands and other providers return ErrInterruptUnsupported.
+func (r *Conversation) InterruptAgent(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r.mu.Lock()
+	finished := r.finished
+	r.mu.Unlock()
+	if finished {
+		return nil
+	}
+	if !r.supports.Interrupt {
+		return ErrInterruptUnsupported
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	select {
+	case <-r.ready:
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	r.mu.Lock()
+	finished = r.finished
+	r.mu.Unlock()
+	if finished {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if r.codexRPC != nil {
+		if err := r.codexRPC.Interrupt(); err != nil {
+			return fmt.Errorf("interrupt Codex agent: %w", err)
 		}
-		q.Set(k, v)
+		return nil
 	}
-	return Conversation(base64.RawURLEncoding.EncodeToString([]byte(q.Encode())))
-}
-
-// parseConversationID decodes an encoded conversation ID into provider values.
-//
-// An empty ID returns an empty map. Malformed input returns
-// ErrInvalidConversationID wrapped with decode details when available.
-func parseConversationID(id string) (map[string]string, error) {
-	if id == "" {
-		return map[string]string{}, nil
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(id)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidConversationID, err)
-	}
-	values, err := url.ParseQuery(string(raw))
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidConversationID, err)
-	}
-	out := make(map[string]string, len(values))
-	for k, v := range values {
-		if k == "" || len(v) == 0 {
-			return nil, ErrInvalidConversationID
+	if r.piRPC != nil {
+		if err := r.piRPC.Abort(ctx); err != nil {
+			return fmt.Errorf("interrupt Pi agent: %w", err)
 		}
-		out[k] = v[0]
+		return nil
 	}
-	return out, nil
+	return ErrInterruptUnavailable
 }
 
-// Values returns all provider continuation tokens stored in id.
-func (id Conversation) Values() (map[string]string, error) {
-	return parseConversationID(string(id))
+type processInput struct {
+	process *Conversation
 }
 
-// Get returns the continuation token for provider, if present.
-func (id Conversation) Get(provider Provider) (string, error) {
-	values, err := id.Values()
-	if err != nil {
-		return "", err
+func (i processInput) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
 	}
-	return values[string(provider)], nil
+	if err := i.process.writeInput(context.Background(), string(p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
-// WithProvider returns a copy of id with provider set to value.
+func (i processInput) Close() error {
+	return i.process.closeInput()
+}
+
+func (r *Conversation) writeInput(ctx context.Context, text string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-r.ready:
+	case <-r.done:
+		return r.inputUnavailableError()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	r.inputMu.Lock()
+	defer r.inputMu.Unlock()
+	if r.inputClosed {
+		return errors.New("process input is closed")
+	}
+	r.mu.Lock()
+	subprocess := r.proc
+	finished := r.finished
+	r.mu.Unlock()
+	if subprocess == nil || finished {
+		return r.inputUnavailableError()
+	}
+	if r.codexRPC != nil {
+		return errors.New("process input is managed by the Codex runtime")
+	}
+	if r.piRPC != nil {
+		return r.piRPC.Send(ctx, text)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	_, err := subprocess.Stdin().Write([]byte(normalizeInput(text)))
+	return err
+}
+
+func (r *Conversation) closeInput() error {
+	select {
+	case <-r.done:
+		return nil
+	default:
+	}
+	r.inputMu.Lock()
+	defer r.inputMu.Unlock()
+	if r.inputClosed {
+		return nil
+	}
+	r.inputClosed = true
+	select {
+	case <-r.ready:
+		return r.closeAttachedInputLocked()
+	default:
+		return nil
+	}
+}
+
+func (r *Conversation) finishInputStartup() {
+	r.inputMu.Lock()
+	defer r.inputMu.Unlock()
+	if r.inputClosed {
+		if err := r.closeAttachedInputLocked(); err != nil {
+			r.setProtocolError(fmt.Errorf("close provider input: %w", err))
+		}
+	}
+	r.markReady()
+}
+
+func (r *Conversation) closeAttachedInputLocked() error {
+	if r.inputDone {
+		return nil
+	}
+	if r.codexRPC != nil {
+		// The app-server runtime continues writing JSON-RPC requests throughout
+		// the turn. Public input close is therefore logical for Codex.
+		r.inputDone = true
+		return nil
+	}
+	if r.piRPC != nil {
+		if err := r.piRPC.finishInput(); err != nil {
+			return err
+		}
+		r.inputDone = true
+		return nil
+	}
+	r.mu.Lock()
+	subprocess := r.proc
+	r.mu.Unlock()
+	if subprocess == nil {
+		return r.inputUnavailableError()
+	}
+	if err := subprocess.Stdin().Close(); err != nil {
+		return err
+	}
+	r.inputDone = true
+	return nil
+}
+
+func (r *Conversation) inputUnavailableError() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.waitErr != nil {
+		return r.waitErr
+	}
+	return errors.New("process is finished")
+}
+
+// Wait blocks until the process finishes or ctx is canceled.
 //
-// Passing an empty value removes the provider token.
-func (id Conversation) WithProvider(provider Provider, value string) (Conversation, error) {
-	values, err := id.Values()
-	if err != nil {
-		return "", err
+// Canceling ctx stops waiting only; it does not stop the provider process. The
+// returned result includes captured output and the assembled assistant
+// message when the process completes.
+func (r *Conversation) Wait(ctx context.Context) (Result, error) {
+	if err := waitContext(ctx, r.done); err != nil {
+		return Result{}, err
 	}
-	if value == "" {
-		delete(values, string(provider))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.result, r.waitErr
+}
+
+// Stop asks the provider process to finish and waits until it exits or ctx is
+// canceled. A false force value requests graceful termination; true forces the
+// process to quit. A completed process returns nil.
+func (r *Conversation) Stop(ctx context.Context, force bool) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-r.done:
+		return nil
+	default:
+	}
+	stopErr := r.client.stopProcess(r, force)
+	waitErr := waitContext(ctx, r.done)
+	return errors.Join(stopErr, waitErr)
+}
+
+func (r *Conversation) capture(reader io.Reader, typ EventType) {
+	defer r.capWG.Done()
+	if err := scanLines(reader, typ, r.emit); err != nil {
+		r.setCaptureError(fmt.Errorf("capture %s: %w", typ, err))
+	}
+}
+
+func (r *Conversation) capturePiRPC(reader interface{}) {
+	defer r.capWG.Done()
+	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
+		if err := scanLines(rd, EventStdout, func(event Event) {
+			r.emit(event)
+			r.piRPC.HandleLine(event.Data)
+		}); err != nil {
+			r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
+		}
+	}
+}
+
+func (r *Conversation) emitPiTransportEvent(event Event) {
+	// Stdout is captured from the JSONL transport before HandleLine. Pi's
+	// semantic message callback is intentionally not captured a second time.
+	if event.Type == EventStdout {
+		return
+	}
+	r.emit(event)
+}
+
+func (r *Conversation) captureCodexRPC(reader io.Reader) {
+	defer r.capWG.Done()
+	err := scanLines(reader, EventStdout, func(event Event) {
+		r.emit(event)
+		r.codexRPC.HandleLine(event.Data)
+	})
+	if err != nil {
+		r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
+	}
+}
+
+func (r *Conversation) wait() {
+	processErr := r.proc.Wait()
+	r.capWG.Wait()
+	if r.piRPC != nil && !r.piRPC.Completed() {
+		r.piRPC.fail(errors.New("unexpected pi rpc EOF before session state was captured"))
+	}
+	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
+		r.setProtocolError(errors.New("unexpected codex app-server EOF before turn completion"))
+	}
+	activityStatus := ActivityStatusCompleted
+	if r.wasStopped() {
+		activityStatus = ActivityStatusStopped
 	} else {
-		values[string(provider)] = value
+		r.mu.Lock()
+		failed := processErr != nil || r.protocolErr != nil || r.captureErr != nil || r.stateErr != nil
+		r.mu.Unlock()
+		if failed {
+			activityStatus = ActivityStatusFailed
+		}
 	}
-	return EncodeConversation(values), nil
+	r.settleActivities(activityStatus, time.Now())
+	finishedAt := time.Now()
+	code := exitCodeFromError(processErr)
+	var outputLogPaths map[string]string
+	if logged, ok := r.proc.(interface{ OutputLogPaths() map[string]string }); ok {
+		outputLogPaths = logged.OutputLogPaths()
+	}
+	r.mu.Lock()
+	if r.expectedShutdown || r.stopped {
+		processErr = nil
+	}
+	waitErr := errors.Join(processErr, r.protocolErr, r.captureErr, r.stateErr)
+	if r.stopped {
+		waitErr = errors.Join(ErrStopped, r.captureErr, r.stateErr)
+	}
+	r.result.Message = r.streamMessage()
+	r.result.Output = r.stdout.String()
+	r.result.Stderr = r.stderr.String()
+	r.result.ExitCode = code
+	r.result.StartedAt = r.startedAt
+	r.result.FinishedAt = finishedAt
+	r.result.Duration = processDuration(r.startedAt, finishedAt)
+	r.result.OutputLogPaths = outputLogPaths
+	r.waitErr = waitErr
+	r.finished = true
+	result := r.result
+	r.mu.Unlock()
+	if err := writeConversationState(r.stateDir, r, "exited"); err != nil {
+		r.mu.Lock()
+		r.stateErr = errors.Join(r.stateErr, fmt.Errorf("persist exited process state: %w", err))
+		if r.stopped {
+			r.waitErr = errors.Join(ErrStopped, r.captureErr, r.stateErr)
+		} else {
+			r.waitErr = errors.Join(r.waitErr, r.stateErr)
+		}
+		waitErr = r.waitErr
+		result = r.result
+		r.mu.Unlock()
+	}
+	r.finishProcessStream(waitErr, result.ExitCode, finishedAt)
+	if waitErr != nil {
+		r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=%d error=%v", code, waitErr)})
+	} else {
+		r.emit(Event{Type: EventExit, Time: finishedAt, Data: "exit=0"})
+	}
+	r.finishHooks(result)
+	r.runCancel()
+	r.markReady()
+	r.finishLifecycle()
 }
 
-// String returns the encoded conversation ID.
-func (id Conversation) String() string {
-	return string(id)
+func (r *Conversation) finishLifecycle() {
+	if r.client != nil {
+		r.client.processFinished(r)
+	}
+	r.closeEvents()
+	r.closeStream()
+	close(r.done)
+}
+
+func (r *Conversation) updatePiConversation(sessionID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	conversation, err := r.result.ConversationRefs.WithProvider(Pi, sessionID)
+	if err != nil {
+		return err
+	}
+	r.result.ConversationRefs = conversation
+	return nil
+}
+
+func (r *Conversation) updateCodexConversation(threadID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	conversation, err := r.result.ConversationRefs.WithProvider(Codex, threadID)
+	if err != nil {
+		return err
+	}
+	r.result.ConversationRefs = conversation
+	return nil
+}
+
+func (r *Conversation) appendCodexActivity(event codexapp.Activity) {
+	r.appendActivityAtCurrentText(ActivityEvent{
+		ID: "codex:" + event.ID, Kind: ActivityKind(event.Kind), Status: ActivityStatus(event.Status),
+		Label: event.Label, Detail: event.Detail, Time: time.Now(),
+	})
+}
+
+func (r *Conversation) completeCodex(completion codexapp.Completion) {
+	externallyStopped := r.wasStopped()
+	if completion.Err != nil {
+		r.setProtocolError(completion.Err)
+	}
+	if completion.Status == string(ActivityStatusStopped) {
+		r.markStopped()
+	}
+	if externallyStopped {
+		return
+	}
+	r.shutdownCodex()
+}
+
+func (r *Conversation) prepareStop() error {
+	r.markStopped()
+	if r.codexRPC == nil {
+		return nil
+	}
+	if err := r.codexRPC.Stop(); err != nil {
+		r.setProtocolError(fmt.Errorf("interrupt codex turn: %w", err))
+		return err
+	}
+	return nil
+}
+
+func (r *Conversation) shutdownCodex() {
+	r.mu.Lock()
+	if r.expectedShutdown {
+		r.mu.Unlock()
+		return
+	}
+	r.expectedShutdown = true
+	r.mu.Unlock()
+	r.mu.Lock()
+	subprocess := r.proc
+	r.mu.Unlock()
+	if subprocess == nil {
+		return
+	}
+	if err := subprocess.Signal(syscall.SIGTERM); err != nil {
+		r.setProtocolError(fmt.Errorf("stop codex app-server: %w", err))
+	}
+}
+
+func (r *Conversation) addStateError(err error) {
+	r.mu.Lock()
+	r.stateErr = errors.Join(r.stateErr, err)
+	r.mu.Unlock()
+}
+
+func (r *Conversation) markStopped() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.finished {
+		return false
+	}
+	r.stopped = true
+	return true
+}
+
+func (r *Conversation) wasStopped() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stopped
+}
+
+func (r *Conversation) setProtocolError(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.protocolErr == nil {
+		r.protocolErr = err
+	}
+}
+
+func (r *Conversation) setCaptureError(err error) {
+	if err == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.captureErr = errors.Join(r.captureErr, err)
+}
+
+func processDuration(startedAt, finishedAt time.Time) time.Duration {
+	if startedAt.IsZero() || finishedAt.IsZero() || finishedAt.Before(startedAt) {
+		return 0
+	}
+	return finishedAt.Sub(startedAt)
+}
+
+func (r *Conversation) emit(ev Event) {
+	r.mu.Lock()
+	if r.eventsClosed {
+		r.mu.Unlock()
+		return
+	}
+	switch ev.Type {
+	case EventStdout:
+		r.stdout.WriteString(ev.Data)
+		r.stdout.WriteByte('\n')
+	case EventStderr:
+		r.stderr.WriteString(ev.Data)
+		r.stderr.WriteByte('\n')
+	}
+	select {
+	case r.events <- ev:
+	default:
+	}
+	r.mu.Unlock()
+	if r.codexRPC == nil {
+		r.appendStreamFromEvent(ev)
+	}
+	r.activityHooks(ev)
+}
+
+func (r *Conversation) closeEvents() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.eventsClosed {
+		return
+	}
+	r.eventsClosed = true
+	close(r.events)
+}
+
+func (r *Conversation) startHooks(ctx context.Context, startedAt time.Time) {
+	if len(r.hooks) == 0 {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	baseCtx := context.WithoutCancel(ctx)
+	info := ConversationInfo{
+		ID:               r.id,
+		Name:             r.req.Name,
+		Provider:         r.req.Provider,
+		ModelName:        r.modelName(),
+		Prompt:           r.req.Prompt,
+		Workdir:          r.spec.Workdir,
+		OutputLogDir:     r.req.OutputLogDir,
+		CommandPath:      r.spec.Path,
+		CommandArgCount:  len(r.spec.Args),
+		StartedAt:        startedAt,
+		UpdatedAt:        startedAt,
+		PID:              r.pid(),
+		PGID:             r.pgid(),
+		Status:           "running",
+		ConversationRefs: r.req.ConversationRefs,
+	}
+	event := ConversationLifecycleEvent{Kind: ConversationLifecycleStarted, Started: info}
+	r.hookMu.Lock()
+	defer r.hookMu.Unlock()
+	r.hookCtxs = make([]context.Context, len(r.hooks))
+	for i, hooks := range r.hooks {
+		r.hookCtxs[i] = safeConversationHooks(hooks, baseCtx, event)
+	}
+}
+
+func (r *Conversation) activityHooks(activity Event) {
+	if len(r.hooks) == 0 {
+		return
+	}
+	r.notifyHooks(ConversationLifecycleEvent{Kind: ConversationLifecycleActivity, Activity: activity})
+}
+
+func (r *Conversation) finishHooks(result Result) {
+	if len(r.hooks) == 0 {
+		return
+	}
+	r.notifyHooks(ConversationLifecycleEvent{Kind: ConversationLifecycleFinished, Finished: result})
+}
+
+func (r *Conversation) notifyHooks(event ConversationLifecycleEvent) {
+	r.hookMu.Lock()
+	defer r.hookMu.Unlock()
+	for i, hooks := range r.hooks {
+		r.hookCtxs[i] = safeConversationHooks(hooks, r.hookContext(i), event)
+	}
+}
+
+func (r *Conversation) hookContext(index int) context.Context {
+	if index < len(r.hookCtxs) && r.hookCtxs[index] != nil {
+		return r.hookCtxs[index]
+	}
+	return context.Background()
 }

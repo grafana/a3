@@ -68,14 +68,14 @@ func TestCleanupTearsDownTrackedRuns(t *testing.T) {
 func TestCleanupSkipsFinishedRuns(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	handler := &finishedBarrierHandler{
+	handler := &finishedBarrierHooks{
 		entered: make(chan struct{}),
 		release: make(chan struct{}),
 	}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
-		WithHandler(handler),
+		WithConversationHooks(handler.Hooks),
 	)
 
 	run, err := c.Start(context.Background(), Request{Provider: TestEcho})
@@ -95,7 +95,7 @@ func TestCleanupSkipsFinishedRuns(t *testing.T) {
 		waitDone <- err
 	}()
 
-	// Hold the client lock after the lifecycle handler finishes. Wait must
+	// Hold the client lock after the lifecycle hooks finish. Wait must
 	// remain blocked until the client has removed the process from tracking.
 	c.mu.Lock()
 	p.finish(nil)
@@ -127,20 +127,17 @@ func TestCleanupSkipsFinishedRuns(t *testing.T) {
 	}
 }
 
-type finishedBarrierHandler struct {
+type finishedBarrierHooks struct {
 	entered chan struct{}
 	release chan struct{}
 }
 
-func (h *finishedBarrierHandler) Started(ctx context.Context, _ ProcessInfo) context.Context {
+func (h *finishedBarrierHooks) Hooks(ctx context.Context, event ConversationLifecycleEvent) context.Context {
+	if event.Kind == ConversationLifecycleFinished {
+		close(h.entered)
+		<-h.release
+	}
 	return ctx
-}
-
-func (h *finishedBarrierHandler) Event(context.Context, Event) {}
-
-func (h *finishedBarrierHandler) Finished(context.Context, Result) {
-	close(h.entered)
-	<-h.release
 }
 
 func TestCleanupIsIdempotent(t *testing.T) {

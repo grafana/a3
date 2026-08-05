@@ -24,7 +24,7 @@ sandbox: workspace-write
 prompt: |
   Review this repository.
 workdir: /tmp/repo
-conversation: codex=session-123
+conversation_refs: codex=session-123
 output_log_dir: /tmp/a3-task-logs
 env:
   ZED: last
@@ -50,8 +50,8 @@ env:
 	if req.Workdir != "/tmp/repo" {
 		t.Fatalf("Workdir = %q", req.Workdir)
 	}
-	if req.Conversation != "codex=session-123" {
-		t.Fatalf("Conversation = %q", req.Conversation)
+	if req.ConversationRefs != "codex=session-123" {
+		t.Fatalf("ConversationRefs = %q", req.ConversationRefs)
 	}
 	if req.OutputLogDir != "/tmp/a3-task-logs" {
 		t.Fatalf("OutputLogDir = %q", req.OutputLogDir)

@@ -9,29 +9,29 @@ import (
 	"time"
 )
 
-// ProcessInfo is the durable state snapshot a3 writes for a running or completed
-// process.
+// ConversationInfo is the durable state snapshot a3 writes for a running or
+// completed conversation.
 //
-// The CLI reads these records for `a3 ps` and `a3 kill`. Prompt and
+// The CLI reads these records for `a3 conversations` and `a3 stop`. Prompt and
 // OutputLogDir are intentionally omitted from JSON so state files do not store
 // prompt content or local logging policy.
-type ProcessInfo struct {
-	// ID is the durable process identifier.
+type ConversationInfo struct {
+	// ID is the durable conversation identifier.
 	//
-	// Process IDs look like a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the
+	// Conversation IDs look like a3-conversation-YYYYMMDDTHHMMSS-xxxxxxxxxxxx, where the
 	// timestamp is UTC and the suffix is 12 lowercase hex characters.
 	ID string `json:"id"`
 	// Name is the optional task name supplied in Request.
 	Name string `json:"name,omitempty"`
-	// Provider is the provider used by the process.
+	// Provider is the provider used by the conversation.
 	Provider Provider `json:"provider"`
 	// ModelName is the explicitly selected provider model when known.
 	ModelName string `json:"model_name,omitempty"`
-	// Prompt is available to in-process handlers but is never persisted.
+	// Prompt is available to in-process lifecycle callbacks but is never persisted.
 	Prompt string `json:"-"`
 	// Workdir is the provider process working directory.
 	Workdir string `json:"workdir"`
-	// OutputLogDir is available to handlers but is never persisted.
+	// OutputLogDir is available to lifecycle callbacks but is never persisted.
 	OutputLogDir string `json:"-"`
 	// CommandPath is the executable path used for the provider process.
 	CommandPath string `json:"command_path,omitempty"`
@@ -43,19 +43,19 @@ type ProcessInfo struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	// PID is the provider process ID.
 	PID int `json:"pid"`
-	// PGID is the provider process group ID used by SignalProcess.
+	// PGID is the provider process group ID used by StopConversation.
 	PGID int `json:"pgid"`
 	// Status is the persisted lifecycle status, such as running or exited.
 	Status string `json:"status"`
-	// Conversation is the provider continuation state recorded for the process.
-	Conversation Conversation `json:"conversation"`
+	// ConversationRefs is the provider continuation state recorded for the conversation.
+	ConversationRefs ConversationRefs `json:"conversation_refs"`
 }
 
-// ListProcesses reads persisted process state from stateDir.
+// ListConversations reads persisted conversation state from stateDir.
 //
 // Empty stateDir uses the default user state directory. Missing state
-// directories are treated as an empty process list.
-func ListProcesses(stateDir string) ([]ProcessInfo, error) {
+// directories are treated as an empty conversation list.
+func ListConversations(stateDir string) ([]ConversationInfo, error) {
 	if stateDir == "" {
 		stateDir = defaultStateDir()
 	}
@@ -66,7 +66,7 @@ func ListProcesses(stateDir string) ([]ProcessInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ProcessInfo, 0, len(entries))
+	out := make([]ConversationInfo, 0, len(entries))
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
@@ -75,7 +75,7 @@ func ListProcesses(stateDir string) ([]ProcessInfo, error) {
 		if err != nil {
 			return nil, err
 		}
-		var info ProcessInfo
+		var info ConversationInfo
 		if err := json.Unmarshal(b, &info); err != nil {
 			return nil, err
 		}
@@ -84,31 +84,31 @@ func ListProcesses(stateDir string) ([]ProcessInfo, error) {
 	return out, nil
 }
 
-// SignalProcess sends a graceful or forceful signal to a persisted process by ID.
+// StopConversation stops a persisted conversation by ID.
 //
-// When hard is false it signals the process group gracefully. When hard is true
+// When force is false it signals the provider process group gracefully. When force is true
 // it kills the process group. os.ErrNotExist is returned when id is unknown.
-func SignalProcess(stateDir, id string, hard bool) error {
-	processes, err := ListProcesses(stateDir)
+func StopConversation(stateDir, id string, force bool) error {
+	conversations, err := ListConversations(stateDir)
 	if err != nil {
 		return err
 	}
-	for _, process := range processes {
-		if process.ID != id {
+	for _, conversation := range conversations {
+		if conversation.ID != id {
 			continue
 		}
-		if process.PGID <= 0 {
+		if conversation.PGID <= 0 {
 			return errors.New("process has no process group")
 		}
-		if hard {
-			return killProcessGroup(process.PGID)
+		if force {
+			return killProcessGroup(conversation.PGID)
 		}
-		return signalProcessGroup(process.PGID)
+		return signalProcessGroup(conversation.PGID)
 	}
 	return os.ErrNotExist
 }
 
-func writeProcessState(stateDir string, r *Process, status string) error {
+func writeConversationState(stateDir string, r *Conversation, status string) error {
 	if stateDir == "" {
 		stateDir = defaultStateDir()
 	}
@@ -119,25 +119,25 @@ func writeProcessState(stateDir string, r *Process, status string) error {
 	started := now
 	path := filepath.Join(stateDir, r.id+".json")
 	if b, err := os.ReadFile(path); err == nil {
-		var existing ProcessInfo
+		var existing ConversationInfo
 		if json.Unmarshal(b, &existing) == nil && !existing.StartedAt.IsZero() {
 			started = existing.StartedAt
 		}
 	}
-	info := ProcessInfo{
-		ID:              r.id,
-		Name:            r.req.Name,
-		Provider:        r.req.Provider,
-		ModelName:       r.modelName(),
-		Workdir:         r.spec.Workdir,
-		CommandPath:     r.spec.Path,
-		CommandArgCount: len(r.spec.Args),
-		StartedAt:       started,
-		UpdatedAt:       now,
-		PID:             r.pid(),
-		PGID:            r.pgid(),
-		Status:          status,
-		Conversation:    r.stateConversation(),
+	info := ConversationInfo{
+		ID:               r.id,
+		Name:             r.req.Name,
+		Provider:         r.req.Provider,
+		ModelName:        r.modelName(),
+		Workdir:          r.spec.Workdir,
+		CommandPath:      r.spec.Path,
+		CommandArgCount:  len(r.spec.Args),
+		StartedAt:        started,
+		UpdatedAt:        now,
+		PID:              r.pid(),
+		PGID:             r.pgid(),
+		Status:           status,
+		ConversationRefs: r.stateConversationRefs(),
 	}
 	b, err := json.MarshalIndent(info, "", "  ")
 	if err != nil {
@@ -146,13 +146,13 @@ func writeProcessState(stateDir string, r *Process, status string) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
-func (r *Process) stateConversation() Conversation {
+func (r *Conversation) stateConversationRefs() ConversationRefs {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.result.Conversation
+	return r.result.ConversationRefs
 }
 
-func (r *Process) modelName() string {
+func (r *Conversation) modelName() string {
 	if r.req.Model != "" {
 		return r.req.Model
 	}

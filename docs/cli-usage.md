@@ -24,16 +24,16 @@ a3 ask --provider codex --log-output "Summarize this repository."
 a3 ask --provider codex --output-log-dir /tmp/a3-logs "Capture provider logs."
 a3 task run .a3/tasks/autodev.yaml
 a3 providers
-a3 ps
-a3 kill <process-id> --hard
+a3 conversations
+a3 stop <conversation-id> --force
 ```
 
 ## Pi Sessions
 
 a3 communicates with Pi through its JSONL RPC mode for both `ask` and
-interactive `run` sessions. The initial prompt and later `Process.Input` writes
-use the same Pi process, and the resulting session ID is returned in
-`Result.Conversation`. Pi's native `--provider` selects the backing model
+interactive `run` sessions. The initial prompt and later `Conversation.Input` writes
+use the same Pi conversation, and the resulting session reference is returned in
+`Result.ConversationRefs`. Pi's native `--provider` selects the backing model
 provider, so pass it through as `--pi-provider`; credentials come from that
 provider. Use `--pi-no-approve` as the explicit unattended default. Add
 `--pi-approve` only after reviewing project-local Pi resources; extensions and

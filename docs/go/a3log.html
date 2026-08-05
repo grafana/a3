@@ -107,23 +107,9 @@
 			
 			
 			
+				
+				<dd><a href="#NewConversationHooks">func NewConversationHooks(logger *slog.Logger) a3.ConversationHooks</a></dd>
 			
-				
-				<dd><a href="#Handler">type Handler</a></dd>
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#NewHandler">func NewHandler(logger *slog.Logger) *Handler</a></dd>
-				
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#Handler.Event">func (h *Handler) Event(ctx context.Context, event a3.Event)</a></dd>
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#Handler.Finished">func (h *Handler) Finished(ctx context.Context, result a3.Result)</a></dd>
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#Handler.Started">func (h *Handler) Started(ctx context.Context, info a3.ProcessInfo) context.Context</a></dd>
-				
 			
 			
 			</dl>
@@ -149,85 +135,22 @@
 		
 		
 		
-		
 			
 			
-			<h2 id="Handler">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=275:319#L4">Handler</a>
-				<a class="permalink" href="#Handler">&#xb6;</a>
+			<h2 id="NewConversationHooks">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=387:454#L8">NewConversationHooks</a>
+				<a class="permalink" href="#NewConversationHooks">&#xb6;</a>
 				
 				
 			</h2>
-			<p>Handler logs a3 process lifecycle callbacks with the standard library slog API.
-
-			<pre>type Handler struct {
-    <span class="comment">// contains filtered or unexported fields</span>
-}
-</pre>
-
-			
-
-			
+			<pre>func NewConversationHooks(logger *<a href="https://pkg.go.dev/log/slog">slog</a>.<a href="https://pkg.go.dev/log/slog#Logger">Logger</a>) <a href="index.html">a3</a>.<a href="index.html#ConversationHooks">ConversationHooks</a></pre>
+			<p>NewConversationHooks returns dependency-light A3 conversation lifecycle
+callbacks that write structured logs. Prompt, stdout, and stderr content are
+not logged by default.
 
 			
 			
-			
 
-			
-				
-				<h3 id="NewHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=485:530#L10">NewHandler</a>
-					<a class="permalink" href="#NewHandler">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func NewHandler(logger *<a href="https://pkg.go.dev/log/slog">slog</a>.<a href="https://pkg.go.dev/log/slog#Logger">Logger</a>) *<a href="#Handler">Handler</a></pre>
-				<p>NewHandler returns a dependency-light a3 process handler that writes structured
-lifecycle logs. Prompt, stdout, and stderr content are not logged by default.
-
-				
-				
-			
-
-			
-				
-				<h3 id="Handler.Event">func (*Handler) <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=1098:1158#L29">Event</a>
-					<a class="permalink" href="#Handler.Event">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (h *<a href="#Handler">Handler</a>) Event(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, event <a href="index.html">a3</a>.<a href="index.html#Event">Event</a>)</pre>
-				<p>Event logs event metadata without logging raw event data.
-
-				
-				
-				
-			
-				
-				<h3 id="Handler.Finished">func (*Handler) <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=1534:1599#L41">Finished</a>
-					<a class="permalink" href="#Handler.Finished">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (h *<a href="#Handler">Handler</a>) Finished(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, result <a href="index.html">a3</a>.<a href="index.html#Result">Result</a>)</pre>
-				<p>Finished logs the final process result without logging raw output content.
-
-				
-				
-				
-			
-				
-				<h3 id="Handler.Started">func (*Handler) <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=740:823#L19">Started</a>
-					<a class="permalink" href="#Handler.Started">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (h *<a href="#Handler">Handler</a>) Started(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, info <a href="index.html">a3</a>.<a href="index.html#ProcessInfo">ProcessInfo</a>) <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a></pre>
-				<p>Started logs the process metadata and returns a context carrying stable process
-identity for later Event callbacks.
-
-				
-				
-				
-			
+		
 		
 	
 

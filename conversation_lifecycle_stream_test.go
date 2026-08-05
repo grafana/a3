@@ -45,13 +45,13 @@ func TestProcessLifecycleStreamSuccessAndReplay(t *testing.T) {
 		t.Fatalf("events = %#v, want running, text, completed", got)
 	}
 
-	running := requireProcessEvent(t, got[0], ProcessStateRunning)
+	running := requireProcessEvent(t, got[0], ConversationStateRunning)
 	assertProcessSnapshot(t, running, process.ID(), TestEcho, subprocess.pid, subprocess.pgid, -1)
 	text, ok := got[1].(TextEvent)
 	if !ok || text.Delta != "hello\n" {
 		t.Fatalf("text event = %#v, want hello delta", got[1])
 	}
-	completed := requireProcessEvent(t, got[2], ProcessStateCompleted)
+	completed := requireProcessEvent(t, got[2], ConversationStateCompleted)
 	assertProcessSnapshot(t, completed, process.ID(), TestEcho, subprocess.pid, subprocess.pgid, result.ExitCode)
 	if running.Time.IsZero() || completed.Time.Before(running.Time) {
 		t.Fatalf("event times = running %v, completed %v", running.Time, completed.Time)
@@ -93,7 +93,7 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		if result.ExitCode != 23 {
 			t.Fatalf("ExitCode = %d, want 23", result.ExitCode)
 		}
-		assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateFailed}, subprocess.pid, subprocess.pgid, 23)
+		assertLifecycle(t, process, []ConversationState{ConversationStateRunning, ConversationStateFailed}, subprocess.pid, subprocess.pgid, 23)
 	})
 
 	t.Run("non-process failure with zero exit", func(t *testing.T) {
@@ -118,7 +118,7 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		if result.ExitCode != 0 {
 			t.Fatalf("ExitCode = %d, want 0", result.ExitCode)
 		}
-		assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateFailed}, subprocess.pid, subprocess.pgid, 0)
+		assertLifecycle(t, process, []ConversationState{ConversationStateRunning, ConversationStateFailed}, subprocess.pid, subprocess.pgid, 0)
 	})
 
 	t.Run("running stop", func(t *testing.T) {
@@ -141,7 +141,7 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		if _, err := process.Wait(context.Background()); !errors.Is(err, ErrStopped) {
 			t.Fatalf("Wait error = %v, want ErrStopped", err)
 		}
-		assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateStopped}, subprocess.pid, subprocess.pgid, 0)
+		assertLifecycle(t, process, []ConversationState{ConversationStateRunning, ConversationStateStopped}, subprocess.pid, subprocess.pgid, 0)
 	})
 }
 
@@ -172,7 +172,7 @@ func TestProcessLifecycleIsSharedByEveryProvider(t *testing.T) {
 			if _, err := process.Wait(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateCompleted}, subprocess.pid, subprocess.pgid, 0)
+			assertLifecycle(t, process, []ConversationState{ConversationStateRunning, ConversationStateCompleted}, subprocess.pid, subprocess.pgid, 0)
 		})
 	}
 }
@@ -195,7 +195,7 @@ func TestAskUsesSharedProcessLifecycle(t *testing.T) {
 
 	subprocess := fake.waitForProcess(t)
 	client.mu.Lock()
-	var process *Process
+	var process *Conversation
 	for tracked := range client.tracked {
 		process = tracked
 	}
@@ -213,7 +213,7 @@ func TestAskUsesSharedProcessLifecycle(t *testing.T) {
 	if got.result.Message != "answer\n" {
 		t.Fatalf("Message = %q, want answer", got.result.Message)
 	}
-	assertLifecycle(t, process, []ProcessState{ProcessStateRunning, ProcessStateCompleted}, subprocess.pid, subprocess.pgid, 0)
+	assertLifecycle(t, process, []ConversationState{ConversationStateRunning, ConversationStateCompleted}, subprocess.pid, subprocess.pgid, 0)
 }
 
 func TestProcessStreamRejectsLateMutationsAfterTerminal(t *testing.T) {
@@ -245,7 +245,7 @@ func TestProcessStreamRejectsLateMutationsAfterTerminal(t *testing.T) {
 	if got := process.streamMessage(); got != "done\n" {
 		t.Fatalf("Message after late callback = %q, want done", got)
 	}
-	last := requireProcessEvent(t, after[len(after)-1], ProcessStateCompleted)
+	last := requireProcessEvent(t, after[len(after)-1], ConversationStateCompleted)
 	if last.ExitCode != 0 {
 		t.Fatalf("terminal event = %#v", last)
 	}
@@ -253,14 +253,14 @@ func TestProcessStreamRejectsLateMutationsAfterTerminal(t *testing.T) {
 
 func TestStopAfterTerminalProcessEventDoesNotSignalProcess(t *testing.T) {
 	fake := newFakeRunner()
-	handler := &finishedBarrierHandler{
+	handler := &finishedBarrierHooks{
 		entered: make(chan struct{}),
 		release: make(chan struct{}),
 	}
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
-		WithHandler(handler),
+		WithConversationHooks(handler.Hooks),
 	)
 	defer cleanup()
 	defer func() {
@@ -278,7 +278,7 @@ func TestStopAfterTerminalProcessEventDoesNotSignalProcess(t *testing.T) {
 	subprocess := fake.waitForProcess(t)
 	subprocess.finish(nil)
 	events := collectLifecycleStream(process.Stream(context.Background()))
-	requireProcessEvent(t, events[len(events)-1], ProcessStateCompleted)
+	requireProcessEvent(t, events[len(events)-1], ConversationStateCompleted)
 	<-handler.entered
 
 	stopDone := make(chan error, 1)
@@ -296,16 +296,16 @@ func TestStopAfterTerminalProcessEventDoesNotSignalProcess(t *testing.T) {
 	}
 }
 
-func assertLifecycle(t *testing.T, process *Process, want []ProcessState, terminalPID, terminalPGID, terminalExit int) {
+func assertLifecycle(t *testing.T, process *Conversation, want []ConversationState, terminalPID, terminalPGID, terminalExit int) {
 	t.Helper()
 	events := collectLifecycleStream(process.Stream(context.Background()))
-	var lifecycle []ProcessEvent
+	var lifecycle []ConversationEvent
 	for _, raw := range events {
-		if event, ok := raw.(ProcessEvent); ok {
+		if event, ok := raw.(ConversationEvent); ok {
 			lifecycle = append(lifecycle, event)
 		}
 	}
-	states := make([]ProcessState, len(lifecycle))
+	states := make([]ConversationState, len(lifecycle))
 	for i, event := range lifecycle {
 		states[i] = event.State
 		if event.ID != process.ID() || event.Provider != process.req.Provider || event.Time.IsZero() {
@@ -332,16 +332,16 @@ func collectLifecycleStream(stream <-chan StreamEvent) []StreamEvent {
 	return events
 }
 
-func requireProcessEvent(t *testing.T, raw StreamEvent, state ProcessState) ProcessEvent {
+func requireProcessEvent(t *testing.T, raw StreamEvent, state ConversationState) ConversationEvent {
 	t.Helper()
-	event, ok := raw.(ProcessEvent)
+	event, ok := raw.(ConversationEvent)
 	if !ok || event.State != state {
-		t.Fatalf("event = %#v, want ProcessEvent state %q", raw, state)
+		t.Fatalf("event = %#v, want ConversationEvent state %q", raw, state)
 	}
 	return event
 }
 
-func assertProcessSnapshot(t *testing.T, event ProcessEvent, id string, provider Provider, pid, pgid, exitCode int) {
+func assertProcessSnapshot(t *testing.T, event ConversationEvent, id string, provider Provider, pid, pgid, exitCode int) {
 	t.Helper()
 	if event.ID != id || event.Provider != provider || event.PID != pid || event.PGID != pgid || event.ExitCode != exitCode || event.Time.IsZero() {
 		t.Fatalf("process event = %#v, want id=%q provider=%q pid=%d pgid=%d exit=%d", event, id, provider, pid, pgid, exitCode)

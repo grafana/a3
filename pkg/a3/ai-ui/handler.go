@@ -11,7 +11,7 @@ const maxMessageBytes = 1 << 20
 // Chat describes one request prepared for NewHandler. Finished, when set, is
 // called after ServeChat returns with its settled result and detailed error.
 type Chat struct {
-	// Request configures the A3 process. NewHandler always replaces Prompt with
+	// Request configures the A3 conversation. NewHandler always replaces Prompt with
 	// the decoded user text.
 	Request a3.Request
 	// Options configures the browser stream.

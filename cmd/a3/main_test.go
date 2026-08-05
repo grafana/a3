@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the a3 command-line interface and its request construction for provider-backed runs.
-// These tests exercise ask, run, task, providers, ps, kill, version, prompt-file, flag parsing, streaming, and output-log behavior.
+// These tests exercise ask, run, task, providers, conversations, stop, version, prompt-file, flag parsing, streaming, and output-log behavior.
 // The suite protects the user-facing CLI contract and provider passthrough semantics.
 
 package main
@@ -132,13 +132,13 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 	}
 
 	stateDir := t.TempDir()
-	conversation := a3.EncodeConversation(map[string]string{"testecho": "old-session"})
+	conversation := a3.EncodeConversationRefs(map[string]string{"testecho": "old-session"})
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig(
 		[]string{
 			"ask",
 			"--provider", "testecho",
-			"--conversation", conversation.String(),
+			"--conversation-refs", conversation.String(),
 			"--no-stream-output",
 			"--prompt-file", first,
 			"--prompt-file", second,
@@ -158,7 +158,7 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 		t.Fatalf("stdout lines = %#v, want %#v in any order\nstdout: %q", gotLines, wantLines, stdout.String())
 	}
 
-	runs, err := a3.ListProcesses(stateDir)
+	runs, err := a3.ListConversations(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,8 +166,8 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 		t.Fatalf("len(runs) = %d, want 2", len(runs))
 	}
 	for _, run := range runs {
-		if run.Conversation != conversation {
-			t.Fatalf("run %s Conversation = %q, want preserved %q", run.ID, run.Conversation, conversation)
+		if run.ConversationRefs != conversation {
+			t.Fatalf("run %s Conversation = %q, want preserved %q", run.ID, run.ConversationRefs, conversation)
 		}
 	}
 }
@@ -185,7 +185,7 @@ func TestRunAskBatchLimitsConcurrentPromptFiles(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := runAskBatchProcesses(context.Background(), starter, a3.Request{Provider: a3.Codex}, prompts, &stdout, &stderr, false)
+	code := runAskBatchConversations(context.Background(), starter, a3.Request{Provider: a3.Codex}, prompts, &stdout, &stderr, false)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -215,7 +215,7 @@ func TestRunAskBatchPrintsPromptFilesAsTheyFinish(t *testing.T) {
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- runAskBatchProcesses(context.Background(), starter, a3.Request{Provider: a3.Codex}, prompts, stdout, &stderr, false)
+		done <- runAskBatchConversations(context.Background(), starter, a3.Request{Provider: a3.Codex}, prompts, stdout, &stderr, false)
 	}()
 
 	first := starter.nextProcess(t)
@@ -266,7 +266,7 @@ func TestRunAskBatchPrintsNormalizedProviderMessages(t *testing.T) {
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- runAskBatchProcesses(context.Background(), starter, a3.Request{Provider: a3.Gemini}, []promptValue{{Source: "one.md", Text: "one"}}, stdout, &stderr, false)
+		done <- runAskBatchConversations(context.Background(), starter, a3.Request{Provider: a3.Gemini}, []promptValue{{Source: "one.md", Text: "one"}}, stdout, &stderr, false)
 	}()
 
 	process := starter.nextProcess(t)
@@ -465,7 +465,7 @@ func TestCLIVersionUsesPackageVariable(t *testing.T) {
 func TestRunWithConfigReportsCleanupFailure(t *testing.T) {
 	t.Parallel()
 
-	cleanupErr := errors.New("close process handlers")
+	cleanupErr := errors.New("close conversation hooks")
 	cfg := runConfig{
 		stateDir: t.TempDir(),
 		newClient: func(...a3.Option) (*a3.Client, func() error) {
@@ -473,11 +473,11 @@ func TestRunWithConfigReportsCleanupFailure(t *testing.T) {
 		},
 	}
 	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"ps"}, &stdout, &stderr, strings.NewReader(""), cfg)
+	code := runWithConfig([]string{"conversations"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 1 {
 		t.Fatalf("code = %d, want 1; stderr = %q", code, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "cleanup a3 client: close process handlers") {
+	if !strings.Contains(stderr.String(), "cleanup a3 client: close conversation hooks") {
 		t.Fatalf("stderr = %q, want cleanup error", stderr.String())
 	}
 }
@@ -485,7 +485,7 @@ func TestRunWithConfigReportsCleanupFailure(t *testing.T) {
 func TestRunWithConfigCleanupFailureDoesNotMaskCommandFailure(t *testing.T) {
 	t.Parallel()
 
-	cleanupErr := errors.New("close process handlers")
+	cleanupErr := errors.New("close conversation hooks")
 	cfg := runConfig{
 		stateDir: t.TempDir(),
 		newClient: func(...a3.Option) (*a3.Client, func() error) {
@@ -497,7 +497,7 @@ func TestRunWithConfigCleanupFailureDoesNotMaskCommandFailure(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("code = %d, want original command code 2; stderr = %q", code, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "cleanup a3 client: close process handlers") {
+	if !strings.Contains(stderr.String(), "cleanup a3 client: close conversation hooks") {
 		t.Fatalf("stderr = %q, want cleanup error", stderr.String())
 	}
 }
@@ -617,7 +617,7 @@ func TestCLIRequestWorkdir(t *testing.T) {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
 
-			runs, err := a3.ListProcesses(stateDir)
+			runs, err := a3.ListConversations(stateDir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -701,7 +701,7 @@ func TestCLIAskWritesProcessLifecycleLogWithOutputLogDir(t *testing.T) {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
 
-	data, err := os.ReadFile(filepath.Join(logDir, "a3-process-lifecycle.jsonl"))
+	data, err := os.ReadFile(filepath.Join(logDir, "a3-conversation-lifecycle.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,15 +710,15 @@ func TestCLIAskWritesProcessLifecycleLogWithOutputLogDir(t *testing.T) {
 	}
 
 	records := decodeCLILogRecords(t, data)
-	assertCLILogRecord(t, records, "a3 process started", map[string]any{
+	assertCLILogRecord(t, records, "a3 conversation started", map[string]any{
 		"provider": string(a3.TestEcho),
 		"status":   "running",
 	})
-	assertCLILogRecord(t, records, "a3 process event", map[string]any{
+	assertCLILogRecord(t, records, "a3 conversation activity", map[string]any{
 		"provider":   string(a3.TestEcho),
 		"event_type": string(a3.EventStdout),
 	})
-	assertCLILogRecord(t, records, "a3 process finished", map[string]any{
+	assertCLILogRecord(t, records, "a3 conversation finished", map[string]any{
 		"provider":  string(a3.TestEcho),
 		"status":    "succeeded",
 		"exit_code": float64(0),
@@ -1099,7 +1099,7 @@ func TestCLITaskUsageErrors(t *testing.T) {
 	}
 }
 
-func TestCLIPSListsState(t *testing.T) {
+func TestCLIConversationsListsState(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
 	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
@@ -1110,23 +1110,23 @@ func TestCLIPSListsState(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	code = runWithConfig([]string{"ps"}, &stdout, &stderr, strings.NewReader(""), cfg)
+	code = runWithConfig([]string{"conversations"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 0 {
-		t.Fatalf("ps code = %d, stderr = %q", code, stderr.String())
+		t.Fatalf("conversations code = %d, stderr = %q", code, stderr.String())
 	}
 	if !strings.Contains(stdout.String(), "testecho") || !strings.Contains(stdout.String(), "exited") {
-		t.Fatalf("ps stdout = %q", stdout.String())
+		t.Fatalf("conversations stdout = %q", stdout.String())
 	}
 }
 
-func TestCLIKillKnownRun(t *testing.T) {
+func TestCLIStopKnownConversation(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
 	stateDir := t.TempDir()
 	cfg := runConfig{stateDir: stateDir, testEchoBin: bin}
 
-	eventTap := newCLIProcessEventTap()
-	client := a3.New(a3.WithStateDir(stateDir), a3.WithHandler(eventTap))
+	eventTap := newCLIConversationEventTap()
+	client := a3.New(a3.WithStateDir(stateDir), a3.WithConversationHooks(eventTap.Hooks))
 	defer client.Close()
 	run, err := client.Start(t.Context(), a3.Request{Provider: a3.TestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
 	if err != nil {
@@ -1135,7 +1135,7 @@ func TestCLIKillKnownRun(t *testing.T) {
 	waitForCLIOutput(t, eventTap.Subscribe(run.ID()), "ready")
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"kill", run.ID()}, &stdout, &stderr, cfg)
+	code := runCLI([]string{"stop", run.ID()}, &stdout, &stderr, cfg)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -1298,7 +1298,7 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 	t.Parallel()
 	req, err := parseRequestForTest([]string{
 		"--provider", "codex",
-		"--conversation", "abc",
+		"--conversation-refs", "abc",
 		"--workdir", "/tmp/work",
 		"--output-log-dir", "/tmp/a3-test-logs",
 		"--codex-model", "gpt-5.5",
@@ -1307,7 +1307,7 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Provider != a3.Codex || req.Conversation != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
+	if req.Provider != a3.Codex || req.ConversationRefs != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
 		t.Fatalf("request = %#v", req)
 	}
 	if req.Model != "gpt-5.5" || len(req.ExtraArgs) != 0 {
@@ -1752,7 +1752,7 @@ type recordingPromptStarter struct {
 	maxSeen     int
 }
 
-func (p *recordingPromptStarter) StartPrompt(_ context.Context, _ a3.Request, prompt string) (cliStartedProcess, error) {
+func (p *recordingPromptStarter) StartPrompt(_ context.Context, _ a3.Request, prompt string) (cliStartedConversation, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.outstanding++
@@ -1782,7 +1782,7 @@ func newManualPromptStarter() *manualPromptStarter {
 	return &manualPromptStarter{processes: make(chan *manualPromptProcess, 16)}
 }
 
-func (p *manualPromptStarter) StartPrompt(_ context.Context, _ a3.Request, prompt string) (cliStartedProcess, error) {
+func (p *manualPromptStarter) StartPrompt(_ context.Context, _ a3.Request, prompt string) (cliStartedConversation, error) {
 	process := &manualPromptProcess{
 		prompt: prompt,
 		done:   make(chan struct{}),

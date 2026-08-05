@@ -112,7 +112,7 @@ func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
 	if result.Message != "rpc: Summarize this repository." {
 		t.Fatalf("message = %q", result.Message)
 	}
-	sessionID, err := result.Conversation.Get(Pi)
+	sessionID, err := result.ConversationRefs.Get(Pi)
 	if err != nil {
 		t.Fatal(err)
 	}

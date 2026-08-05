@@ -31,15 +31,15 @@ type Chunk struct {
 	reason string
 }
 
-// Event projects one captured A3 stream event. Process and activity snapshots
-// become persistent data-process and data-activity state. Text becomes an
+// Event projects one captured A3 stream event. Conversation and activity snapshots
+// become persistent data-conversation and data-activity state. Text becomes an
 // incremental assistant text part.
 func Event(event a3.StreamEvent) Chunk {
 	return Chunk{kind: projectEvent, event: event}
 }
 
 // NamedData projects one application-owned named data update. The activity and
-// process names are reserved for normalized A3 stream events.
+// conversation names are reserved for normalized A3 stream events.
 func NamedData(data Data) Chunk {
 	return Chunk{kind: projectData, data: data}
 }
@@ -170,17 +170,17 @@ func (p *projector) project(next Chunk) (bool, a3.Result, error) {
 
 func (p *projector) writeEvent(event a3.StreamEvent) error {
 	switch event := event.(type) {
-	case a3.ProcessEvent:
+	case a3.ConversationEvent:
 		if event.ID == "" {
-			return errors.New("ai-ui: process event has no ID")
+			return errors.New("ai-ui: conversation event has no ID")
 		}
-		process, err := newDataChunk(Data{
-			Name: "process",
+		conversation, err := newDataChunk(Data{
+			Name: "conversation",
 			ID:   event.ID,
-			Value: processData{
+			Value: conversationData{
 				State:    event.State,
 				Provider: event.Provider,
-				Supports: processSupportData{
+				Supports: conversationSupportData{
 					Interrupt: event.Supports.Interrupt,
 					Input:     event.Supports.Input,
 				},
@@ -193,7 +193,7 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 		if err != nil {
 			return err
 		}
-		return p.write(process)
+		return p.write(conversation)
 	case a3.TextEvent:
 		if event.Delta == "" {
 			return nil
@@ -230,17 +230,17 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 	}
 }
 
-type processData struct {
-	State    a3.ProcessState    `json:"state"`
-	Provider a3.Provider        `json:"provider"`
-	Supports processSupportData `json:"supports"`
-	PID      int                `json:"pid"`
-	PGID     int                `json:"pgid"`
-	ExitCode int                `json:"exitCode"`
-	Time     time.Time          `json:"time"`
+type conversationData struct {
+	State    a3.ConversationState    `json:"state"`
+	Provider a3.Provider             `json:"provider"`
+	Supports conversationSupportData `json:"supports"`
+	PID      int                     `json:"pid"`
+	PGID     int                     `json:"pgid"`
+	ExitCode int                     `json:"exitCode"`
+	Time     time.Time               `json:"time"`
 }
 
-type processSupportData struct {
+type conversationSupportData struct {
 	Interrupt bool `json:"interrupt"`
 	Input     bool `json:"input"`
 }
@@ -256,7 +256,7 @@ type activityData struct {
 
 func (p *projector) finish(backendErr error) error {
 	if errors.Is(backendErr, a3.ErrStopped) {
-		return p.abort("process stopped")
+		return p.abort("conversation stopped")
 	}
 	if err := p.endText(); err != nil {
 		return err
@@ -326,7 +326,7 @@ func (p *projector) write(value chunk) error {
 }
 
 func newApplicationDataChunk(data Data) (chunk, error) {
-	if data.Name == "activity" || data.Name == "process" {
+	if data.Name == "activity" || data.Name == "conversation" {
 		return chunk{}, fmt.Errorf("ai-ui: data name %s is reserved for A3 stream events", data.Name)
 	}
 	dataChunk, err := newDataChunk(data)

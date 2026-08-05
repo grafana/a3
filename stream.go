@@ -25,7 +25,7 @@ type streamFragment struct {
 // The stream replays events that happened before the caller subscribed, emits
 // new events until the process finishes, and then closes. Canceling ctx stops this
 // subscriber only; it does not stop the process.
-func (r *Process) Stream(ctx context.Context) <-chan StreamEvent {
+func (r *Conversation) Stream(ctx context.Context) <-chan StreamEvent {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -63,7 +63,7 @@ func (r *Process) Stream(ctx context.Context) <-chan StreamEvent {
 	return out
 }
 
-func (r *Process) appendStreamFromEvent(ev Event) {
+func (r *Conversation) appendStreamFromEvent(ev Event) {
 	if ev.Type != EventStdout {
 		return
 	}
@@ -100,7 +100,7 @@ func (r *Process) appendStreamFromEvent(ev Event) {
 	}
 }
 
-func (r *Process) appendStreamDelta(id, delta string) {
+func (r *Conversation) appendStreamDelta(id, delta string) {
 	if delta == "" {
 		return
 	}
@@ -115,7 +115,7 @@ func (r *Process) appendStreamDelta(id, delta string) {
 	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
-func (r *Process) appendStreamText(id, text string, summary bool) {
+func (r *Conversation) appendStreamText(id, text string, summary bool) {
 	if text == "" {
 		return
 	}
@@ -148,7 +148,7 @@ func (r *Process) appendStreamText(id, text string, summary bool) {
 	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
-func (r *Process) startStreamSegmentLocked(id string) {
+func (r *Conversation) startStreamSegmentLocked(id string) {
 	if r.streamNeedsSeparator(id) {
 		r.appendStreamSeparatorLocked(id)
 		r.streamSegmentText = ""
@@ -157,7 +157,7 @@ func (r *Process) startStreamSegmentLocked(id string) {
 	r.streamSegmentDone = false
 }
 
-func (r *Process) streamNeedsSeparator(id string) bool {
+func (r *Conversation) streamNeedsSeparator(id string) bool {
 	if r.streamText == "" {
 		return false
 	}
@@ -167,7 +167,7 @@ func (r *Process) streamNeedsSeparator(id string) bool {
 	return r.streamTextID != "" && id != r.streamTextID
 }
 
-func (r *Process) appendStreamSeparatorLocked(id string) {
+func (r *Conversation) appendStreamSeparatorLocked(id string) {
 	if strings.HasSuffix(r.streamText, "\n") {
 		return
 	}
@@ -175,7 +175,7 @@ func (r *Process) appendStreamSeparatorLocked(id string) {
 	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: "\n"})
 }
 
-func (r *Process) appendStreamLocked(event StreamEvent) {
+func (r *Conversation) appendStreamLocked(event StreamEvent) {
 	if r.streamClosed {
 		return
 	}
@@ -185,20 +185,20 @@ func (r *Process) appendStreamLocked(event StreamEvent) {
 	close(notify)
 }
 
-func (r *Process) appendActivityAtCurrentText(event ActivityEvent) {
+func (r *Conversation) appendActivityAtCurrentText(event ActivityEvent) {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	event.TextOffset = utf8.RuneCountInString(r.streamText)
 	r.appendActivityLocked(event)
 }
 
-func (r *Process) appendActivity(event ActivityEvent) {
+func (r *Conversation) appendActivity(event ActivityEvent) {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	r.appendActivityLocked(event)
 }
 
-func (r *Process) appendActivityLocked(event ActivityEvent) {
+func (r *Conversation) appendActivityLocked(event ActivityEvent) {
 	if r.streamClosed {
 		return
 	}
@@ -224,7 +224,7 @@ func (r *Process) appendActivityLocked(event ActivityEvent) {
 	r.appendStreamLocked(event)
 }
 
-func (r *Process) settleActivities(status ActivityStatus, at time.Time) {
+func (r *Conversation) settleActivities(status ActivityStatus, at time.Time) {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	if r.streamClosed {
@@ -245,14 +245,14 @@ func (r *Process) settleActivities(status ActivityStatus, at time.Time) {
 	}
 }
 
-func (r *Process) appendProcessEvent(state ProcessState, exitCode int, at time.Time) {
+func (r *Conversation) appendProcessEvent(state ConversationState, exitCode int, at time.Time) {
 	event := r.processEvent(state, exitCode, at)
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	r.appendStreamLocked(event)
 }
 
-func (r *Process) finishProcessStream(waitErr error, exitCode int, at time.Time) {
+func (r *Conversation) finishProcessStream(waitErr error, exitCode int, at time.Time) {
 	event := r.processEvent(processStateForError(waitErr), exitCode, at)
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
@@ -266,7 +266,7 @@ func (r *Process) finishProcessStream(waitErr error, exitCode int, at time.Time)
 	close(notify)
 }
 
-func (r *Process) processEvent(state ProcessState, exitCode int, at time.Time) ProcessEvent {
+func (r *Conversation) processEvent(state ConversationState, exitCode int, at time.Time) ConversationEvent {
 	r.mu.Lock()
 	subprocess := r.proc
 	r.mu.Unlock()
@@ -276,7 +276,7 @@ func (r *Process) processEvent(state ProcessState, exitCode int, at time.Time) P
 		pid = subprocess.PID()
 		pgid = subprocess.PGID()
 	}
-	return ProcessEvent{
+	return ConversationEvent{
 		ID:       r.id,
 		Provider: r.req.Provider,
 		Supports: r.supports,
@@ -288,17 +288,17 @@ func (r *Process) processEvent(state ProcessState, exitCode int, at time.Time) P
 	}
 }
 
-func processStateForError(err error) ProcessState {
+func processStateForError(err error) ConversationState {
 	if errors.Is(err, ErrStopped) {
-		return ProcessStateStopped
+		return ConversationStateStopped
 	}
 	if err != nil {
-		return ProcessStateFailed
+		return ConversationStateFailed
 	}
-	return ProcessStateCompleted
+	return ConversationStateCompleted
 }
 
-func (r *Process) closeStream() {
+func (r *Conversation) closeStream() {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	if r.streamClosed {
@@ -310,7 +310,7 @@ func (r *Process) closeStream() {
 	close(notify)
 }
 
-func (r *Process) streamMessage() string {
+func (r *Conversation) streamMessage() string {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	return r.streamText

@@ -310,10 +310,10 @@ func TestProcessStopContextControlsWait(t *testing.T) {
 
 	tests := []struct {
 		name string
-		stop func(*Process) error
+		stop func(*Conversation) error
 	}{
-		{name: "graceful", stop: func(process *Process) error { return process.Stop(context.Background(), false) }},
-		{name: "force", stop: func(process *Process) error { return process.Stop(context.Background(), true) }},
+		{name: "graceful", stop: func(process *Conversation) error { return process.Stop(context.Background(), false) }},
+		{name: "force", stop: func(process *Conversation) error { return process.Stop(context.Background(), true) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -382,12 +382,12 @@ func collectStream(t *testing.T, stream <-chan StreamEvent) []TextEvent {
 	var events []TextEvent
 	for raw := range stream {
 		switch event := raw.(type) {
-		case ProcessEvent:
+		case ConversationEvent:
 			continue
 		case TextEvent:
 			events = append(events, event)
 		default:
-			t.Fatalf("stream event = %T, want ProcessEvent or TextEvent", raw)
+			t.Fatalf("stream event = %T, want ConversationEvent or TextEvent", raw)
 		}
 	}
 	return events

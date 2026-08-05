@@ -49,12 +49,12 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runningProcess, err := newDataChunk(Data{
-		Name: "process",
-		ID:   "a3-process-1",
-		Value: processData{
-			State: a3.ProcessStateRunning, Provider: a3.Codex,
-			Supports: processSupportData{Interrupt: true},
+	runningConversation, err := newDataChunk(Data{
+		Name: "conversation",
+		ID:   "a3-conversation-1",
+		Value: conversationData{
+			State: a3.ConversationStateRunning, Provider: a3.Codex,
+			Supports: conversationSupportData{Interrupt: true},
 			PID:      43122, PGID: 43122, ExitCode: -1,
 			Time: time.Date(2026, time.August, 4, 22, 0, 1, 0, time.UTC),
 		},
@@ -62,12 +62,12 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	completedProcess, err := newDataChunk(Data{
-		Name: "process",
-		ID:   "a3-process-1",
-		Value: processData{
-			State: a3.ProcessStateCompleted, Provider: a3.Codex,
-			Supports: processSupportData{Interrupt: true},
+	completedConversation, err := newDataChunk(Data{
+		Name: "conversation",
+		ID:   "a3-conversation-1",
+		Value: conversationData{
+			State: a3.ConversationStateCompleted, Provider: a3.Codex,
+			Supports: conversationSupportData{Interrupt: true},
 			PID:      43122, PGID: 43122, ExitCode: 0,
 			Time: time.Date(2026, time.August, 4, 22, 0, 2, 0, time.UTC),
 		},
@@ -85,13 +85,13 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		startChunk("assistant-1", map[string]any{"state": "partial"}),
 		{Type: chunkStartStep},
 		lane,
-		runningProcess,
+		runningConversation,
 		{Type: chunkTextStart, ID: "text-1"},
 		{Type: chunkTextDelta, ID: "text-1", Delta: "hello "},
 		running,
 		{Type: chunkTextDelta, ID: "text-1", Delta: "world"},
 		completed,
-		completedProcess,
+		completedConversation,
 		{Type: chunkTextEnd, ID: "text-1"},
 		{Type: chunkFinishStep},
 		finishChunk("stop", map[string]any{"state": "settled"}),
@@ -134,12 +134,12 @@ func TestChunkVariantsMatchCrossLanguageFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	failedProcess, err := newDataChunk(Data{
-		Name: "process",
-		ID:   "process-failed",
-		Value: processData{
-			State: a3.ProcessStateFailed, Provider: a3.Claude,
-			Supports: processSupportData{},
+	failedConversation, err := newDataChunk(Data{
+		Name: "conversation",
+		ID:   "conversation-failed",
+		Value: conversationData{
+			State: a3.ConversationStateFailed, Provider: a3.Claude,
+			Supports: conversationSupportData{},
 			PID:      43123, PGID: 43123, ExitCode: 7,
 			Time: time.Date(2026, time.August, 4, 22, 1, 0, 0, time.UTC),
 		},
@@ -147,12 +147,12 @@ func TestChunkVariantsMatchCrossLanguageFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stoppedProcess, err := newDataChunk(Data{
-		Name: "process",
-		ID:   "process-stopped",
-		Value: processData{
-			State: a3.ProcessStateStopped, Provider: a3.Pi,
-			Supports: processSupportData{Input: true},
+	stoppedConversation, err := newDataChunk(Data{
+		Name: "conversation",
+		ID:   "conversation-stopped",
+		Value: conversationData{
+			State: a3.ConversationStateStopped, Provider: a3.Pi,
+			Supports: conversationSupportData{Input: true},
 			ExitCode: -1, Time: time.Date(2026, time.August, 4, 22, 2, 0, 0, time.UTC),
 		},
 	})
@@ -162,8 +162,8 @@ func TestChunkVariantsMatchCrossLanguageFixture(t *testing.T) {
 	chunks := []chunk{
 		startChunk("assistant-1", nil),
 		data,
-		failedProcess,
-		stoppedProcess,
+		failedConversation,
+		stoppedConversation,
 		{Type: chunkStartStep},
 		{Type: chunkTextStart, ID: "text-1"},
 		{Type: chunkTextDelta, ID: "text-1", Delta: "hello"},

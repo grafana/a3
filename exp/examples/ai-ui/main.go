@@ -32,7 +32,7 @@ func main() {
 	server := &chatServer{
 		provider:      a3.Provider(*provider),
 		workdir:       *workdir,
-		conversations: make(map[string]a3.Conversation),
+		conversations: make(map[string]a3.ConversationRefs),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", serveIndex)
@@ -47,7 +47,7 @@ type chatServer struct {
 	workdir  string
 
 	mu            sync.Mutex
-	conversations map[string]a3.Conversation
+	conversations map[string]a3.ConversationRefs
 }
 
 func serveIndex(w http.ResponseWriter, _ *http.Request) {
@@ -61,12 +61,12 @@ func (s *chatServer) prepareChat(_ *http.Request, message aiui.Message) (aiui.Ch
 	chatID := message.ChatID()
 	return aiui.Chat{
 		Request: a3.Request{
-			Provider:     s.provider,
-			Workdir:      s.workdir,
-			Conversation: s.conversation(chatID),
+			Provider:         s.provider,
+			Workdir:          s.workdir,
+			ConversationRefs: s.conversation(chatID),
 		},
 		Options: aiui.ChatOptions{
-			DisconnectPolicy: aiui.CancelProcess,
+			DisconnectPolicy: aiui.CancelConversation,
 			InitialData: []aiui.Data{{
 				Name:      "status",
 				Value:     "A3 process started",
@@ -74,8 +74,8 @@ func (s *chatServer) prepareChat(_ *http.Request, message aiui.Message) (aiui.Ch
 			}},
 		},
 		Finished: func(result a3.Result, err error) {
-			if result.Conversation != "" {
-				s.setConversation(chatID, result.Conversation)
+			if result.ConversationRefs != "" {
+				s.setConversation(chatID, result.ConversationRefs)
 			}
 			if err != nil {
 				log.Printf("chat %q: %v", chatID, err)
@@ -84,13 +84,13 @@ func (s *chatServer) prepareChat(_ *http.Request, message aiui.Message) (aiui.Ch
 	}, nil
 }
 
-func (s *chatServer) conversation(id string) a3.Conversation {
+func (s *chatServer) conversation(id string) a3.ConversationRefs {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.conversations[id]
 }
 
-func (s *chatServer) setConversation(id string, conversation a3.Conversation) {
+func (s *chatServer) setConversation(id string, conversation a3.ConversationRefs) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.conversations[id] = conversation

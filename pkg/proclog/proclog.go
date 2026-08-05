@@ -22,9 +22,9 @@ type Metadata struct {
 	// Provider identifies the command or provider in the log filename.
 	Provider string
 	// ID identifies the a3 process in the log filename. Process IDs look like
-	// a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx.
+	// a3-conversation-YYYYMMDDTHHMMSS-xxxxxxxxxxxx.
 	ID string
-	// PID is the process ID included in the log filename.
+	// PID is the conversation ID included in the log filename.
 	PID int
 	// PGID is the process group ID included in the log filename.
 	PGID int

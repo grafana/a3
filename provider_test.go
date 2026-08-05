@@ -13,20 +13,20 @@ import (
 	"testing"
 )
 
-func TestRequestUsesConversationField(t *testing.T) {
+func TestRequestUsesConversationRefsField(t *testing.T) {
 	t.Parallel()
 
-	want := Conversation("provider=session")
-	req := Request{Conversation: want}
-	if req.Conversation != want {
-		t.Fatalf("Conversation = %q, want %q", req.Conversation, want)
+	want := ConversationRefs("provider=session")
+	req := Request{ConversationRefs: want}
+	if req.ConversationRefs != want {
+		t.Fatalf("ConversationRefs = %q, want %q", req.ConversationRefs, want)
 	}
 }
 
 func TestBuildClaudeCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeConversation(map[string]string{"claude": "abc", "codex": "keep"})
-	spec, err := buildCommand(Request{Provider: Claude, CommandPath: "claude", Prompt: "hello", Conversation: conv, Model: "sonnet"})
+	conv := EncodeConversationRefs(map[string]string{"claude": "abc", "codex": "keep"})
+	spec, err := buildCommand(Request{Provider: Claude, CommandPath: "claude", Prompt: "hello", ConversationRefs: conv, Model: "sonnet"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,8 +38,8 @@ func TestBuildClaudeCommand(t *testing.T) {
 
 func TestBuildCursorCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeConversation(map[string]string{"cursor": "cursor-session"})
-	spec, err := buildCommand(Request{Provider: Cursor, CommandPath: "cursor-agent", Prompt: "hello", Conversation: conv, Model: "gpt-5", ExtraArgs: []string{"--fullscreen"}})
+	conv := EncodeConversationRefs(map[string]string{"cursor": "cursor-session"})
+	spec, err := buildCommand(Request{Provider: Cursor, CommandPath: "cursor-agent", Prompt: "hello", ConversationRefs: conv, Model: "gpt-5", ExtraArgs: []string{"--fullscreen"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +63,8 @@ func TestBuildCursorCommandUsesEnvOverride(t *testing.T) {
 
 func TestBuildCodexCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeConversation(map[string]string{"codex": "def"})
-	spec, err := buildCommand(Request{Provider: Codex, CommandPath: "codex", Prompt: "hello", Conversation: conv, ExtraArgs: []string{"-c", `model="gpt-5.5"`, "--enable", "feature"}})
+	conv := EncodeConversationRefs(map[string]string{"codex": "def"})
+	spec, err := buildCommand(Request{Provider: Codex, CommandPath: "codex", Prompt: "hello", ConversationRefs: conv, ExtraArgs: []string{"-c", `model="gpt-5.5"`, "--enable", "feature"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,8 +76,8 @@ func TestBuildCodexCommand(t *testing.T) {
 
 func TestBuildOpencodeCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeConversation(map[string]string{"opencode": "ghi"})
-	spec, err := buildCommand(Request{Provider: Opencode, CommandPath: "opencode", Prompt: "hello", Conversation: conv})
+	conv := EncodeConversationRefs(map[string]string{"opencode": "ghi"})
+	spec, err := buildCommand(Request{Provider: Opencode, CommandPath: "opencode", Prompt: "hello", ConversationRefs: conv})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +101,8 @@ func TestBuildGeminiCommand(t *testing.T) {
 
 func TestBuildQwenCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeConversation(map[string]string{"qwen": "jkl"})
-	spec, err := buildCommand(Request{Provider: Qwen, CommandPath: "qwen", Prompt: "hello", Conversation: conv, Model: "qwen3-coder-plus"})
+	conv := EncodeConversationRefs(map[string]string{"qwen": "jkl"})
+	spec, err := buildCommand(Request{Provider: Qwen, CommandPath: "qwen", Prompt: "hello", ConversationRefs: conv, Model: "qwen3-coder-plus"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,15 +114,15 @@ func TestBuildQwenCommand(t *testing.T) {
 
 func TestBuildPiCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeConversation(map[string]string{"pi": "session-123", "codex": "keep"})
+	conv := EncodeConversationRefs(map[string]string{"pi": "session-123", "codex": "keep"})
 	spec, err := buildCommand(Request{
-		Provider:     Pi,
-		CommandPath:  "pi",
-		Prompt:       "hello",
-		Conversation: conv,
-		ExtraArgs:    []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
-		Env:          []string{"ANTHROPIC_API_KEY=test"},
-		Workdir:      "/tmp/project",
+		Provider:         Pi,
+		CommandPath:      "pi",
+		Prompt:           "hello",
+		ConversationRefs: conv,
+		ExtraArgs:        []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
+		Env:              []string{"ANTHROPIC_API_KEY=test"},
+		Workdir:          "/tmp/project",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -150,12 +150,12 @@ func TestBuildPiCommandRejectsTransportOverrides(t *testing.T) {
 	}
 }
 
-func TestBuildPiCommandRejectsInvalidConversation(t *testing.T) {
+func TestBuildPiCommandRejectsInvalidConversationRefs(t *testing.T) {
 	t.Parallel()
 
-	_, err := buildCommand(Request{Provider: Pi, Conversation: "%not-base64"})
-	if !errors.Is(err, ErrInvalidConversationID) {
-		t.Fatalf("err = %v, want ErrInvalidConversationID", err)
+	_, err := buildCommand(Request{Provider: Pi, ConversationRefs: "%not-base64"})
+	if !errors.Is(err, ErrInvalidConversationRefs) {
+		t.Fatalf("err = %v, want ErrInvalidConversationRefs", err)
 	}
 }
 

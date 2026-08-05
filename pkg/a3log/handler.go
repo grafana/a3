@@ -8,35 +8,42 @@ import (
 	"github.com/grafana/a3"
 )
 
-var _ a3.ProcessHandler = (*Handler)(nil)
-
-// Handler logs a3 process lifecycle callbacks with the standard library slog API.
-type Handler struct {
+type conversationLogger struct {
 	logger *slog.Logger
 }
 
-// NewHandler returns a dependency-light a3 process handler that writes structured
-// lifecycle logs. Prompt, stdout, and stderr content are not logged by default.
-func NewHandler(logger *slog.Logger) *Handler {
+// NewConversationHooks returns dependency-light A3 conversation lifecycle
+// callbacks that write structured logs. Prompt, stdout, and stderr content are
+// not logged by default.
+func NewConversationHooks(logger *slog.Logger) a3.ConversationHooks {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Handler{logger: logger}
+	return (&conversationLogger{logger: logger}).hooks
 }
 
-// Started logs the process metadata and returns a context carrying stable process
-// identity for later Event callbacks.
-func (h *Handler) Started(ctx context.Context, info a3.ProcessInfo) context.Context {
+func (h *conversationLogger) hooks(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
+	switch event.Kind {
+	case a3.ConversationLifecycleStarted:
+		return h.started(ctx, event.Started)
+	case a3.ConversationLifecycleActivity:
+		h.activity(ctx, event.Activity)
+	case a3.ConversationLifecycleFinished:
+		h.finished(ctx, event.Finished)
+	}
+	return ctx
+}
+
+func (h *conversationLogger) started(ctx context.Context, info a3.ConversationInfo) context.Context {
 	ctx = logContext(ctx)
-	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 process started", startAttrs(info)...)
+	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 conversation started", startAttrs(info)...)
 	return context.WithValue(ctx, runKey{}, runMeta{
 		ID:       info.ID,
 		Provider: info.Provider,
 	})
 }
 
-// Event logs event metadata without logging raw event data.
-func (h *Handler) Event(ctx context.Context, event a3.Event) {
+func (h *conversationLogger) activity(ctx context.Context, event a3.Event) {
 	ctx = logContext(ctx)
 	attrs := runAttrs(metaFromContext(ctx))
 	attrs = append(attrs,
@@ -44,11 +51,10 @@ func (h *Handler) Event(ctx context.Context, event a3.Event) {
 		slog.Time("event_time", event.Time),
 		slog.Int("event_bytes", len(event.Data)),
 	)
-	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 process event", attrs...)
+	h.logger.LogAttrs(ctx, slog.LevelInfo, "a3 conversation activity", attrs...)
 }
 
-// Finished logs the final process result without logging raw output content.
-func (h *Handler) Finished(ctx context.Context, result a3.Result) {
+func (h *conversationLogger) finished(ctx context.Context, result a3.Result) {
 	ctx = logContext(ctx)
 	meta := metaFromContext(ctx)
 	if result.ID != "" {
@@ -83,7 +89,7 @@ func (h *Handler) Finished(ctx context.Context, result a3.Result) {
 	if len(result.OutputLogPaths) > 0 {
 		attrs = append(attrs, slog.Any("output_log_paths", result.OutputLogPaths))
 	}
-	h.logger.LogAttrs(ctx, level, "a3 process finished", attrs...)
+	h.logger.LogAttrs(ctx, level, "a3 conversation finished", attrs...)
 }
 
 type runKey struct{}
@@ -93,7 +99,7 @@ type runMeta struct {
 	Provider a3.Provider
 }
 
-func startAttrs(info a3.ProcessInfo) []slog.Attr {
+func startAttrs(info a3.ConversationInfo) []slog.Attr {
 	attrs := runAttrs(runMeta{ID: info.ID, Provider: info.Provider})
 	attrs = append(attrs,
 		slog.String("status", info.Status),
@@ -106,8 +112,8 @@ func startAttrs(info a3.ProcessInfo) []slog.Attr {
 	if info.Name != "" {
 		attrs = append(attrs, slog.String("name", info.Name))
 	}
-	if info.Conversation != "" {
-		attrs = append(attrs, slog.String("conversation", info.Conversation.String()))
+	if info.ConversationRefs != "" {
+		attrs = append(attrs, slog.String("conversation_refs", info.ConversationRefs.String()))
 	}
 	return attrs
 }

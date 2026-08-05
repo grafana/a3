@@ -14,9 +14,9 @@ import (
 func TestIDFormats(t *testing.T) {
 	t.Parallel()
 
-	processIDPattern := regexp.MustCompile(`^a3-process-\d{8}T\d{6}-[0-9a-f]{12}$`)
-	if id := newProcessID(); !processIDPattern.MatchString(id) {
-		t.Fatalf("process ID = %q, want a3-process-YYYYMMDDTHHMMSS-xxxxxxxxxxxx", id)
+	conversationIDPattern := regexp.MustCompile(`^a3-conversation-\d{8}T\d{6}-[0-9a-f]{12}$`)
+	if id := newConversationID(); !conversationIDPattern.MatchString(id) {
+		t.Fatalf("conversation ID = %q, want a3-conversation-YYYYMMDDTHHMMSS-xxxxxxxxxxxx", id)
 	}
 
 	if id := newPiRPCRequestID(42); id != "a3-rpc-42" {

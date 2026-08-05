@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the exact-command Client entry point.
-// These tests exercise command fidelity, request metadata, input, handlers,
+// These tests exercise command fidelity, request metadata, input, hooks,
 // stopping, waiting, and immediate concurrent starts.
 // The suite protects callers that need A3 lifecycle ownership around a command
 // whose argv must not be rebuilt by a provider adapter.
@@ -21,23 +21,23 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	handler := &recordingProcessHandler{name: "exact-command"}
+	handler := &recordingConversationHooks{name: "exact-command"}
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
 		WithStateDir(t.TempDir()),
-		WithHandler(handler),
+		WithConversationHooks(handler.Hooks),
 	)
 	defer cleanup()
 
-	conversation := EncodeConversation(map[string]string{"codex": "thread-123"})
+	conversation := EncodeConversationRefs(map[string]string{"codex": "thread-123"})
 	req := Request{
-		Provider:     Codex,
-		Prompt:       "request prompt metadata",
-		Workdir:      "/request/workdir",
-		CommandPath:  "/request/provider-command",
-		Conversation: conversation,
-		ExtraArgs:    []string{"--model", "request-model"},
-		Env:          []string{"REQUEST_ENV=ignored"},
+		Provider:         Codex,
+		Prompt:           "request prompt metadata",
+		Workdir:          "/request/workdir",
+		CommandPath:      "/request/provider-command",
+		ConversationRefs: conversation,
+		ExtraArgs:        []string{"--model", "request-model"},
+		Env:              []string{"REQUEST_ENV=ignored"},
 	}
 	spec := CommandSpec{
 		Path:    "/opt/codex-app-server",
@@ -66,16 +66,16 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 		t.Fatalf("started spec = %#v, want exact %#v", got, wantSpec)
 	}
 
-	starts := waitForHandlerStarts(t, handler, 1)
+	starts := waitForHooksStarts(t, handler, 1)
 	if len(starts) != 1 {
-		t.Fatalf("handler starts = %d, want 1", len(starts))
+		t.Fatalf("hooks starts = %d, want 1", len(starts))
 	}
 	start := starts[0]
 	if start.Provider != Codex || start.Prompt != "request prompt metadata" {
-		t.Fatalf("handler request metadata = provider %q prompt %q", start.Provider, start.Prompt)
+		t.Fatalf("hooks request metadata = provider %q prompt %q", start.Provider, start.Prompt)
 	}
 	if start.CommandPath != wantSpec.Path || start.CommandArgCount != len(wantSpec.Args) || start.Workdir != wantSpec.Workdir {
-		t.Fatalf("handler command metadata = %#v, want exact command metadata", start)
+		t.Fatalf("hooks command metadata = %#v, want exact command metadata", start)
 	}
 
 	input := process.Input()
@@ -95,8 +95,8 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Provider != Codex || result.Conversation != conversation {
-		t.Fatalf("result request metadata = provider %q conversation %q", result.Provider, result.Conversation)
+	if result.Provider != Codex || result.ConversationRefs != conversation {
+		t.Fatalf("result request metadata = provider %q conversation %q", result.Provider, result.ConversationRefs)
 	}
 	if result.Message != "hello" {
 		t.Fatalf("result Message = %q, want provider-aware stream parsing", result.Message)
@@ -152,23 +152,23 @@ func TestStartCommandLaunchesEveryCommandImmediately(t *testing.T) {
 
 	firstSubprocess.finish(nil)
 	secondSubprocess.finish(nil)
-	for _, process := range []*Process{first, second} {
+	for _, process := range []*Conversation{first, second} {
 		if _, err := process.Wait(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-func waitForHandlerStarts(t *testing.T, handler *recordingProcessHandler, count int) []ProcessInfo {
+func waitForHooksStarts(t *testing.T, hooks *recordingConversationHooks, count int) []ConversationInfo {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		starts := handler.startsSnapshot()
+		starts := hooks.startsSnapshot()
 		if len(starts) >= count {
 			return starts
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for %d handler starts", count)
+	t.Fatalf("timed out waiting for %d hooks starts", count)
 	return nil
 }

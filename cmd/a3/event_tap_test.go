@@ -20,13 +20,16 @@ import (
 func TestCLIProcessEventTapReplaysEveryEventToSlowSubscribers(t *testing.T) {
 	t.Parallel()
 
-	tap := newCLIProcessEventTap()
-	ctx := tap.Started(context.Background(), a3.ProcessInfo{ID: "process-many-events"})
+	tap := newCLIConversationEventTap()
+	ctx := tap.Hooks(context.Background(), a3.ConversationLifecycleEvent{
+		Kind:    a3.ConversationLifecycleStarted,
+		Started: a3.ConversationInfo{ID: "conversation-many-events"},
+	})
 	const eventCount = 1024
 	subscribers := []<-chan a3.Event{
-		tap.Subscribe("process-many-events"),
-		tap.Subscribe("process-many-events"),
-		tap.Subscribe("process-many-events"),
+		tap.Subscribe("conversation-many-events"),
+		tap.Subscribe("conversation-many-events"),
+		tap.Subscribe("conversation-many-events"),
 	}
 
 	// Publish the complete burst before any subscriber reads. Event handling must
@@ -36,9 +39,9 @@ func TestCLIProcessEventTapReplaysEveryEventToSlowSubscribers(t *testing.T) {
 		if index%2 == 1 {
 			typeOfEvent = a3.EventStderr
 		}
-		tap.Event(ctx, a3.Event{Type: typeOfEvent, Data: fmt.Sprintf("event-%04d", index)})
+		tap.Hooks(ctx, a3.ConversationLifecycleEvent{Kind: a3.ConversationLifecycleActivity, Activity: a3.Event{Type: typeOfEvent, Data: fmt.Sprintf("event-%04d", index)}})
 	}
-	tap.Event(ctx, a3.Event{Type: a3.EventExit, Data: "exit=0"})
+	tap.Hooks(ctx, a3.ConversationLifecycleEvent{Kind: a3.ConversationLifecycleActivity, Activity: a3.Event{Type: a3.EventExit, Data: "exit=0"}})
 
 	for subscriberIndex, subscriber := range subscribers {
 		var got []a3.Event
@@ -67,14 +70,17 @@ func TestCLIProcessEventTapReplaysEveryEventToSlowSubscribers(t *testing.T) {
 func TestCLIProcessEventTapLateSubscriberReplaysClosedJournal(t *testing.T) {
 	t.Parallel()
 
-	tap := newCLIProcessEventTap()
-	ctx := tap.Started(context.Background(), a3.ProcessInfo{ID: "process-late"})
-	tap.Event(ctx, a3.Event{Type: a3.EventStdout, Data: "first"})
-	tap.Event(ctx, a3.Event{Type: a3.EventStderr, Data: "second"})
-	tap.Event(ctx, a3.Event{Type: a3.EventExit, Data: "exit=0"})
+	tap := newCLIConversationEventTap()
+	ctx := tap.Hooks(context.Background(), a3.ConversationLifecycleEvent{
+		Kind:    a3.ConversationLifecycleStarted,
+		Started: a3.ConversationInfo{ID: "conversation-late"},
+	})
+	tap.Hooks(ctx, a3.ConversationLifecycleEvent{Kind: a3.ConversationLifecycleActivity, Activity: a3.Event{Type: a3.EventStdout, Data: "first"}})
+	tap.Hooks(ctx, a3.ConversationLifecycleEvent{Kind: a3.ConversationLifecycleActivity, Activity: a3.Event{Type: a3.EventStderr, Data: "second"}})
+	tap.Hooks(ctx, a3.ConversationLifecycleEvent{Kind: a3.ConversationLifecycleActivity, Activity: a3.Event{Type: a3.EventExit, Data: "exit=0"}})
 
 	var got []a3.Event
-	for event := range tap.Subscribe("process-late") {
+	for event := range tap.Subscribe("conversation-late") {
 		got = append(got, event)
 	}
 	if len(got) != 3 || got[0].Data != "first" || got[1].Data != "second" || got[2].Type != a3.EventExit {
@@ -85,8 +91,8 @@ func TestCLIProcessEventTapLateSubscriberReplaysClosedJournal(t *testing.T) {
 func TestClientAskClosesEventSubscriptionWhenProcessStartFails(t *testing.T) {
 	t.Parallel()
 
-	tap := newCLIProcessEventTap()
-	client := a3.New(a3.WithStateDir(t.TempDir()), a3.WithHandler(tap))
+	tap := newCLIConversationEventTap()
+	client := a3.New(a3.WithStateDir(t.TempDir()), a3.WithConversationHooks(tap.Hooks))
 	t.Cleanup(func() {
 		if err := client.Close(); err != nil {
 			t.Error(err)
@@ -117,8 +123,11 @@ func TestClientAskClosesEventSubscriptionWhenProcessStartFails(t *testing.T) {
 func TestCLIProcessEventTapClosesLateSubscriberAfterFinish(t *testing.T) {
 	t.Parallel()
 
-	tap := newCLIProcessEventTap()
-	tap.Finished(context.Background(), a3.Result{ID: "never-started"})
+	tap := newCLIConversationEventTap()
+	tap.Hooks(context.Background(), a3.ConversationLifecycleEvent{
+		Kind:     a3.ConversationLifecycleFinished,
+		Finished: a3.Result{ID: "never-started"},
+	})
 
 	select {
 	case _, ok := <-tap.Subscribe("never-started"):

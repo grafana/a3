@@ -44,7 +44,7 @@ func TestStartLaunchesEveryProcessImmediately(t *testing.T) {
 
 	firstSubprocess.finish(nil)
 	secondSubprocess.finish(nil)
-	for _, process := range []*Process{first, second} {
+	for _, process := range []*Conversation{first, second} {
 		if _, err := process.Wait(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -78,11 +78,11 @@ func TestStartPreservesConversationAndPersistsRequestName(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(stateDir))
 	defer cleanup()
-	conversation := EncodeConversation(map[string]string{"testecho": "session-1"})
+	conversation := EncodeConversationRefs(map[string]string{"testecho": "session-1"})
 	process, err := client.Start(context.Background(), Request{
-		Name:         "ci-review",
-		Provider:     TestEcho,
-		Conversation: conversation,
+		Name:             "ci-review",
+		Provider:         TestEcho,
+		ConversationRefs: conversation,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,12 +91,12 @@ func TestStartPreservesConversationAndPersistsRequestName(t *testing.T) {
 
 	deadline := time.Now().Add(time.Second)
 	for {
-		states, err := ListProcesses(stateDir)
+		states, err := ListConversations(stateDir)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(states) == 1 {
-			if states[0].ID != process.ID() || states[0].Name != "ci-review" || states[0].Conversation != conversation {
+			if states[0].ID != process.ID() || states[0].Name != "ci-review" || states[0].ConversationRefs != conversation {
 				t.Fatalf("process state = %#v", states[0])
 			}
 			break
@@ -112,8 +112,8 @@ func TestStartPreservesConversationAndPersistsRequestName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Conversation != conversation {
-		t.Fatalf("Conversation = %q, want %q", result.Conversation, conversation)
+	if result.ConversationRefs != conversation {
+		t.Fatalf("Conversation = %q, want %q", result.ConversationRefs, conversation)
 	}
 }
 

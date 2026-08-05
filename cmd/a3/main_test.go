@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -334,14 +335,33 @@ func TestCLIRunRepliesToStreamedProviderInteraction(t *testing.T) {
 	t.Parallel()
 
 	bin := buildTestEcho(t)
-	var stdout, stderr bytes.Buffer
-	code := runWithConfig(
-		[]string{"run", "--provider", "testecho", "--testecho-mode", "interaction", "hello"},
-		&stdout,
-		&stderr,
-		strings.NewReader("1\n"),
-		runConfig{testEchoBin: bin},
-	)
+	stdin, input := io.Pipe()
+	defer stdin.Close()
+	stdout := newStreamCapture()
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runWithConfig(
+			[]string{"run", "--provider", "testecho", "--testecho-mode", "interaction", "hello"},
+			stdout,
+			&stderr,
+			stdin,
+			runConfig{testEchoBin: bin},
+		)
+	}()
+
+	for {
+		if line := stdout.nextLine(t); strings.Contains(line, "[selection running] TestEcho interaction") {
+			break
+		}
+	}
+	if _, err := io.WriteString(input, "1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	code := <-done
 	if code != 0 {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
 	}

@@ -480,6 +480,7 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 	inputCtx, cancelInput := context.WithCancel(ctx)
 	defer cancelInput()
 	interactions := make(chan a3.InteractionEvent, 64)
+	stream := run.Stream(context.Background())
 	eventsDone := make(chan struct{})
 	go func() {
 		defer close(eventsDone)
@@ -488,7 +489,7 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 		go func() {
 			defer wg.Done()
 			defer close(interactions)
-			for event := range run.Stream(context.Background()) {
+			for event := range stream {
 				if !flags.rawOutput {
 					renderer.Stream(event)
 				}

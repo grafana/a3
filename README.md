@@ -19,7 +19,7 @@ requests, conversation lifecycle, streaming events, and results provider-neutral
   <a href="https://github.com/cursor/cursor" title="Cursor"><img src="docs/assets/providers/cursor.png" alt="Cursor" width="40" height="40"></a>
   <a href="https://github.com/QwenLM/qwen-code" title="Qwen Code"><img src="docs/assets/providers/qwen-code.png" alt="Qwen Code" width="40" height="40"></a>
   <a href="https://github.com/anomalyco/opencode" title="opencode"><img src="docs/assets/providers/opencode.png" alt="opencode" width="40" height="40"></a>
-  <a href="https://github.com/earendil-works/pi" title="Pi Coding Agent"><img src="docs/assets/providers/pi.png" alt="Pi Coding Agent" width="40" height="40"></a>
+  <a href="https://github.com/earendil-works/pi" title="Pi Coding Agent"><img src="docs/assets/providers/pi.svg" alt="Pi Coding Agent" width="40" height="40"></a>
 </p>
 
 > **Need cloud model APIs?** You may be looking for

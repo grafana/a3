@@ -7,33 +7,11 @@
 package a3logo
 
 import (
-	"bytes"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 )
-
-func TestLogoAssetsMatchGeneratedMark(t *testing.T) {
-	dir := t.TempDir()
-	if err := WriteAssets(dir); err != nil {
-		t.Fatalf("write generated assets: %v", err)
-	}
-
-	for _, asset := range Assets() {
-		generated, err := os.ReadFile(filepath.Join(dir, asset.Name))
-		if err != nil {
-			t.Fatalf("read generated %s: %v", asset.Name, err)
-		}
-		committed, err := os.ReadFile(filepath.Join("..", "..", "docs", "assets", asset.Name))
-		if err != nil {
-			t.Fatalf("read committed %s: %v", asset.Name, err)
-		}
-		if !bytes.Equal(generated, committed) {
-			t.Fatalf("%s does not match the renderer; run mise run logo", asset.Name)
-		}
-	}
-}
 
 func TestWriteAssetsRendersEveryPNG(t *testing.T) {
 	dir := t.TempDir()

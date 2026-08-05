@@ -68,17 +68,10 @@ a3 ask --provider testecho "hello"
 
 The A3 Signal Echo mark places a literal orange `A3` in front of two restrained
 outline echoes. The layers suggest multiple agents converging on one result
-while keeping the name legible at icon sizes. It is drawn in code by
-`internal/a3logo` rather than kept as a binary original. The logo and icon PNGs
-in `docs/assets` are generated output:
-
-```sh
-mise run logo
-```
-
-`TestLogoAssetsMatchGeneratedMark` fails when a checked-in PNG drifts from the
-renderer, so a logo change is a change to `internal/a3logo` plus regenerated
-assets.
+while keeping the name legible at icon sizes. Its polished static artwork lives
+in `docs/assets`: dark and light 1024 px logos plus square icons from 32 to 512
+px. `docs/assets/logo-concepts/05-signal-echo.png` preserves the selected design
+reference.
 
 ## Documentation
 

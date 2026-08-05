@@ -69,6 +69,6 @@
 //	}
 //	fmt.Println(result.Message)
 //
-// See the package README for a concise walkthrough and links to the complete
-// API, CLI, and GitHub Action guides.
+// See the project documentation for a concise walkthrough, or the generated
+// package reference for every exported type and method.
 package a3

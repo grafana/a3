@@ -1,12 +1,5 @@
-title: a3
-description: Documentation for running agent CLIs through one Go interface.
+title: A3
+description: One Go API for CLI coding agents.
 url: https://fuzzy-carnival-p3vw26j.pages.github.io
 theme: minima
-header_pages:
-  - github-action.md
-  - cli-usage.md
-  - go-api.md
-  - go/index.html
-  - api-lifecycle.md
-  - task-actions.md
-  - development.md
+header_pages: []

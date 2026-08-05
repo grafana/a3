@@ -27,6 +27,8 @@ rewrite_html() {
     s{src="/lib/godoc/godocs\.js"}{src="assets/godocs.js"}g;
     s{<form method="GET" action="/search">.*?</form>}{}s;
     s{href="/pkg/"}{href="index.html"}g;
+    s{<div class="top-heading" id="heading-wide"><a href="index\.html">Go Documentation Server</a></div>}{<div class="top-heading" id="heading-wide"><a href="../">A3 documentation</a> / Go API reference</div>}g;
+    s{<div class="top-heading" id="heading-narrow"><a href="index\.html">GoDoc</a></div>}{<div class="top-heading" id="heading-narrow"><a href="../">A3 docs</a></div>}g;
     s{href="/src/github\.com/grafana/a3/([^"?]+)([^"]*)"}{href="https://github.com/grafana/a3/blob/main/$1$2"}g;
     s{href="/pkg/([^"#]+?)/#([^"]+)"}{href="https://pkg.go.dev/$1#$2"}g;
     s{href="/pkg/([^"#]+?)/"}{href="https://pkg.go.dev/$1"}g;
@@ -53,11 +55,11 @@ for package in "${packages[@]}"; do
   slug="${relative//\//-}"
   find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
     perl -pi \
-      -e "s|href=\"${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
+      -e "s|href=\"pkg/${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
 done
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
   perl -pi \
-    -e 's|href="https://pkg.go.dev/github.com/grafana/a3#|href="index.html#|g; s|href="https://pkg.go.dev/github.com/grafana/a3"|href="index.html"|g' {} +
+    -e 's|href="https://pkg.go.dev/github.com/grafana/a3#|href="index.html#|g; s|href="https://pkg.go.dev/github.com/grafana/a3"|href="index.html"|g; s{href="((?:cmd|codex|exp|pkg)/[^"]*/)"}{href="https://github.com/grafana/a3/tree/main/$1"}g; s{href="(cmd|codex|exp|pkg)/"}{href="https://github.com/grafana/a3/tree/main/$1/"}g' {} +
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
   perl -pi -e 's|href="/LICENSE"|href="https://github.com/grafana/a3/blob/main/LICENSE"|g' {} +
 

@@ -16,6 +16,7 @@ jobs:
     outputs:
       go: ${{ steps.classify.outputs.go }}
       ai_ui: ${{ steps.classify.outputs.ai_ui }}
+      go_docs: ${{ steps.classify.outputs.go_docs }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -83,3 +84,20 @@ jobs:
 
       - name: Verify Vercel client compatibility
         run: npm test
+
+  go-docs:
+    name: Generated Go API reference
+    needs: changes
+    if: needs.changes.outputs.go_docs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check generated Go API reference
+        run: ./scripts/gen-go-docs.sh --check

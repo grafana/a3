@@ -65,12 +65,16 @@ func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testin
 		t.Fatal(err)
 	}
 	subprocess := fake.waitForProcess(t)
+	commands := waitForRPCCommands(t, subprocess.stdin, 1)
+	initializeID, _ := commands[0]["request_id"].(string)
+	subprocess.stdout.WriteString(`{"type":"control_response","response":{"subtype":"success","request_id":"` + initializeID + `","response":{}}}` + "\n")
+	waitForRPCCommands(t, subprocess.stdin, 2)
 
 	stream := process.Stream(context.Background())
 	subprocess.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}}` + "\n")
 	subprocess.stdout.WriteString(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}}}` + "\n")
 	subprocess.stdout.WriteString(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}` + "\n")
-	subprocess.stdout.WriteString(`{"type":"result","subtype":"success","result":"hello"}` + "\n")
+	subprocess.stdout.WriteString(`{"type":"result","subtype":"success","session_id":"claude-session","is_error":false,"result":"hello"}` + "\n")
 	subprocess.finish(nil)
 
 	events := collectStream(t, stream)
@@ -382,12 +386,12 @@ func collectStream(t *testing.T, stream <-chan StreamEvent) []TextEvent {
 	var events []TextEvent
 	for raw := range stream {
 		switch event := raw.(type) {
-		case ConversationEvent:
+		case ConversationEvent, ContinuationEvent:
 			continue
 		case TextEvent:
 			events = append(events, event)
 		default:
-			t.Fatalf("stream event = %T, want ConversationEvent or TextEvent", raw)
+			t.Fatalf("stream event = %T, want conversation, continuation, or text event", raw)
 		}
 	}
 	return events

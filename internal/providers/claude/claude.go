@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/grafana/a3/internal/providers"
 )
@@ -15,22 +14,36 @@ const maxActivityDetailBytes = 2048
 
 // Build returns the Claude CLI command for req.
 func Build(req providers.Request) (providers.CommandSpec, error) {
-	if err := rejectManagedArgs(req.ExtraArgs, "--output-format", "--verbose", "--include-partial-messages"); err != nil {
+	if err := rejectManagedArgs(req.ExtraArgs,
+		"-p", "--print", "-c", "--continue", "-r", "--resume", "--output-format", "--verbose",
+		"--system-prompt", "--include-partial-messages", "--input-format",
+		"--permission-prompt-tool", "--permission-mode", "--dangerously-skip-permissions",
+	); err != nil {
 		return providers.CommandSpec{}, err
 	}
-	args := []string{}
-	if req.Prompt != "" {
-		args = append(args, "-p", req.Prompt)
-	}
+	args := make([]string, 0, 16+len(req.ExtraArgs))
 	if req.Continuation != "" {
-		args = append(args, "--resume", req.Continuation)
+		args = append(args, "--resume="+req.Continuation)
 	}
-	args = append(args, "--output-format", "stream-json", "--verbose", "--include-partial-messages")
+	args = append(args,
+		"--print",
+		"--output-format", "stream-json",
+		"--verbose",
+		"--include-partial-messages",
+		"--input-format", "stream-json",
+	)
+	if req.Interactions {
+		args = append(args, "--permission-prompt-tool", "stdio", "--permission-mode", "default")
+	} else {
+		args = append(args, "--permission-mode", "dontAsk")
+	}
 	args = append(args, req.ExtraArgs...)
+	env := append([]string(nil), req.Env...)
+	env = append(env, "CLAUDECODE=")
 	return providers.CommandSpec{
 		Path:    commandPath(req, "A3_CLAUDE_BIN", "claude"),
 		Args:    args,
-		Env:     req.Env,
+		Env:     env,
 		Workdir: req.Workdir,
 	}, nil
 }
@@ -130,7 +143,7 @@ func messageActivities(prefix string, blocks []contentBlock) []providers.Activit
 			if block.IsError {
 				status = "failed"
 			}
-			activities = append(activities, providers.Activity{ID: prefix + block.ToolUseID, Status: status, Detail: boundedDetail(block.Content)})
+			activities = append(activities, providers.Activity{ID: prefix + block.ToolUseID, Status: status})
 		}
 	}
 	return activities
@@ -163,11 +176,7 @@ func toolActivity(id, name string, input map[string]any, status string) provider
 	if label == "" {
 		label = name
 	}
-	detail := ""
-	if len(input) > 0 {
-		detail = boundedDetail(input)
-	}
-	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
+	return providers.Activity{ID: id, Kind: kind, Status: status, Label: safeClaudeDisplay(label)}
 }
 
 func classifyTool(name string) string {
@@ -215,33 +224,13 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func boundedDetail(value any) string {
-	if value == nil {
-		return ""
-	}
-	var detail string
-	if text, ok := value.(string); ok {
-		detail = text
-	} else if encoded, err := json.Marshal(value); err == nil {
-		detail = string(encoded)
-	}
-	if len(detail) <= maxActivityDetailBytes {
-		return detail
-	}
-	end := maxActivityDetailBytes
-	for end > 0 && !utf8.ValidString(detail[:end]) {
-		end--
-	}
-	return detail[:end] + "…"
-}
-
 func errorDetail(raw json.RawMessage) string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return ""
 	}
 	var message string
 	if json.Unmarshal(raw, &message) == nil {
-		return message
+		return safeClaudeDisplay(message)
 	}
 	var object struct {
 		Message string `json:"message"`
@@ -249,12 +238,8 @@ func errorDetail(raw json.RawMessage) string {
 	}
 	if json.Unmarshal(raw, &object) == nil {
 		if detail := firstNonEmpty(object.Message, object.Error); detail != "" {
-			return detail
+			return safeClaudeDisplay(detail)
 		}
-	}
-	var value any
-	if json.Unmarshal(raw, &value) == nil {
-		return boundedDetail(value)
 	}
 	return ""
 }

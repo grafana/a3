@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/pkg/proc"
@@ -50,6 +51,7 @@ type Conversation struct {
 	capWG          sync.WaitGroup
 	piRPC          *providerpi.Runtime
 	codexRPC       *providercodex.Runtime
+	claudeRPC      *providerclaude.Runtime
 	eventsClosed   bool
 	inputMu        sync.Mutex
 	inputRequested bool
@@ -147,8 +149,9 @@ func (r *Conversation) eventStream() <-chan Event {
 // automatic input closure first, later writes fail because input is closed.
 // For stdin-based providers, each write is normalized to end with a newline.
 // Pi uses its JSONL RPC transport and sends each write as a steering prompt.
-// Managed Codex app-server processes reject writes because their initial prompt
-// and protocol input are owned by a3.
+// Managed Claude routes writes as stream-JSON user messages. Managed Codex
+// app-server processes reject writes because their initial prompt and protocol
+// input are owned by a3.
 func (r *Conversation) Input() io.WriteCloser {
 	r.inputMu.Lock()
 	r.inputRequested = true
@@ -257,6 +260,9 @@ func (r *Conversation) writeInput(ctx context.Context, text string) error {
 	if r.codexRPC != nil {
 		return errors.New("process input is managed by the Codex runtime")
 	}
+	if r.claudeRPC != nil {
+		return r.claudeRPC.Send(ctx, text)
+	}
 	if r.piRPC != nil {
 		return r.piRPC.Send(ctx, text)
 	}
@@ -327,6 +333,13 @@ func (r *Conversation) closeAttachedInputLocked() error {
 	if r.codexRPC != nil {
 		// The app-server runtime continues writing JSON-RPC requests throughout
 		// the turn. Public input close is therefore logical for Codex.
+		r.inputDone = true
+		return nil
+	}
+	if r.claudeRPC != nil {
+		if err := r.claudeRPC.FinishInput(); err != nil {
+			return err
+		}
 		r.inputDone = true
 		return nil
 	}
@@ -427,9 +440,28 @@ func (r *Conversation) captureCodexRPC(reader io.Reader) {
 	}
 }
 
+func (r *Conversation) captureClaudeRPC(reader io.Reader) {
+	defer r.capWG.Done()
+	err := scanLines(reader, EventStdout, func(event Event) {
+		r.claudeRPC.HandleLine(event.Data)
+	})
+	if err != nil {
+		r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
+	}
+}
+
 func (r *Conversation) wait() {
 	processErr := r.proc.Wait()
 	r.capWG.Wait()
+	if r.claudeRPC != nil {
+		completed := r.claudeRPC.Completed()
+		if err := r.claudeRPC.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			r.setProtocolError(fmt.Errorf("close Claude runtime: %w", err))
+		}
+		if !completed && !r.wasStopped() {
+			r.setProtocolError(errors.New("unexpected Claude stream EOF before result"))
+		}
+	}
 	if r.interactions != nil {
 		r.interactions.close()
 	}
@@ -552,6 +584,13 @@ func (r *Conversation) completeCodex(completion providercodex.Completion) {
 
 func (r *Conversation) prepareStop() error {
 	r.markStopped()
+	if r.claudeRPC != nil {
+		if err := r.claudeRPC.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			r.setProtocolError(fmt.Errorf("close Claude runtime: %w", err))
+			return err
+		}
+		return nil
+	}
 	if r.codexRPC == nil {
 		return nil
 	}
@@ -683,7 +722,7 @@ func (r *Conversation) emit(ev Event) {
 	default:
 	}
 	r.mu.Unlock()
-	if r.codexRPC == nil {
+	if r.codexRPC == nil && r.claudeRPC == nil {
 		r.appendStreamFromEvent(ev)
 	}
 	r.activityHooks(ev)

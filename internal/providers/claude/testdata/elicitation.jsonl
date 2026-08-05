@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"elicitation-request-id","request":{"subtype":"elicitation","mcp_server_name":"fixture","message":"Choose a harmless fixture value","mode":"form","requested_schema":{"type":"object","properties":{"nickname":{"type":"string","title":"Nickname","description":"A harmless display name","minLength":1,"maxLength":20}},"required":["nickname"]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"elicitation-request-id","response":{"action":"accept","content":{"nickname":"Ada"}}}}

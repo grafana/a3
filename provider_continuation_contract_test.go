@@ -30,7 +30,7 @@ func TestJSONProvidersPublishNativeContinuationBeforeCompletion(t *testing.T) {
 			name:       "claude",
 			provider:   Claude,
 			firstLine:  `{"type":"stream_event","session_id":"claude-session","event":{"type":"message_start"}}`,
-			finalLine:  `{"type":"result","session_id":"claude-final","is_error":false}`,
+			finalLine:  `{"type":"result","subtype":"success","session_id":"claude-final","is_error":false}`,
 			wantEvent:  "claude-session",
 			wantResult: "claude-final",
 		},
@@ -80,6 +80,12 @@ func TestJSONProvidersPublishNativeContinuationBeforeCompletion(t *testing.T) {
 			}
 			early := conversation.Stream(context.Background())
 			process := fake.waitForProcess(t)
+			if test.provider == Claude {
+				commands := waitForRPCCommands(t, process.stdin, 1)
+				initializeID, _ := commands[0]["request_id"].(string)
+				process.stdout.WriteString(`{"type":"control_response","response":{"subtype":"success","request_id":"` + initializeID + `","response":{}}}` + "\n")
+				waitForRPCCommands(t, process.stdin, 2)
+			}
 
 			process.stdout.WriteString(test.firstLine + "\n")
 			if got := waitForContinuation(t, early); got != test.wantEvent {

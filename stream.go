@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/grafana/a3/internal/providers"
 )
 
 const defaultStreamID = "agent"
@@ -65,6 +67,14 @@ func (r *Conversation) appendStreamFromEvent(ev Event) {
 		return
 	}
 	parsed := parseProviderStreamEvent(r.req.Provider, ev.Data)
+	if !parsed.Recognized {
+		r.appendStreamDelta("stdout", ev.Data+"\n")
+		return
+	}
+	r.appendProviderStreamEvent(parsed, ev.Time)
+}
+
+func (r *Conversation) appendProviderStreamEvent(parsed providers.StreamEvent, at time.Time) {
 	if parsed.Continuation != "" {
 		r.captureContinuation(parsed.Continuation)
 	}
@@ -73,7 +83,6 @@ func (r *Conversation) appendStreamFromEvent(ev Event) {
 		return
 	}
 	if !parsed.Recognized {
-		r.appendStreamDelta("stdout", ev.Data+"\n")
 		return
 	}
 	for _, fragment := range parsed.Text {
@@ -90,7 +99,7 @@ func (r *Conversation) appendStreamFromEvent(ev Event) {
 	for _, activity := range parsed.Activities {
 		r.appendActivityAtCurrentText(ActivityEvent{
 			ID: activity.ID, Kind: ActivityKind(activity.Kind), Status: Status(activity.Status),
-			Label: activity.Label, Detail: activity.Detail, Time: ev.Time,
+			Label: activity.Label, Detail: activity.Detail, Time: at,
 		})
 	}
 }

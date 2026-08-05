@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/grafana/a3/internal/providers"
+	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/pkg/proc"
@@ -217,6 +218,9 @@ func (r *Conversation) launch() error {
 	if r.native && r.req.Provider == Codex {
 		r.configureCodex(subprocess)
 	}
+	if r.native && r.req.Provider == Claude {
+		r.configureClaude(subprocess)
+	}
 
 	r.startHooks(r.ownerCtx, startedAt)
 	r.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
@@ -225,6 +229,8 @@ func (r *Conversation) launch() error {
 		go r.capturePiRPC(subprocess.Stdout())
 	} else if r.codexRPC != nil {
 		go r.captureCodexRPC(subprocess.Stdout())
+	} else if r.claudeRPC != nil {
+		go r.captureClaudeRPC(subprocess.Stdout())
 	} else {
 		go r.capture(subprocess.Stdout(), EventStdout)
 	}
@@ -239,6 +245,11 @@ func (r *Conversation) launch() error {
 		if err := r.codexRPC.Start(); err != nil {
 			r.setProtocolError(fmt.Errorf("start codex app-server protocol: %w", err))
 			r.shutdownCodex()
+		}
+	}
+	if !r.wasStopped() && r.claudeRPC != nil {
+		if err := r.claudeRPC.Start(); err != nil {
+			r.setProtocolError(fmt.Errorf("start Claude stream protocol: %w", err))
 		}
 	}
 	r.finishInputStartup()
@@ -290,6 +301,20 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 		Error: func(err error) {
 			r.setProtocolError(err)
 			r.shutdownCodex()
+		},
+		Interaction: r.providerInteractionCallback(),
+	})
+}
+
+func (r *Conversation) configureClaude(subprocess proc.Process) {
+	r.claudeRPC = providerclaude.NewRuntime(subprocess.Stdin(), providerclaude.RuntimeConfig{
+		Prompt: r.req.Prompt, Interactions: r.req.Interactions == InteractionRelay,
+	}, providerclaude.RuntimeCallbacks{
+		Event: func(event providers.StreamEvent) {
+			r.appendProviderStreamEvent(event, time.Now())
+		},
+		Error: func(err error) {
+			r.setProtocolError(err)
 		},
 		Interaction: r.providerInteractionCallback(),
 	})

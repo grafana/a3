@@ -498,7 +498,7 @@ func validateInteractionMode(mode InteractionMode, provider Provider, native boo
 	case InteractionDeny:
 		return nil
 	case InteractionRelay:
-		if native && (provider == Pi || provider == Codex) {
+		if native && (provider == Pi || provider == Codex || provider == Claude) {
 			return nil
 		}
 		return fmt.Errorf("%w: provider %q", ErrInteractionUnsupported, provider)

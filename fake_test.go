@@ -273,7 +273,7 @@ func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
 	}
 }
 
-func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
+func TestClientAskCompletesManagedClaudeInput(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := newTestClient(withProcessRunner(fake))
@@ -282,20 +282,29 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 	go func() {
 		p := fake.waitForProcess(t)
 		started <- p
-		waitForStdin(t, p.stdin, "", true)
-		p.stdout.WriteString("answer\n")
+		commands := waitForRPCCommands(t, p.stdin, 1)
+		initializeID, _ := commands[0]["request_id"].(string)
+		p.stdout.WriteString(`{"type":"control_response","response":{"subtype":"success","request_id":"` + initializeID + `","response":{}}}` + "\n")
+		waitForRPCCommands(t, p.stdin, 2)
+		p.stdout.WriteString(`{"type":"result","subtype":"success","session_id":"claude-session","is_error":false,"result":"answer"}` + "\n")
+		waitForClosedStdin(t, p.stdin)
 		p.finish(nil)
 	}()
 	result, err := c.Ask(context.Background(), Request{Provider: Claude, Prompt: "question"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Output != "answer\n" {
-		t.Fatalf("output = %q", result.Output)
+	if result.Output != "" || result.Message != "answer" {
+		t.Fatalf("result = %#v, want normalized answer without native output", result)
 	}
 	subprocess := <-started
-	if got := subprocess.stdin.String(); got != "" {
-		t.Fatalf("stdin = %q, want empty because prompt is passed as args", got)
+	commands := decodeJSONLines(t, subprocess.stdin.String())
+	if len(commands) != 2 {
+		t.Fatalf("stdin = %q, want initialize and user records", subprocess.stdin.String())
+	}
+	message, _ := commands[1]["message"].(map[string]any)
+	if got := message["content"]; got != "question" {
+		t.Fatalf("Claude prompt = %#v, want question", got)
 	}
 	if !subprocess.stdin.Closed() {
 		t.Fatal("stdin was not closed")
@@ -541,6 +550,23 @@ func waitForRPCCommands(t *testing.T, stdin *recordingWriteCloser, count int) []
 	}
 	t.Fatalf("timed out waiting for %d RPC commands; stdin = %q", count, stdin.String())
 	return nil
+}
+
+func initializeClaudeProcess(t *testing.T, process *fakeProcess) []map[string]any {
+	t.Helper()
+	commands := waitForRPCCommands(t, process.stdin, 1)
+	initializeID, _ := commands[0]["request_id"].(string)
+	if initializeID == "" {
+		t.Fatalf("Claude initialize request = %#v, want private request ID", commands[0])
+	}
+	process.stdout.WriteString(`{"type":"control_response","response":{"subtype":"success","request_id":"` + initializeID + `","response":{}}}` + "\n")
+	return waitForRPCCommands(t, process.stdin, 2)
+}
+
+func claudeUserContent(command map[string]any) string {
+	message, _ := command["message"].(map[string]any)
+	content, _ := message["content"].(string)
+	return content
 }
 
 func waitForClosedStdin(t *testing.T, stdin *recordingWriteCloser) {

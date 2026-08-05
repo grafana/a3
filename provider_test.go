@@ -29,7 +29,11 @@ func TestBuildClaudeCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-p", "hello", "--resume", "abc", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "sonnet"}
+	want := []string{
+		"--resume=abc", "--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+		"--input-format", "stream-json", "--permission-mode", "dontAsk",
+		"--model", "sonnet",
+	}
 	if spec.Path != "claude" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want claude %#v", spec.Path, spec.Args, want)
 	}

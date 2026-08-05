@@ -3,6 +3,8 @@ package a3
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"reflect"
 	"strings"
 	"sync"
@@ -577,6 +579,213 @@ func TestCodexFormValidationAllowsCorrectedRetry(t *testing.T) {
 
 	process.finish(nil)
 	_, _ = conversation.Wait(context.Background())
+}
+
+func TestClaudeInteractionRelayKeepsControlProtocolPrivate(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{
+		Provider: Claude, Prompt: "inspect the repository", Interactions: InteractionRelay,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !conversation.Capabilities.Interactions || !conversation.Capabilities.FollowUp {
+		t.Fatalf("capabilities = %#v, want interactions and follow-up", conversation.Capabilities)
+	}
+	process := fake.waitForProcess(t)
+	if !containsCommandArgs(process.spec.Args, "--permission-prompt-tool", "stdio") {
+		t.Fatalf("Claude args = %#v, want stdio permission callback", process.spec.Args)
+	}
+	stream := conversation.Stream(context.Background())
+	commands := waitForRPCCommands(t, process.stdin, 1)
+	initializeID, _ := commands[0]["request_id"].(string)
+
+	waitDone := make(chan struct {
+		result Result
+		err    error
+	}, 1)
+	go func() {
+		result, waitErr := conversation.Wait(context.Background())
+		waitDone <- struct {
+			result Result
+			err    error
+		}{result: result, err: waitErr}
+	}()
+	time.Sleep(5 * time.Millisecond)
+	if process.stdin.Closed() {
+		t.Fatal("Wait closed Claude stdin before control requests could settle")
+	}
+
+	process.stdout.WriteString(`{"type":"control_response","response":{"subtype":"success","request_id":"` + initializeID + `","response":{"commands":[],"agents":[],"output_style":"default"}}}` + "\n")
+	commands = waitForRPCCommands(t, process.stdin, 2)
+	if commands[1]["type"] != "user" {
+		t.Fatalf("second Claude write = %#v, want user message", commands[1])
+	}
+	process.stdout.WriteString(`{"type":"control_request","request_id":"private-permission-id","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"go test ./..."},"description":"Run tests","permission_suggestions":[],"blocked_path":null,"decision_reason":"Command requires approval","tool_use_id":"private-tool-id"}}` + "\n")
+	pending := waitForInteractionState(t, stream, InteractionStatePending)
+	if pending.Provider != Claude || pending.Kind != InteractionKindPermission || pending.Context.Command != "go test ./..." {
+		t.Fatalf("pending = %#v", pending)
+	}
+	encodedPending := fmt.Sprintf("%#v", pending)
+	if strings.Contains(encodedPending, "private-permission-id") || strings.Contains(encodedPending, "private-tool-id") {
+		t.Fatalf("native Claude IDs escaped in pending event: %s", encodedPending)
+	}
+	if err := conversation.RespondInteraction(context.Background(), InteractionResponse{
+		ID: pending.ID, DecisionID: pending.Decisions[0].ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	commands = waitForRPCCommands(t, process.stdin, 3)
+	responseWrapper, _ := commands[2]["response"].(map[string]any)
+	if responseWrapper["request_id"] != "private-permission-id" {
+		t.Fatalf("control response = %#v", commands[2])
+	}
+	wireResponse, _ := responseWrapper["response"].(map[string]any)
+	if wireResponse["behavior"] != "allow" {
+		t.Fatalf("wire response = %#v, want allow", wireResponse)
+	}
+	terminal := waitForInteractionState(t, stream, InteractionStateResolved)
+	if terminal.ID != pending.ID {
+		t.Fatalf("terminal ID = %q, want %q", terminal.ID, pending.ID)
+	}
+
+	process.stdout.WriteString(`{"type":"stream_event","session_id":"claude-session-1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"done"}}}` + "\n")
+	process.stdout.WriteString(`{"type":"result","subtype":"success","session_id":"claude-session-1","is_error":false,"result":"done"}` + "\n")
+	waitForClosedStdin(t, process.stdin)
+	process.finish(nil)
+	finished := <-waitDone
+	if finished.err != nil {
+		t.Fatal(finished.err)
+	}
+	if finished.result.Message != "done" || finished.result.Continuation != "claude-session-1" {
+		t.Fatalf("result = %#v", finished.result)
+	}
+	if finished.result.Output != "" || strings.Contains(finished.result.Stderr, "private-") {
+		t.Fatalf("native Claude wire data escaped into result: %#v", finished.result)
+	}
+}
+
+func TestClaudeFormValidationAllowsCorrectedRetry(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{
+		Provider: Claude, Prompt: "configure deployment", Interactions: InteractionRelay,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	stream := conversation.Stream(context.Background())
+	commands := waitForRPCCommands(t, process.stdin, 1)
+	initializeID, _ := commands[0]["request_id"].(string)
+	process.stdout.WriteString(`{"type":"control_response","response":{"subtype":"success","request_id":"` + initializeID + `","response":{}}}` + "\n")
+	waitForRPCCommands(t, process.stdin, 2)
+	if err := conversation.Input().Close(); err != nil {
+		t.Fatal(err)
+	}
+	initialWrites := process.stdin.String()
+
+	process.stdout.WriteString(`{"type":"control_request","request_id":"private-form-id","request":{"subtype":"elicitation","mcp_server_name":"deployments","message":"Configure","mode":"form","requested_schema":{"type":"object","required":["count"],"properties":{"count":{"type":"integer","minimum":1,"maximum":5}}}}}` + "\n")
+	pending := waitForInteractionState(t, stream, InteractionStatePending)
+	invalid := InteractionResponse{ID: pending.ID, Answers: []InteractionAnswer{{
+		QuestionID: pending.Questions[0].ID, Values: []string{"many"},
+	}}}
+	if err := conversation.RespondInteraction(context.Background(), invalid); !errors.Is(err, ErrInteractionInvalidResponse) {
+		t.Fatalf("invalid response error = %v, want ErrInteractionInvalidResponse", err)
+	}
+	if process.stdin.String() != initialWrites {
+		t.Fatalf("provider write after invalid form = %q, initially %q", process.stdin.String(), initialWrites)
+	}
+
+	corrected := invalid
+	corrected.Answers[0].Values = []string{"3"}
+	if err := conversation.RespondInteraction(context.Background(), corrected); err != nil {
+		t.Fatal(err)
+	}
+	commands = waitForRPCCommands(t, process.stdin, 3)
+	want := map[string]any{
+		"type": "control_response",
+		"response": map[string]any{
+			"subtype": "success", "request_id": "private-form-id",
+			"response": map[string]any{"action": "accept", "content": map[string]any{"count": float64(3)}},
+		},
+	}
+	if !reflect.DeepEqual(commands[2], want) {
+		t.Fatalf("Claude form response = %#v, want %#v", commands[2], want)
+	}
+	terminal := waitForInteractionState(t, stream, InteractionStateResolved)
+	if terminal.ID != pending.ID {
+		t.Fatalf("terminal ID = %q, want %q", terminal.ID, pending.ID)
+	}
+
+	process.stdout.WriteString(`{"type":"result","subtype":"success","session_id":"claude-session-form","is_error":false,"result":"configured"}` + "\n")
+	waitForClosedStdin(t, process.stdin)
+	process.finish(nil)
+	if _, err := conversation.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaudeConversationInputUsesManagedUserMessages(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: Claude, Prompt: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	commands := waitForRPCCommands(t, process.stdin, 1)
+	initializeID, _ := commands[0]["request_id"].(string)
+	process.stdout.WriteString(`{"type":"control_response","response":{"subtype":"success","request_id":"` + initializeID + `","response":{}}}` + "\n")
+	waitForRPCCommands(t, process.stdin, 2)
+
+	input := conversation.Input()
+	if _, err := io.WriteString(input, "follow up"); err != nil {
+		t.Fatal(err)
+	}
+	commands = waitForRPCCommands(t, process.stdin, 3)
+	if commands[2]["type"] != "user" {
+		t.Fatalf("follow-up write = %#v, want managed user record", commands[2])
+	}
+	message, _ := commands[2]["message"].(map[string]any)
+	if message["content"] != "follow up" {
+		t.Fatalf("follow-up message = %#v", message)
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if process.stdin.Closed() {
+		t.Fatal("logical input close prematurely closed Claude control transport")
+	}
+	process.stdout.WriteString(`{"type":"result","subtype":"success","session_id":"session-1","is_error":false,"result":"first finished"}` + "\n")
+	if process.stdin.Closed() {
+		t.Fatal("first result closed Claude input with a follow-up turn outstanding")
+	}
+	process.stdout.WriteString(`{"type":"result","subtype":"success","session_id":"session-2","is_error":false,"result":"finished"}` + "\n")
+	waitForClosedStdin(t, process.stdin)
+	process.finish(nil)
+	if _, err := conversation.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func containsCommandArgs(args []string, want ...string) bool {
+	for index := 0; index+len(want) <= len(args); index++ {
+		if reflect.DeepEqual(args[index:index+len(want)], want) {
+			return true
+		}
+	}
+	return false
 }
 
 func waitForInteractionState(t *testing.T, stream <-chan StreamEvent, state InteractionState) InteractionEvent {

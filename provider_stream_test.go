@@ -31,8 +31,8 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 				`{"type":"user","session_id":"claude-session","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-1","is_error":false}]}}`,
 			},
 			wantEvents: []ActivityEvent{
-				{ID: "claude:tool-1", Kind: ActivityKindCommand, Status: StatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
-				{ID: "claude:tool-1", Kind: ActivityKindCommand, Status: StatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
+				{ID: "claude:tool-1", Kind: ActivityKindCommand, Status: StatusRunning, Label: "go test ./...", TextOffset: 5},
+				{ID: "claude:tool-1", Kind: ActivityKindCommand, Status: StatusCompleted, Label: "go test ./...", TextOffset: 5},
 			},
 		},
 		{

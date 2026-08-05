@@ -97,6 +97,7 @@ func internalProviderRequest(req Request) providercmd.Request {
 		Continuation: string(req.Continuation),
 		ExtraArgs:    extraArgs,
 		Env:          req.Env,
+		Interactions: req.Interactions == InteractionRelay,
 	}
 }
 

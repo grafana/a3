@@ -36,13 +36,17 @@ func TestStartLaunchesEveryProcessImmediately(t *testing.T) {
 	if first.ID() == "" || second.ID() == "" || first.ID() == second.ID() {
 		t.Fatalf("process IDs = %q, %q; want distinct durable IDs", first.ID(), second.ID())
 	}
-	if got := poolPromptArg(firstSubprocess.spec); got != "first" {
+	firstMessages := initializeClaudeProcess(t, firstSubprocess)
+	secondMessages := initializeClaudeProcess(t, secondSubprocess)
+	if got := claudeUserContent(firstMessages[1]); got != "first" {
 		t.Fatalf("first prompt = %q, want first", got)
 	}
-	if got := poolPromptArg(secondSubprocess.spec); got != "second" {
+	if got := claudeUserContent(secondMessages[1]); got != "second" {
 		t.Fatalf("second prompt = %q, want second", got)
 	}
 
+	firstSubprocess.stdout.WriteString(`{"type":"result","subtype":"success","session_id":"first-session","is_error":false,"result":"first done"}` + "\n")
+	secondSubprocess.stdout.WriteString(`{"type":"result","subtype":"success","session_id":"second-session","is_error":false,"result":"second done"}` + "\n")
 	firstSubprocess.finish(nil)
 	secondSubprocess.finish(nil)
 	for _, process := range []*Conversation{first, second} {

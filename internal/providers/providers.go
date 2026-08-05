@@ -14,6 +14,9 @@ type Request struct {
 	ExtraArgs []string
 	// Env contains KEY=value additions for the provider process.
 	Env []string
+	// Interactions reports whether the managed provider transport should relay
+	// provider-initiated requests instead of denying them automatically.
+	Interactions bool
 }
 
 // CommandSpec is the process command built by a provider package.

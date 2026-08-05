@@ -1,0 +1,3 @@
+{"type":"control_cancel_request","request_id":"permission-request-id"}
+{"type":"control_request","request_id":"interrupt-id","request":{"subtype":"interrupt"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"interrupt-id","response":{"still_queued":[]}}}

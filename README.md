@@ -1,6 +1,6 @@
 <p align="left"><img alt="A3 Signal Echo logo" src="docs/assets/a3-logo-transparent.png" width="160"></p>
 
-One Go API for local coding-agent CLIs. For direct cloud model APIs, use
+a3 (Agent Abstraction API) is a Go API for local coding-agent CLIs. For direct cloud model APIs, use
 [grafana/ai-sdk](https://github.com/grafana/ai-sdk).
 
 <p align="left">

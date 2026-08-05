@@ -29,7 +29,7 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 		{provider: Qwen, want: Capabilities{FollowUp: true}},
 		{provider: Opencode, want: Capabilities{FollowUp: true}},
 		{provider: Pi, want: Capabilities{Interrupt: true, FollowUp: true}},
-		{provider: TestEcho, want: Capabilities{FollowUp: true}},
+		{provider: TestEcho, want: Capabilities{FollowUp: true, Interactions: true}},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.provider), func(t *testing.T) {

@@ -63,23 +63,29 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 	}
 	runCtx, runCancel := context.WithCancel(context.WithoutCancel(ctx))
 	capabilities := processCapabilities(req.Provider, native)
+	interactionHandler := req.InteractionHandler
+	if interactionHandler == nil {
+		interactionHandler = c.interactionHandler
+	}
 	process := &Conversation{
-		Capabilities: capabilities,
-		id:           newConversationID(),
-		req:          req,
-		spec:         spec,
-		native:       native,
-		capabilities: capabilities,
-		client:       c,
-		hooks:        append([]Hook(nil), c.hooks...),
-		ownerCtx:     ctx,
-		runCtx:       runCtx,
-		runCancel:    runCancel,
-		ready:        make(chan struct{}),
-		events:       make(chan Event, 64),
-		done:         make(chan struct{}),
-		streamNotify: make(chan struct{}),
-		streamActive: make(map[string]ActivityEvent),
+		Capabilities:       capabilities,
+		id:                 newConversationID(),
+		req:                req,
+		spec:               spec,
+		native:             native,
+		capabilities:       capabilities,
+		client:             c,
+		hooks:              append([]Hook(nil), c.hooks...),
+		ownerCtx:           ctx,
+		runCtx:             runCtx,
+		runCancel:          runCancel,
+		ready:              make(chan struct{}),
+		events:             make(chan Event, 64),
+		done:               make(chan struct{}),
+		streamNotify:       make(chan struct{}),
+		streamActive:       make(map[string]ActivityEvent),
+		interactionHandler: interactionHandler,
+		interactions:       make(map[string]*conversationInteraction),
 		result: Result{
 			ID:           "",
 			Provider:     req.Provider,
@@ -119,8 +125,9 @@ func processCapabilities(provider Provider, native bool) Capabilities {
 		return Capabilities{FollowUp: true}
 	}
 	return Capabilities{
-		Interrupt: provider == Codex || provider == Pi,
-		FollowUp:  provider != Codex,
+		Interrupt:    provider == Codex || provider == Pi,
+		FollowUp:     provider != Codex,
+		Interactions: provider == TestEcho,
 	}
 }
 

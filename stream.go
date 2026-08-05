@@ -20,6 +20,7 @@ func (r *Conversation) Stream(ctx context.Context) <-chan StreamEvent {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	r.claimInteractionStream()
 	out := make(chan StreamEvent)
 	go func() {
 		defer close(out)
@@ -103,48 +104,54 @@ func (r *Conversation) appendStreamDeltaForThread(id, delta string, threadID Thr
 	if delta == "" {
 		return
 	}
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	if r.streamClosed {
-		return
-	}
-	r.startStreamSegmentLocked(id, threadID)
-	r.streamText += delta
-	r.streamSegmentText += delta
-	r.appendStreamLocked(TextEvent{ID: id, ThreadID: threadID, Text: r.streamText, Delta: delta})
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		if r.streamClosed {
+			return ""
+		}
+		r.startStreamSegmentLocked(id, threadID)
+		r.streamText += delta
+		r.streamSegmentText += delta
+		r.appendStreamLocked(TextEvent{ID: id, ThreadID: threadID, Text: r.streamText, Delta: delta})
+		return ""
+	})
 }
 
 func (r *Conversation) appendStreamText(id, text string, summary bool) {
 	if text == "" {
 		return
 	}
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	if r.streamClosed {
-		return
-	}
-	if summary && strings.HasSuffix(r.streamText, text) {
-		r.streamTextID = id
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		if r.streamClosed {
+			return ""
+		}
+		if summary && strings.HasSuffix(r.streamText, text) {
+			r.streamTextID = id
+			r.streamSegmentDone = true
+			return ""
+		}
+		r.startStreamSegmentLocked(id, "")
+		if strings.HasSuffix(r.streamSegmentText, text) {
+			r.streamSegmentDone = true
+			return ""
+		}
+		delta := text
+		if strings.HasPrefix(text, r.streamSegmentText) {
+			delta = strings.TrimPrefix(text, r.streamSegmentText)
+		}
+		if delta == "" {
+			r.streamSegmentDone = true
+			return ""
+		}
+		r.streamText += delta
+		r.streamSegmentText += delta
 		r.streamSegmentDone = true
-		return
-	}
-	r.startStreamSegmentLocked(id, "")
-	if strings.HasSuffix(r.streamSegmentText, text) {
-		r.streamSegmentDone = true
-		return
-	}
-	delta := text
-	if strings.HasPrefix(text, r.streamSegmentText) {
-		delta = strings.TrimPrefix(text, r.streamSegmentText)
-	}
-	if delta == "" {
-		r.streamSegmentDone = true
-		return
-	}
-	r.streamText += delta
-	r.streamSegmentText += delta
-	r.streamSegmentDone = true
-	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
+		r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
+		return ""
+	})
 }
 
 func (r *Conversation) startStreamSegmentLocked(id string, threadID ThreadID) {
@@ -179,30 +186,36 @@ func (r *Conversation) appendThread(event ThreadEvent) {
 	if event.ID == "" {
 		return
 	}
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	if r.streamClosed {
-		return
-	}
-	if r.streamThreads == nil {
-		r.streamThreads = make(map[ThreadID]ThreadEvent)
-	}
-	if previous, ok := r.streamThreads[event.ID]; ok {
-		if event.ParentID == "" {
-			event.ParentID = previous.ParentID
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		if r.streamClosed {
+			return ""
 		}
-		if event == previous {
-			return
+		if r.streamThreads == nil {
+			r.streamThreads = make(map[ThreadID]ThreadEvent)
 		}
-	}
-	r.streamThreads[event.ID] = event
-	r.appendStreamLocked(event)
+		if previous, ok := r.streamThreads[event.ID]; ok {
+			if event.ParentID == "" {
+				event.ParentID = previous.ParentID
+			}
+			if event == previous {
+				return ""
+			}
+		}
+		r.streamThreads[event.ID] = event
+		r.appendStreamLocked(event)
+		return ""
+	})
 }
 
 func (r *Conversation) settleThreads(status Status) {
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	r.settleThreadsLocked(status)
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		r.settleThreadsLocked(status)
+		return ""
+	})
 }
 
 func (r *Conversation) settleThreadsLocked(status Status) {
@@ -233,16 +246,22 @@ func (r *Conversation) appendStreamLocked(event StreamEvent) {
 }
 
 func (r *Conversation) appendActivityAtCurrentText(event ActivityEvent) {
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	event.TextOffset = utf8.RuneCountInString(r.streamText)
-	r.appendActivityLocked(event)
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		event.TextOffset = utf8.RuneCountInString(r.streamText)
+		r.appendActivityLocked(event)
+		return ""
+	})
 }
 
 func (r *Conversation) appendActivity(event ActivityEvent) {
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	r.appendActivityLocked(event)
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		r.appendActivityLocked(event)
+		return ""
+	})
 }
 
 func (r *Conversation) appendActivityLocked(event ActivityEvent) {
@@ -272,46 +291,55 @@ func (r *Conversation) appendActivityLocked(event ActivityEvent) {
 }
 
 func (r *Conversation) settleActivities(status Status, at time.Time) {
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	if r.streamClosed {
-		return
-	}
-	ids := make([]string, 0, len(r.streamActive))
-	for id := range r.streamActive {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		event := r.streamActive[id]
-		event.Status = status
-		event.TextOffset = utf8.RuneCountInString(r.streamText)
-		event.Time = at
-		delete(r.streamActive, id)
-		r.appendStreamLocked(event)
-	}
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		if r.streamClosed {
+			return ""
+		}
+		ids := make([]string, 0, len(r.streamActive))
+		for id := range r.streamActive {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			event := r.streamActive[id]
+			event.Status = status
+			event.TextOffset = utf8.RuneCountInString(r.streamText)
+			event.Time = at
+			delete(r.streamActive, id)
+			r.appendStreamLocked(event)
+		}
+		return ""
+	})
 }
 
 func (r *Conversation) appendProcessEvent(state ConversationState, exitCode int, at time.Time) {
 	event := r.processEvent(state, exitCode, at)
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	r.appendStreamLocked(event)
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		r.appendStreamLocked(event)
+		return ""
+	})
 }
 
 func (r *Conversation) finishProcessStream(waitErr error, exitCode int, at time.Time) {
 	event := r.processEvent(processStateForError(waitErr), exitCode, at)
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	if r.streamClosed {
-		return
-	}
-	r.settleThreadsLocked(threadStatusForError(waitErr))
-	r.streamEvents = append(r.streamEvents, event)
-	r.streamClosed = true
-	notify := r.streamNotify
-	r.streamNotify = make(chan struct{})
-	close(notify)
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		if r.streamClosed {
+			return ""
+		}
+		r.settleThreadsLocked(threadStatusForError(waitErr))
+		r.streamEvents = append(r.streamEvents, event)
+		r.streamClosed = true
+		notify := r.streamNotify
+		r.streamNotify = make(chan struct{})
+		close(notify)
+		return ""
+	})
 }
 
 func threadStatusForError(err error) Status {

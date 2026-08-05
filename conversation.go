@@ -56,6 +56,16 @@ type Conversation struct {
 	inputClosed    bool
 	inputDone      bool
 
+	deliveryMu           sync.Mutex
+	deliveryBlockID      string
+	deliveryQueue        []streamDeliveryOperation
+	interactionHandler   InteractionHandler
+	interactionMu        sync.Mutex
+	interactions         map[string]*conversationInteraction
+	streamRequested      bool
+	waitOwnsInteractions bool
+	interactionsClosed   bool
+
 	streamMu           sync.Mutex
 	streamEvents       []StreamEvent
 	streamNotify       chan struct{}
@@ -365,6 +375,10 @@ func (r *Conversation) inputUnavailableError() error {
 // the caller owns closing input. The returned result includes captured output
 // and the assembled assistant message when the process completes.
 func (r *Conversation) Wait(ctx context.Context) (Result, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r.prepareInteractionWait(ctx)
 	if err := r.closeUnrequestedInput(); err != nil && !errors.Is(err, os.ErrClosed) {
 		// A transport can fail while Wait is closing automatic input. Preserve
 		// that error, but still wait for the process lifecycle to finish so the
@@ -429,6 +443,7 @@ func (r *Conversation) captureCodexRPC(reader io.Reader) {
 func (r *Conversation) wait() {
 	processErr := r.proc.Wait()
 	r.capWG.Wait()
+	r.stopInteractions()
 	if r.piRPC != nil && !r.piRPC.Completed() {
 		r.setProtocolError(errors.New("unexpected pi rpc EOF before session state was captured"))
 	}
@@ -520,9 +535,12 @@ func (r *Conversation) captureContinuation(id string) {
 	if !emit {
 		return
 	}
-	r.streamMu.Lock()
-	defer r.streamMu.Unlock()
-	r.appendStreamLocked(ContinuationEvent{Continuation: continuation})
+	r.deliverStreamOperation(func() string {
+		r.streamMu.Lock()
+		defer r.streamMu.Unlock()
+		r.appendStreamLocked(ContinuationEvent{Continuation: continuation})
+		return ""
+	})
 }
 
 func (r *Conversation) appendCodexActivity(event providercodex.Activity) {

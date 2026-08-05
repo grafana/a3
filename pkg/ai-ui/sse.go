@@ -13,15 +13,18 @@ import (
 type chunkType string
 
 const (
-	chunkStart      chunkType = "start"
-	chunkStartStep  chunkType = "start-step"
-	chunkTextStart  chunkType = "text-start"
-	chunkTextDelta  chunkType = "text-delta"
-	chunkTextEnd    chunkType = "text-end"
-	chunkFinishStep chunkType = "finish-step"
-	chunkFinish     chunkType = "finish"
-	chunkAbort      chunkType = "abort"
-	chunkError      chunkType = "error"
+	chunkStart               chunkType = "start"
+	chunkStartStep           chunkType = "start-step"
+	chunkTextStart           chunkType = "text-start"
+	chunkTextDelta           chunkType = "text-delta"
+	chunkTextEnd             chunkType = "text-end"
+	chunkFinishStep          chunkType = "finish-step"
+	chunkFinish              chunkType = "finish"
+	chunkAbort               chunkType = "abort"
+	chunkError               chunkType = "error"
+	chunkToolInputAvailable  chunkType = "tool-input-available"
+	chunkToolApprovalRequest chunkType = "tool-approval-request"
+	chunkToolOutputAvailable chunkType = "tool-output-available"
 )
 
 var (
@@ -42,13 +45,20 @@ type chunk struct {
 	data            any
 	dataSet         bool
 	Transient       bool
+	ToolCallID      string
+	ToolName        string
+	Title           string
+	ApprovalID      string
+	Input           any
+	Output          any
 }
 
 // Data describes an application data update for ChatOptions.InitialData or
 // NamedData.
 type Data struct {
-	// Name becomes the chunk type data-{name}. "activity", "continuation", and
-	// "conversation" are reserved for provider-neutral a3 stream events.
+	// Name becomes the chunk type data-{name}. "activity", "continuation",
+	// "conversation", and "interaction" are reserved for provider-neutral a3
+	// stream events.
 	Name string
 	// ID optionally identifies stateful data that later chunks can reconcile.
 	ID string
@@ -64,6 +74,21 @@ func startChunk(messageID string, metadata any) chunk {
 
 func finishChunk(reason string, metadata any) chunk {
 	return chunk{Type: chunkFinish, FinishReason: reason, MessageMetadata: metadata}
+}
+
+func toolInputAvailableChunk(toolCallID, toolName, title string, input any) chunk {
+	return chunk{
+		Type: chunkToolInputAvailable, ToolCallID: toolCallID,
+		ToolName: toolName, Title: title, Input: input,
+	}
+}
+
+func toolApprovalRequestChunk(approvalID, toolCallID string) chunk {
+	return chunk{Type: chunkToolApprovalRequest, ApprovalID: approvalID, ToolCallID: toolCallID}
+}
+
+func toolOutputAvailableChunk(toolCallID string, output any) chunk {
+	return chunk{Type: chunkToolOutputAvailable, ToolCallID: toolCallID, Output: output}
 }
 
 func newDataChunk(data Data) (chunk, error) {
@@ -117,6 +142,28 @@ func (c chunk) MarshalJSON() ([]byte, error) {
 			Type      chunkType `json:"type"`
 			ErrorText string    `json:"errorText"`
 		}{c.Type, c.ErrorText})
+	case chunkToolInputAvailable:
+		return json.Marshal(struct {
+			Type       chunkType `json:"type"`
+			ToolCallID string    `json:"toolCallId"`
+			ToolName   string    `json:"toolName"`
+			Input      any       `json:"input"`
+			Dynamic    bool      `json:"dynamic"`
+			Title      string    `json:"title,omitempty"`
+		}{c.Type, c.ToolCallID, c.ToolName, c.Input, true, c.Title})
+	case chunkToolApprovalRequest:
+		return json.Marshal(struct {
+			Type       chunkType `json:"type"`
+			ApprovalID string    `json:"approvalId"`
+			ToolCallID string    `json:"toolCallId"`
+		}{c.Type, c.ApprovalID, c.ToolCallID})
+	case chunkToolOutputAvailable:
+		return json.Marshal(struct {
+			Type       chunkType `json:"type"`
+			ToolCallID string    `json:"toolCallId"`
+			Output     any       `json:"output"`
+			Dynamic    bool      `json:"dynamic"`
+		}{c.Type, c.ToolCallID, c.Output, true})
 	case chunkStartStep, chunkFinishStep:
 		return json.Marshal(typeChunk)
 	default:

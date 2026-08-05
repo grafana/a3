@@ -172,6 +172,9 @@ func TestChunkVariantsMatchCrossLanguageFixture(t *testing.T) {
 		{Type: chunkError, ErrorText: "safe error"},
 		finishChunk("error", nil),
 		{Type: chunkAbort, Reason: "user cancelled"},
+		toolInputAvailableChunk("interaction-1", "a3_interaction", "Input required", map[string]any{"kind": "question"}),
+		toolApprovalRequestChunk("interaction-1-approval", "interaction-1"),
+		toolOutputAvailableChunk("interaction-1", map[string]any{"redacted": true}),
 	}
 
 	fixture, err := os.Open("testdata/ui-message-chunks.jsonl")
@@ -222,6 +225,41 @@ func TestDataChunkUsesNamedVercelType(t *testing.T) {
 	for _, name := range []string{"", "data-already-prefixed", "not valid"} {
 		if _, err := newDataChunk(Data{Name: name}); err == nil {
 			t.Fatalf("newDataChunk(%q) succeeded", name)
+		}
+	}
+}
+
+func TestToolChunksMatchAISDKSeven(t *testing.T) {
+	t.Parallel()
+
+	chunks := []struct {
+		chunk chunk
+		want  string
+	}{
+		{
+			chunk: toolInputAvailableChunk(
+				"interaction-1", "a3_interaction", "Run command?",
+				map[string]any{"kind": "permission"},
+			),
+			want: `{"type":"tool-input-available","toolCallId":"interaction-1","toolName":"a3_interaction","input":{"kind":"permission"},"dynamic":true,"title":"Run command?"}`,
+		},
+		{
+			chunk: toolApprovalRequestChunk("interaction-1-approval", "interaction-1"),
+			want:  `{"type":"tool-approval-request","approvalId":"interaction-1-approval","toolCallId":"interaction-1"}`,
+		},
+		{
+			chunk: toolOutputAvailableChunk("interaction-2", map[string]any{"redacted": true}),
+			want:  `{"type":"tool-output-available","toolCallId":"interaction-2","output":{"redacted":true},"dynamic":true}`,
+		},
+	}
+
+	for i, tt := range chunks {
+		got, err := json.Marshal(tt.chunk)
+		if err != nil {
+			t.Fatalf("chunk %d: %v", i, err)
+		}
+		if string(got) != tt.want {
+			t.Fatalf("chunk %d = %s, want %s", i, got, tt.want)
 		}
 	}
 }

@@ -40,6 +40,9 @@ when an application needs to control the HTTP lifecycle itself.
 `ContinueConversation`, the default disconnect policy, lets a3 settle independently
 of the HTTP request. `CancelConversation` gracefully stops a3 when the request ends.
 In either case, `ServeChat` returns only after the a3 result has settled.
+`NewHandler` and `ServeChat` are deliberately one-shot APIs and reject
+`a3.InteractionRelay`; use an application-owned `Session` for provider-initiated
+permissions, questions, and forms.
 
 The preparation callback receives a validated, deliberately small `Message`.
 Use `ChatID` to load conversation state, `ID` for the triggering message,
@@ -60,6 +63,95 @@ settings.
   errors remain in the return value and `Chat.Finished` callback.
 - `DisconnectPolicy` selects `ContinueConversation` or `CancelConversation` as described
   above.
+
+## Relay interactions across HTTP slices
+
+`StartSession` starts one native conversation that can span several
+`DefaultChatTransport` POSTs. Set `Request.Interactions` to
+`a3.InteractionRelay`, retain the returned `*Session` in an authenticated
+application registry keyed by `Message.ChatID()`, and pass each decoded
+`Message` to `Session.Serve`:
+
+```go
+session, err := aiui.StartSession(r.Context(), client, a3.Request{
+	Provider:     a3.Codex,
+	Prompt:       message.UserText(),
+	Workdir:      workdir,
+	Interactions: a3.InteractionRelay,
+}, aiui.ChatOptions{MessageID: "assistant-1"})
+if err != nil {
+	// Return an application-safe HTTP error.
+}
+
+slice, err := session.Serve(r.Context(), w, message)
+if slice.Complete {
+	// Delete this session from the application registry now, even when err
+	// reports the provider's terminal failure. slice.Result is settled.
+}
+```
+
+The first `Serve` validates the original user message. When a pending
+interaction arrives, it projects all events through its replay cursor, emits an
+AI SDK tool part, finishes that SSE slice with `finishReason: "tool-calls"`, and
+returns `SliceResult{Complete: false}` without waiting for or stopping the
+conversation. The next POST must contain the exact pending response. `Serve`
+validates the authenticated chat ID, stable assistant message ID, tool and
+approval IDs, normalized input, and response shape before opening SSE or
+calling `Conversation.RespondInteraction`. Stale, duplicate, forged, and
+mismatched responses are rejected.
+
+Exactly binary allow-once/deny permissions use `tool-approval-request` and the
+AI SDK's `addToolApprovalResponse`. Scoped permissions, questions, and forms use
+a synthetic `dynamic-tool` and `addToolOutput`. Configure the client to submit
+completed interactions automatically:
+
+```ts
+sendAutomaticallyWhen: options =>
+  lastAssistantMessageIsCompleteWithToolCalls(options) ||
+  lastAssistantMessageIsCompleteWithApprovalResponses(options)
+```
+
+For a form containing any secret question, keep every answer out of AI SDK
+message history. Store only a redacted tool output and send the real response
+in the per-call, namespaced body:
+
+```ts
+await chat.addToolOutput({
+  tool: "a3_interaction",
+  toolCallId: interactionId,
+  output: { redacted: true },
+  options: {
+    body: {
+      a3: {
+        interactionResponse: {
+          interactionId,
+          answers: [{ questionId, values: [secret] }],
+        },
+      },
+    },
+  },
+});
+```
+
+Use per-call `options.body`, not persistent transport body configuration, and
+exclude this namespaced field from request logging. The application owns
+authentication, registry locking, TTLs, and cleanup. An interrupted initial
+slice can retry from the last successfully projected event. Remove a session
+only after `SliceResult.Complete`, or explicitly call `Session.Stop` during
+authenticated expiry cleanup.
+
+If a continuation was accepted but its SSE connection failed, retrying the
+same normalized continuation resumes from the projection cursor without
+sending a second provider response. If provider timeout, resolution, or stop
+wins the race first, the stale POST returns `a3.ErrInteractionClosed` before
+opening SSE; retry it once to drain the terminal replay without provider I/O.
+A secret retry reuses that normalized continuation and its redacted persisted
+tool output, but must omit the ephemeral top-level `a3.interactionResponse`
+because the response has already been accepted or rejected.
+
+With the default `ContinueConversation` policy, an HTTP disconnect ends only
+that stream subscriber. `CancelConversation` stops and settles the underlying
+conversation and returns a complete slice so the application can remove it.
 
 ## Project a captured stream
 
@@ -91,11 +183,13 @@ result, err := aiui.PipeStream(r.Context(), w, chunks, aiui.ChatOptions{
 `Chunk` is opaque: construct it with `Event`, `NamedData`, `Finish`, or `Abort`.
 `Event` accepts a3's closed provider-neutral stream interface and preserves
 event order. A `ConversationEvent` becomes persistent `data-conversation`, a
-`ContinuationEvent` becomes `data-continuation`, and an `ActivityEvent` becomes
+`ContinuationEvent` becomes `data-continuation`, an `InteractionEvent` becomes
+persistent `data-interaction`, and an `ActivityEvent` becomes
 persistent `data-activity` with its stable ID, kind, status, label, detail,
 Unicode text offset, and timestamp. `NamedData` emits application-owned
-`data-{name}` updates but reserves `conversation`, `continuation`, and `activity`
-for a3's normalized schemas. `FinishMetadata` lets a durable stream replace
+`data-{name}` updates but reserves `conversation`, `continuation`, `activity`,
+and `interaction` for a3's normalized schemas. `FinishMetadata` lets a durable
+stream replace
 partial message metadata with settled metadata on the final chunk.
 `PipeStream` returns when it receives a terminal `Finish` or `Abort`; a source
 that closes without one returns an error. Detailed errors remain in the return
@@ -116,7 +210,8 @@ full wire shape is:
     "provider": "codex",
     "capabilities": {
       "interrupt": true,
-      "followUp": false
+      "followUp": false,
+      "interactions": true
     },
     "pid": 43122,
     "pgid": 43122,

@@ -139,3 +139,92 @@ func TestHandlerFinishedReceivesServeError(t *testing.T) {
 		t.Fatal("Finished was not called")
 	}
 }
+
+func TestHandlerRejectsRelayBeforeStreaming(t *testing.T) {
+	t.Parallel()
+
+	finished := make(chan error, 1)
+	client := a3.New()
+	defer client.Close()
+	handler := NewHandler(client, func(*http.Request, Message) (Chat, error) {
+		return Chat{
+			Request: a3.Request{Provider: a3.Codex, Interactions: a3.InteractionRelay},
+			Finished: func(_ a3.Result, err error) {
+				finished <- err
+			},
+		}, nil
+	})
+	request := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(
+		`{"id":"chat","messages":[{"id":"user","role":"user","parts":[{"type":"text","text":"hello"}]}]}`,
+	))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusInternalServerError)
+	}
+	if got := response.Header().Get("Content-Type"); got == "text/event-stream" {
+		t.Fatalf("relay rejection opened SSE with Content-Type %q", got)
+	}
+	select {
+	case err := <-finished:
+		if !errors.Is(err, a3.ErrInteractionUnsupported) {
+			t.Fatalf("Finished error = %v, want ErrInteractionUnsupported", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Finished was not called")
+	}
+}
+
+func TestHandlerRejectsSessionContinuation(t *testing.T) {
+	t.Parallel()
+
+	prepared := false
+	handler := NewHandler(nil, func(*http.Request, Message) (Chat, error) {
+		prepared = true
+		return Chat{}, nil
+	})
+	request := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(`{
+		"id":"chat","trigger":"submit-message",
+		"messages":[
+			{"id":"user-1","role":"user","parts":[{"type":"text","text":"hello"}]},
+			{"id":"assistant-1","role":"assistant","parts":[{
+				"type":"dynamic-tool","toolName":"a3_interaction","toolCallId":"interaction-1",
+				"state":"output-available","input":{},"output":{}
+			}]}
+		]
+	}`))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+	if prepared {
+		t.Fatal("session continuation reached one-shot Prepare")
+	}
+}
+
+func TestHandlerRejectsNamespacedInteractionResponse(t *testing.T) {
+	t.Parallel()
+
+	prepared := false
+	handler := NewHandler(nil, func(*http.Request, Message) (Chat, error) {
+		prepared = true
+		return Chat{}, nil
+	})
+	request := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(`{
+		"id":"chat","trigger":"submit-message",
+		"messages":[{"id":"user-1","role":"user","parts":[{"type":"text","text":"hello"}]}],
+		"a3":{"interactionResponse":{"interactionId":"interaction-1","cancel":true}}
+	}`))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+	if prepared {
+		t.Fatal("namespaced interaction response reached one-shot Prepare")
+	}
+}

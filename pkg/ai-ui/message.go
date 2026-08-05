@@ -16,17 +16,23 @@ var ErrInvalidMessage = errors.New("ai-ui: invalid message")
 // Its wire representation is private so this text-focused API does not expose
 // every upstream UIMessage field as part of a3's compatibility promise.
 type Message struct {
-	chatID    string
-	trigger   string
-	messageID string
-	messages  []uiMessage
+	chatID              string
+	trigger             string
+	messageID           string
+	messages            []uiMessage
+	interactionResponse *interactionResponsePayload
 }
 
 type chatRequest struct {
-	ID        string      `json:"id"`
-	Messages  []uiMessage `json:"messages"`
-	Trigger   string      `json:"trigger,omitempty"`
-	MessageID string      `json:"messageId,omitempty"`
+	ID        string          `json:"id"`
+	Messages  []uiMessage     `json:"messages"`
+	Trigger   string          `json:"trigger,omitempty"`
+	MessageID string          `json:"messageId,omitempty"`
+	A3        json.RawMessage `json:"a3,omitempty"`
+}
+
+type a3RequestPayload struct {
+	InteractionResponse json.RawMessage `json:"interactionResponse,omitempty"`
 }
 
 type uiMessage struct {
@@ -37,8 +43,22 @@ type uiMessage struct {
 }
 
 type messagePart struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	Type       string          `json:"type"`
+	Text       string          `json:"text,omitempty"`
+	ToolName   string          `json:"toolName,omitempty"`
+	ToolCallID string          `json:"toolCallId,omitempty"`
+	State      string          `json:"state,omitempty"`
+	Title      string          `json:"title,omitempty"`
+	Input      json.RawMessage `json:"input,omitempty"`
+	Output     json.RawMessage `json:"output,omitempty"`
+	ErrorText  string          `json:"errorText,omitempty"`
+	Approval   *toolApproval   `json:"approval,omitempty"`
+}
+
+type toolApproval struct {
+	ID       string `json:"id"`
+	Approved *bool  `json:"approved,omitempty"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 // DecodeMessage decodes and validates one DefaultChatTransport request.
@@ -58,15 +78,19 @@ func DecodeMessage(r io.Reader) (Message, error) {
 		}
 		return Message{}, fmt.Errorf("%w: decode chat request: %v", ErrInvalidMessage, err)
 	}
+	interactionResponse, err := decodeA3Request(request.A3)
+	if err != nil {
+		return Message{}, fmt.Errorf("%w: %v", ErrInvalidMessage, err)
+	}
 	if err := request.validate(); err != nil {
 		return Message{}, fmt.Errorf("%w: %v", ErrInvalidMessage, err)
 	}
-	return Message{
-		chatID:    request.ID,
-		trigger:   request.Trigger,
-		messageID: request.MessageID,
-		messages:  request.Messages,
-	}, nil
+	message := Message{
+		chatID: request.ID, trigger: request.Trigger,
+		messageID: request.MessageID, messages: request.Messages,
+	}
+	message.interactionResponse = interactionResponse
+	return message, nil
 }
 
 // ChatID returns the caller-supplied chat identifier.
@@ -141,16 +165,39 @@ func (r chatRequest) validate() error {
 			return fmt.Errorf("message %d: unsupported role %q", i, message.Role)
 		}
 		for j, part := range message.Parts {
-			if supportedPart(message.Role, part.Type) {
-				continue
+			if !supportedPart(message.Role, part.Type) {
+				return fmt.Errorf("message %d part %d: unsupported %s part %q", i, j, message.Role, part.Type)
 			}
-			return fmt.Errorf("message %d part %d: unsupported %s part %q", i, j, message.Role, part.Type)
+			if part.Type == "dynamic-tool" {
+				if err := part.validateDynamicTool(); err != nil {
+					return fmt.Errorf("message %d part %d: %v", i, j, err)
+				}
+			}
 		}
 	}
-	if strings.TrimSpace((Message{messages: r.Messages}).UserText()) == "" {
+	message := Message{messages: r.Messages}
+	if strings.TrimSpace(message.UserText()) == "" {
 		return errors.New("request has no user text")
 	}
 	return nil
+}
+
+func decodeA3Request(data json.RawMessage) (*interactionResponsePayload, error) {
+	if len(data) == 0 || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return nil, nil
+	}
+	var request a3RequestPayload
+	if !decodeStrictJSON(data, &request) {
+		return nil, errors.New("A3 request payload is malformed")
+	}
+	if len(request.InteractionResponse) == 0 {
+		return nil, nil
+	}
+	var response interactionResponsePayload
+	if !decodeStrictJSON(request.InteractionResponse, &response) || response.InteractionID == "" {
+		return nil, errors.New("A3 interaction response is malformed")
+	}
+	return &response, nil
 }
 
 func supportedPart(role, typ string) bool {
@@ -160,5 +207,64 @@ func supportedPart(role, typ string) bool {
 	if role != "assistant" {
 		return false
 	}
-	return typ == "step-start" || strings.HasPrefix(typ, "data-")
+	return typ == "step-start" || typ == "dynamic-tool" || strings.HasPrefix(typ, "data-")
+}
+
+func (m Message) isInteractionContinuation() bool {
+	if m.interactionResponse != nil {
+		return true
+	}
+	last, ok := m.lastMessage()
+	if !ok || last.Role != "assistant" {
+		return false
+	}
+	for _, part := range last.Parts {
+		if part.Type == "dynamic-tool" {
+			return true
+		}
+	}
+	return false
+}
+
+func (p messagePart) validateDynamicTool() error {
+	if p.ToolName == "" {
+		return errors.New("dynamic tool has no tool name")
+	}
+	if p.ToolCallID == "" {
+		return errors.New("dynamic tool has no tool call id")
+	}
+	if len(p.Input) == 0 {
+		return errors.New("dynamic tool has no input")
+	}
+	switch p.State {
+	case "input-streaming", "input-available":
+		return nil
+	case "approval-requested":
+		if p.Approval == nil || p.Approval.ID == "" || p.Approval.Approved != nil {
+			return errors.New("dynamic tool has invalid pending approval")
+		}
+		return nil
+	case "approval-responded":
+		if p.Approval == nil || p.Approval.ID == "" || p.Approval.Approved == nil {
+			return errors.New("dynamic tool has invalid approval response")
+		}
+		return nil
+	case "output-available":
+		if len(p.Output) == 0 {
+			return errors.New("dynamic tool has no output")
+		}
+		return nil
+	case "output-error":
+		if p.ErrorText == "" {
+			return errors.New("dynamic tool has no error text")
+		}
+		return nil
+	case "output-denied":
+		if p.Approval == nil || p.Approval.ID == "" || p.Approval.Approved == nil || *p.Approval.Approved {
+			return errors.New("dynamic tool has invalid denied approval")
+		}
+		return nil
+	default:
+		return fmt.Errorf("dynamic tool has unsupported state %q", p.State)
+	}
 }

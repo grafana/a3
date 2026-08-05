@@ -61,6 +61,9 @@ func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, re
 	if err := validateOptions(options); err != nil {
 		return a3.Result{}, err
 	}
+	if err := validateOneShotRequest(request); err != nil {
+		return a3.Result{}, err
+	}
 	if _, ok := w.(http.Flusher); !ok {
 		return a3.Result{}, errStreamingUnsupported
 	}
@@ -120,6 +123,13 @@ func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, re
 	}
 }
 
+func validateOneShotRequest(request a3.Request) error {
+	if request.Interactions == a3.InteractionRelay {
+		return a3.ErrInteractionUnsupported
+	}
+	return nil
+}
+
 func validateOptions(options ChatOptions) error {
 	if options.DisconnectPolicy != ContinueConversation && options.DisconnectPolicy != CancelConversation {
 		return fmt.Errorf("ai-ui: invalid disconnect policy %d", options.DisconnectPolicy)
@@ -138,7 +148,7 @@ func validateOptions(options ChatOptions) error {
 	return nil
 }
 
-func settleConversation(conversation *a3.Conversation, options ChatOptions) (a3.Result, error) {
+func settleConversation(conversation sessionConversation, options ChatOptions) (a3.Result, error) {
 	if options.DisconnectPolicy == CancelConversation {
 		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		stopErr := conversation.Stop(stopCtx, false)

@@ -205,6 +205,7 @@ func TestChatOptionsValidateBeforeStartingAConversation(t *testing.T) {
 		{InitialData: []Data{{Name: "not valid"}}},
 		{InitialData: []Data{{Name: "activity"}}},
 		{InitialData: []Data{{Name: "conversation"}}},
+		{InitialData: []Data{{Name: "interaction"}}},
 		{MessageMetadata: func() {}},
 		{FinishMetadata: func() {}},
 		{InitialData: []Data{{Name: "status", Value: func() {}}}},
@@ -214,6 +215,28 @@ func TestChatOptionsValidateBeforeStartingAConversation(t *testing.T) {
 		if err := validateOptions(options); err == nil {
 			t.Fatalf("validateOptions(%#v) succeeded", options)
 		}
+	}
+}
+
+func TestServeChatRejectsRelayBeforeOpeningSSE(t *testing.T) {
+	t.Parallel()
+
+	client := a3.New()
+	defer client.Close()
+	response := httptest.NewRecorder()
+
+	_, err := ServeChat(context.Background(), response, client, a3.Request{
+		Provider:     a3.TestEcho,
+		Interactions: a3.InteractionRelay,
+	}, ChatOptions{})
+	if !errors.Is(err, a3.ErrInteractionUnsupported) {
+		t.Fatalf("err = %v, want ErrInteractionUnsupported", err)
+	}
+	if response.Body.Len() != 0 {
+		t.Fatalf("response body = %q, want unopened SSE", response.Body.String())
+	}
+	if got := response.Header().Get("Content-Type"); got != "" {
+		t.Fatalf("Content-Type = %q, want empty", got)
 	}
 }
 

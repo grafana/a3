@@ -31,15 +31,16 @@ type Chunk struct {
 	reason string
 }
 
-// Event projects one captured a3 stream event. Conversation, continuation, and
-// activity updates become persistent data parts. Text becomes an incremental
-// assistant text part.
+// Event projects one captured a3 stream event. Conversation, continuation,
+// activity, and interaction updates become persistent data parts. Text becomes
+// an incremental assistant text part.
 func Event(event a3.StreamEvent) Chunk {
 	return Chunk{kind: projectEvent, event: event}
 }
 
-// NamedData projects one application-owned named data update. The activity and
-// conversation names are reserved for normalized a3 stream events.
+// NamedData projects one application-owned named data update. The activity,
+// continuation, conversation, and interaction names are reserved for
+// normalized a3 stream events.
 func NamedData(data Data) Chunk {
 	return Chunk{kind: projectData, data: data}
 }
@@ -181,8 +182,9 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 				State:    event.State,
 				Provider: event.Provider,
 				Capabilities: conversationCapabilitiesData{
-					Interrupt: event.Capabilities.Interrupt,
-					FollowUp:  event.Capabilities.FollowUp,
+					Interrupt:    event.Capabilities.Interrupt,
+					FollowUp:     event.Capabilities.FollowUp,
+					Interactions: event.Capabilities.Interactions,
 				},
 				PID:      event.PID,
 				PGID:     event.PGID,
@@ -248,6 +250,17 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			return err
 		}
 		return p.write(activity)
+	case a3.InteractionEvent:
+		if event.ID == "" {
+			return errors.New("ai-ui: interaction event has no ID")
+		}
+		interaction, err := newDataChunk(Data{
+			Name: "interaction", ID: event.ID, Value: interactionDataFromEvent(event),
+		})
+		if err != nil {
+			return err
+		}
+		return p.write(interaction)
 	default:
 		return fmt.Errorf("ai-ui: unsupported A3 stream event %T", event)
 	}
@@ -264,8 +277,9 @@ type conversationData struct {
 }
 
 type conversationCapabilitiesData struct {
-	Interrupt bool `json:"interrupt"`
-	FollowUp  bool `json:"followUp"`
+	Interrupt    bool `json:"interrupt"`
+	FollowUp     bool `json:"followUp"`
+	Interactions bool `json:"interactions"`
 }
 
 type continuationData struct {
@@ -359,7 +373,7 @@ func (p *projector) write(value chunk) error {
 }
 
 func newApplicationDataChunk(data Data) (chunk, error) {
-	if data.Name == "activity" || data.Name == "continuation" || data.Name == "conversation" {
+	if data.Name == "activity" || data.Name == "continuation" || data.Name == "conversation" || data.Name == "interaction" {
 		return chunk{}, fmt.Errorf("ai-ui: data name %s is reserved for A3 stream events", data.Name)
 	}
 	dataChunk, err := newDataChunk(data)

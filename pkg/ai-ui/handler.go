@@ -38,6 +38,10 @@ func NewHandler(client *a3.Client, prepare func(*http.Request, Message) (Chat, e
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if message.isInteractionContinuation() {
+			http.Error(w, ErrInvalidMessage.Error(), http.StatusBadRequest)
+			return
+		}
 		if prepare == nil {
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
@@ -48,6 +52,13 @@ func NewHandler(client *a3.Client, prepare func(*http.Request, Message) (Chat, e
 			return
 		}
 		if err := validateOptions(chat.Options); err != nil {
+			if chat.Finished != nil {
+				chat.Finished(a3.Result{}, err)
+			}
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+		if err := validateOneShotRequest(chat.Request); err != nil {
 			if chat.Finished != nil {
 				chat.Finished(a3.Result{}, err)
 			}

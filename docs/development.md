@@ -90,6 +90,8 @@ detail to the owning page and link it from the README rather than growing the
 README again.
 
 The Go API reference under `docs/go/` is generated from package documentation.
+GitHub Pages publishes it at
+<https://fuzzy-carnival-p3vw26j.pages.github.io/go/>.
 Regenerate and verify it before committing public API or doc-comment changes:
 
 ```sh

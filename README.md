@@ -101,7 +101,8 @@ For longer-lived conversations, use `Conversation.Input`,
 `Conversation.InterruptAgent`, `Conversation.Stop`, and `Conversation.Wait` as the
 provider's capabilities allow. See the
 [Go API guide](docs/go-api.md), [lifecycle guide](docs/api-lifecycle.md), and
-[generated package reference](docs/go/index.html) for the complete API.
+[generated package reference](https://fuzzy-carnival-p3vw26j.pages.github.io/go/)
+for the complete API.
 
 ## Other entry points
 

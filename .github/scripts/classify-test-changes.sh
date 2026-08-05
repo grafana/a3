@@ -6,6 +6,7 @@ set -euo pipefail
 
 run_go=false
 run_ai_ui=false
+run_go_docs=false
 
 read_args=(-r)
 if [[ "${1:-}" == "-z" ]]; then
@@ -27,7 +28,14 @@ while IFS= read "${read_args[@]}" path; do
       run_ai_ui=true
       ;;
   esac
+
+  case "$path" in
+    *.go|go.mod|go.sum|go.work|go.work.sum|docs/go/*|scripts/gen-go-docs.sh|mise.toml|.github/workflows/test.yml|.github/scripts/classify-test-changes.sh|.github/scripts/classify-test-changes_test.sh)
+      run_go_docs=true
+      ;;
+  esac
 done
 
 printf 'go=%s\n' "$run_go"
 printf 'ai_ui=%s\n' "$run_ai_ui"
+printf 'go_docs=%s\n' "$run_go_docs"

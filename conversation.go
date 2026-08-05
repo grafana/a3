@@ -7,13 +7,13 @@ import (
 	"net/url"
 )
 
-// ConversationID stores provider-specific continuation tokens in one portable
+// Conversation stores provider-specific continuation tokens in one portable
 // value.
 //
 // The encoded form is safe to pass through CLI flags, task files, and JSON
 // state. Each provider owns only its own entry, so a process can update one
 // provider's token without discarding the others.
-type ConversationID string
+type Conversation string
 
 // ErrInvalidConversationID reports malformed encoded conversation state.
 var ErrInvalidConversationID = errors.New("invalid conversation id")
@@ -22,7 +22,7 @@ var ErrInvalidConversationID = errors.New("invalid conversation id")
 //
 // Empty provider names and empty values are omitted. The returned value is
 // raw-URL-base64 encoded so it can be passed through flags and JSON safely.
-func EncodeConversation(values map[string]string) ConversationID {
+func EncodeConversation(values map[string]string) Conversation {
 	q := url.Values{}
 	for k, v := range values {
 		if k == "" || v == "" {
@@ -30,7 +30,7 @@ func EncodeConversation(values map[string]string) ConversationID {
 		}
 		q.Set(k, v)
 	}
-	return ConversationID(base64.RawURLEncoding.EncodeToString([]byte(q.Encode())))
+	return Conversation(base64.RawURLEncoding.EncodeToString([]byte(q.Encode())))
 }
 
 // parseConversationID decodes an encoded conversation ID into provider values.
@@ -60,12 +60,12 @@ func parseConversationID(id string) (map[string]string, error) {
 }
 
 // Values returns all provider continuation tokens stored in id.
-func (id ConversationID) Values() (map[string]string, error) {
+func (id Conversation) Values() (map[string]string, error) {
 	return parseConversationID(string(id))
 }
 
 // Get returns the continuation token for provider, if present.
-func (id ConversationID) Get(provider Provider) (string, error) {
+func (id Conversation) Get(provider Provider) (string, error) {
 	values, err := id.Values()
 	if err != nil {
 		return "", err
@@ -76,7 +76,7 @@ func (id ConversationID) Get(provider Provider) (string, error) {
 // WithProvider returns a copy of id with provider set to value.
 //
 // Passing an empty value removes the provider token.
-func (id ConversationID) WithProvider(provider Provider, value string) (ConversationID, error) {
+func (id Conversation) WithProvider(provider Provider, value string) (Conversation, error) {
 	values, err := id.Values()
 	if err != nil {
 		return "", err
@@ -90,6 +90,6 @@ func (id ConversationID) WithProvider(provider Provider, value string) (Conversa
 }
 
 // String returns the encoded conversation ID.
-func (id ConversationID) String() string {
+func (id Conversation) String() string {
 	return string(id)
 }

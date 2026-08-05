@@ -102,11 +102,11 @@ assistant text a3 can observe. `Result.Message` is the normalized assistant
 reply assembled from the stream; `Result.Output` and `Result.Stderr` remain the
 raw captured process streams.
 
-## Request conversation field
+## Conversation type
 
-`Request.ConversationID` has been renamed back to `Request.Conversation`. The
-field still has type `ConversationID`, and `Result.Conversation` continues to
-return the updated identifier:
+The encoded continuation type is now `Conversation`; the former
+`ConversationID` name was removed. `Request.Conversation` accepts it and
+`Result.Conversation` returns the updated value:
 
 ```go
 result, err := client.Ask(ctx, a3.Request{

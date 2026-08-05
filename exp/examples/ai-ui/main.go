@@ -32,7 +32,7 @@ func main() {
 	server := &chatServer{
 		provider:      a3.Provider(*provider),
 		workdir:       *workdir,
-		conversations: make(map[string]a3.ConversationID),
+		conversations: make(map[string]a3.Conversation),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", serveIndex)
@@ -47,7 +47,7 @@ type chatServer struct {
 	workdir  string
 
 	mu            sync.Mutex
-	conversations map[string]a3.ConversationID
+	conversations map[string]a3.Conversation
 }
 
 func serveIndex(w http.ResponseWriter, _ *http.Request) {
@@ -84,13 +84,13 @@ func (s *chatServer) prepareChat(_ *http.Request, message aiui.Message) (aiui.Ch
 	}, nil
 }
 
-func (s *chatServer) conversation(id string) a3.ConversationID {
+func (s *chatServer) conversation(id string) a3.Conversation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.conversations[id]
 }
 
-func (s *chatServer) setConversation(id string, conversation a3.ConversationID) {
+func (s *chatServer) setConversation(id string, conversation a3.Conversation) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.conversations[id] = conversation

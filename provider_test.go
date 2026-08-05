@@ -16,7 +16,7 @@ import (
 func TestRequestUsesConversationField(t *testing.T) {
 	t.Parallel()
 
-	want := ConversationID("provider=session")
+	want := Conversation("provider=session")
 	req := Request{Conversation: want}
 	if req.Conversation != want {
 		t.Fatalf("Conversation = %q, want %q", req.Conversation, want)

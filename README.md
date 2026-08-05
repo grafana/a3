@@ -9,8 +9,18 @@
 </p>
 
 Package `github.com/grafana/a3` runs CLI coding agents behind one Go API. It
-capabilities Claude, Codex, Gemini, Cursor, Qwen, opencode, and Pi while keeping
+supports Claude, Codex, Gemini, Cursor, Qwen, opencode, and Pi while keeping
 requests, conversation lifecycle, streaming events, and results provider-neutral.
+
+<p align="left">
+  <a href="https://github.com/anthropics/claude-code" title="Claude Code"><img src="docs/assets/providers/claude-code.png" alt="Claude Code" width="40" height="40"></a>
+  <a href="https://github.com/openai/codex" title="Codex"><img src="docs/assets/providers/codex.png" alt="Codex" width="40" height="40"></a>
+  <a href="https://github.com/google-gemini/gemini-cli" title="Gemini CLI"><img src="docs/assets/providers/gemini-cli.png" alt="Gemini CLI" width="40" height="40"></a>
+  <a href="https://github.com/cursor/cursor" title="Cursor"><img src="docs/assets/providers/cursor.png" alt="Cursor" width="40" height="40"></a>
+  <a href="https://github.com/QwenLM/qwen-code" title="Qwen Code"><img src="docs/assets/providers/qwen-code.png" alt="Qwen Code" width="40" height="40"></a>
+  <a href="https://github.com/anomalyco/opencode" title="opencode"><img src="docs/assets/providers/opencode.png" alt="opencode" width="40" height="40"></a>
+  <a href="https://github.com/earendil-works/pi" title="Pi Coding Agent"><img src="docs/assets/providers/pi.png" alt="Pi Coding Agent" width="40" height="40"></a>
+</p>
 
 > **Need cloud model APIs?** You may be looking for
 > [grafana/ai-sdk](https://github.com/grafana/ai-sdk).
@@ -89,8 +99,9 @@ if _, err := conversation.Wait(ctx); err != nil {
 }
 ```
 
-Use `Conversation.Input`, `Conversation.InterruptAgent`, `Conversation.Stop`, and
-`Conversation.Wait` when the provider capabilities a longer-lived interaction. See the
+For longer-lived conversations, use `Conversation.Input`,
+`Conversation.InterruptAgent`, `Conversation.Stop`, and `Conversation.Wait` as the
+provider's capabilities allow. See the
 [Go API guide](docs/go-api.md), [lifecycle guide](docs/api-lifecycle.md), and
 [generated package reference](docs/go/index.html) for the complete API.
 
@@ -109,7 +120,7 @@ Use `Conversation.Input`, `Conversation.InterruptAgent`, `Conversation.Stop`, an
 | Tool activity | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Conversation resume | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Model selection | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Live input | Limited | — | Limited | Limited | Limited | Limited | ✓ |
+| Follow-up input | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Agent interrupt | — | ✓ | — | — | — | — | ✓ |
 | Sandbox | — | ✓ | — | — | — | — | — |
 | GitHub Action install | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |

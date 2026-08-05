@@ -12,6 +12,11 @@ Package `github.com/grafana/a3` runs CLI coding agents behind one Go API. It
 supports Claude, Codex, Gemini, Cursor, Qwen, opencode, and Pi while keeping
 requests, conversation lifecycle, streaming events, and results provider-neutral.
 
+## License
+
+A3 is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE)
+for attribution notices.
+
 <p align="left">
   <a href="https://github.com/anthropics/claude-code" title="Claude Code"><img src="docs/assets/providers/claude-code.png" alt="Claude Code" width="40" height="40"></a>
   <a href="https://github.com/openai/codex" title="Codex"><img src="docs/assets/providers/codex.png" alt="Codex" width="40" height="40"></a>

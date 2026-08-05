@@ -1,0 +1,14 @@
+A3
+Copyright Grafana Labs
+
+This product includes software developed at Grafana Labs (https://www.grafana.com/).
+
+The A3 AI UI adapter supports the Vercel AI SDK UIMessage protocol. Its protocol
+compatibility work, including the Server-Sent Events wire format and client
+conformance fixtures, is inspired by the Vercel AI SDK
+(https://github.com/vercel/ai).
+Copyright Vercel, Inc.
+
+A3 uses third-party libraries that may be distributed under licenses different
+from A3. Unless otherwise specified, the copyright of third-party libraries
+belongs to their respective authors.

@@ -1336,6 +1336,9 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 		"--pi-<native-flag>",
 		"--o11y-endpoint",
 		"a3 providers",
+		"a3 skills --provider",
+		"--skills default|none|only|except",
+		"--allow-model-only-skills",
 	} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Fatalf("usage missing %q:\n%s", want, stderr.String())

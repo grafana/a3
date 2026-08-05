@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/grafana/a3/internal/providers"
 )
 
 // Config contains the provider-neutral values needed to start one Codex turn.
@@ -20,6 +22,7 @@ type Config struct {
 	Conversation string
 	Model        string
 	Sandbox      string
+	ExtraRoots   []string
 }
 
 // Text is an internal assistant delta.
@@ -65,13 +68,12 @@ type Callbacks struct {
 
 // Runtime manages one initialized app-server connection and one turn.
 type Runtime struct {
-	stdin     io.Writer
-	config    Config
-	callbacks Callbacks
+	connection *rpcConnection
+	config     Config
+	callbacks  Callbacks
 
-	writeMu          sync.Mutex
+	activityMu       sync.Mutex
 	mu               sync.Mutex
-	nextID           int64
 	threadID         string
 	turnID           string
 	active           map[string]Activity
@@ -82,14 +84,18 @@ type Runtime struct {
 
 // New creates a Codex app-server runtime over stdin.
 func New(stdin io.Writer, config Config, callbacks Callbacks) *Runtime {
-	return &Runtime{
-		stdin:     stdin,
+	config.ExtraRoots = append([]string(nil), config.ExtraRoots...)
+	runtime := &Runtime{
 		config:    config,
 		callbacks: callbacks,
-		nextID:    3,
 		active:    make(map[string]Activity),
 		threads:   make(map[string]Thread),
 	}
+	runtime.connection = newRPCConnection(stdin, rpcConnectionCallbacks{
+		Notification: runtime.handleNotification,
+		Error:        runtime.fail,
+	})
+	return runtime
 }
 
 // Start begins the mandatory initialize handshake.
@@ -97,43 +103,20 @@ func (r *Runtime) Start() error {
 	if err := validateSandbox(r.config.Sandbox); err != nil {
 		return err
 	}
-	return r.writeRequest(1, "initialize", map[string]any{
+	_, err := r.connection.request("initialize", map[string]any{
 		"clientInfo": map[string]any{
 			"name":    "a3",
 			"title":   "a3",
 			"version": clientVersion(),
 		},
 		"capabilities": map[string]any{"experimentalApi": true},
-	})
+	}, r.handleInitializeResponse)
+	return err
 }
 
 // HandleLine consumes one app-server JSONL record.
 func (r *Runtime) HandleLine(line string) {
-	var message rpcMessage
-	if err := json.Unmarshal([]byte(line), &message); err != nil {
-		r.fail(fmt.Errorf("decode codex app-server JSON-RPC: %w", err))
-		return
-	}
-	if message.Error != nil {
-		r.fail(fmt.Errorf("codex app-server %s: %s", requestName(message.ID), message.Error.Message))
-		return
-	}
-	if message.Method != "" {
-		if hasRPCID(message.ID) {
-			r.fail(fmt.Errorf("unsupported codex app-server request %q", message.Method))
-			return
-		}
-		r.handleNotification(message.Method, message.Params)
-		return
-	}
-	if hasRPCID(message.ID) {
-		r.handleResponse(message.ID, message.Result)
-	}
-}
-
-func hasRPCID(id json.RawMessage) bool {
-	value := strings.TrimSpace(string(id))
-	return value != "" && value != "null"
+	r.connection.handleLine(line)
 }
 
 // Interrupt asks app-server to stop the active turn. If the handshake has not
@@ -152,11 +135,13 @@ func (r *Runtime) Interrupt() error {
 }
 
 func (r *Runtime) writeInterruptLocked() error {
-	r.nextID++
-	return r.writeRequest(r.nextID, "turn/interrupt", map[string]any{
+	_, err := r.connection.request("turn/interrupt", map[string]any{
 		"threadId": r.threadID,
 		"turnId":   r.turnID,
+	}, func(response rpcResponse) error {
+		return rpcResponseError(response)
 	})
+	return err
 }
 
 // Stop interrupts the active turn when possible and terminalizes every open
@@ -174,83 +159,115 @@ func (r *Runtime) Completed() bool {
 	return r.settled
 }
 
-func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
-	switch string(id) {
-	case "1":
-		if err := r.writeNotification("initialized", nil); err != nil {
-			r.fail(fmt.Errorf("write codex initialized: %w", err))
-			return
-		}
-		method := "thread/start"
-		params := map[string]any{"approvalPolicy": "never"}
-		if r.config.Workdir != "" {
-			params["cwd"] = r.config.Workdir
-		}
-		if r.config.Sandbox != "" {
-			params["sandbox"] = r.config.Sandbox
-		}
-		if r.config.Conversation != "" {
-			method = "thread/resume"
-			params["threadId"] = r.config.Conversation
-		}
-		if err := r.writeRequest(2, method, params); err != nil {
-			r.fail(fmt.Errorf("write codex %s: %w", method, err))
-		}
-	case "2":
-		var response struct {
-			Thread struct {
-				ID string `json:"id"`
-			} `json:"thread"`
-		}
-		if err := json.Unmarshal(result, &response); err != nil || response.Thread.ID == "" {
-			r.fail(errors.New("decode codex thread response: missing thread id"))
-			return
-		}
-		r.mu.Lock()
-		r.threadID = response.Thread.ID
-		r.mu.Unlock()
-		if r.callbacks.Conversation != nil {
-			if err := r.callbacks.Conversation(response.Thread.ID); err != nil {
-				r.fail(fmt.Errorf("capture codex conversation: %w", err))
-				return
-			}
-		}
-		params := map[string]any{
-			"threadId": response.Thread.ID,
-			"input": []any{map[string]any{
-				"type": "text",
-				"text": r.config.Prompt,
-			}},
-		}
-		if r.config.Model != "" {
-			params["model"] = r.config.Model
-		}
-		if err := r.writeRequest(3, "turn/start", params); err != nil {
-			r.fail(fmt.Errorf("write codex turn/start: %w", err))
-		}
-	case "3":
-		var response struct {
-			Turn struct {
-				ID string `json:"id"`
-			} `json:"turn"`
-		}
-		if err := json.Unmarshal(result, &response); err != nil || response.Turn.ID == "" {
-			r.fail(errors.New("decode codex turn response: missing turn id"))
-			return
-		}
-		r.mu.Lock()
-		r.turnID = response.Turn.ID
-		interrupt := r.interruptPending && !r.settled
-		r.interruptPending = false
-		var interruptErr error
-		if interrupt {
-			interruptErr = r.writeInterruptLocked()
-		}
-		r.mu.Unlock()
-		if interruptErr != nil {
-			r.fail(fmt.Errorf("write codex turn/interrupt: %w", interruptErr))
+func (r *Runtime) handleInitializeResponse(response rpcResponse) error {
+	if err := rpcResponseError(response); err != nil {
+		return err
+	}
+	if err := r.connection.notify("initialized", nil); err != nil {
+		return err
+	}
+	if len(r.config.ExtraRoots) > 0 {
+		_, err := r.connection.request("skills/extraRoots/set", map[string]any{
+			"extraRoots": r.config.ExtraRoots,
+		}, r.handleExtraRootsResponse)
+		return err
+	}
+	return r.startThread()
+}
+
+func (r *Runtime) handleExtraRootsResponse(response rpcResponse) error {
+	if err := rpcResponseError(response); err != nil {
+		return err
+	}
+	return r.startThread()
+}
+
+func (r *Runtime) startThread() error {
+	method := "thread/start"
+	params := map[string]any{"approvalPolicy": "never"}
+	if r.config.Workdir != "" {
+		params["cwd"] = r.config.Workdir
+	}
+	if r.config.Sandbox != "" {
+		params["sandbox"] = r.config.Sandbox
+	}
+	if r.config.Conversation != "" {
+		method = "thread/resume"
+		params["threadId"] = r.config.Conversation
+	}
+	_, err := r.connection.request(method, params, r.handleThreadResponse)
+	return err
+}
+
+func (r *Runtime) handleThreadResponse(response rpcResponse) error {
+	if err := rpcResponseError(response); err != nil {
+		return err
+	}
+	var result struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+	}
+	if err := json.Unmarshal(response.Result, &result); err != nil || result.Thread.ID == "" {
+		return errors.New("decode codex thread response: missing thread id")
+	}
+	r.mu.Lock()
+	r.threadID = result.Thread.ID
+	r.mu.Unlock()
+	if r.callbacks.Conversation != nil {
+		if err := r.callbacks.Conversation(result.Thread.ID); err != nil {
+			return fmt.Errorf("capture codex conversation: %w", err)
 		}
 	}
+	params := map[string]any{
+		"threadId": result.Thread.ID,
+		"input": []any{map[string]any{
+			"type": "text",
+			"text": r.config.Prompt,
+		}},
+	}
+	if r.config.Model != "" {
+		params["model"] = r.config.Model
+	}
+	_, err := r.connection.request("turn/start", params, r.handleTurnResponse)
+	return err
+}
+
+func (r *Runtime) handleTurnResponse(response rpcResponse) error {
+	if err := rpcResponseError(response); err != nil {
+		return err
+	}
+	var result struct {
+		Turn struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if err := json.Unmarshal(response.Result, &result); err != nil || result.Turn.ID == "" {
+		return errors.New("decode codex turn response: missing turn id")
+	}
+	r.mu.Lock()
+	r.turnID = result.Turn.ID
+	interrupt := r.interruptPending && !r.settled
+	r.interruptPending = false
+	var interruptErr error
+	if interrupt {
+		interruptErr = r.writeInterruptLocked()
+	}
+	r.mu.Unlock()
+	if interruptErr != nil {
+		return fmt.Errorf("write codex turn/interrupt: %w", interruptErr)
+	}
+	return nil
+}
+
+func rpcResponseError(response rpcResponse) error {
+	if response.Error == nil {
+		return nil
+	}
+	if response.Error.Code == 0 {
+		return errors.New(response.Error.Message)
+	}
+	return fmt.Errorf("JSON-RPC error %d: %s", response.Error.Code, response.Error.Message)
 }
 
 func validateSandbox(sandbox string) error {
@@ -285,14 +302,18 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 		if json.Unmarshal(params, &event) != nil || event.Thread.ID == "" {
 			return
 		}
-		if r.threadID != "" && event.Thread.ID != r.threadID {
+		r.mu.Lock()
+		rootThreadID := r.threadID
+		capturedRoot := rootThreadID == ""
+		if capturedRoot {
+			r.threadID = event.Thread.ID
+		}
+		r.mu.Unlock()
+		if rootThreadID != "" && event.Thread.ID != rootThreadID {
 			r.ensureThread(event.Thread.ID, "", "running")
 			return
 		}
-		if r.threadID == "" {
-			r.threadID = event.Thread.ID
-		}
-		if r.callbacks.Conversation != nil {
+		if capturedRoot && r.callbacks.Conversation != nil {
 			if err := r.callbacks.Conversation(event.Thread.ID); err != nil {
 				r.fail(fmt.Errorf("capture codex conversation: %w", err))
 			}
@@ -306,13 +327,15 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 			return
 		}
 		r.observeThreads(event.Item)
-		activity, ok := normalizeItem(event.Item, method == "item/completed")
-		if !ok {
+		activities := normalizeItemActivities(event.Item, method == "item/completed")
+		if len(activities) == 0 {
 			return
 		}
 		r.announceThread(event.ThreadID)
-		activity.ThreadID = r.publicThreadID(event.ThreadID)
-		r.trackActivity(activity)
+		for _, activity := range activities {
+			activity.ThreadID = r.publicThreadID(event.ThreadID)
+			r.trackActivity(activity)
+		}
 	case "turn/completed":
 		var event struct {
 			ThreadID string `json:"threadId"`
@@ -327,7 +350,8 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 			r.fail(errors.New("decode codex turn/completed"))
 			return
 		}
-		if r.threadID != "" && event.ThreadID != "" && r.publicThreadID(event.ThreadID) != "" {
+		rootThreadID := r.rootThreadID()
+		if rootThreadID != "" && event.ThreadID != "" && event.ThreadID != rootThreadID {
 			r.ensureThread(event.ThreadID, "", normalizeStatus(event.Turn.Status, true))
 			return
 		}
@@ -367,7 +391,12 @@ type item struct {
 	ReceiverThreadIDs []string `json:"receiverThreadIds"`
 	AgentThreadID     string   `json:"agentThreadId"`
 	AgentKind         string   `json:"kind"`
-	AgentsStates      map[string]struct {
+	Content           []struct {
+		Type string `json:"type"`
+		Name string `json:"name"`
+		Path string `json:"path"`
+	} `json:"content"`
+	AgentsStates map[string]struct {
 		Status string `json:"status"`
 	} `json:"agentsStates"`
 	Changes []struct {
@@ -376,18 +405,28 @@ type item struct {
 }
 
 func (r *Runtime) publicThreadID(id string) string {
-	if id == "" || id == r.threadID {
+	rootThreadID := r.rootThreadID()
+	if id == "" || id == rootThreadID {
 		return ""
 	}
 	return id
 }
 
+func (r *Runtime) rootThreadID() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.threadID
+}
+
 func (r *Runtime) ensureThread(id, parentID, status string) {
-	id = r.publicThreadID(id)
+	r.mu.Lock()
+	rootThreadID := r.threadID
+	id = publicThreadIDForRoot(id, rootThreadID)
 	if id == "" {
+		r.mu.Unlock()
 		return
 	}
-	parentID = r.publicThreadID(parentID)
+	parentID = publicThreadIDForRoot(parentID, rootThreadID)
 	if status == "" {
 		status = "running"
 	}
@@ -397,24 +436,41 @@ func (r *Runtime) ensureThread(id, parentID, status string) {
 			next.ParentID = previous.ParentID
 		}
 		if previous == next {
+			r.mu.Unlock()
 			return
 		}
 	}
 	r.threads[id] = next
+	r.mu.Unlock()
 	if r.callbacks.Thread != nil {
 		r.callbacks.Thread(next)
 	}
 }
 
 func (r *Runtime) announceThread(id string) {
-	id = r.publicThreadID(id)
+	r.mu.Lock()
+	id = publicThreadIDForRoot(id, r.threadID)
 	if id == "" {
+		r.mu.Unlock()
 		return
 	}
 	if _, ok := r.threads[id]; ok {
+		r.mu.Unlock()
 		return
 	}
-	r.ensureThread(id, "", "running")
+	next := Thread{ID: id, Status: "running"}
+	r.threads[id] = next
+	r.mu.Unlock()
+	if r.callbacks.Thread != nil {
+		r.callbacks.Thread(next)
+	}
+}
+
+func publicThreadIDForRoot(id, rootThreadID string) string {
+	if id == "" || id == rootThreadID {
+		return ""
+	}
+	return id
 }
 
 func (r *Runtime) observeThreads(value item) {
@@ -452,6 +508,35 @@ func normalizeSubAgentActivity(kind string) string {
 		return "stopped"
 	}
 	return "running"
+}
+
+func normalizeItemActivities(value item, completed bool) []Activity {
+	activities := []Activity{}
+	if value.Type == "userMessage" {
+		for i, input := range value.Content {
+			if input.Type != "skill" {
+				continue
+			}
+			label := input.Name
+			if label == "" {
+				label = "skill"
+			}
+			activities = append(activities, Activity{
+				ID:     fmt.Sprintf("%s:skill:%d", value.ID, i),
+				Kind:   "skill",
+				Status: normalizeStatus(value.Status, completed),
+				Label:  label,
+				Detail: providers.BoundedActivityDetail(input.Path),
+			})
+		}
+		return activities
+	}
+
+	activity, ok := normalizeItem(value, completed)
+	if !ok {
+		return activities
+	}
+	return append(activities, activity)
 }
 
 func normalizeItem(value item, completed bool) (Activity, bool) {
@@ -492,6 +577,7 @@ func normalizeItem(value item, completed bool) (Activity, bool) {
 	if event.ID == "" {
 		return Activity{}, false
 	}
+	event.Detail = providers.BoundedActivityDetail(event.Detail)
 	return event, true
 }
 
@@ -514,7 +600,14 @@ func normalizeStatus(status string, completed bool) string {
 }
 
 func (r *Runtime) trackActivity(event Activity) {
+	r.activityMu.Lock()
+	defer r.activityMu.Unlock()
+
 	r.mu.Lock()
+	if r.settled {
+		r.mu.Unlock()
+		return
+	}
 	if event.Status == "running" {
 		r.active[event.ID] = event
 	} else {
@@ -527,9 +620,11 @@ func (r *Runtime) trackActivity(event Activity) {
 }
 
 func (r *Runtime) complete(status string, err error) {
+	r.activityMu.Lock()
 	r.mu.Lock()
 	if r.settled {
 		r.mu.Unlock()
+		r.activityMu.Unlock()
 		return
 	}
 	r.settled = true
@@ -553,6 +648,7 @@ func (r *Runtime) complete(status string, err error) {
 			r.callbacks.Activity(event)
 		}
 	}
+	r.activityMu.Unlock()
 	if status == "failed" && err == nil {
 		err = errors.New("codex turn failed")
 	}
@@ -571,64 +667,10 @@ func (r *Runtime) fail(err error) {
 	}
 }
 
-type rpcMessage struct {
-	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params"`
-	Result json.RawMessage `json:"result"`
-	Error  *struct {
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-func (r *Runtime) takeID() int64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.nextID++
-	return r.nextID
-}
-
-func (r *Runtime) writeRequest(id int64, method string, params any) error {
-	return r.write(map[string]any{"id": id, "method": method, "params": params})
-}
-
-func (r *Runtime) writeNotification(method string, params any) error {
-	message := map[string]any{"method": method}
-	if params != nil {
-		message["params"] = params
-	}
-	return r.write(message)
-}
-
 func clientVersion() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok || info.Main.Version == "" || info.Main.Version == "(devel)" {
 		return "devel"
 	}
 	return info.Main.Version
-}
-
-func (r *Runtime) write(message any) error {
-	r.writeMu.Lock()
-	defer r.writeMu.Unlock()
-	encoded, err := json.Marshal(message)
-	if err != nil {
-		return err
-	}
-	encoded = append(encoded, '\n')
-	_, err = r.stdin.Write(encoded)
-	return err
-}
-
-func requestName(id json.RawMessage) string {
-	switch string(id) {
-	case "1":
-		return "initialize"
-	case "2":
-		return "thread start/resume"
-	case "3":
-		return "turn/start"
-	default:
-		return "request"
-	}
 }

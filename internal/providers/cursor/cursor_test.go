@@ -6,12 +6,37 @@
 package cursor
 
 import (
+	"context"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/grafana/a3/internal/providers"
 )
+
+func TestInspectSkillsLeavesGenericCommandsUnsupported(t *testing.T) {
+	t.Parallel()
+
+	path := t.TempDir() + "/cursor-agent"
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf 'cursor-agent 1.4.0\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := InspectSkills(context.Background(), providers.SkillInspectionRequest{CommandPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := providers.SkillSupport{
+		Catalog:     providers.SkillCatalogUnsupported,
+		DisableAll:  providers.SkillEnforcementUnsupported,
+		SelectOnly:  providers.SkillEnforcementUnsupported,
+		DisableSome: providers.SkillEnforcementUnsupported,
+		Activity:    providers.SkillActivityUnsupported,
+	}
+	if got.Version != "1.4.0" || !reflect.DeepEqual(got.Support, want) || len(got.Skills) != 0 {
+		t.Fatalf("inspection = %#v, want all skill capabilities unsupported", got)
+	}
+}
 
 func TestBuildRejectsManagedTransportArgs(t *testing.T) {
 	t.Parallel()

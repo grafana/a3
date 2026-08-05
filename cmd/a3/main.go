@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -41,6 +42,7 @@ func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
 type runConfig struct {
 	testEchoBin            string
 	color                  bool
+	inspectSkills          func(context.Context, a3.SkillInspectionRequest) (a3.SkillInspection, error)
 	newClient              func(...a3.Option) (*a3.Client, func() error)
 	newAgentO11yClient     func(sdk.Config) *sdk.Client
 	agentO11yConfigFromEnv func() (sdk.Config, error)
@@ -69,6 +71,8 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 		return 0
 	case "--version", "version":
 		return runVersion(args[1:], stdout, stderr)
+	case "skills":
+		return runSkills(context.Background(), args[1:], stdout, stderr, cfg.inspectSkills)
 	}
 
 	eventTap := newCLIConversationEventTap()
@@ -602,23 +606,181 @@ func runProviders(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	return 0
 }
 
+func runSkills(
+	ctx context.Context,
+	args []string,
+	stdout, stderr io.Writer,
+	inspect func(context.Context, a3.SkillInspectionRequest) (a3.SkillInspection, error),
+) int {
+	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var provider, workdir, commandPath string
+	var jsonOutput bool
+	fs.StringVar(&provider, "provider", "", "provider to inspect")
+	fs.StringVar(&workdir, "workdir", "", "working directory for native skill discovery")
+	fs.StringVar(&commandPath, "command-path", "", "provider executable path")
+	fs.BoolVar(&jsonOutput, "json", false, "emit structured JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if provider == "" {
+		fmt.Fprintln(stderr, "skills --provider is required")
+		return 2
+	}
+	if len(fs.Args()) != 0 {
+		fmt.Fprintln(stderr, "skills accepts no positional arguments")
+		return 2
+	}
+	if inspect == nil {
+		inspect = a3.InspectSkills
+	}
+	inspection, err := inspect(ctx, a3.SkillInspectionRequest{
+		Provider: a3.Provider(provider), Workdir: workdir, CommandPath: commandPath,
+	})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if jsonOutput {
+		err = writeSkillInspectionJSON(stdout, inspection)
+	} else {
+		err = writeSkillInspection(stdout, inspection)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "write skill inspection: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+type skillInspectionJSON struct {
+	Provider    a3.Provider           `json:"provider"`
+	Command     string                `json:"command"`
+	Path        string                `json:"path"`
+	Version     string                `json:"version"`
+	Support     skillSupportJSON      `json:"support"`
+	Skills      []skillJSON           `json:"skills"`
+	Diagnostics []skillDiagnosticJSON `json:"diagnostics"`
+}
+
+type skillSupportJSON struct {
+	Catalog     a3.SkillCatalogSupport  `json:"catalog"`
+	DisableAll  a3.SkillEnforcement     `json:"disableAll"`
+	SelectOnly  a3.SkillEnforcement     `json:"selectOnly"`
+	DisableSome a3.SkillEnforcement     `json:"disableSome"`
+	ExtraRoots  bool                    `json:"extraRoots"`
+	Activity    a3.SkillActivitySupport `json:"activity"`
+}
+
+type skillJSON struct {
+	Name           string         `json:"name"`
+	Description    string         `json:"description"`
+	Location       string         `json:"location"`
+	Origin         a3.SkillOrigin `json:"origin"`
+	Enabled        a3.SkillState  `json:"enabled"`
+	ModelInvocable a3.SkillState  `json:"modelInvocable"`
+}
+
+type skillDiagnosticJSON struct {
+	Location string `json:"location"`
+	Message  string `json:"message"`
+}
+
+func writeSkillInspectionJSON(writer io.Writer, inspection a3.SkillInspection) error {
+	output := skillInspectionJSON{
+		Provider: inspection.Provider,
+		Command:  inspection.Command,
+		Path:     inspection.Path,
+		Version:  inspection.Version,
+		Support: skillSupportJSON{
+			Catalog: inspection.Support.Catalog, DisableAll: inspection.Support.DisableAll,
+			SelectOnly: inspection.Support.SelectOnly, DisableSome: inspection.Support.DisableSome,
+			ExtraRoots: inspection.Support.ExtraRoots, Activity: inspection.Support.Activity,
+		},
+		Skills:      make([]skillJSON, 0, len(inspection.Skills)),
+		Diagnostics: make([]skillDiagnosticJSON, 0, len(inspection.Diagnostics)),
+	}
+	for _, skill := range inspection.Skills {
+		output.Skills = append(output.Skills, skillJSON{
+			Name: skill.Name, Description: skill.Description, Location: skill.Location,
+			Origin: skill.Origin, Enabled: skill.Enabled, ModelInvocable: skill.ModelInvocable,
+		})
+	}
+	for _, diagnostic := range inspection.Diagnostics {
+		output.Diagnostics = append(output.Diagnostics, skillDiagnosticJSON{
+			Location: diagnostic.Location, Message: diagnostic.Message,
+		})
+	}
+	encoder := json.NewEncoder(writer)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(output)
+}
+
+func writeSkillInspection(writer io.Writer, inspection a3.SkillInspection) error {
+	lines := []string{
+		"PROVIDER\t" + tableCell(string(inspection.Provider)),
+		"COMMAND\t" + tableCell(inspection.Command),
+		"PATH\t" + tableCell(inspection.Path),
+		"VERSION\t" + tableCell(inspection.Version),
+		"SUPPORT",
+		"CATALOG\t" + tableCell(string(inspection.Support.Catalog)),
+		"DISABLE_ALL\t" + tableCell(string(inspection.Support.DisableAll)),
+		"SELECT_ONLY\t" + tableCell(string(inspection.Support.SelectOnly)),
+		"DISABLE_SOME\t" + tableCell(string(inspection.Support.DisableSome)),
+		"EXTRA_ROOTS\t" + yesNo(inspection.Support.ExtraRoots),
+		"ACTIVITY\t" + tableCell(string(inspection.Support.Activity)),
+		"SKILLS",
+		"NAME\tORIGIN\tENABLED\tMODEL_INVOCABLE\tLOCATION\tDESCRIPTION",
+	}
+	for _, skill := range inspection.Skills {
+		lines = append(lines, strings.Join([]string{
+			tableCell(skill.Name), tableCell(string(skill.Origin)), tableCell(string(skill.Enabled)),
+			tableCell(string(skill.ModelInvocable)), tableCell(skill.Location), tableCell(skill.Description),
+		}, "\t"))
+	}
+	lines = append(lines, "DIAGNOSTICS", "LOCATION\tMESSAGE")
+	for _, diagnostic := range inspection.Diagnostics {
+		lines = append(lines, tableCell(diagnostic.Location)+"\t"+tableCell(diagnostic.Message))
+	}
+	_, err := fmt.Fprintln(writer, strings.Join(lines, "\n"))
+	return err
+}
+
+func tableCell(value string) string {
+	value = strings.ReplaceAll(value, "\r", "")
+	value = strings.ReplaceAll(value, "\n", `\n`)
+	return strings.ReplaceAll(value, "\t", " ")
+}
+
+func yesNo(value bool) string {
+	if value {
+		return "yes"
+	}
+	return "no"
+}
+
 type requestFlagValues struct {
-	provider     string
-	model        string
-	sandbox      string
-	continuation string
-	workdir      string
-	mode         string
-	streamOutput bool
-	rawOutput    bool
-	promptFiles  []string
-	extraArgs    []string
-	testEchoBin  string
-	o11yEndpoint string
-	o11yProtocol string
-	o11yAuthMode string
-	o11yTenantID string
-	o11yTags     []string
+	provider             string
+	model                string
+	sandbox              string
+	continuation         string
+	workdir              string
+	mode                 string
+	streamOutput         bool
+	rawOutput            bool
+	promptFiles          []string
+	extraArgs            []string
+	testEchoBin          string
+	o11yEndpoint         string
+	o11yProtocol         string
+	o11yAuthMode         string
+	o11yTenantID         string
+	o11yTags             []string
+	skillMode            string
+	skillNames           []string
+	skillPaths           []string
+	skillRoots           []string
+	allowModelOnlySkills bool
 }
 
 func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
@@ -626,7 +788,7 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	if err != nil {
 		workdir = ""
 	}
-	values := &requestFlagValues{workdir: workdir, testEchoBin: cfg.testEchoBin}
+	values := &requestFlagValues{workdir: workdir, testEchoBin: cfg.testEchoBin, skillMode: "default"}
 	fs.StringVar(&values.provider, "provider", "", "provider")
 	fs.StringVar(&values.continuation, "continuation", "", "provider-native session or thread ID")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
@@ -636,6 +798,11 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.o11yAuthMode, "o11y-auth-mode", "", "Agent Observability auth mode: none, tenant, bearer, or basic (default: AGENTO11Y_AUTH_MODE)")
 	fs.StringVar(&values.o11yTenantID, "o11y-tenant-id", "", "Agent Observability tenant ID (default: AGENTO11Y_AUTH_TENANT_ID)")
 	fs.Var(stringListFlag{values: &values.o11yTags}, "o11y-tag", "key=value static telemetry tag; repeat for multiple tags")
+	fs.StringVar(&values.skillMode, "skills", "default", "skill policy: default, none, only, or except")
+	fs.Var(stringListFlag{values: &values.skillNames}, "skill", "provider-visible skill name; repeat for multiple skills")
+	fs.Var(stringListFlag{values: &values.skillPaths}, "skill-path", "provider-visible skill location; repeat for multiple skills")
+	fs.Var(stringListFlag{values: &values.skillRoots}, "skill-root", "process-local additional skill root; repeat for multiple roots")
+	fs.BoolVar(&values.allowModelOnlySkills, "allow-model-only-skills", false, "allow model-only skill enforcement")
 	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
 	fs.Var(stringListFlag{values: &values.promptFiles}, "prompt-file", "read the initial prompt from this file, or - for stdin with ask; repeat with ask to run independent prompts and print results as they finish")
 	return values
@@ -668,6 +835,10 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 	if v.provider == string(a3.TestEcho) && v.mode != "" {
 		extraArgs = append([]string{v.mode}, extraArgs...)
 	}
+	policy, err := v.skillPolicy(extraArgs)
+	if err != nil {
+		return a3.Request{}, err
+	}
 	req := a3.Request{
 		Provider:     a3.Provider(v.provider),
 		Model:        v.model,
@@ -675,11 +846,94 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 		Continuation: a3.Continuation(v.continuation),
 		Workdir:      v.workdir,
 		ExtraArgs:    extraArgs,
+		Skills:       policy,
 	}
 	if req.Provider == a3.TestEcho {
 		req.CommandPath = v.testEchoBin
 	}
 	return req, nil
+}
+
+func (v *requestFlagValues) skillPolicy(extraArgs []string) (a3.SkillPolicy, error) {
+	policy := a3.SkillPolicy{
+		ExtraRoots:     append([]string(nil), v.skillRoots...),
+		AllowModelOnly: v.allowModelOnlySkills,
+	}
+	switch v.skillMode {
+	case "default":
+		policy.Mode = a3.SkillModeDefault
+	case "none":
+		policy.Mode = a3.SkillModeNone
+	case "only":
+		policy.Mode = a3.SkillModeOnly
+	case "except":
+		policy.Mode = a3.SkillModeExcept
+	default:
+		return a3.SkillPolicy{}, fmt.Errorf("invalid --skills %q (want default, none, only, or except)", v.skillMode)
+	}
+	for _, name := range v.skillNames {
+		if strings.TrimSpace(name) == "" {
+			return a3.SkillPolicy{}, errors.New("--skill requires a value")
+		}
+		policy.Skills = append(policy.Skills, a3.SkillRef{Name: name})
+	}
+	for _, path := range v.skillPaths {
+		if strings.TrimSpace(path) == "" {
+			return a3.SkillPolicy{}, errors.New("--skill-path requires a value")
+		}
+		policy.Skills = append(policy.Skills, a3.SkillRef{Location: path})
+	}
+	for _, root := range policy.ExtraRoots {
+		if strings.TrimSpace(root) == "" {
+			return a3.SkillPolicy{}, errors.New("--skill-root requires a value")
+		}
+	}
+	switch policy.Mode {
+	case a3.SkillModeDefault:
+		if len(policy.Skills) != 0 {
+			return a3.SkillPolicy{}, errors.New("default skill policy cannot select or exclude skills")
+		}
+	case a3.SkillModeNone:
+		if len(policy.Skills) != 0 {
+			return a3.SkillPolicy{}, errors.New("none skill policy requires an empty skill list")
+		}
+		if len(policy.ExtraRoots) != 0 {
+			return a3.SkillPolicy{}, errors.New("none skill policy cannot add extra roots")
+		}
+	case a3.SkillModeOnly, a3.SkillModeExcept:
+		if len(policy.Skills) == 0 {
+			return a3.SkillPolicy{}, fmt.Errorf("%s skill policy requires at least one skill", policy.Mode)
+		}
+	}
+	if !skillPolicyIsZero(policy) {
+		if conflict := nativeSkillConflict(a3.Provider(v.provider), extraArgs); conflict != "" {
+			return a3.SkillPolicy{}, fmt.Errorf("typed skill policy conflicts with provider-native flag %q", conflict)
+		}
+	}
+	return policy, nil
+}
+
+func skillPolicyIsZero(policy a3.SkillPolicy) bool {
+	return policy.Mode == a3.SkillModeDefault && len(policy.Skills) == 0 &&
+		len(policy.ExtraRoots) == 0 && !policy.AllowModelOnly
+}
+
+func nativeSkillConflict(provider a3.Provider, args []string) string {
+	var names []string
+	switch provider {
+	case a3.Gemini:
+		names = []string{"--policy", "--admin-policy"}
+	case a3.Pi:
+		names = []string{"--skill", "--no-skills"}
+	}
+	for _, arg := range args {
+		for _, name := range names {
+			if arg == name || strings.HasPrefix(arg, name+"=") {
+				return arg
+			}
+		}
+	}
+	return ""
 }
 
 func (v *requestFlagValues) clientOptions(cfg runConfig) ([]a3.Option, func() error, error) {
@@ -980,7 +1234,7 @@ func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagN
 var providerValueFlags = map[a3.Provider]map[string]bool{
 	a3.Claude:   {"model": true},
 	a3.Codex:    {"model": true},
-	a3.Gemini:   {"model": true},
+	a3.Gemini:   {"model": true, "policy": true, "admin-policy": true},
 	a3.Cursor:   {"model": true, "api-key": true, "endpoint": true, "resume": true},
 	a3.Qwen:     {"model": true},
 	a3.Opencode: {"model": true},
@@ -1033,8 +1287,8 @@ func forwardInput(ctx context.Context, stdin io.Reader, input io.WriteCloser) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--prompt-file path] ["prompt"]
+  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--skills default|none|only|except] [--skill name] [--skill-path location] [--skill-root path] [--allow-model-only-skills] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--skills default|none|only|except] [--skill name] [--skill-path location] [--skill-root path] [--allow-model-only-skills] [--prompt-file path] ["prompt"]
   a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
@@ -1042,6 +1296,7 @@ func usage(w io.Writer) {
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
   a3 ask --provider pi --pi-<native-flag> [value] "prompt"
   a3 ask --provider claude --o11y-endpoint endpoint [--o11y-tag key=value] "prompt"
+  a3 skills --provider provider [--workdir dir] [--command-path path] [--json]
   a3 providers
   a3 version
   a3 --version`))

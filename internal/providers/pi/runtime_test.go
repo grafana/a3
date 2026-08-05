@@ -42,6 +42,116 @@ func newPiRPCTransport(stdin io.WriteCloser, emit func(Event), updateConversatio
 
 func (p *Runtime) finishInput() error { return p.FinishInput() }
 
+func TestPiRPCTransportGetsStructuredCommands(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
+	result := make(chan []Command, 1)
+	errResult := make(chan error, 1)
+	go func() {
+		commands, err := transport.GetCommands(context.Background())
+		result <- commands
+		errResult <- err
+	}()
+	waitForRuntimeInput(t, stdin, `"type":"get_commands"`)
+	lines := decodeJSONLines(t, stdin.String())
+	id, _ := lines[0]["id"].(string)
+	transport.HandleLine(`{"id":"` + id + `","type":"response","command":"get_commands","success":true,"data":{"commands":[{"name":"skill:review","description":"Review code","source":"skill","location":"project","path":"/workspace/.pi/skills/review/SKILL.md"},{"name":"help","source":"extension"}]}}`)
+	if err := <-errResult; err != nil {
+		t.Fatal(err)
+	}
+	want := []Command{
+		{Name: "skill:review", Description: "Review code", Source: "skill", Location: "project", Path: "/workspace/.pi/skills/review/SKILL.md"},
+		{Name: "help", Source: "extension"},
+	}
+	if got := <-result; !reflect.DeepEqual(got, want) {
+		t.Fatalf("commands = %#v, want %#v", got, want)
+	}
+}
+
+func TestPiRPCTransportFailsPendingCommandsOnEOF(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
+	errResult := make(chan error, 1)
+	go func() {
+		_, err := transport.GetCommands(context.Background())
+		errResult <- err
+	}()
+	waitForRuntimeInput(t, stdin, `"type":"get_commands"`)
+
+	transport.End(io.ErrUnexpectedEOF)
+	select {
+	case err := <-errResult:
+		if !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("error = %v, want io.ErrUnexpectedEOF", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("GetCommands remained blocked after RPC EOF")
+	}
+}
+
+func TestPiRPCTransportCommandRequestHandlesMalformedUnsupportedAndCanceled(t *testing.T) {
+	t.Parallel()
+
+	t.Run("malformed", func(t *testing.T) {
+		stdin := &recordingWriteCloser{}
+		transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
+		errResult := make(chan error, 1)
+		go func() {
+			_, err := transport.GetCommands(context.Background())
+			errResult <- err
+		}()
+		waitForRuntimeInput(t, stdin, `"type":"get_commands"`)
+		id, _ := decodeJSONLines(t, stdin.String())[0]["id"].(string)
+		transport.HandleLine(`{"id":"` + id + `","type":"response","command":"get_commands","success":true,"data":{}}`)
+		if err := <-errResult; err == nil || !strings.Contains(err.Error(), "commands") {
+			t.Fatalf("error = %v, want malformed commands response", err)
+		}
+	})
+
+	t.Run("unsupported", func(t *testing.T) {
+		stdin := &recordingWriteCloser{}
+		transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
+		errResult := make(chan error, 1)
+		go func() {
+			_, err := transport.GetCommands(context.Background())
+			errResult <- err
+		}()
+		waitForRuntimeInput(t, stdin, `"type":"get_commands"`)
+		id, _ := decodeJSONLines(t, stdin.String())[0]["id"].(string)
+		transport.HandleLine(`{"id":"` + id + `","type":"response","command":"get_commands","success":false,"error":"unknown command"}`)
+		if err := <-errResult; !errors.Is(err, ErrGetCommandsUnsupported) {
+			t.Fatalf("error = %v, want ErrGetCommandsUnsupported", err)
+		}
+	})
+
+	t.Run("canceled", func(t *testing.T) {
+		stdin := &recordingWriteCloser{}
+		transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := transport.GetCommands(ctx)
+		if !errors.Is(err, context.Canceled) || stdin.String() != "" {
+			t.Fatalf("GetCommands error/input = %v %q", err, stdin.String())
+		}
+	})
+}
+
+func waitForRuntimeInput(t *testing.T, stdin *recordingWriteCloser, fragment string) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(stdin.String(), fragment) {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %q in %q", fragment, stdin.String())
+}
+
 func TestPiRPCTransportWaitsForSettlementBeforeClosing(t *testing.T) {
 	t.Parallel()
 

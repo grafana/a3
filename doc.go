@@ -19,6 +19,20 @@
 //     wait on, and stop.
 //   - [Result] is the final outcome once a conversation has finished.
 //
+// [DiscoverProviders] is intentionally a cheap executable lookup. Use
+// [InspectSkills] when a caller needs a fresh, version-specific structured
+// probe of an installed provider's effective skill catalog, process-local
+// policy enforcement, and native activity support. Unsupported catalogs are a
+// successful inspection result rather than an error.
+//
+// Request.Skills constrains the native skill registry for provider processes
+// managed by Client.Start or Client.Ask and their child work. Client.StartCommand
+// ignores it because its CommandSpec is caller-owned. Exact enforcement is not
+// a filesystem sandbox: ordinary file and shell tools may still read a SKILL.md
+// file. Model-only enforcement requires an explicit
+// SkillPolicy.AllowModelOnly opt-in. a3 applies policies without modifying
+// persistent user, project, or provider configuration.
+//
 // Basic use starts an agent, waits for its answer, and then closes the client.
 // Ask owns the short-lived conversation for you, so it is the best default when
 // one prompt and one final result are all the caller needs:

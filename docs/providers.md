@@ -30,6 +30,115 @@ used by `Request.Codex`.
 binary. `Request.ExtraArgs` remains the escape hatch for provider-native
 arguments that a3 does not manage itself.
 
+## Skill compatibility
+
+Executable discovery and skill inspection serve different purposes.
+`DiscoverProviders` remains a cheap, stable PATH lookup: it does not launch a
+provider, probe a version, or retrieve a catalog. `InspectSkills` performs a
+fresh inspection of one selected executable and workdir. It may start a
+short-lived read-only structured protocol. Its result combines observations
+from the installed executable with process controls implemented by the adapter:
+
+```go
+inspection, err := a3.InspectSkills(ctx, a3.SkillInspectionRequest{
+	Provider:    a3.Codex,
+	Workdir:     repoDir,
+	CommandPath: customCodex,
+})
+if err != nil {
+	return err
+}
+for _, skill := range inspection.Skills {
+	fmt.Println(skill.Name, skill.Location)
+}
+```
+
+Calling `InspectSkills` again performs another probe. A provider or version
+without an authoritative structured catalog returns a successful inspection
+with `SkillCatalogUnsupported`; missing executables, canceled contexts,
+transport failures, and malformed structured responses return errors. Catalogs
+are sorted by name and location, preserve duplicate names at different
+locations, and never expose full SKILL.md instructions.
+
+The CLI renders the same result as a table or stable JSON:
+
+```sh
+a3 skills --provider codex --workdir .
+a3 skills --provider codex --workdir . --json
+```
+
+### Policy guarantees
+
+Set `Request.Skills` on `Client.Start` or `Client.Ask` to apply a policy to one
+conversation and all child work inside its provider process. `StartCommand`
+ignores the policy because it executes the caller's `CommandSpec` exactly. The
+policy's zero value preserves the provider's current behavior. `SkillModeNone`
+requests an empty registry, `SkillModeOnly` selects a set, and
+`SkillModeExcept` excludes a set. Additional process-local roots use
+`SkillPolicy.ExtraRoots` where inspection reports support; supported
+combinations may depend on the selected mode and are validated at startup.
+
+`SkillEnforcementExact` means excluded skills are unavailable through the
+provider's native skill registry or tool for that process and its descendants.
+It is not a filesystem security boundary: ordinary read, shell, or equivalent
+tools may still access a SKILL.md file. `SkillEnforcementModelOnly` is weaker:
+it hides or denies skills to the model but may not prevent direct user
+invocation. A caller must set `AllowModelOnly` to accept that weaker guarantee.
+Unsupported guarantees return an error wrapping `ErrSkillPolicyUnsupported`
+before a3 submits the initial prompt or model turn.
+
+```go
+conversation, err := client.Start(ctx, a3.Request{
+	Provider: a3.Pi,
+	Prompt:   "Review the change.",
+	Skills: a3.SkillPolicy{
+		Mode:   a3.SkillModeOnly,
+		Skills: []a3.SkillRef{{Name: "review"}},
+	},
+})
+if err != nil {
+	return err
+}
+```
+
+a3 uses only process-local flags, environment/config content, structured
+runtime calls, and temporary supplemental files. It does not call persistent
+provider configuration APIs or mutate user/project settings. Temporary policy
+files are removed on startup failure, normal completion, stop, and client
+cleanup. Typed policies reject conflicting provider-native skill arguments
+instead of silently merging two sources of configuration.
+
+### Provider and version limitations
+
+The table summarizes current adapters. `InspectSkills` combines installed
+structured protocol results with the process-local controls implemented by the
+provider adapter. `Client.Start` validates the requested mode and option
+combination before submitting a prompt, and providers with a live verification
+surface can recheck the effective registry during startup.
+
+| Provider | Structured catalog | None / Only / Except | Extra roots | Native skill activity | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Claude | Unsupported | Unsupported | No | Native | a3 does not start an agent to harvest initialization metadata; only the exact native `Skill` tool is activity evidence. |
+| Codex | Complete or partial when app-server `skills/list` is available | Unsupported | Feature-probed | Native when the dedicated app-server skill surface is available | a3 never calls the persistent `skills/config/write` API. |
+| Gemini | Unsupported | Model-only when process-local `--policy` is available | No | Native | Requires `AllowModelOnly`; a3 does not parse `gemini skills list` terminal output. |
+| Cursor | Unsupported | Unsupported | No | Unsupported | ACP's generic command list has no stable skill discriminator and is not relabeled as a catalog. |
+| Qwen | Complete or partial when Serve advertises `workspace_skills` | Unsupported | No | Native when the structured Serve protocol is available | Cold catalogs use the advertised structured ACP preheat route; terminal skill listings are never parsed. |
+| OpenCode | Complete when `debug skill` is available | Model-only | No | Native | Process-local permission content requires `AllowModelOnly`; older binaries report unsupported. |
+| Pi | Complete when RPC `get_commands` is available | Exact when structured flag probes succeed | Feature-probed for default-mode additions | Unsupported | Inspection probes `--no-skills`, repeated `--skill` locations, and additive skill roots. Exact policies also verify the live registry before the first prompt. Extra roots cannot be combined with exact selection. |
+
+Native activation is reported through the existing `ActivityEvent` with
+`Kind == ActivityKindSkill`; there is no separate skill event. a3 accepts only
+exact provider-native evidence (`Skill`, `activate_skill`, or `skill`, plus the
+dedicated Codex app-server event) and never infers activation from generic file
+reads or command names. In particular, a Pi read of SKILL.md remains an
+ordinary file/tool activity.
+
+Every skill activity preserves its native activity lifecycle and `ThreadID`.
+Codex can therefore attribute skill activation to an interleaved child thread.
+Providers that do not expose structured child identity emit root activity with
+an empty `ThreadID`; a3 does not fabricate one. The policy itself still applies
+to the whole provider process, including child work.
+
 ## Child thread compatibility
 
 a3 represents provider-created child work as threads on the same ordered

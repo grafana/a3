@@ -131,6 +131,126 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 	}
 }
 
+func TestClaudeNativeSkillToolNormalizesAsSkillActivity(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.req.Provider = Claude
+	for _, line := range []string{
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"skill-1","name":"Skill","input":{"skill":"documents"}}]}}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"skill-1","is_error":false}]}}`,
+	} {
+		process.appendStreamFromEvent(Event{Type: EventStdout, Data: line})
+	}
+
+	want := []ActivityEvent{
+		{ID: "claude:skill-1", Kind: ActivityKindSkill, Status: StatusRunning, Label: "documents", Detail: `{"skill":"documents"}`},
+		{ID: "claude:skill-1", Kind: ActivityKindSkill, Status: StatusCompleted, Label: "documents", Detail: `{"skill":"documents"}`},
+	}
+	got := activityEventsWithoutTime(process.streamEvents)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("activities = %#v, want %#v", got, want)
+	}
+}
+
+func TestGeminiNativeSkillToolNormalizesAsSkillActivity(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.req.Provider = Gemini
+	for _, line := range []string{
+		`{"type":"tool_use","tool_id":"skill-1","tool_name":"activate_skill","parameters":{"skill_name":"documents"}}`,
+		`{"type":"tool_result","tool_id":"skill-1","status":"success"}`,
+	} {
+		process.appendStreamFromEvent(Event{Type: EventStdout, Data: line})
+	}
+
+	want := []ActivityEvent{
+		{ID: "gemini:skill-1", Kind: ActivityKindSkill, Status: StatusRunning, Label: "documents", Detail: `{"skill_name":"documents"}`},
+		{ID: "gemini:skill-1", Kind: ActivityKindSkill, Status: StatusCompleted, Label: "documents", Detail: `{"skill_name":"documents"}`},
+	}
+	got := activityEventsWithoutTime(process.streamEvents)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("activities = %#v, want %#v", got, want)
+	}
+}
+
+func TestQwenNativeSkillToolNormalizesAsSkillActivity(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.req.Provider = Qwen
+	for _, line := range []string{
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"skill-1","name":"skill","input":{"name":"documents"}}]}}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"skill-1","is_error":false}]}}`,
+	} {
+		process.appendStreamFromEvent(Event{Type: EventStdout, Data: line})
+	}
+
+	want := []ActivityEvent{
+		{ID: "qwen:skill-1", Kind: ActivityKindSkill, Status: StatusRunning, Label: "documents", Detail: `{"name":"documents"}`},
+		{ID: "qwen:skill-1", Kind: ActivityKindSkill, Status: StatusCompleted, Label: "documents", Detail: `{"name":"documents"}`},
+	}
+	got := activityEventsWithoutTime(process.streamEvents)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("activities = %#v, want %#v", got, want)
+	}
+}
+
+func TestOpenCodeNativeSkillToolNormalizesAsSkillActivity(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.req.Provider = Opencode
+	process.appendStreamFromEvent(Event{
+		Type: EventStdout,
+		Data: `{"type":"tool_use","part":{"id":"skill-1","type":"tool","tool":"skill","state":{"status":"completed","input":{"name":"documents"}}}}`,
+	})
+
+	want := []ActivityEvent{
+		{ID: "opencode:skill-1", Kind: ActivityKindSkill, Status: StatusRunning, Label: "documents", Detail: `{"name":"documents"}`},
+		{ID: "opencode:skill-1", Kind: ActivityKindSkill, Status: StatusCompleted, Label: "documents", Detail: `{"name":"documents"}`},
+	}
+	got := activityEventsWithoutTime(process.streamEvents)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("activities = %#v, want %#v", got, want)
+	}
+}
+
+func TestPiSkillFileReadRemainsOrdinaryToolActivity(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.req.Provider = Pi
+	for _, line := range []string{
+		`{"type":"tool_execution_start","toolCallId":"read-1","toolName":"read","args":{"path":"/skills/documents/SKILL.md"}}`,
+		`{"type":"tool_execution_end","toolCallId":"read-1","toolName":"read","isError":false}`,
+	} {
+		process.appendStreamFromEvent(Event{Type: EventStdout, Data: line})
+	}
+
+	got := activityEventsWithoutTime(process.streamEvents)
+	if len(got) != 2 {
+		t.Fatalf("activities = %#v, want two lifecycle updates", got)
+	}
+	for _, event := range got {
+		if event.Kind != ActivityKindTool {
+			t.Fatalf("activity kind = %q, want ordinary tool", event.Kind)
+		}
+	}
+}
+
+func activityEventsWithoutTime(events []StreamEvent) []ActivityEvent {
+	activities := []ActivityEvent{}
+	for _, raw := range events {
+		if event, ok := raw.(ActivityEvent); ok {
+			event.Time = event.Time.Round(0)
+			activities = append(activities, event)
+		}
+	}
+	return activities
+}
+
 func TestOpenCodeTextPartsPreserveMessageBoundaries(t *testing.T) {
 	t.Parallel()
 

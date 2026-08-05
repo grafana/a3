@@ -253,6 +253,93 @@ func TestCleanupCancelsInFlightProcessStart(t *testing.T) {
 	}
 }
 
+func TestCleanupCancelsAndWaitsForSkillInspection(t *testing.T) {
+	t.Parallel()
+
+	inspectionStarted := make(chan struct{})
+	inspectionCanceled := make(chan struct{})
+	releaseInspection := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseInspection) }) }
+	defer release()
+
+	client := New(
+		withProcessRunner(newFakeRunner()),
+		withSkillInspector(func(ctx context.Context, _ SkillInspectionRequest) (SkillInspection, error) {
+			close(inspectionStarted)
+			select {
+			case <-ctx.Done():
+				close(inspectionCanceled)
+				<-releaseInspection
+				return SkillInspection{}, ctx.Err()
+			case <-releaseInspection:
+				return SkillInspection{}, errors.New("inspection released without cancellation")
+			}
+		}),
+	)
+
+	startErr := make(chan error, 1)
+	go func() {
+		_, err := client.Start(context.Background(), Request{
+			Provider: Pi,
+			Skills:   SkillPolicy{Mode: SkillModeNone},
+		})
+		startErr <- err
+	}()
+	<-inspectionStarted
+
+	closeErr := make(chan error, 1)
+	go func() { closeErr <- client.Close() }()
+
+	select {
+	case <-inspectionCanceled:
+	case err := <-closeErr:
+		t.Fatalf("Close returned before canceling inspection: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("Close did not cancel skill inspection")
+	}
+	select {
+	case err := <-closeErr:
+		t.Fatalf("Close returned before skill inspection stopped: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	release()
+	if err := <-closeErr; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-startErr; !errors.Is(err, ErrClientClosed) {
+		t.Fatalf("Start error = %v, want ErrClientClosed", err)
+	}
+}
+
+func TestStartAfterCleanupSkipsSkillInspection(t *testing.T) {
+	t.Parallel()
+
+	inspected := false
+	client := New(
+		withProcessRunner(newFakeRunner()),
+		withSkillInspector(func(context.Context, SkillInspectionRequest) (SkillInspection, error) {
+			inspected = true
+			return SkillInspection{}, nil
+		}),
+	)
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := client.Start(context.Background(), Request{
+		Provider: Pi,
+		Skills:   SkillPolicy{Mode: SkillModeNone},
+	})
+	if !errors.Is(err, ErrClientClosed) {
+		t.Fatalf("Start error = %v, want ErrClientClosed", err)
+	}
+	if inspected {
+		t.Fatal("closed client ran a skill inspection")
+	}
+}
+
 type gatedStartRunner struct {
 	delegate *fakeRunner
 	entered  chan struct{}

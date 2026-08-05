@@ -20,6 +20,9 @@ func Build(req providers.Request) (providers.CommandSpec, error) {
 	); err != nil {
 		return providers.CommandSpec{}, err
 	}
+	if err := validateSkillPolicy(req.Skills, req.ExtraArgs); err != nil {
+		return providers.CommandSpec{}, err
+	}
 	args := []string{"app-server", "--stdio"}
 	args = append(args, req.ExtraArgs...)
 	return providers.CommandSpec{
@@ -28,6 +31,59 @@ func Build(req providers.Request) (providers.CommandSpec, error) {
 		Env:     req.Env,
 		Workdir: req.Workdir,
 	}, nil
+}
+
+func validateSkillPolicy(policy providers.SkillPolicy, args []string) error {
+	if policy.IsZero() {
+		return nil
+	}
+	for index, arg := range args {
+		setting := ""
+		feature := ""
+		switch {
+		case arg == "-c" || arg == "--config":
+			if index+1 < len(args) {
+				setting = args[index+1]
+			}
+		case arg == "--enable" || arg == "--disable":
+			if index+1 < len(args) {
+				feature = args[index+1]
+			}
+		case strings.HasPrefix(arg, "-c="):
+			setting = strings.TrimPrefix(arg, "-c=")
+		case strings.HasPrefix(arg, "--config="):
+			setting = strings.TrimPrefix(arg, "--config=")
+		case strings.HasPrefix(arg, "--enable="):
+			feature = strings.TrimPrefix(arg, "--enable=")
+		case strings.HasPrefix(arg, "--disable="):
+			feature = strings.TrimPrefix(arg, "--disable=")
+		}
+		if isSkillConfigSetting(setting) {
+			return fmt.Errorf("%w: typed Codex policy conflicts with native config %q", providers.ErrSkillPolicyUnsupported, setting)
+		}
+		feature = strings.TrimSpace(feature)
+		if feature == "skills" || strings.HasPrefix(feature, "skills_") {
+			return fmt.Errorf("%w: typed Codex policy conflicts with native feature flag %q", providers.ErrSkillPolicyUnsupported, arg)
+		}
+	}
+	if policy.Mode != "" || len(policy.Skills) != 0 {
+		mode := policy.Mode
+		if mode == "" {
+			mode = "default"
+		}
+		return fmt.Errorf("%w: Codex %s enforcement is unavailable", providers.ErrSkillPolicyUnsupported, mode)
+	}
+	return nil
+}
+
+func isSkillConfigSetting(setting string) bool {
+	setting = strings.TrimSpace(setting)
+	key, _, ok := strings.Cut(setting, "=")
+	if !ok {
+		return false
+	}
+	key = strings.TrimSpace(key)
+	return key == "skills" || strings.HasPrefix(key, "skills.")
 }
 
 type message struct {
@@ -135,6 +191,7 @@ type RuntimeConfig struct {
 	Continuation string
 	Model        string
 	Sandbox      string
+	ExtraRoots   []string
 }
 
 // Text is one Codex assistant text delta.
@@ -186,7 +243,7 @@ type Runtime struct {
 func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallbacks) *Runtime {
 	inner := appserver.New(stdin, appserver.Config{
 		Prompt: config.Prompt, Workdir: config.Workdir, Conversation: config.Continuation,
-		Model: config.Model, Sandbox: config.Sandbox,
+		Model: config.Model, Sandbox: config.Sandbox, ExtraRoots: config.ExtraRoots,
 	}, appserver.Callbacks{
 		Thread: func(event appserver.Thread) {
 			if callbacks.Thread != nil {

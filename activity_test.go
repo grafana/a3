@@ -11,7 +11,45 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	providercodex "github.com/grafana/a3/internal/providers/codex"
 )
+
+func TestActivityKindSkillValue(t *testing.T) {
+	t.Parallel()
+
+	if ActivityKindSkill != ActivityKind("skill") {
+		t.Fatalf("ActivityKindSkill = %q, want skill", ActivityKindSkill)
+	}
+}
+
+func TestCodexSkillActivitiesPreserveThreadAttribution(t *testing.T) {
+	t.Parallel()
+
+	process := newActivityTestProcess()
+	process.appendCodexActivity(providercodex.Activity{
+		ID: "root-skill", Kind: "skill", Status: "running", Label: "documents",
+	})
+	process.appendCodexActivity(providercodex.Activity{
+		ID: "child-skill", ThreadID: "child-1", Kind: "skill", Status: "running", Label: "review",
+	})
+
+	got := []ActivityEvent{}
+	for _, raw := range process.streamEvents {
+		if event, ok := raw.(ActivityEvent); ok {
+			got = append(got, event)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("activities = %#v, want root and child", got)
+	}
+	if got[0].Kind != ActivityKindSkill || got[0].ThreadID != "" {
+		t.Fatalf("root activity = %#v", got[0])
+	}
+	if got[1].Kind != ActivityKindSkill || got[1].ThreadID != "child-1" {
+		t.Fatalf("child activity = %#v", got[1])
+	}
+}
 
 func TestActivitiesReplayThenFollowLive(t *testing.T) {
 	t.Parallel()

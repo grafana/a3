@@ -41,14 +41,14 @@ func TestRendererShowsChildThreadLifecycleAndAttributedOutput(t *testing.T) {
 	renderer.Stream(a3.ThreadEvent{ID: "child-1", Status: a3.StatusRunning})
 	renderer.Stream(a3.TextEvent{ID: "message-1", ThreadID: "child-1", Delta: "hello from child"})
 	renderer.Stream(a3.ActivityEvent{
-		ID: "tool-1", ThreadID: "child-1", Kind: a3.ActivityKindTool,
-		Status: a3.StatusRunning, Label: "inspect",
+		ID: "skill-1", ThreadID: "child-1", Kind: a3.ActivityKindSkill,
+		Status: a3.StatusRunning, Label: "documents",
 	})
 	renderer.Stream(a3.ThreadEvent{ID: "child-1", Status: a3.StatusCompleted})
 	if err := renderer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	want := "[thread running] child-1\n[thread child-1]\nhello from child\n[tool running] inspect [thread child-1]\n[thread completed] child-1\n"
+	want := "[thread running] child-1\n[thread child-1]\nhello from child\n[skill running] documents [thread child-1]\n[thread completed] child-1\n"
 	if got := buf.String(); got != want {
 		t.Fatalf("output = %q, want %q", got, want)
 	}

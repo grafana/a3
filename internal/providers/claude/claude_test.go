@@ -7,12 +7,49 @@
 package claude
 
 import (
+	"context"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/grafana/a3/internal/providers"
 )
+
+func TestInspectSkillsReportsStructuredCapabilitiesHonestly(t *testing.T) {
+	t.Parallel()
+
+	path := writeInspectionFixture(t, "claude 2.1.0")
+	got, err := InspectSkills(context.Background(), providers.SkillInspectionRequest{
+		CommandPath: path,
+		Workdir:     t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := providers.SkillSupport{
+		Catalog:     providers.SkillCatalogUnsupported,
+		DisableAll:  providers.SkillEnforcementUnsupported,
+		SelectOnly:  providers.SkillEnforcementUnsupported,
+		DisableSome: providers.SkillEnforcementUnsupported,
+		Activity:    providers.SkillActivityNative,
+	}
+	if got.Command != path || got.Path != path || got.Version != "2.1.0" || !reflect.DeepEqual(got.Support, want) {
+		t.Fatalf("inspection = %#v, want unsupported catalog/policy and native activity", got)
+	}
+	if len(got.Skills) != 0 {
+		t.Fatalf("skills = %#v, want no inferred catalog", got.Skills)
+	}
+}
+
+func writeInspectionFixture(t *testing.T, version string) string {
+	t.Helper()
+	path := t.TempDir() + "/agent"
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s\\n' '"+version+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 func TestBuildAddsPromptResumeAndExtraArgs(t *testing.T) {
 	t.Parallel()

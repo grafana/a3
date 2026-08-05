@@ -6,12 +6,9 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/grafana/a3/internal/providers"
 )
-
-const maxActivityDetailBytes = 2048
 
 // Build returns the Qwen CLI command for req.
 func Build(req providers.Request) (providers.CommandSpec, error) {
@@ -130,7 +127,11 @@ func messageActivities(prefix string, blocks []contentBlock) []providers.Activit
 			if block.IsError {
 				status = "failed"
 			}
-			activities = append(activities, providers.Activity{ID: prefix + block.ToolUseID, Status: status, Detail: boundedDetail(block.Content)})
+			activities = append(activities, providers.Activity{
+				ID:     prefix + block.ToolUseID,
+				Status: status,
+				Detail: providers.BoundedActivityDetail(block.Content),
+			})
 		}
 	}
 	return activities
@@ -158,52 +159,13 @@ func rejectManagedArgs(args []string, names ...string) error {
 }
 
 func toolActivity(id, name string, input map[string]any, status string) providers.Activity {
-	kind := classifyTool(name)
-	label := firstString(input, "command", "file_path", "path", "query", "url", "prompt")
-	if label == "" {
-		label = name
-	}
-	detail := ""
-	if len(input) > 0 {
-		detail = boundedDetail(input)
-	}
-	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
-}
-
-func classifyTool(name string) string {
-	name = strings.ToLower(name)
-	switch {
-	case containsAny(name, "bash", "shell", "command", "exec"):
-		return "command"
-	case containsAny(name, "edit", "write", "patch", "file_change"):
-		return "file-change"
-	case containsAny(name, "websearch", "web_search", "webfetch", "web_fetch"):
-		return "web-search"
-	case containsAny(name, "task", "agent", "delegate"):
-		return "delegated-agent"
-	case strings.Contains(name, "image"):
-		return "image"
-	default:
-		return "tool"
-	}
-}
-
-func containsAny(value string, values ...string) bool {
-	for _, candidate := range values {
-		if strings.Contains(value, candidate) {
-			return true
-		}
-	}
-	return false
-}
-
-func firstString(values map[string]any, keys ...string) string {
-	for _, key := range keys {
-		if value, ok := values[key].(string); ok && value != "" {
-			return value
-		}
-	}
-	return ""
+	return providers.NormalizeToolActivity(providers.NativeToolActivity{
+		ID:        id,
+		Name:      name,
+		Status:    status,
+		Input:     input,
+		SkillTool: "skill",
+	})
 }
 
 func firstNonEmpty(values ...string) string {
@@ -213,26 +175,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func boundedDetail(value any) string {
-	if value == nil {
-		return ""
-	}
-	var detail string
-	if text, ok := value.(string); ok {
-		detail = text
-	} else if encoded, err := json.Marshal(value); err == nil {
-		detail = string(encoded)
-	}
-	if len(detail) <= maxActivityDetailBytes {
-		return detail
-	}
-	end := maxActivityDetailBytes
-	for end > 0 && !utf8.ValidString(detail[:end]) {
-		end--
-	}
-	return detail[:end] + "…"
 }
 
 func errorDetail(raw json.RawMessage) string {
@@ -254,7 +196,7 @@ func errorDetail(raw json.RawMessage) string {
 	}
 	var value any
 	if json.Unmarshal(raw, &value) == nil {
-		return boundedDetail(value)
+		return providers.BoundedActivityDetail(value)
 	}
 	return ""
 }

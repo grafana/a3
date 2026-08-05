@@ -6,17 +6,28 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/grafana/a3/internal/providers"
 )
-
-const maxActivityDetailBytes = 2048
 
 // Build returns the Gemini CLI command for req.
 func Build(req providers.Request) (providers.CommandSpec, error) {
 	if err := rejectManagedArgs(req.ExtraArgs, "--output-format", "-o"); err != nil {
 		return providers.CommandSpec{}, err
+	}
+	if len(req.Skills.ExtraRoots) > 0 {
+		return providers.CommandSpec{}, fmt.Errorf("%w: Gemini process-local extra skill roots are unavailable", providers.ErrSkillPolicyUnsupported)
+	}
+	if req.Skills.Mode != "" && !req.Skills.AllowModelOnly {
+		return providers.CommandSpec{}, fmt.Errorf("%w: Gemini activate_skill policies are model-only; set AllowModelOnly to opt in", providers.ErrSkillPolicyUnsupported)
+	}
+	if !req.Skills.IsZero() {
+		for _, arg := range req.ExtraArgs {
+			if arg == "--policy" || strings.HasPrefix(arg, "--policy=") ||
+				arg == "--admin-policy" || strings.HasPrefix(arg, "--admin-policy=") {
+				return providers.CommandSpec{}, fmt.Errorf("%w: typed Gemini policy conflicts with native policy flag %q", providers.ErrSkillPolicyUnsupported, arg)
+			}
+		}
 	}
 	args := []string{}
 	if req.Prompt != "" {
@@ -136,52 +147,13 @@ func rejectManagedArgs(args []string, names ...string) error {
 }
 
 func toolActivity(id, name string, input map[string]any, status string) providers.Activity {
-	kind := classifyTool(name)
-	label := firstString(input, "command", "file_path", "path", "query", "url", "prompt")
-	if label == "" {
-		label = name
-	}
-	detail := ""
-	if len(input) > 0 {
-		detail = boundedDetail(input)
-	}
-	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
-}
-
-func classifyTool(name string) string {
-	name = strings.ToLower(name)
-	switch {
-	case containsAny(name, "bash", "shell", "command", "exec"):
-		return "command"
-	case containsAny(name, "edit", "write", "patch", "file_change"):
-		return "file-change"
-	case containsAny(name, "websearch", "web_search", "webfetch", "web_fetch"):
-		return "web-search"
-	case containsAny(name, "task", "agent", "delegate"):
-		return "delegated-agent"
-	case strings.Contains(name, "image"):
-		return "image"
-	default:
-		return "tool"
-	}
-}
-
-func containsAny(value string, values ...string) bool {
-	for _, candidate := range values {
-		if strings.Contains(value, candidate) {
-			return true
-		}
-	}
-	return false
-}
-
-func firstString(values map[string]any, keys ...string) string {
-	for _, key := range keys {
-		if value, ok := values[key].(string); ok && value != "" {
-			return value
-		}
-	}
-	return ""
+	return providers.NormalizeToolActivity(providers.NativeToolActivity{
+		ID:        id,
+		Name:      name,
+		Status:    status,
+		Input:     input,
+		SkillTool: "activate_skill",
+	})
 }
 
 func firstNonEmpty(values ...string) string {
@@ -191,26 +163,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func boundedDetail(value any) string {
-	if value == nil {
-		return ""
-	}
-	var detail string
-	if text, ok := value.(string); ok {
-		detail = text
-	} else if encoded, err := json.Marshal(value); err == nil {
-		detail = string(encoded)
-	}
-	if len(detail) <= maxActivityDetailBytes {
-		return detail
-	}
-	end := maxActivityDetailBytes
-	for end > 0 && !utf8.ValidString(detail[:end]) {
-		end--
-	}
-	return detail[:end] + "…"
 }
 
 func errorDetail(raw json.RawMessage) string {
@@ -232,7 +184,7 @@ func errorDetail(raw json.RawMessage) string {
 	}
 	var value any
 	if json.Unmarshal(raw, &value) == nil {
-		return boundedDetail(value)
+		return providers.BoundedActivityDetail(value)
 	}
 	return ""
 }

@@ -102,6 +102,35 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	}
 }
 
+func TestStartCommandIgnoresSkillPolicy(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+
+	want := CommandSpec{Path: "/exact/provider", Args: []string{"serve"}, Workdir: "/exact/workdir"}
+	process, err := client.StartCommand(context.Background(), Request{
+		Provider: Codex,
+		Skills: SkillPolicy{
+			Mode:       SkillModeNone,
+			Skills:     []SkillRef{{Name: "contradictory"}},
+			ExtraRoots: []string{"/also/contradictory"},
+		},
+	}, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	if !reflect.DeepEqual(subprocess.spec, want) {
+		t.Fatalf("started spec = %#v, want exact %#v", subprocess.spec, want)
+	}
+	subprocess.finish(nil)
+	if _, err := process.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStartCommandSupportsStopAndWait(t *testing.T) {
 	t.Parallel()
 

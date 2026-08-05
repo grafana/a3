@@ -118,6 +118,32 @@ func TestStartRejectsInvalidCodexSandboxBeforeLaunch(t *testing.T) {
 	}
 }
 
+func TestStartRejectsInvalidSkillPolicyBeforeLaunch(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+
+	process, err := client.Start(context.Background(), Request{
+		Provider: TestEcho,
+		Skills:   SkillPolicy{Mode: SkillModeOnly},
+	})
+	if process != nil {
+		subprocess := fake.waitForProcess(t)
+		subprocess.finish(nil)
+		if _, waitErr := process.Wait(context.Background()); waitErr != nil {
+			t.Fatalf("cleanup launched process: %v", waitErr)
+		}
+	}
+	if err == nil || !strings.Contains(err.Error(), "only skill policy") {
+		t.Fatalf("Start process = %#v, error = %v", process, err)
+	}
+	if got := fake.processCount(); got != 0 {
+		t.Fatalf("started processes = %d, want 0", got)
+	}
+}
+
 func poolPromptArg(spec CommandSpec) string {
 	for i := 0; i < len(spec.Args)-1; i++ {
 		if spec.Args[i] == "-p" {

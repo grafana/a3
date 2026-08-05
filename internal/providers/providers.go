@@ -10,6 +10,8 @@ type Request struct {
 	Workdir string
 	// Continuation is this provider's native session or thread ID.
 	Continuation string
+	// Skills contains the validated process-local native skill policy.
+	Skills SkillPolicy
 	// ExtraArgs are provider-native arguments appended after managed arguments.
 	ExtraArgs []string
 	// Env contains KEY=value additions for the provider process.

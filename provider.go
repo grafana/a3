@@ -61,28 +61,44 @@ func buildCommand(req Request) (CommandSpec, error) {
 
 func buildProviderCommand(req Request) (CommandSpec, error) {
 	providerReq := internalProviderRequest(req)
+	var spec providercmd.CommandSpec
+	var err error
 	switch req.Provider {
 	case Claude:
-		return publicCommandSpec(claude.Build(providerReq))
+		spec, err = claude.Build(providerReq)
 	case Codex:
-		return publicCommandSpec(codex.Build(providerReq))
+		spec, err = codex.Build(providerReq)
 	case Gemini:
-		return publicCommandSpec(gemini.Build(providerReq))
+		spec, err = gemini.Build(providerReq)
 	case Cursor:
-		return publicCommandSpec(cursor.Build(providerReq))
+		spec, err = cursor.Build(providerReq)
 	case Qwen:
-		return publicCommandSpec(qwen.Build(providerReq))
+		spec, err = qwen.Build(providerReq)
 	case Opencode:
-		return publicCommandSpec(opencode.Build(providerReq))
+		spec, err = opencode.Build(providerReq)
 	case Pi:
-		return publicCommandSpec(pi.Build(providerReq))
+		spec, err = pi.Build(providerReq)
 	case TestEcho:
-		return publicCommandSpec(testecho.Build(providerReq))
+		spec, err = testecho.Build(providerReq)
 	case "":
 		return CommandSpec{}, fmt.Errorf("%w: empty", ErrUnknownProvider)
 	default:
 		return CommandSpec{}, fmt.Errorf("%w: %s", ErrUnknownProvider, req.Provider)
 	}
+	if errors.Is(err, providercmd.ErrSkillPolicyUnsupported) {
+		mode := string(req.Skills.Mode)
+		if mode == "" {
+			mode = "default"
+		}
+		return CommandSpec{}, fmt.Errorf(
+			"%s skill policy mode %s: %w: %v",
+			req.Provider,
+			mode,
+			ErrSkillPolicyUnsupported,
+			err,
+		)
+	}
+	return publicCommandSpec(spec, err)
 }
 
 func internalProviderRequest(req Request) providercmd.Request {
@@ -90,7 +106,7 @@ func internalProviderRequest(req Request) providercmd.Request {
 	if req.Model != "" && req.Provider != Codex {
 		extraArgs = append([]string{"--model", req.Model}, extraArgs...)
 	}
-	return providercmd.Request{
+	providerReq := providercmd.Request{
 		CommandPath:  req.CommandPath,
 		Prompt:       req.Prompt,
 		Workdir:      req.Workdir,
@@ -98,9 +114,23 @@ func internalProviderRequest(req Request) providercmd.Request {
 		ExtraArgs:    extraArgs,
 		Env:          req.Env,
 	}
+	providerReq.Skills = providercmd.SkillPolicy{
+		Mode:           string(req.Skills.Mode),
+		ExtraRoots:     append([]string(nil), req.Skills.ExtraRoots...),
+		AllowModelOnly: req.Skills.AllowModelOnly,
+	}
+	for _, skill := range req.Skills.Skills {
+		providerReq.Skills.Skills = append(providerReq.Skills.Skills, providercmd.SkillRef{
+			Name: skill.Name, Location: skill.Location,
+		})
+	}
+	return providerReq
 }
 
 func validateRequestRuntimeOptions(req Request) error {
+	if err := validateSkillPolicy(req.Skills); err != nil {
+		return err
+	}
 	if req.Provider != Pi {
 		if err := rejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
 			return err

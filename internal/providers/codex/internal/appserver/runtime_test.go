@@ -9,8 +9,10 @@ package codexapp
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -73,6 +75,58 @@ func TestRuntimeResumesConversation(t *testing.T) {
 		"approvalPolicy": "never",
 		"sandbox":        "danger-full-access",
 	})
+}
+
+func TestRuntimeSetsProcessLocalExtraRootsBeforeStartingThread(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	roots := []string{"/skills/one", "/skills/two"}
+	runtime := New(&stdin, Config{Prompt: "hello", Workdir: "/workspace", ExtraRoots: roots}, Callbacks{})
+	roots[0] = "/mutated"
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.HandleLine(`{"id":1,"result":{}}`)
+
+	lines := rpcLines(t, stdin.String())
+	if len(lines) != 3 {
+		t.Fatalf("messages = %#v, want initialize, initialized, and extraRoots", lines)
+	}
+	assertRPC(t, lines[2], "skills/extraRoots/set", map[string]any{
+		"extraRoots": []any{"/skills/one", "/skills/two"},
+	})
+
+	runtime.HandleLine(`{"id":2,"result":{}}`)
+	lines = rpcLines(t, stdin.String())
+	assertRPC(t, lines[3], "thread/start", map[string]any{
+		"cwd":            "/workspace",
+		"approvalPolicy": "never",
+	})
+}
+
+func TestRuntimeDoesNotStartThreadWhenExtraRootsAreUnsupported(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var gotErr error
+	runtime := New(&stdin, Config{ExtraRoots: []string{"/skills"}}, Callbacks{
+		Error: func(err error) { gotErr = err },
+	})
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.HandleLine(`{"id":1,"result":{}}`)
+	runtime.HandleLine(`{"id":2,"error":{"code":-32601,"message":"Method not found"}}`)
+
+	if gotErr == nil || !strings.Contains(gotErr.Error(), "skills/extraRoots/set") {
+		t.Fatalf("error = %v, want extra roots error", gotErr)
+	}
+	for _, line := range rpcLines(t, stdin.String()) {
+		if line["method"] == "thread/start" || line["method"] == "turn/start" {
+			t.Fatalf("submitted model work after policy failure: %#v", line)
+		}
+	}
 }
 
 func TestRuntimeRejectsUnsupportedSandbox(t *testing.T) {
@@ -183,6 +237,109 @@ func TestRuntimeAttributesChildThreadLifecycleAndOutput(t *testing.T) {
 	}
 }
 
+func TestRuntimeReportsExplicitSkillInputsWithThreadAttribution(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	activities := []Activity{}
+	runtime := New(&stdin, Config{}, Callbacks{
+		Activity: func(event Activity) { activities = append(activities, event) },
+	})
+	runtime.threadID = "root-thread"
+
+	for _, line := range []string{
+		`{"method":"item/started","params":{"threadId":"root-thread","item":{"id":"root-message","type":"userMessage","content":[{"type":"text","text":"use it"},{"type":"skill","name":"documents","path":"/skills/documents/SKILL.md"}]}}}`,
+		`{"method":"item/completed","params":{"threadId":"root-thread","item":{"id":"root-message","type":"userMessage","content":[{"type":"text","text":"use it"},{"type":"skill","name":"documents","path":"/skills/documents/SKILL.md"}]}}}`,
+		`{"method":"item/started","params":{"threadId":"child-thread","item":{"id":"child-message","type":"userMessage","content":[{"type":"skill","name":"review","path":"/skills/review/SKILL.md"}]}}}`,
+		`{"method":"item/completed","params":{"threadId":"child-thread","item":{"id":"child-message","type":"userMessage","content":[{"type":"skill","name":"review","path":"/skills/review/SKILL.md"}]}}}`,
+	} {
+		runtime.HandleLine(line)
+	}
+
+	want := []Activity{
+		{ID: "root-message:skill:1", Kind: "skill", Status: "running", Label: "documents", Detail: "/skills/documents/SKILL.md"},
+		{ID: "root-message:skill:1", Kind: "skill", Status: "completed", Label: "documents", Detail: "/skills/documents/SKILL.md"},
+		{ID: "child-message:skill:0", ThreadID: "child-thread", Kind: "skill", Status: "running", Label: "review", Detail: "/skills/review/SKILL.md"},
+		{ID: "child-message:skill:0", ThreadID: "child-thread", Kind: "skill", Status: "completed", Label: "review", Detail: "/skills/review/SKILL.md"},
+	}
+	if !reflect.DeepEqual(activities, want) {
+		t.Fatalf("activities = %#v, want %#v", activities, want)
+	}
+}
+
+func TestRuntimeStopCannotOvertakeRunningSkillCallback(t *testing.T) {
+	var stdin bytes.Buffer
+	runningCallback := make(chan struct{})
+	releaseCallback := make(chan struct{})
+	activities := []Activity{}
+	var activitiesMu sync.Mutex
+	runtime := New(&stdin, Config{}, Callbacks{
+		Activity: func(event Activity) {
+			if event.Status == "running" {
+				close(runningCallback)
+				<-releaseCallback
+			}
+			activitiesMu.Lock()
+			activities = append(activities, event)
+			activitiesMu.Unlock()
+		},
+	})
+
+	handleDone := make(chan struct{})
+	go func() {
+		runtime.HandleLine(`{"method":"item/started","params":{"item":{"id":"message-1","type":"userMessage","content":[{"type":"skill","name":"documents","path":"/skills/documents/SKILL.md"}]}}}`)
+		close(handleDone)
+	}()
+	<-runningCallback
+
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- runtime.Stop() }()
+	var earlyStopErr error
+	stoppedEarly := false
+	select {
+	case earlyStopErr = <-stopDone:
+		stoppedEarly = true
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(releaseCallback)
+	<-handleDone
+	if !stoppedEarly {
+		if err := <-stopDone; err != nil {
+			t.Fatal(err)
+		}
+	} else if earlyStopErr != nil {
+		t.Fatal(earlyStopErr)
+	}
+
+	activitiesMu.Lock()
+	got := append([]Activity(nil), activities...)
+	activitiesMu.Unlock()
+	if stoppedEarly {
+		t.Fatalf("Stop completed before the running callback; activities = %#v", got)
+	}
+	want := []Activity{
+		{ID: "message-1:skill:0", Kind: "skill", Status: "running", Label: "documents", Detail: "/skills/documents/SKILL.md"},
+		{ID: "message-1:skill:0", Kind: "skill", Status: "stopped", Label: "documents", Detail: "/skills/documents/SKILL.md"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("activities = %#v, want %#v", got, want)
+	}
+}
+
+func TestRuntimeIgnoresSkillActivitiesAfterSettlement(t *testing.T) {
+	t.Parallel()
+
+	activities := []Activity{}
+	runtime := New(&bytes.Buffer{}, Config{}, Callbacks{
+		Activity: func(event Activity) { activities = append(activities, event) },
+	})
+	runtime.complete("completed", nil)
+	runtime.HandleLine(`{"method":"item/started","params":{"item":{"id":"message-1","type":"userMessage","content":[{"type":"skill","name":"documents","path":"/skills/documents/SKILL.md"}]}}}`)
+	if len(activities) != 0 {
+		t.Fatalf("post-settlement activities = %#v, want none", activities)
+	}
+}
+
 func TestRuntimeDeduplicatesChildThreadSnapshots(t *testing.T) {
 	t.Parallel()
 
@@ -248,6 +405,62 @@ func TestRuntimeDoesNotCaptureChildThreadAsContinuation(t *testing.T) {
 	}
 	if !reflect.DeepEqual(threads, []Thread{{ID: "child-thread", Status: "running"}}) {
 		t.Fatalf("threads = %#v", threads)
+	}
+}
+
+func TestRuntimeHandlesThreadStartConcurrentWithInterrupt(t *testing.T) {
+	for range 100 {
+		runtime := New(&bytes.Buffer{}, Config{}, Callbacks{})
+		start := make(chan struct{})
+		done := make(chan struct{}, 2)
+		go func() {
+			<-start
+			_ = runtime.Interrupt()
+			done <- struct{}{}
+		}()
+		go func() {
+			<-start
+			runtime.HandleLine(`{"method":"thread/started","params":{"thread":{"id":"root-thread"}}}`)
+			done <- struct{}{}
+		}()
+		close(start)
+		<-done
+		<-done
+	}
+}
+
+func TestRuntimeDeliversChildThreadNotificationWhileSkillsRequestIsPending(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var threads []Thread
+	var skillsResponse rpcResponse
+	runtime := New(&stdin, Config{}, Callbacks{
+		Thread: func(event Thread) { threads = append(threads, event) },
+	})
+	runtime.threadID = "root-thread"
+
+	requestID, err := runtime.connection.request("skills/list", map[string]any{
+		"cwds": []string{"/workspace"},
+	}, func(response rpcResponse) error {
+		skillsResponse = response
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runtime.HandleLine(`{"method":"thread/started","params":{"thread":{"id":"child-thread"}}}`)
+	if !reflect.DeepEqual(threads, []Thread{{ID: "child-thread", Status: "running"}}) {
+		t.Fatalf("threads = %#v", threads)
+	}
+	if skillsResponse.Result != nil {
+		t.Fatalf("skills response arrived before its response: %s", skillsResponse.Result)
+	}
+
+	runtime.HandleLine(fmt.Sprintf(`{"id":%d,"result":{"data":[]}}`, requestID))
+	if string(skillsResponse.Result) != `{"data":[]}` {
+		t.Fatalf("skills response = %s", skillsResponse.Result)
 	}
 }
 

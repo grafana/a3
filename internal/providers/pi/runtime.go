@@ -15,6 +15,24 @@ import (
 // ErrInputClosed reports a write after the Pi RPC input has begun closing.
 var ErrInputClosed = errors.New("pi rpc input is closed")
 
+// ErrGetCommandsUnsupported reports an older Pi RPC runtime without the
+// structured get_commands feature.
+var ErrGetCommandsUnsupported = errors.New("pi rpc get_commands is unsupported")
+
+// Command is one structured Pi RPC command descriptor.
+type Command struct {
+	Name        string
+	Description string
+	Source      string
+	Location    string
+	Path        string
+}
+
+type commandResult struct {
+	commands []Command
+	err      error
+}
+
 // RuntimeCallbacks project Pi RPC state into root orchestration.
 type RuntimeCallbacks struct {
 	Text         func(string)
@@ -46,6 +64,7 @@ type Runtime struct {
 	failed                    error
 	failureRecorded           chan struct{}
 	pendingAborts             []string
+	pendingCommandRequests    map[string]chan commandResult
 }
 
 // NewRuntime creates a managed Pi JSONL RPC runtime over stdin.
@@ -63,13 +82,76 @@ func NewRuntime(stdin io.WriteCloser, callbacks RuntimeCallbacks) *Runtime {
 		callbacks.Stderr = func(string) {}
 	}
 	return &Runtime{
-		stdin:              stdin,
-		emitText:           callbacks.Text,
-		updateConversation: callbacks.Continuation,
-		setError:           callbacks.Error,
-		emitStderr:         callbacks.Stderr,
-		failureRecorded:    make(chan struct{}),
+		stdin:                  stdin,
+		emitText:               callbacks.Text,
+		updateConversation:     callbacks.Continuation,
+		setError:               callbacks.Error,
+		emitStderr:             callbacks.Stderr,
+		failureRecorded:        make(chan struct{}),
+		pendingCommandRequests: make(map[string]chan commandResult),
 	}
+}
+
+// GetCommands requests Pi's authoritative structured command registry.
+func (p *Runtime) GetCommands(ctx context.Context) ([]Command, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	default:
+	}
+
+	p.mu.Lock()
+	if p.failed != nil {
+		err := p.failed
+		p.mu.Unlock()
+		return nil, err
+	}
+	if p.closing || p.stdinClosed {
+		p.mu.Unlock()
+		return nil, ErrInputClosed
+	}
+	id := p.nextRequestIDLocked()
+	result := make(chan commandResult, 1)
+	p.pendingCommandRequests[id] = result
+	p.mu.Unlock()
+
+	command := struct {
+		ID   string `json:"id"`
+		Type string `json:"type"`
+	}{ID: id, Type: "get_commands"}
+	if err := p.writeJSON(command); err != nil {
+		p.removeCommandRequest(id)
+		err = fmt.Errorf("write pi rpc get_commands: %w", err)
+		p.fail(err)
+		return nil, err
+	}
+
+	select {
+	case got := <-result:
+		return got.commands, got.err
+	case <-ctx.Done():
+		p.removeCommandRequest(id)
+		return nil, ctx.Err()
+	}
+}
+
+// End reports that no more structured RPC responses can arrive. A pending
+// command request must be failed here because process waiting starts only after
+// startup registry verification has completed.
+func (p *Runtime) End(err error) {
+	p.mu.Lock()
+	hasPendingCommands := len(p.pendingCommandRequests) > 0 && p.failed == nil
+	p.mu.Unlock()
+	if !hasPendingCommands {
+		return
+	}
+	if err == nil {
+		err = io.EOF
+	}
+	p.fail(fmt.Errorf("pi rpc stream ended: %w", err))
 }
 
 func (p *Runtime) Send(ctx context.Context, text string) error {
@@ -223,6 +305,10 @@ func (p *Runtime) HandleLine(line string) {
 }
 
 func (p *Runtime) handleResponse(id, command string, success *bool, errorMessage string, data json.RawMessage) {
+	if command == "get_commands" {
+		p.handleCommandsResponse(id, success, errorMessage, data)
+		return
+	}
 	if command == "abort" {
 		p.finishAbort(id)
 	}
@@ -295,6 +381,85 @@ func (p *Runtime) handleResponse(id, command string, success *bool, errorMessage
 	p.mu.Lock()
 	p.completed = true
 	p.mu.Unlock()
+}
+
+func (p *Runtime) handleCommandsResponse(
+	id string,
+	success *bool,
+	errorMessage string,
+	data json.RawMessage,
+) {
+	result := p.takeCommandRequest(id)
+	if result == nil {
+		return
+	}
+	if success == nil {
+		result <- commandResult{err: errors.New("decode pi rpc get_commands response: missing success")}
+		return
+	}
+	if !*success {
+		if errorMessage == "" {
+			errorMessage = "command failed"
+		}
+		err := fmt.Errorf("pi rpc get_commands: %s", errorMessage)
+		lower := strings.ToLower(errorMessage)
+		if strings.Contains(lower, "unknown") || strings.Contains(lower, "unsupported") || strings.Contains(lower, "not found") {
+			err = fmt.Errorf("%w: %s", ErrGetCommandsUnsupported, errorMessage)
+		}
+		result <- commandResult{err: err}
+		return
+	}
+
+	var native struct {
+		Commands *[]struct {
+			Name        *string `json:"name"`
+			Description string  `json:"description"`
+			Source      *string `json:"source"`
+			Location    string  `json:"location"`
+			Path        string  `json:"path"`
+		} `json:"commands"`
+	}
+	if err := json.Unmarshal(data, &native); err != nil || native.Commands == nil {
+		if err != nil {
+			result <- commandResult{err: fmt.Errorf("decode pi rpc get_commands response: %w", err)}
+		} else {
+			result <- commandResult{err: errors.New("decode pi rpc get_commands response: missing commands")}
+		}
+		return
+	}
+	commands := make([]Command, 0, len(*native.Commands))
+	for index, command := range *native.Commands {
+		if command.Name == nil || *command.Name == "" {
+			result <- commandResult{err: fmt.Errorf("decode pi rpc get_commands response: command %d missing name", index)}
+			return
+		}
+		if command.Source == nil || *command.Source == "" {
+			result <- commandResult{err: fmt.Errorf("decode pi rpc get_commands response: command %d missing source", index)}
+			return
+		}
+		commands = append(commands, Command{
+			Name:        *command.Name,
+			Description: command.Description,
+			Source:      *command.Source,
+			Location:    command.Location,
+			Path:        command.Path,
+		})
+	}
+	result <- commandResult{commands: commands}
+}
+
+func (p *Runtime) removeCommandRequest(id string) {
+	p.mu.Lock()
+	delete(p.pendingCommandRequests, id)
+	p.mu.Unlock()
+}
+
+func (p *Runtime) takeCommandRequest(id string) chan commandResult {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	result := p.pendingCommandRequests[id]
+	delete(p.pendingCommandRequests, id)
+	return result
 }
 
 func (p *Runtime) handleSettled() {
@@ -471,9 +636,14 @@ func (p *Runtime) fail(err error) {
 	}
 	p.failed = err
 	p.closing = true
+	pendingCommands := p.pendingCommandRequests
+	p.pendingCommandRequests = make(map[string]chan commandResult)
 	recorded := p.failureRecorded
 	p.mu.Unlock()
 	defer close(recorded)
+	for _, result := range pendingCommands {
+		result <- commandResult{err: err}
+	}
 
 	p.setError(err)
 	p.emitStderr(err.Error())

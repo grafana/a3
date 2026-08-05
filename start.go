@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"syscall"
 	"time"
 
+	providerinternal "github.com/grafana/a3/internal/providers"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/pkg/proc"
@@ -29,17 +31,69 @@ func (c *Client) Start(ctx context.Context, req Request) (*Conversation, error) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	preparationCtx, finishPreparation, err := c.beginPreparation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer finishPreparation()
+
 	req = requestSnapshot(req)
 	spec, err := buildCommand(req)
 	if err != nil {
 		return nil, err
 	}
-	return c.start(ctx, req, spec, true)
+	inspection, err := c.checkSkillPolicySupport(preparationCtx, req, spec.Workdir)
+	if err != nil {
+		if ctx.Err() == nil && errors.Is(err, context.Canceled) && c.isClosed() {
+			return nil, ErrClientClosed
+		}
+		return nil, err
+	}
+	req, spec, cleanup, err := applyInspectedSkillPolicy(req, spec, inspection)
+	if err != nil {
+		return nil, err
+	}
+	cleanup = idempotentCleanup(cleanup)
+	conversation, err := c.start(ctx, req, spec, true, cleanup)
+	if err != nil && cleanup != nil {
+		cleanup()
+	}
+	return conversation, err
+}
+
+func (c *Client) beginPreparation(ctx context.Context) (context.Context, func(), error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cleaned {
+		return nil, nil, ErrClientClosed
+	}
+
+	preparationCtx, cancel := context.WithCancel(ctx)
+	preparation := &clientPreparation{cancel: cancel, done: make(chan struct{})}
+	c.preparing[preparation] = struct{}{}
+	var once sync.Once
+	finish := func() {
+		once.Do(func() {
+			cancel()
+			c.mu.Lock()
+			delete(c.preparing, preparation)
+			close(preparation.done)
+			c.mu.Unlock()
+		})
+	}
+	return preparationCtx, finish, nil
+}
+
+func (c *Client) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cleaned
 }
 
 // StartCommand launches spec without rebuilding it from provider fields. It
-// does not select a native provider protocol or merge command fields from req
-// into spec.
+// does not select a native provider protocol, merge command fields from req
+// into spec, or inspect or apply Request.Skills. Callers that need a managed
+// skill policy must use Start or Ask.
 func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Conversation, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -47,10 +101,16 @@ func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return c.start(ctx, requestSnapshot(req), commandSpecSnapshot(spec), false)
+	return c.start(ctx, requestSnapshot(req), commandSpecSnapshot(spec), false, nil)
 }
 
-func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, native bool) (*Conversation, error) {
+func (c *Client) start(
+	ctx context.Context,
+	req Request,
+	spec CommandSpec,
+	native bool,
+	cleanup func(),
+) (*Conversation, error) {
 	c.mu.Lock()
 	cleaned := c.cleaned
 	c.mu.Unlock()
@@ -75,6 +135,7 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		ownerCtx:     ctx,
 		runCtx:       runCtx,
 		runCancel:    runCancel,
+		cleanup:      cleanup,
 		ready:        make(chan struct{}),
 		events:       make(chan Event, 64),
 		done:         make(chan struct{}),
@@ -112,6 +173,20 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		return nil, err
 	}
 	return process, nil
+}
+
+func idempotentCleanup(cleanup func()) func() {
+	if cleanup == nil {
+		return nil
+	}
+	var once sync.Once
+	return func() { once.Do(cleanup) }
+}
+
+func (r *Conversation) runCleanup() {
+	if r.cleanup != nil {
+		r.cleanup()
+	}
 }
 
 func processCapabilities(provider Provider, native bool) Capabilities {
@@ -153,6 +228,7 @@ func (c *Client) stopProcess(process *Conversation, force bool) error {
 	case processStarting:
 		process.runCancel()
 		c.mu.Unlock()
+		process.runCleanup()
 		return nil
 	case processRunning:
 		c.mu.Unlock()
@@ -220,6 +296,24 @@ func (r *Conversation) launch() error {
 	}
 	go r.capture(subprocess.Stderr(), EventStderr)
 
+	if !r.wasStopped() && r.piRPC != nil && r.req.verifySkillRegistry {
+		commands, err := r.piRPC.GetCommands(r.runCtx)
+		if err != nil {
+			return r.failAfterProcessStart(r.piRegistryRequestError(err))
+		}
+		expected := make([]providerinternal.Skill, 0, len(r.req.skillExpected))
+		for _, skill := range r.req.skillExpected {
+			expected = append(expected, providerinternal.Skill{Name: skill.Name, Location: skill.Location})
+		}
+		if err := providerpi.VerifySkillRegistry(commands, expected); err != nil {
+			err := unsupportedSkillPolicyError(
+				r.req.Provider,
+				r.req.Skills.Mode,
+				fmt.Sprintf("live registry verification failed: %v", err),
+			)
+			return r.failAfterProcessStart(err)
+		}
+	}
 	if !r.wasStopped() && r.piRPC != nil && r.req.Prompt != "" {
 		if err := r.piRPC.Send(r.runCtx, r.req.Prompt); err != nil {
 			r.setProtocolError(fmt.Errorf("send initial pi prompt: %w", err))
@@ -250,6 +344,31 @@ func (r *Conversation) launch() error {
 	return nil
 }
 
+func (r *Conversation) piRegistryRequestError(err error) error {
+	if !r.wasStopped() {
+		return fmt.Errorf("verify Pi live skill registry: %w", err)
+	}
+	if ownerErr := r.ownerCtx.Err(); ownerErr != nil {
+		return errors.Join(ErrStopped, ownerErr)
+	}
+	return errors.Join(ErrStopped, err)
+}
+
+func (r *Conversation) failAfterProcessStart(err error) error {
+	r.setProtocolError(err)
+	r.finishInputStartup()
+	r.client.mu.Lock()
+	if r.phase == processStarting {
+		r.phase = processRunning
+	}
+	r.client.mu.Unlock()
+	if killErr := r.proc.Kill(); killErr != nil {
+		r.setCaptureError(fmt.Errorf("kill provider after startup failure: %w", killErr))
+	}
+	r.wait()
+	return err
+}
+
 func (r *Conversation) configureCodex(subprocess proc.Process) {
 	r.codexRPC = providercodex.NewRuntime(subprocess.Stdin(), providercodex.RuntimeConfig{
 		Prompt:       r.req.Prompt,
@@ -257,6 +376,7 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 		Continuation: string(r.req.Continuation),
 		Model:        r.req.Model,
 		Sandbox:      string(r.req.Codex.Sandbox),
+		ExtraRoots:   append([]string(nil), r.req.Skills.ExtraRoots...),
 	}, providercodex.RuntimeCallbacks{
 		Thread: func(event providercodex.Thread) {
 			r.appendThread(ThreadEvent{

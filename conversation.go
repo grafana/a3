@@ -41,6 +41,7 @@ type Conversation struct {
 	startedAt    time.Time
 	runCtx       context.Context
 	runCancel    context.CancelFunc
+	cleanup      func()
 	ready        chan struct{}
 	readyOnce    sync.Once
 	phase        processPhase
@@ -86,6 +87,9 @@ type Conversation struct {
 func requestSnapshot(req Request) Request {
 	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
 	req.Env = append([]string(nil), req.Env...)
+	req.Skills.Skills = append([]SkillRef(nil), req.Skills.Skills...)
+	req.Skills.ExtraRoots = append([]string(nil), req.Skills.ExtraRoots...)
+	req.skillExpected = append([]SkillRef(nil), req.skillExpected...)
 	req.Tags = cloneStringMap(req.Tags)
 	return req
 }
@@ -403,16 +407,16 @@ func (r *Conversation) capture(reader io.Reader, typ EventType) {
 	}
 }
 
-func (r *Conversation) capturePiRPC(reader interface{}) {
+func (r *Conversation) capturePiRPC(reader io.Reader) {
 	defer r.capWG.Done()
-	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
-		if err := scanLines(rd, EventStdout, func(event Event) {
-			r.emit(event)
-			r.piRPC.HandleLine(event.Data)
-		}); err != nil {
-			r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
-		}
+	err := scanLines(reader, EventStdout, func(event Event) {
+		r.emit(event)
+		r.piRPC.HandleLine(event.Data)
+	})
+	if err != nil {
+		r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
 	}
+	r.piRPC.End(err)
 }
 
 func (r *Conversation) captureCodexRPC(reader io.Reader) {
@@ -429,7 +433,10 @@ func (r *Conversation) captureCodexRPC(reader io.Reader) {
 func (r *Conversation) wait() {
 	processErr := r.proc.Wait()
 	r.capWG.Wait()
-	if r.piRPC != nil && !r.piRPC.Completed() {
+	r.mu.Lock()
+	protocolFailed := r.protocolErr != nil
+	r.mu.Unlock()
+	if r.piRPC != nil && !r.piRPC.Completed() && !protocolFailed {
 		r.setProtocolError(errors.New("unexpected pi rpc EOF before session state was captured"))
 	}
 	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
@@ -487,6 +494,7 @@ func (r *Conversation) wait() {
 }
 
 func (r *Conversation) finishLifecycle() {
+	r.runCleanup()
 	if r.client != nil {
 		r.client.processFinished(r)
 	}

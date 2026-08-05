@@ -59,6 +59,10 @@ type Request struct {
 	CommandPath string
 	// Continuation is the selected provider's native session or thread ID.
 	Continuation Continuation
+	// Skills configures process-local native skill behavior for conversations
+	// managed by Start or Ask and their child threads. StartCommand ignores it.
+	// Its zero value preserves provider defaults.
+	Skills SkillPolicy
 	// ExtraArgs are provider-native arguments appended after a3-managed args.
 	ExtraArgs []string
 	// Env contains KEY=value additions for the provider subprocess environment.
@@ -66,6 +70,9 @@ type Request struct {
 	// Tags are provider-neutral labels for this conversation. Hooks may use them
 	// as telemetry dimensions. They are copied when the conversation starts.
 	Tags map[string]string
+
+	verifySkillRegistry bool
+	skillExpected       []SkillRef
 }
 
 // EventType classifies raw provider lifecycle and stream events.
@@ -262,6 +269,8 @@ const (
 	ActivityKindWaiting        ActivityKind = "waiting"
 	ActivityKindContext        ActivityKind = "context"
 	ActivityKindDelegatedAgent ActivityKind = "delegated-agent"
+	// ActivityKindSkill identifies an unambiguous native skill activation.
+	ActivityKindSkill ActivityKind = "skill"
 )
 
 // ActivityEvent is one provider-neutral coding-agent activity update.
@@ -403,12 +412,19 @@ var (
 // A Client is safe for concurrent use. It owns every Conversation it starts
 // until the conversation finishes or Close is called.
 type Client struct {
-	runner processRunner
-	hooks  []Hook
+	runner         processRunner
+	skillInspector func(context.Context, SkillInspectionRequest) (SkillInspection, error)
+	hooks          []Hook
 
-	mu      sync.Mutex
-	tracked map[*Conversation]struct{}
-	cleaned bool
+	mu        sync.Mutex
+	tracked   map[*Conversation]struct{}
+	preparing map[*clientPreparation]struct{}
+	cleaned   bool
+}
+
+type clientPreparation struct {
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // New returns a client with the supplied options. Call Close on the returned
@@ -419,13 +435,17 @@ type Client struct {
 //   - [WithHook] adds a passive lifecycle callback for every conversation.
 func New(opts ...Option) *Client {
 	c := &Client{
-		tracked: make(map[*Conversation]struct{}),
+		tracked:   make(map[*Conversation]struct{}),
+		preparing: make(map[*clientPreparation]struct{}),
 	}
 	for _, opt := range opts {
 		opt(c)
 	}
 	if c.runner == nil {
 		c.runner = osProcessRunner{}
+	}
+	if c.skillInspector == nil {
+		c.skillInspector = InspectSkills
 	}
 	return c
 }
@@ -443,8 +463,9 @@ func (c *Client) trackedCount() int {
 	return len(c.tracked)
 }
 
-// cleanup stops every still-tracked Conversation and stops tracking it. It is safe to
-// call more than once; calls after the first are no-ops.
+// cleanup cancels and waits for in-flight preparations, stops every
+// still-tracked Conversation, and stops tracking it. It is safe to call more
+// than once; calls after the first are no-ops.
 func (c *Client) cleanup() error {
 	c.mu.Lock()
 	if c.cleaned {
@@ -456,13 +477,23 @@ func (c *Client) cleanup() error {
 	for process := range c.tracked {
 		processes = append(processes, process)
 	}
+	preparations := make([]*clientPreparation, 0, len(c.preparing))
+	for preparation := range c.preparing {
+		preparations = append(preparations, preparation)
+	}
 	c.mu.Unlock()
 
+	for _, preparation := range preparations {
+		preparation.cancel()
+	}
 	var cleanupErr error
 	for _, process := range processes {
 		if err := process.Stop(context.Background(), true); err != nil {
 			cleanupErr = errors.Join(cleanupErr, err)
 		}
+	}
+	for _, preparation := range preparations {
+		<-preparation.done
 	}
 	return cleanupErr
 }
@@ -472,6 +503,12 @@ type Option func(*Client)
 
 func withProcessRunner(r processRunner) Option {
 	return func(c *Client) { c.runner = r }
+}
+
+func withSkillInspector(
+	inspector func(context.Context, SkillInspectionRequest) (SkillInspection, error),
+) Option {
+	return func(c *Client) { c.skillInspector = inspector }
 }
 
 // WithHook registers a passive, best-effort conversation lifecycle callback.

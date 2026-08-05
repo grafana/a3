@@ -111,7 +111,7 @@ func TestPipeStreamProjectsChildThreadAndActivityAttribution(t *testing.T) {
 	_, err := PipeStream(context.Background(), response, chunkStream(
 		Event(a3.ThreadEvent{ID: "child-1", Status: a3.StatusRunning}),
 		Event(a3.ActivityEvent{
-			ID: "tool-1", ThreadID: "child-1", Kind: a3.ActivityKindTool,
+			ID: "skill-1", ThreadID: "child-1", Kind: a3.ActivityKindSkill,
 			Status: a3.StatusRunning,
 		}),
 		Finish(a3.Result{}, nil),
@@ -123,7 +123,7 @@ func TestPipeStreamProjectsChildThreadAndActivityAttribution(t *testing.T) {
 		`{"type":"start","messageId":"assistant-1"}`,
 		`{"type":"start-step"}`,
 		`{"type":"data-thread","id":"child-1","data":{"parentId":"","status":"running"}}`,
-		`{"type":"data-activity","id":"tool-1","data":{"threadId":"child-1","kind":"tool","status":"running","label":"","detail":"","textOffset":0,"time":"0001-01-01T00:00:00Z"}}`,
+		`{"type":"data-activity","id":"skill-1","data":{"threadId":"child-1","kind":"skill","status":"running","label":"","detail":"","textOffset":0,"time":"0001-01-01T00:00:00Z"}}`,
 		`{"type":"finish-step"}`,
 		`{"type":"finish","finishReason":"stop"}`,
 		`[DONE]`,

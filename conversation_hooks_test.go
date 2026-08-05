@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: Hooks callbacks and composition during a3 conversation lifecycles.
+// System under test: Hook callbacks and composition during a3 conversation lifecycles.
 // These tests exercise lifecycle event ordering, additive context propagation, fan-out, per-callback context threading, and panic isolation.
 // The suite protects hooks from changing conversation behavior or breaking peer hooks.
 
@@ -24,7 +24,7 @@ func TestConversationHooksReceivesLifecycle(t *testing.T) {
 	handler := &recordingConversationHooks{name: "primary"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(handler.Hooks),
+		WithHook(handler.Hook),
 	)
 	defer cleanup()
 
@@ -118,8 +118,8 @@ func TestWithConversationHooksIsAdditive(t *testing.T) {
 	second := &recordingConversationHooks{name: "second"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(first.Hooks),
-		WithHooks(second.Hooks),
+		WithHook(first.Hook),
+		WithHook(second.Hook),
 	)
 	defer cleanup()
 
@@ -146,7 +146,7 @@ func TestConversationHooksReceivesSafeCapturePayload(t *testing.T) {
 	handler := &recordingConversationHooks{name: "capture"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(handler.Hooks),
+		WithHook(handler.Hook),
 	)
 	defer cleanup()
 
@@ -157,6 +157,7 @@ func TestConversationHooksReceivesSafeCapturePayload(t *testing.T) {
 		CommandPath: "/opt/a3/bin/claude",
 		ExtraArgs:   []string{"--flag", "arg-secret-token"},
 		Env:         []string{"A3_SECRET=env-secret-token"},
+		Tags:        map[string]string{"project": "a3"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +182,35 @@ func TestConversationHooksReceivesSafeCapturePayload(t *testing.T) {
 	if start.ModelName != "claude-sonnet" {
 		t.Fatalf("start ModelName = %q, want claude-sonnet", start.ModelName)
 	}
+	if got := start.Tags["project"]; got != "a3" {
+		t.Fatalf("start Tags[project] = %q, want a3", got)
+	}
 
+	subprocess.finish(nil)
+	if _, err := process.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConversationHooksReceivesRequestTagSnapshot(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	handler := &recordingConversationHooks{name: "tags"}
+	c, cleanup := newTestClient(withProcessRunner(fake), WithHook(handler.Hook))
+	defer cleanup()
+	tags := map[string]string{"repo": "a3"}
+	process, err := c.Start(context.Background(), Request{Provider: TestEcho, Tags: tags})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags["repo"] = "mutated"
+	subprocess := fake.waitForProcess(t)
+	<-process.ready
+	starts := handler.startsSnapshot()
+	if got := starts[0].Tags["repo"]; got != "a3" {
+		t.Fatalf("started tag = %q, want request snapshot", got)
+	}
 	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)
@@ -196,8 +225,8 @@ func TestWithConversationHooksFansOutAndThreadsEachContext(t *testing.T) {
 	second := &recordingConversationHooks{name: "second"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(first.Hooks),
-		WithHooks(second.Hooks),
+		WithHook(first.Hook),
+		WithHook(second.Hook),
 	)
 	defer cleanup()
 
@@ -224,8 +253,8 @@ func TestConversationHooksPanicDoesNotAffectRunOrOtherHandlers(t *testing.T) {
 	healthy := &recordingConversationHooks{name: "healthy"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(panickingConversationHooks),
-		WithHooks(healthy.Hooks),
+		WithHook(panickingConversationHooks),
+		WithHook(healthy.Hook),
 	)
 	defer cleanup()
 
@@ -255,8 +284,8 @@ func TestConversationHooksIgnoresProcessThatFailsToStart(t *testing.T) {
 	healthy := &recordingConversationHooks{name: "healthy"}
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(panickingConversationHooks),
-		WithHooks(healthy.Hooks),
+		WithHook(panickingConversationHooks),
+		WithHook(healthy.Hook),
 	)
 	defer cleanup()
 
@@ -333,7 +362,7 @@ type recordingConversationHooks struct {
 	contextValues []string
 }
 
-func (h *recordingConversationHooks) Hooks(ctx context.Context, event LifecycleEvent) context.Context {
+func (h *recordingConversationHooks) Hook(ctx context.Context, event LifecycleEvent) context.Context {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	switch event.Kind {

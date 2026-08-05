@@ -20,7 +20,7 @@ client := a3.New()
 defer client.Close()
 ```
 
-Attach lifecycle consumers with `a3.WithHooks`:
+Attach lifecycle consumers with `a3.WithHook`:
 
 ```go
 hooks := func(ctx context.Context, event a3.LifecycleEvent) context.Context {
@@ -35,11 +35,11 @@ hooks := func(ctx context.Context, event a3.LifecycleEvent) context.Context {
 	return ctx
 }
 
-client := a3.New(a3.WithHooks(hooks))
+client := a3.New(a3.WithHook(hooks))
 defer client.Close()
 ```
 
-`Hooks` is one provider-neutral function type for best-effort
+`Hook` is one provider-neutral function type for best-effort
 consumers such as logging, metrics, or telemetry. Its event kind is `started`,
 `activity`, or `finished`; the matching `Started`, `Activity`, or `Finished`
 payload is populated. A startup failure returns directly from `Start` and does
@@ -48,7 +48,7 @@ same callback for its next event, allowing optional per-conversation state.
 Returning nil preserves the incoming context. Callbacks are isolated from
 panics and from other registered callbacks.
 
-`WithHooks` is additive, so callers can pass it more than once.
+`WithHook` is additive, so callers can pass it more than once.
 Each registration receives and advances its own context. Activity payloads
 include raw stdout and stderr records; the normalized conversation lifecycle is
 also available through `Conversation.Stream` as described below.
@@ -65,7 +65,6 @@ req := a3.Request{
 	Prompt:       "Summarize this repository.",
 	Continuation: continuation,
 	Env:          []string{"EXAMPLE=1"},
-	OutputLogDir: "/tmp/a3-agent-logs",
 }
 ```
 
@@ -83,39 +82,6 @@ Key fields:
 | `Continuation` | Encoded per-provider continuation references used to resume a request. |
 | `ExtraArgs` | Native provider arguments not represented by a managed `Request` field. |
 | `Env` | Extra environment entries appended to the subprocess environment. |
-| `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
-| `Instrumenter` | Optional vendor-neutral command instrumentation immediately before process launch. |
-
-### Process instrumentation
-
-`Request.Instrumenter` implements the one-method interface from
-`github.com/grafana/a3/pkg/instrumentation`:
-
-```go
-type Instrumenter interface {
-	Instrument(context.Context, proc.Command) (proc.Command, error)
-}
-```
-
-A3 calls it once after building the provider command and before starting the
-child. Implementations can wrap the executable or add environment entries. The
-returned command is snapshotted before launch. If instrumentation fails,
-`Start` returns the error and does not launch or track a process.
-
-Grafana Agent Observability is kept outside the core package in
-`github.com/grafana/a3/pkg/instrumentation/grafana`:
-
-```go
-request.Instrumenter = grafanainstrumentation.New(
-	grafanainstrumentation.Config{
-		Agent: "claude",
-		Tags:  []string{"project=a3"},
-	},
-)
-```
-
-The instrumentation contract is only about process launch. It does not receive
-the provider-neutral `Conversation.Stream` or raw lifecycle callbacks.
 
 ## Provider Discovery
 
@@ -194,14 +160,14 @@ if `Wait` wins that race, later input writes fail because input is closed.
 
 ### Capabilities and agent interruption
 
-Every conversation exposes a construction-time `Support` snapshot through
-`Conversation.Supports`. `Supports.Interrupt` reports provider-native agent
-interruption, while `Supports.Input` reports whether A3 can deliver writes from
-`Input()`. Treat the fields as read-only and operation errors as authoritative,
+Every conversation exposes a construction-time `Capabilities` snapshot through
+`Conversation.Capabilities`. `Capabilities.Interrupt` reports provider-native agent
+interruption, while `Capabilities.FollowUp` reports whether `Input()` can deliver an
+additional user message after the conversation starts. Treat the fields as read-only and operation errors as authoritative,
 because lifecycle state can change after a capability check.
 
 ```go
-if conversation.Supports.Interrupt {
+if conversation.Capabilities.Interrupt {
 	if err := conversation.InterruptAgent(ctx); err != nil {
 		return err
 	}
@@ -214,7 +180,7 @@ control byte is written to stdin. Other providers and every `StartCommand`
 conversation return `ErrInterruptUnsupported`. A supported conversation that has not
 started its provider-native turn may return `ErrInterruptUnavailable`, and
 calling the method after the conversation has settled is harmless. Frontends should
-enable an interrupt action only when `Supports.Interrupt` is true and the latest
+enable an interrupt action only when `Capabilities.Interrupt` is true and the latest
 lifecycle state is `running`.
 
 Interruption asks the agent to end its active operation without directly
@@ -241,7 +207,7 @@ done.
 ### Conversation lifecycle events
 
 `ConversationEvent` is a complete lifecycle snapshot. Its ID, provider, and
-`Supports` capability snapshot remain stable while its state follows one of
+`Capabilities` capability snapshot remain stable while its state follows one of
 these paths:
 
 ```text
@@ -300,9 +266,7 @@ if err != nil {
 
 `StartCommand` launches the `CommandSpec` without rebuilding it or merging
 `Request.CommandPath`, `Request.ExtraArgs`, `Request.Env`, or
-`Request.Workdir`. `Request.Instrumenter` is the one command-affecting request
-field: A3 applies it to the exact spec immediately before launch. The request
-remains the source of provider and prompt metadata, generic structured-output
+`Request.Workdir`. The request remains the source of provider and prompt metadata, generic structured-output
 parsing, conversation state, and output logging policy. The returned `Conversation`
 uses the same callbacks, state tracking, input, stream, stop, wait, and cleanup
 path as `Start`.
@@ -311,7 +275,7 @@ path as `Start`.
 write as a steering prompt. Codex app-server owns its protocol stdin, so Codex
 input writes return an error; supply the initial prompt in `Request.Prompt`.
 Other providers and exact commands receive newline-normalized stdin when their
-CLI supports it. `Close` marks provider input complete without stopping the
+CLI capabilities it. `Close` marks provider input complete without stopping the
 conversation. `Wait` blocks until the underlying provider command exits or the
 context is canceled and returns the final `Result`. A canceled wait does not
 stop the conversation; call `Stop(ctx, false)` or `Stop(ctx, true)` explicitly.
@@ -370,21 +334,12 @@ owns a three-conversation limit when `a3 ask` receives multiple prompt files.
 | `StartedAt` | Time the provider subprocess started. |
 | `FinishedAt` | Time the conversation finished. |
 | `Duration` | Elapsed time from `StartedAt` to `FinishedAt`. |
-| `OutputLogPaths` | Output log file paths by stream when output logging is enabled. |
-
-When `Request.OutputLogDir` is set, a3 records provider stdout and stderr to
-timestamped files and returns their paths in `Result.OutputLogPaths`. The CLI
-prints those paths after the run so raw provider output can be inspected outside
-the terminal log. For Pi, the stdout log contains raw RPC JSONL, including
-messages, tool calls and results, and extension payloads; treat it as sensitive
-transcript data even though `Result.Message` contains normalized assistant
-text.
 
 ## Conversation Lifecycle Metadata
 
 `ConversationInfo` is the `Started` payload in a
 `LifecycleEvent`.
-It includes the conversation identifier, task name, provider, workdir,
+It includes the conversation identifier, conversation name, provider, workdir,
 subprocess IDs, status, continuation references, and start/update timestamps.
 
 Safe capture fields include:
@@ -394,7 +349,6 @@ Safe capture fields include:
 | `ModelName` | Explicit model name selected by `Request.Model` (or identifiable exact-command arguments). |
 | `CommandPath` | Provider executable path used for the underlying subprocess. |
 | `CommandArgCount` | Count of provider command arguments, without storing the full argument list. |
-| `OutputLogDir` | Directory requested for stdout/stderr log files. |
 
 The prompt is available to local callbacks for explicit opt-in uses. Full
 provider arguments and environment values are not included in

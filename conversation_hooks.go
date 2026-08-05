@@ -2,11 +2,11 @@ package a3
 
 import "context"
 
-func safeHooks(hooks Hooks, ctx context.Context, event LifecycleEvent) (nextCtx context.Context) {
+func safeHook(hook Hook, ctx context.Context, event LifecycleEvent) (nextCtx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if hooks == nil {
+	if hook == nil {
 		return ctx
 	}
 	nextCtx = ctx
@@ -18,5 +18,5 @@ func safeHooks(hooks Hooks, ctx context.Context, event LifecycleEvent) (nextCtx 
 			nextCtx = ctx
 		}
 	}()
-	return hooks(ctx, event)
+	return hook(ctx, event)
 }

@@ -20,16 +20,16 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 
 	tests := []struct {
 		provider Provider
-		want     Support
+		want     Capabilities
 	}{
-		{provider: Claude, want: Support{Input: true}},
-		{provider: Codex, want: Support{Interrupt: true}},
-		{provider: Gemini, want: Support{Input: true}},
-		{provider: Cursor, want: Support{Input: true}},
-		{provider: Qwen, want: Support{Input: true}},
-		{provider: Opencode, want: Support{Input: true}},
-		{provider: Pi, want: Support{Interrupt: true, Input: true}},
-		{provider: TestEcho, want: Support{Input: true}},
+		{provider: Claude, want: Capabilities{FollowUp: true}},
+		{provider: Codex, want: Capabilities{Interrupt: true}},
+		{provider: Gemini, want: Capabilities{FollowUp: true}},
+		{provider: Cursor, want: Capabilities{FollowUp: true}},
+		{provider: Qwen, want: Capabilities{FollowUp: true}},
+		{provider: Opencode, want: Capabilities{FollowUp: true}},
+		{provider: Pi, want: Capabilities{Interrupt: true, FollowUp: true}},
+		{provider: TestEcho, want: Capabilities{FollowUp: true}},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.provider), func(t *testing.T) {
@@ -42,8 +42,8 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if process.Supports != tt.want {
-				t.Fatalf("Supports = %#v, want %#v", process.Supports, tt.want)
+			if process.Capabilities != tt.want {
+				t.Fatalf("Capabilities = %#v, want %#v", process.Capabilities, tt.want)
 			}
 
 			subprocess := fake.waitForProcess(t)
@@ -57,8 +57,8 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 					continue
 				}
 				processEvents++
-				if event.Supports != tt.want {
-					t.Fatalf("%s event Supports = %#v, want %#v", event.State, event.Supports, tt.want)
+				if event.Capabilities != tt.want {
+					t.Fatalf("%s event Capabilities = %#v, want %#v", event.State, event.Capabilities, tt.want)
 				}
 			}
 			if processEvents != 2 {
@@ -78,9 +78,9 @@ func TestStartCommandDoesNotClaimAgentInterruptSupport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Support{Input: true}
-	if process.Supports != want {
-		t.Fatalf("Supports = %#v, want %#v", process.Supports, want)
+	want := Capabilities{FollowUp: true}
+	if process.Capabilities != want {
+		t.Fatalf("Capabilities = %#v, want %#v", process.Capabilities, want)
 	}
 	if err := process.InterruptAgent(context.Background()); !errors.Is(err, ErrInterruptUnsupported) {
 		t.Fatalf("InterruptAgent error = %v, want ErrInterruptUnsupported", err)

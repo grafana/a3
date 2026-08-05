@@ -183,23 +183,17 @@ Use `install-provider-tools: all` when a workflow may choose among multiple
 providers. Use comma- or space-separated values such as
 `install-provider-tools: claude,cursor` when you need a subset.
 
-### Capture Runs With Agent o11y
+### Capture Runs With Agent Observability
 
-Add `--o11y` to `a3 ask`/`a3 run`, `o11y: true` to a task file, or
-`o11y: true` to the action to run a provider under the
-[agento11y](https://github.com/grafana/agento11y) launcher. a3 runs
-`agento11y <agent> -- <the usual provider args>`, so it wraps `claude`,
-`codex`, `opencode`, and `pi`. The launcher reads `AGENTO11Y_*` credentials from
-the environment or `~/.config/agento11y/config.env`; the action installs the
-launcher and forwards `--o11y`.
-
-Label runs with repeatable `--o11y-tag key=value` (`o11y_tags` in a task file,
-`o11y-tags` on the action), for example
-`--o11y-tag issue=123 --o11y-tag cluster=cli`.
+Set `o11y: true` to record the A3 conversation with Grafana Agent
+Observability. The action uses A3's lifecycle hook; it does not wrap or replace
+the provider command. Provide the required `AGENTO11Y_*` configuration through
+the workflow environment. `o11y-tags` accepts comma-separated `key=value`
+labels for the recorded conversation.
 
 ## Customize The Run
 
-The action supports direct prompts, prompt files, and structured task files:
+The action can run inline prompts or prompt files:
 
 ```yaml
 - uses: grafana/a3@v0.9.0
@@ -210,18 +204,9 @@ The action supports direct prompts, prompt files, and structured task files:
       --codex-model
       gpt-5.5
     install-provider-tools: codex
-    output-log-dir: ./.a3-logs
 ```
 
-```yaml
-- uses: grafana/a3@v0.9.0
-  with:
-    task-file: .a3/tasks/autodev.yaml
-    install-provider-tools: codex
-```
-
-Use `provider-args` for provider-native flags, one argument per line. Use
-`output-log-dir` to keep provider stdout and stderr as files after the run.
+Use `provider-args` for provider-native flags, one argument per line.
 Do not put secrets in `provider-args`; pass them through `env`. This repository
 keeps reusable prompts in [.a3/prompts/](../.a3/prompts/), including
 [.a3/prompts/autodev.md](../.a3/prompts/autodev.md) and
@@ -229,9 +214,6 @@ keeps reusable prompts in [.a3/prompts/](../.a3/prompts/), including
 
 ## Related Documentation
 
-- [Prompt files, task files, and GitHub Actions](task-actions.md): the full
-  action input reference, task YAML, and the autodev example.
-- [Local CLI](cli-usage.md): run the same prompts and task files from a
-  terminal.
+- [Local CLI](cli-usage.md): run the same prompts from a terminal.
 - [Repository README](../README.md): the project overview and its other use
   cases.

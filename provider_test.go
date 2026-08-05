@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-func TestRequestUsesRefsField(t *testing.T) {
+func TestRequestUsesContinuationField(t *testing.T) {
 	t.Parallel()
 
 	want := Continuation("provider=session")
@@ -150,7 +150,7 @@ func TestBuildPiCommandRejectsTransportOverrides(t *testing.T) {
 	}
 }
 
-func TestBuildPiCommandRejectsInvalidRefs(t *testing.T) {
+func TestBuildPiCommandRejectsInvalidContinuation(t *testing.T) {
 	t.Parallel()
 
 	_, err := buildCommand(Request{Provider: Pi, Continuation: "%not-base64"})

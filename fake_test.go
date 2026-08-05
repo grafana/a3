@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: Client and Process lifecycle behavior using an in-memory fake process runner.
-// These tests exercise ask delegation, stdin handling, cancellation, concurrent process isolation, default workdirs, and output logs.
+// These tests exercise ask delegation, stdin handling, cancellation, concurrent process isolation, and default workdirs.
 // The suite protects core orchestration behavior without depending on real provider binaries.
 
 package a3
@@ -12,7 +12,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -217,7 +216,7 @@ func TestProcessDoesNotExposeRemovedInputMethods(t *testing.T) {
 func TestProcessDoesNotExposeRawEvents(t *testing.T) {
 	t.Parallel()
 	if _, ok := reflect.TypeOf(&Conversation{}).MethodByName("Events"); ok {
-		t.Fatal("Conversation exposes Events; use Stream or Hooks instead")
+		t.Fatal("Conversation exposes Events; use Stream or Hook instead")
 	}
 }
 
@@ -358,63 +357,6 @@ func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
 	subprocess.finish(nil)
 	if _, err := run.Wait(context.Background()); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestClientStartWritesOutputLogs(t *testing.T) {
-	t.Parallel()
-
-	logDir := t.TempDir()
-	fake := newFakeRunner()
-	c, cleanup := newTestClient(withProcessRunner(fake))
-	defer cleanup()
-	run, err := c.Start(context.Background(), Request{
-		Provider:     TestEcho,
-		OutputLogDir: logDir,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	subprocess := fake.waitForProcess(t)
-
-	subprocess.stdout.WriteString("out\n")
-	subprocess.stderr.WriteString("err\n")
-	subprocess.finish(nil)
-	result, err := run.Wait(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Output != "out\n" || result.Stderr != "err\n" {
-		t.Fatalf("result = %#v", result)
-	}
-	if len(result.OutputLogPaths) != 2 {
-		t.Fatalf("OutputLogPaths = %#v, want stdout and stderr", result.OutputLogPaths)
-	}
-
-	entries, err := os.ReadDir(logDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Raw stdout + raw stderr logs only.
-	if len(entries) != 2 {
-		t.Fatalf("len(entries) = %d, want 2", len(entries))
-	}
-	logs := map[string]string{}
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(logDir, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		logs[entry.Name()] = string(data)
-	}
-	if !hasLog(logs, "stdout", "out\n") || !hasLog(logs, "stderr", "err\n") {
-		t.Fatalf("logs = %#v", logs)
-	}
-	if got := result.OutputLogPaths["stdout"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
-		t.Fatalf("stdout log path = %q, want path containing process id %q", got, result.ID)
-	}
-	if got := result.OutputLogPaths["stderr"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
-		t.Fatalf("stderr log path = %q, want path containing process id %q", got, result.ID)
 	}
 }
 

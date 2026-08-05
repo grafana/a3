@@ -18,7 +18,7 @@ func TestConversationHooksAreSingleAdditiveLifecycleCallback(t *testing.T) {
 
 	var mu sync.Mutex
 	var observations []observation
-	record := func(name string) Hooks {
+	record := func(name string) Hook {
 		return func(ctx context.Context, event LifecycleEvent) context.Context {
 			step, _ := ctx.Value(contextKey(name)).(int)
 			mu.Lock()
@@ -35,11 +35,11 @@ func TestConversationHooksAreSingleAdditiveLifecycleCallback(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(record("first")),
-		WithHooks(func(context.Context, LifecycleEvent) context.Context {
+		WithHook(record("first")),
+		WithHook(func(context.Context, LifecycleEvent) context.Context {
 			panic("hook panic")
 		}),
-		WithHooks(record("second")),
+		WithHook(record("second")),
 	)
 	defer cleanup()
 

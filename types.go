@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/grafana/a3/codex"
-	"github.com/grafana/a3/pkg/proc"
 )
 
 // Provider names the coding-agent CLI integration a request should run.
@@ -39,11 +38,9 @@ const (
 
 // Request describes one coding-agent conversation.
 //
-// A Request is a snapshot: Start, Ask, and task loading copy the slice values
-// they need and do not observe later mutations. Instrumenter is retained as an
-// interface value and must be safe for concurrent use. Prompt is the initial
-// user message. ExtraArgs are native provider arguments and are passed after
-// the arguments managed by a3.
+// A Request is a snapshot: Start and Ask copy the slice values they need and
+// do not observe later mutations. Prompt is the initial user message. ExtraArgs
+// are native provider arguments and are passed after the arguments managed by a3.
 type Request struct {
 	// Name is an optional human-readable conversation name.
 	Name string
@@ -66,21 +63,9 @@ type Request struct {
 	ExtraArgs []string
 	// Env contains KEY=value additions for the provider subprocess environment.
 	Env []string
-	// OutputLogDir enables raw stdout/stderr capture into timestamped log files.
-	OutputLogDir string
-	// Instrumenter optionally prepares the process command immediately before
-	// launch. It is separate from process lifecycle events and callbacks.
-	Instrumenter Instrumenter
-}
-
-// Command is the exact process command passed to an Instrumenter immediately
-// before A3 starts it.
-type Command = proc.Command
-
-// Instrumenter can prepare an A3 command immediately before launch.
-// Implementations may wrap the command or add environment entries.
-type Instrumenter interface {
-	Instrument(context.Context, Command) (Command, error)
+	// Tags are provider-neutral labels for this conversation. Hooks may use them
+	// as telemetry dimensions. They are copied when the conversation starts.
+	Tags map[string]string
 }
 
 // EventType classifies raw provider lifecycle and stream events.
@@ -102,7 +87,7 @@ const (
 // Stdout and Stderr events contain one decoded line of provider output in Data.
 // EventExit is emitted after the provider subprocess has finished and buffers
 // are settled.
-// Hooks receives these values in LifecycleEvent.Activity.
+// Hook receives these values in LifecycleEvent.Activity.
 type Event struct {
 	// Type classifies the lifecycle or stream event.
 	Type EventType
@@ -145,17 +130,18 @@ const (
 	ConversationStateStopped ConversationState = "stopped"
 )
 
-// Support describes the operations supported by one Conversation.
+// Capabilities describes the operations supported by one Conversation.
 //
 // Values are fixed when the conversation starts. Callers should treat the
-// exported Conversation.Supports snapshot as read-only. Operation errors remain
+// exported Conversation.Capabilities snapshot as read-only. Operation errors remain
 // authoritative because conversation state can change after a capability check.
-type Support struct {
+type Capabilities struct {
 	// Interrupt reports whether InterruptAgent can interrupt the active agent
 	// through a provider-native protocol.
 	Interrupt bool
-	// Input reports whether Input can deliver caller writes to the conversation.
-	Input bool
+	// FollowUp reports whether Input can deliver additional user messages to this
+	// already-running conversation. It does not describe the initial Request.Prompt.
+	FollowUp bool
 }
 
 // ConversationEvent is one provider-neutral conversation lifecycle snapshot.
@@ -169,8 +155,8 @@ type ConversationEvent struct {
 	ID string
 	// Provider is the provider used by the conversation.
 	Provider Provider
-	// Supports is the conversation capability snapshot.
-	Supports Support
+	// Capabilities is the conversation capability snapshot.
+	Capabilities Capabilities
 	// State is the lifecycle state represented by this snapshot.
 	State ConversationState
 	// PID is the provider process ID, or zero if no child started.
@@ -274,19 +260,15 @@ type Result struct {
 	FinishedAt time.Time
 	// Duration is the elapsed time between StartedAt and FinishedAt.
 	Duration time.Duration
-	// OutputLogPaths maps stream names such as stdout and stderr to raw log files.
-	OutputLogPaths map[string]string
 }
 
 // ConversationInfo describes a conversation when it starts.
 //
-// It is delivered to Hooks in a LifecycleStarted event.
-// A3 keeps this information in memory only; it does not write conversation
-// records to disk.
+// It is delivered to Hook in a LifecycleStarted event.
 type ConversationInfo struct {
 	// ID identifies the live conversation.
 	ID string
-	// Name is the optional human-readable conversation name supplied in Request.
+	// Name is the optional conversation name supplied in Request.
 	Name string
 	// Provider is the provider used by the conversation.
 	Provider Provider
@@ -296,8 +278,6 @@ type ConversationInfo struct {
 	Prompt string
 	// Workdir is the provider process working directory.
 	Workdir string
-	// OutputLogDir is the configured raw-output logging directory.
-	OutputLogDir string
 	// CommandPath is the executable path used for the provider process.
 	CommandPath string
 	// CommandArgCount is the number of provider arguments.
@@ -314,6 +294,9 @@ type ConversationInfo struct {
 	Status string
 	// Continuation is the provider continuation state at start.
 	Continuation Continuation
+	// Tags are the provider-neutral labels supplied in Request. Hooks must treat
+	// this snapshot as read-only.
+	Tags map[string]string
 }
 
 // Lifecycle identifies one stage of a passive conversation
@@ -339,13 +322,13 @@ type LifecycleEvent struct {
 	Finished Result
 }
 
-// Hooks receives conversation lifecycle events without owning or
-// controlling the conversation. Hooks are best-effort consumers such as
+// Hook receives conversation lifecycle events without owning or
+// controlling the conversation. A Hook is a best-effort consumer such as a
 // logging, metrics, or telemetry callbacks.
 //
 // A3 passes the context returned from each callback to that same callback for
 // the next event in the conversation. Returning nil keeps the incoming context.
-type Hooks func(context.Context, LifecycleEvent) context.Context
+type Hook func(context.Context, LifecycleEvent) context.Context
 
 var (
 	// ErrClientClosed is returned when a conversation is started after the client is
@@ -368,7 +351,7 @@ var (
 // until the conversation finishes or Close is called.
 type Client struct {
 	runner processRunner
-	hooks  []Hooks
+	hooks  []Hook
 
 	mu      sync.Mutex
 	tracked map[*Conversation]struct{}
@@ -377,6 +360,10 @@ type Client struct {
 
 // New returns a client with the supplied options. Call Close on the returned
 // client when it is no longer needed to stop and release owned conversations.
+//
+// Available options:
+//
+//   - [WithHook] adds a passive lifecycle callback for every conversation.
 func New(opts ...Option) *Client {
 	c := &Client{
 		tracked: make(map[*Conversation]struct{}),
@@ -434,13 +421,13 @@ func withProcessRunner(r processRunner) Option {
 	return func(c *Client) { c.runner = r }
 }
 
-// WithHooks registers a passive, best-effort conversation lifecycle callback.
+// WithHook registers a passive, best-effort conversation lifecycle callback.
 // The option is additive; pass it more than once to call multiple hooks for
 // every conversation.
-func WithHooks(hooks Hooks) Option {
+func WithHook(hook Hook) Option {
 	return func(c *Client) {
-		if hooks != nil {
-			c.hooks = append(c.hooks, hooks)
+		if hook != nil {
+			c.hooks = append(c.hooks, hook)
 		}
 	}
 }

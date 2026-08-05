@@ -24,7 +24,7 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	handler := &recordingConversationHooks{name: "exact-command"}
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(handler.Hooks),
+		WithHook(handler.Hook),
 	)
 	defer cleanup()
 

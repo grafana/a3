@@ -26,7 +26,7 @@ for (const data of chunks) {
     throw new Error(`invalid ${chunk.type} chunk: ${result.error}`);
   }
   if (chunk.type === "data-conversation") {
-    assert.deepEqual(Object.keys(chunk.data.supports), ["interrupt", "input"]);
+    assert.deepEqual(Object.keys(chunk.data.capabilities), ["interrupt", "followUp"]);
     assert.equal(typeof chunk.data.supports.interrupt, "boolean");
     assert.equal(typeof chunk.data.supports.input, "boolean");
   }

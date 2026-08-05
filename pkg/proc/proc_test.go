@@ -77,7 +77,18 @@ func TestStartAppliesWorkdirAndEnvironment(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("stdout = %q", out)
 	}
-	if filepath.Clean(lines[0]) != filepath.Clean(workdir) {
+	// macOS exposes the same temporary directory through both /var and
+	// /private/var. Compare resolved paths so the assertion checks the
+	// working directory rather than that presentation detail.
+	actualWorkdir, err := filepath.EvalSymlinks(lines[0])
+	if err != nil {
+		t.Fatalf("resolve workdir %q: %v", lines[0], err)
+	}
+	wantWorkdir, err := filepath.EvalSymlinks(workdir)
+	if err != nil {
+		t.Fatalf("resolve expected workdir %q: %v", workdir, err)
+	}
+	if filepath.Clean(actualWorkdir) != filepath.Clean(wantWorkdir) {
 		t.Fatalf("workdir = %q, want %q", lines[0], workdir)
 	}
 	if lines[1] != "from-env" {

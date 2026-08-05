@@ -26,7 +26,7 @@ func newCLIConversationEventTap() *cliConversationEventTap {
 	return &cliConversationEventTap{streams: make(map[string]*cliConversationEventStream)}
 }
 
-func (t *cliConversationEventTap) Hooks(ctx context.Context, event a3.LifecycleEvent) context.Context {
+func (t *cliConversationEventTap) Hook(ctx context.Context, event a3.LifecycleEvent) context.Context {
 	switch event.Kind {
 	case a3.LifecycleStarted:
 		return t.started(ctx, event.Started)

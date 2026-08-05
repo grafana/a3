@@ -252,7 +252,7 @@ func TestStopAfterTerminalProcessEventDoesNotSignalProcess(t *testing.T) {
 	}
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(handler.Hooks),
+		WithHook(handler.Hook),
 	)
 	defer cleanup()
 	defer func() {

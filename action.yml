@@ -29,20 +29,12 @@ inputs:
     description: Go version used to install a3.
     required: false
     default: stable
-  output-log-dir:
-    description: Directory for provider stdout and stderr logs.
-    required: false
-    default: ""
   o11y:
-    description: Set true to wrap the provider CLI with the grafana/agento11y launcher so runs are captured by Grafana Agent o11y. Pass AGENTO11Y_* credentials via workflow env.
+    description: Set true to record the A3 conversation with Grafana Agent Observability. Pass AGENTO11Y_* credentials via workflow env.
     required: false
     default: "false"
-  o11y-version:
-    description: Version of github.com/grafana/agento11y/plugins/agento11y/cmd/agento11y to install when o11y is true.
-    required: false
-    default: latest
   o11y-tags:
-    description: Comma-separated key=value tags forwarded to the agento11y launcher when o11y is true, so captured runs can be filtered. For example, issue=123,cluster=cli.
+    description: Comma-separated key=value telemetry tags added when o11y is true. For example, issue=123,cluster=cli.
     required: false
     default: ""
   install-provider-tools:
@@ -60,9 +52,6 @@ outputs:
   provider:
     description: Provider selected for the run.
     value: ${{ steps.run-a3.outputs.provider }}
-  output-log-dir:
-    description: Directory used for provider stdout and stderr logs.
-    value: ${{ steps.run-a3.outputs.output-log-dir }}
   execution-label:
     description: Human-readable execution label used for the provider log group.
     value: ${{ steps.run-a3.outputs.execution-label }}
@@ -93,15 +82,6 @@ runs:
         else
           go install "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
         fi
-
-    - name: Install agento11y launcher
-      if: ${{ inputs.o11y == 'true' }}
-      shell: bash
-      env:
-        AGENTO11Y_VERSION: ${{ inputs.o11y-version }}
-      run: |
-        set -euo pipefail
-        go install "github.com/grafana/agento11y/plugins/agento11y/cmd/agento11y@${AGENTO11Y_VERSION}"
 
     - name: Set up Node
       if: ${{ inputs.install-provider-tools != '' && inputs.install-provider-tools != 'false' }}
@@ -245,7 +225,6 @@ runs:
         A3_PROMPT: ${{ inputs.prompt }}
         A3_PROMPT_FILE: ${{ inputs.prompt-file }}
         A3_PROVIDER_ARGS: ${{ inputs.provider-args }}
-        A3_OUTPUT_LOG_DIR: ${{ inputs.output-log-dir }}
         A3_O11Y: ${{ inputs.o11y }}
         A3_O11Y_TAGS: ${{ inputs.o11y-tags }}
       run: |
@@ -260,12 +239,6 @@ runs:
         if [ "${#o11y_flags[@]}" -gt 0 ] && [ -n "$A3_O11Y_TAGS" ]; then
           o11y_flags+=(--o11y-tag "$A3_O11Y_TAGS")
         fi
-
-        output_log_dir="$A3_OUTPUT_LOG_DIR"
-        if [ -z "$output_log_dir" ]; then
-          output_log_dir="${RUNNER_TEMP:-/tmp}/a3-logs"
-        fi
-        mkdir -p "$output_log_dir"
 
         provider="$A3_PROVIDER"
         prompt="$A3_PROMPT"
@@ -292,7 +265,6 @@ runs:
             printf 'provider args:\n'
             printf '%s\n' "${provider_args[@]}"
           fi
-          printf 'output_log_dir: %s\n' "$output_log_dir"
           printf '\n'
 
           if [ -n "$prompt_file" ]; then
@@ -320,7 +292,6 @@ runs:
           {
             printf 'mode=%s\n' "$mode"
             printf 'provider=%s\n' "$provider"
-            printf 'output-log-dir=%s\n' "$output_log_dir"
             printf 'execution-label=%s\n' "$execution_label"
           } >> "$GITHUB_OUTPUT"
         }
@@ -328,7 +299,6 @@ runs:
         run_a3() {
           echo "::group::$execution_label"
           printf 'provider: %s\n' "$provider"
-          printf 'output_log_dir: %s\n' "$output_log_dir"
           printf 'heartbeat_interval: 60s\n'
           printf 'started_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
@@ -376,8 +346,8 @@ runs:
         write_action_outputs "prompt"
         log_request "prompt"
         if [ -n "$prompt_file" ]; then
-          run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" --prompt-file "$prompt_file"
+          run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" "${provider_args[@]}" --prompt-file "$prompt_file"
           exit 0
         fi
 
-        run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" "$prompt"
+        run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" "${provider_args[@]}" "$prompt"

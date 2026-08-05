@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the a3 command-line interface and its request construction for provider-backed runs.
-// These tests exercise ask, run, task, providers, conversations, stop, version, prompt-file, flag parsing, streaming, and output-log behavior.
+// These tests exercise ask, run, task, providers, conversations, stop, version, prompt-file, flag parsing, and streaming.
 // The suite protects the user-facing CLI contract and provider passthrough semantics.
 
 package main
@@ -28,7 +28,6 @@ import (
 	"github.com/grafana/a3"
 	"github.com/grafana/a3/codex"
 	"github.com/grafana/a3/pkg/mockproc"
-	"github.com/grafana/a3/pkg/proc"
 )
 
 func TestCLIAskTestEcho(t *testing.T) {
@@ -618,141 +617,6 @@ func TestCLIAskErrorExit(t *testing.T) {
 	}
 }
 
-func TestCLIAskWritesOutputLogs(t *testing.T) {
-	t.Parallel()
-
-	bin := buildTestEcho(t)
-	logDir := t.TempDir()
-	cfg := runConfig{testEchoBin: bin}
-	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"ask", "--provider", "testecho", "--output-log-dir", logDir, "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
-	if code != 0 {
-		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
-	}
-	if stdout.String() != "> hello\necho: hello\n" {
-		t.Fatalf("stdout = %q", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), "output logs in "+logDir+":") ||
-		!strings.Contains(stderr.String(), "  stdout: ") || !strings.Contains(stderr.String(), "  stderr: ") {
-		t.Fatalf("stderr = %q, want output log paths", stderr.String())
-	}
-
-	entries, err := os.ReadDir(logDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Raw stdout + raw stderr logs, plus the conservative lifecycle JSONL.
-	if len(entries) != 3 {
-		t.Fatalf("len(entries) = %d, want 3", len(entries))
-	}
-	var foundStdout bool
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(logDir, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(entry.Name(), "stdout") && string(data) == "echo: hello\n" {
-			foundStdout = true
-		}
-	}
-	if !foundStdout {
-		t.Fatalf("stdout log not found in %v", entries)
-	}
-}
-
-func TestCLIAskWritesProcessLifecycleLogWithOutputLogDir(t *testing.T) {
-	t.Parallel()
-
-	bin := buildTestEcho(t)
-	logDir := t.TempDir()
-	cfg := runConfig{testEchoBin: bin}
-	var stdout, stderr bytes.Buffer
-	const secret = "classified-token"
-
-	code := runWithConfig([]string{"ask", "--provider", "testecho", "--output-log-dir", logDir, secret}, &stdout, &stderr, strings.NewReader(""), cfg)
-	if code != 0 {
-		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
-	}
-
-	data, err := os.ReadFile(filepath.Join(logDir, "a3-conversation-lifecycle.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), secret) {
-		t.Fatalf("lifecycle log contains prompt or stream content: %s", data)
-	}
-
-	records := decodeCLILogRecords(t, data)
-	assertCLILogRecord(t, records, "a3 conversation started", map[string]any{
-		"provider": string(a3.TestEcho),
-		"status":   "running",
-	})
-	assertCLILogRecord(t, records, "a3 conversation activity", map[string]any{
-		"provider":   string(a3.TestEcho),
-		"event_type": string(a3.EventStdout),
-	})
-	assertCLILogRecord(t, records, "a3 conversation finished", map[string]any{
-		"provider":  string(a3.TestEcho),
-		"status":    "succeeded",
-		"exit_code": float64(0),
-	})
-}
-
-func TestPrintOutputLogPaths(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		paths map[string]string
-		want  string
-	}{
-		{
-			name:  "no paths prints nothing",
-			paths: nil,
-			want:  "",
-		},
-		{
-			name: "shared dir factored out once",
-			paths: map[string]string{
-				"stdout": ".a3-logs/20260620T080728Z-claude-pid2252-stdout.log",
-				"stderr": ".a3-logs/20260620T080728Z-claude-pid2252-stderr.log",
-			},
-			want: "output logs in .a3-logs:\n" +
-				"  stderr: 20260620T080728Z-claude-pid2252-stderr.log\n" +
-				"  stdout: 20260620T080728Z-claude-pid2252-stdout.log\n",
-		},
-		{
-			name: "single stream",
-			paths: map[string]string{
-				"stdout": ".a3-logs/20260620T080728Z-claude-pid2252-stdout.log",
-			},
-			want: "output logs in .a3-logs:\n" +
-				"  stdout: 20260620T080728Z-claude-pid2252-stdout.log\n",
-		},
-		{
-			name: "differing dirs fall back to full paths",
-			paths: map[string]string{
-				"stdout": "/tmp/a/out.log",
-				"stderr": "/tmp/b/err.log",
-			},
-			want: "output log stderr: /tmp/b/err.log\n" +
-				"output log stdout: /tmp/a/out.log\n",
-		},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var buf bytes.Buffer
-			printOutputLogPaths(&buf, a3.Result{OutputLogPaths: tt.paths})
-			if buf.String() != tt.want {
-				t.Fatalf("printOutputLogPaths() = %q, want %q", buf.String(), tt.want)
-			}
-		})
-	}
-}
-
 func decodeCLILogRecords(t *testing.T, data []byte) []map[string]any {
 	t.Helper()
 
@@ -1103,14 +967,13 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 		"--provider", "codex",
 		"--continuation", "abc",
 		"--workdir", "/tmp/work",
-		"--output-log-dir", "/tmp/a3-test-logs",
 		"--codex-model", "gpt-5.5",
 		"prompt",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Provider != a3.Codex || req.Continuation != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
+	if req.Provider != a3.Codex || req.Continuation != "abc" || req.Workdir != "/tmp/work" {
 		t.Fatalf("request = %#v", req)
 	}
 	if req.Model != "gpt-5.5" || len(req.ExtraArgs) != 0 {
@@ -1123,25 +986,6 @@ func TestRequestFlagsRejectUnknownCodexAppServerFlag(t *testing.T) {
 	_, err := parseRequestForTest([]string{"--provider", "codex", "--codex-fast", "prompt"})
 	if err == nil || !strings.Contains(err.Error(), `unsupported Codex app-server option "--codex-fast"`) {
 		t.Fatalf("error = %v", err)
-	}
-}
-
-func TestRequestFlagsEnableDefaultOutputLogs(t *testing.T) {
-	t.Parallel()
-
-	req, err := parseRequestForTest([]string{
-		"--provider", "testecho",
-		"--log-output",
-		"prompt",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.OutputLogDir == "" {
-		t.Fatal("OutputLogDir is empty")
-	}
-	if !strings.HasPrefix(req.OutputLogDir, os.TempDir()) {
-		t.Fatalf("OutputLogDir = %q, want under %q", req.OutputLogDir, os.TempDir())
 	}
 }
 
@@ -1333,27 +1177,21 @@ func TestRunSignalsExitWhenRunFinishes(t *testing.T) {
 func TestRequestFlagsO11yWrap(t *testing.T) {
 	t.Parallel()
 
-	off, err := parseRequestForTest([]string{"--provider", "claude"})
+	_, err := parseRequestForTest([]string{"--provider", "claude"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if off.Instrumenter != nil {
-		t.Fatal("Instrumenter is set without --o11y")
-	}
-
-	on, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if on.Instrumenter == nil {
-		t.Fatal("Instrumenter is nil with --o11y")
+	if _, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"}); err != nil {
+		t.Fatalf("--o11y error = %v", err)
 	}
 }
 
 func TestRequestFlagsO11yConfig(t *testing.T) {
 	t.Parallel()
 
-	req, err := parseRequestForTest([]string{
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags := requestFlags(fs, runConfig{})
+	args, err := flags.prepareArgs([]string{
 		"--provider", "claude",
 		"--o11y",
 		"--o11y-backend", "grafana_agent",
@@ -1363,32 +1201,49 @@ func TestRequestFlagsO11yConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := req.Instrumenter.Instrument(context.Background(), proc.Command{Path: "claude", Args: []string{"-p", "hello"}})
-	if err != nil {
+	if err := fs.Parse(args); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"claude", "--tag", "project=hackathon", "--tag", "team=ai", "--tag", "issue=42", "--", "-p", "hello"}
-	if got.Path != "agento11y" || !reflect.DeepEqual(got.Args, want) {
-		t.Fatalf("instrumented command = %#v, want agento11y %#v", got, want)
+	opts, err := flags.clientOptions()
+	if err != nil {
+		t.Fatalf("--o11y configuration error = %v", err)
 	}
+	if len(opts) != 1 {
+		t.Fatalf("len(client options) = %d, want 1", len(opts))
+	}
+}
 
-	none, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"})
+func TestRequestFlagsO11yTagsRequireO11y(t *testing.T) {
+	t.Parallel()
+
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags := requestFlags(fs, runConfig{})
+	args, err := flags.prepareArgs([]string{"--provider", "claude", "--o11y-tag", "repo=a3"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err = none.Instrumenter.Instrument(context.Background(), proc.Command{Path: "claude"})
-	if err != nil {
+	if err := fs.Parse(args); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"claude", "--"}; !reflect.DeepEqual(got.Args, want) {
-		t.Fatalf("Args = %#v, want %#v", got.Args, want)
+	_, err = flags.clientOptions()
+	if err == nil || !strings.Contains(err.Error(), "require --o11y") {
+		t.Fatalf("error = %v, want --o11y requirement", err)
 	}
 }
 
 func TestRequestFlagsRejectUnknownO11yBackend(t *testing.T) {
 	t.Parallel()
 
-	_, err := parseRequestForTest([]string{"--provider", "claude", "--o11y", "--o11y-backend", "custom"})
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags := requestFlags(fs, runConfig{})
+	args, err := flags.prepareArgs([]string{"--provider", "claude", "--o11y", "--o11y-backend", "custom"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	_, err = flags.clientOptions()
 	if err == nil || !strings.Contains(err.Error(), "unknown o11y backend") {
 		t.Fatalf("error = %v, want unknown o11y backend", err)
 	}

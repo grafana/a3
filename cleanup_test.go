@@ -74,7 +74,7 @@ func TestCleanupSkipsFinishedRuns(t *testing.T) {
 	}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithHooks(handler.Hooks),
+		WithHook(handler.Hook),
 	)
 
 	run, err := c.Start(context.Background(), Request{Provider: TestEcho})
@@ -131,7 +131,7 @@ type finishedBarrierHooks struct {
 	release chan struct{}
 }
 
-func (h *finishedBarrierHooks) Hooks(ctx context.Context, event LifecycleEvent) context.Context {
+func (h *finishedBarrierHooks) Hook(ctx context.Context, event LifecycleEvent) context.Context {
 	if event.Kind == LifecycleFinished {
 		close(h.entered)
 		<-h.release

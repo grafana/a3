@@ -112,9 +112,9 @@ full wire shape is:
   "data": {
     "state": "running",
     "provider": "codex",
-    "supports": {
+    "capabilities": {
       "interrupt": true,
-      "input": false
+      "followUp": false
     },
     "pid": 43122,
     "pgid": 43122,
@@ -124,7 +124,7 @@ full wire shape is:
 }
 ```
 
-`supports` is the conversation capability snapshot and remains stable across its
+`capabilities` is the conversation capability snapshot and remains stable across its
 running and terminal updates. Capabilities describe whether the selected
 provider mode implements an operation, not whether the operation is currently
 valid; applications should also consider lifecycle state and handle errors from

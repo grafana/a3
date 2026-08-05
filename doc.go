@@ -1,6 +1,8 @@
 // Package a3 runs CLI coding agents — Claude, Codex, Gemini, Cursor, Qwen, opencode,
 // and Pi — behind one small, uniform Go API.
 //
+// To access cloud model APIs, you may be looking for https://github.com/grafana/ai-sdk.
+//
 // At a high level you describe an invocation with a [Request] (which
 // [Provider] to run and what prompt to send) and hand it to a [Client]. The
 // client builds the right provider command, starts and tracks the conversation, and
@@ -16,11 +18,6 @@
 //   - [Conversation] is a single live invocation you can stream, write input to,
 //     wait on, and stop.
 //   - [Result] is the final outcome once a conversation has finished.
-//
-// Process launch instrumentation is deliberately separate from those
-// lifecycle APIs. Set [Request.Instrumenter] to an implementation of
-// github.com/grafana/a3/pkg/instrumentation.Instrumenter when a command should
-// be wrapped or have environment added before launch.
 //
 // Basic use starts an agent, waits for its answer, and then closes the client.
 // Ask owns the short-lived conversation for you, so it is the best default when

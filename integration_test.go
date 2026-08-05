@@ -280,7 +280,10 @@ func buildTestEcho(t *testing.T) string {
 
 func waitForChildPID(t *testing.T, events <-chan Event) int {
 	t.Helper()
-	timeout := time.After(time.Second)
+	// These integration tests compile and launch a real helper process. Allow for
+	// loaded local and CI machines rather than treating scheduler delay as a
+	// process-lifecycle failure.
+	timeout := time.After(5 * time.Second)
 	for {
 		select {
 		case ev, ok := <-events:
@@ -303,7 +306,7 @@ func waitForChildPID(t *testing.T, events <-chan Event) int {
 
 func waitForLine(t *testing.T, events <-chan Event, line string) {
 	t.Helper()
-	timeout := time.After(time.Second)
+	timeout := time.After(5 * time.Second)
 	for {
 		select {
 		case ev, ok := <-events:

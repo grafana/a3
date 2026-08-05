@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#375EAB">
 
-  <title>instrumentation - Go Documentation Server</title>
+  <title>agento11y - Go Documentation Server</title>
 
 <link type="text/css" rel="stylesheet" href="assets/style.css">
 
@@ -38,7 +38,7 @@
 
 
   <h1>
-    Package instrumentation
+    Package agento11y
     <span class="text-muted"></span>
   </h1>
 
@@ -72,14 +72,12 @@
 		
 		<div id="short-nav">
 			<dl>
-			<dd><code>import "github.com/grafana/a3/pkg/instrumentation"</code></dd>
+			<dd><code>import "github.com/grafana/a3/pkg/instrumentation/agento11y"</code></dd>
 			</dl>
 			<dl>
 			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
 			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
 			
-			
-				<dd><a href="#pkg-subdirectories">Subdirectories</a></dd>
 			
 			</dl>
 		</div>
@@ -90,8 +88,8 @@
 			</div>
 			<div class="expanded">
 				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
-				<p>Package instrumentation defines the process-launch extension point used by
-A3 and observability-specific implementations.
+				<p>Package agento11y records A3 conversation lifecycle telemetry with Grafana
+Agent Observability.
 
 				
 			</div>
@@ -110,9 +108,12 @@ A3 and observability-specific implementations.
 			
 			
 			
+				
+				<dd><a href="#New">func New(config Config) a3.Hook</a></dd>
+			
 			
 				
-				<dd><a href="#Instrumenter">type Instrumenter</a></dd>
+				<dd><a href="#Config">type Config</a></dd>
 				
 				
 			
@@ -127,7 +128,7 @@ A3 and observability-specific implementations.
 			<p>
 			<span style="font-size:90%">
 			
-				<a href="https://github.com/grafana/a3/blob/main/pkg/instrumentation/instrumentation.go">instrumentation.go</a>
+				<a href="https://github.com/grafana/a3/blob/main/pkg/instrumentation/agento11y/agento11y.go">agento11y.go</a>
 			
 			</span>
 			</p>
@@ -140,23 +141,47 @@ A3 and observability-specific implementations.
 		
 		
 		
-		
 			
 			
-			<h2 id="Instrumenter">type <a href="https://github.com/grafana/a3/blob/main/pkg/instrumentation/instrumentation.go?s=558:654#L8">Instrumenter</a>
-				<a class="permalink" href="#Instrumenter">&#xb6;</a>
+			<h2 id="New">func <a href="https://github.com/grafana/a3/blob/main/pkg/instrumentation/agento11y/agento11y.go?s=1238:1269#L30">New</a>
+				<a class="permalink" href="#New">&#xb6;</a>
 				
 				
 			</h2>
-			<p>Instrumenter prepares a command immediately before A3 launches it.
-<p>Implementations may wrap the executable or add process environment. They do
-not receive A3 lifecycle events; callers use the separate process stream and
-lifecycle hook APIs for those.
-<p>Instrument may be called concurrently and should treat command as a value.
+			<pre>func New(config <a href="#Config">Config</a>) <a href="index.html">a3</a>.<a href="index.html#Hook">Hook</a></pre>
+			<p>New returns an A3 Hook that records one Agent Observability generation for
+each A3 conversation. It records provider, selected model, timing, outcome,
+and configured tags. It does not record prompts, raw process output, stderr,
+or provider event data.
+<p>Register the returned hook with a3.WithHook. Request.Tags override matching
+Config.Tags for that conversation.
 
-			<pre>type Instrumenter interface {
-    Instrument(<a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, <a href="proc.html">proc</a>.<a href="proc.html#Command">Command</a>) (<a href="proc.html">proc</a>.<a href="proc.html#Command">Command</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)
-}</pre>
+			
+			
+
+		
+		
+			
+			
+			<h2 id="Config">type <a href="https://github.com/grafana/a3/blob/main/pkg/instrumentation/agento11y/agento11y.go?s=287:750#L4">Config</a>
+				<a class="permalink" href="#Config">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Config configures an Agent Observability lifecycle hook.
+
+			<pre>type Config struct {
+<span id="Config.Client"></span>    <span class="comment">// Client records Agent Observability generations. When nil, New creates a</span>
+    <span class="comment">// client from the Agent Observability environment configuration.</span>
+    <span class="comment">//</span>
+    <span class="comment">// Supplying a client lets the application share its Agent Observability</span>
+    <span class="comment">// configuration and control when buffered telemetry is shut down.</span>
+    Client *<a href="https://pkg.go.dev/github.com/grafana/agento11y/go/agento11y">sdk</a>.<a href="https://pkg.go.dev/github.com/grafana/agento11y/go/agento11y#Client">Client</a>
+<span id="Config.Tags"></span>    <span class="comment">// Tags are default telemetry labels. Request.Tags are merged over these</span>
+    <span class="comment">// labels for each conversation.</span>
+    Tags map[<a href="https://pkg.go.dev/builtin#string">string</a>]<a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
 
 			
 
@@ -177,38 +202,6 @@ lifecycle hook APIs for those.
 
 
 
-
-	
-	
-		<h2 id="pkg-subdirectories">Subdirectories</h2>
-	
-	<div class="pkg-dir">
-		<table>
-			<tr>
-				<th class="pkg-name">Name</th>
-				<th class="pkg-synopsis">Synopsis</th>
-			</tr>
-
-			
-			<tr>
-				<td colspan="2"><a href="..">..</a></td>
-			</tr>
-			
-
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 0px;">
-						<a href="grafana/">grafana</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package grafana instruments A3 process launches with Grafana Agent Observability&#39;s agento11y launcher.
-					</td>
-				</tr>
-			
-		</table>
-	</div>
 
 
 

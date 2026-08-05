@@ -9,7 +9,6 @@ import (
 
 	"github.com/grafana/a3/internal/codexapp"
 	"github.com/grafana/a3/pkg/proc"
-	"github.com/grafana/a3/pkg/proclog"
 )
 
 type processPhase uint8
@@ -39,7 +38,7 @@ func (c *Client) Start(ctx context.Context, req Request) (*Conversation, error) 
 
 // StartCommand launches spec without rebuilding it from provider fields. It
 // does not select a native provider protocol or merge command fields from req
-// into spec. Request.Instrumenter may wrap spec immediately before launch.
+// into spec.
 func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Conversation, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -58,37 +57,20 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		return nil, ErrClientClosed
 	}
 
-	if req.Instrumenter != nil {
-		command, err := req.Instrumenter.Instrument(ctx, Command{
-			Path:    spec.Path,
-			Args:    append([]string(nil), spec.Args...),
-			Env:     append([]string(nil), spec.Env...),
-			Workdir: spec.Workdir,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("instrument process command: %w", err)
-		}
-		spec = CommandSpec{
-			Path:    command.Path,
-			Args:    append([]string(nil), command.Args...),
-			Env:     append([]string(nil), command.Env...),
-			Workdir: command.Workdir,
-		}
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	runCtx, runCancel := context.WithCancel(context.WithoutCancel(ctx))
-	supports := processSupport(req.Provider, native)
+	capabilities := processCapabilities(req.Provider, native)
 	process := &Conversation{
-		Supports:     supports,
+		Capabilities: capabilities,
 		id:           newConversationID(),
 		req:          req,
 		spec:         spec,
 		native:       native,
-		supports:     supports,
+		capabilities: capabilities,
 		client:       c,
-		hooks:        append([]Hooks(nil), c.hooks...),
+		hooks:        append([]Hook(nil), c.hooks...),
 		ownerCtx:     ctx,
 		runCtx:       runCtx,
 		runCancel:    runCancel,
@@ -131,13 +113,13 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 	return process, nil
 }
 
-func processSupport(provider Provider, native bool) Support {
+func processCapabilities(provider Provider, native bool) Capabilities {
 	if !native {
-		return Support{Input: true}
+		return Capabilities{FollowUp: true}
 	}
-	return Support{
+	return Capabilities{
 		Interrupt: provider == Codex || provider == Pi,
-		Input:     provider != Codex,
+		FollowUp:  provider != Codex,
 	}
 }
 
@@ -203,18 +185,6 @@ func (r *Conversation) launch() error {
 		r.finishBeforeStart(err)
 		return err
 	}
-	if r.req.OutputLogDir != "" {
-		subprocess = proclog.WrapProcess(r.runCtx, proc.Command{
-			Path:    r.spec.Path,
-			Args:    r.spec.Args,
-			Env:     r.spec.Env,
-			Workdir: r.spec.Workdir,
-		}, subprocess, proclog.Recorder{Dir: r.req.OutputLogDir}, proclog.Metadata{
-			Provider: string(r.req.Provider),
-			ID:       r.id,
-		})
-	}
-
 	startedAt := time.Now()
 	r.mu.Lock()
 	r.proc = subprocess

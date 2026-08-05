@@ -54,8 +54,8 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		ID:   "a3-conversation-1",
 		Value: conversationData{
 			State: a3.ConversationStateRunning, Provider: a3.Codex,
-			Supports: conversationSupportData{Interrupt: true},
-			PID:      43122, PGID: 43122, ExitCode: -1,
+			Capabilities: conversationCapabilitiesData{Interrupt: true},
+			PID:          43122, PGID: 43122, ExitCode: -1,
 			Time: time.Date(2026, time.August, 4, 22, 0, 1, 0, time.UTC),
 		},
 	})
@@ -67,8 +67,8 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		ID:   "a3-conversation-1",
 		Value: conversationData{
 			State: a3.ConversationStateCompleted, Provider: a3.Codex,
-			Supports: conversationSupportData{Interrupt: true},
-			PID:      43122, PGID: 43122, ExitCode: 0,
+			Capabilities: conversationCapabilitiesData{Interrupt: true},
+			PID:          43122, PGID: 43122, ExitCode: 0,
 			Time: time.Date(2026, time.August, 4, 22, 0, 2, 0, time.UTC),
 		},
 	})
@@ -139,8 +139,8 @@ func TestChunkVariantsMatchCrossLanguageFixture(t *testing.T) {
 		ID:   "conversation-failed",
 		Value: conversationData{
 			State: a3.ConversationStateFailed, Provider: a3.Claude,
-			Supports: conversationSupportData{},
-			PID:      43123, PGID: 43123, ExitCode: 7,
+			Capabilities: conversationCapabilitiesData{},
+			PID:          43123, PGID: 43123, ExitCode: 7,
 			Time: time.Date(2026, time.August, 4, 22, 1, 0, 0, time.UTC),
 		},
 	})
@@ -152,8 +152,8 @@ func TestChunkVariantsMatchCrossLanguageFixture(t *testing.T) {
 		ID:   "conversation-stopped",
 		Value: conversationData{
 			State: a3.ConversationStateStopped, Provider: a3.Pi,
-			Supports: conversationSupportData{Input: true},
-			ExitCode: -1, Time: time.Date(2026, time.August, 4, 22, 2, 0, 0, time.UTC),
+			Capabilities: conversationCapabilitiesData{FollowUp: true},
+			ExitCode:     -1, Time: time.Date(2026, time.August, 4, 22, 2, 0, 0, time.UTC),
 		},
 	})
 	if err != nil {

@@ -84,24 +84,24 @@ func TestPipeStreamProjectsAndReconcilesConversationLifecycle(t *testing.T) {
 	response := httptest.NewRecorder()
 	got, err := PipeStream(context.Background(), response, chunkStream(
 		Event(a3.ConversationEvent{
-			ID:       "a3-conversation-1",
-			Provider: a3.Codex,
-			State:    a3.ConversationStateRunning,
-			Supports: a3.Support{Interrupt: true},
-			PID:      43122,
-			PGID:     43122,
-			ExitCode: -1,
-			Time:     when.Add(time.Second),
+			ID:           "a3-conversation-1",
+			Provider:     a3.Codex,
+			State:        a3.ConversationStateRunning,
+			Capabilities: a3.Capabilities{Interrupt: true},
+			PID:          43122,
+			PGID:         43122,
+			ExitCode:     -1,
+			Time:         when.Add(time.Second),
 		}),
 		Event(a3.ConversationEvent{
-			ID:       "a3-conversation-1",
-			Provider: a3.Codex,
-			State:    a3.ConversationStateCompleted,
-			Supports: a3.Support{Interrupt: true},
-			PID:      43122,
-			PGID:     43122,
-			ExitCode: 0,
-			Time:     when.Add(2 * time.Second),
+			ID:           "a3-conversation-1",
+			Provider:     a3.Codex,
+			State:        a3.ConversationStateCompleted,
+			Capabilities: a3.Capabilities{Interrupt: true},
+			PID:          43122,
+			PGID:         43122,
+			ExitCode:     0,
+			Time:         when.Add(2 * time.Second),
 		}),
 		Finish(result, nil),
 	), ChatOptions{MessageID: "assistant-1"})
@@ -115,8 +115,8 @@ func TestPipeStreamProjectsAndReconcilesConversationLifecycle(t *testing.T) {
 	wantFrames := []string{
 		`{"type":"start","messageId":"assistant-1"}`,
 		`{"type":"start-step"}`,
-		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"running","provider":"codex","supports":{"interrupt":true,"input":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
-		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"completed","provider":"codex","supports":{"interrupt":true,"input":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
+		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"running","provider":"codex","capabilities":{"interrupt":true,"followUp":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
+		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"completed","provider":"codex","capabilities":{"interrupt":true,"followUp":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
 		`{"type":"finish-step"}`,
 		`{"type":"finish","finishReason":"stop"}`,
 		`[DONE]`,
@@ -184,7 +184,7 @@ func TestPipeStreamProjectsFailedAndStoppedConversationStatesBeforeTransportTerm
 			}
 
 			frames := sseData(response.Body.String())
-			wantConversation := `{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"` + string(test.state) + `","provider":"codex","supports":{"interrupt":false,"input":false},"pid":43122,"pgid":43122,"exitCode":` + fmt.Sprint(test.exitCode) + `,"time":"2026-08-04T22:00:00Z"}}`
+			wantConversation := `{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"` + string(test.state) + `","provider":"codex","capabilities":{"interrupt":false,"followUp":false},"pid":43122,"pgid":43122,"exitCode":` + fmt.Sprint(test.exitCode) + `,"time":"2026-08-04T22:00:00Z"}}`
 			if len(frames) < 3 || frames[2] != wantConversation {
 				t.Fatalf("conversation frame = %#v, want %q", frames, wantConversation)
 			}

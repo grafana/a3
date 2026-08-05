@@ -19,29 +19,29 @@ import (
 //
 // Callers can consume provider-neutral Stream events, write input to interactive
 // providers, Stop the conversation, or Wait for the final Result. Passive
-// lifecycle callbacks are delivered through Hooks. Conversation
+// lifecycle callbacks are delivered through Hook. Conversation
 // methods are safe to call from multiple goroutines unless a provider-specific
 // transport documents otherwise.
 type Conversation struct {
-	// Supports is the conversation capability snapshot. Callers should treat it as
+	// Capabilities is the conversation capability snapshot. Callers should treat it as
 	// read-only and use operation errors as authoritative.
-	Supports Support `json:"-"`
+	Capabilities Capabilities `json:"-"`
 
-	id        string
-	req       Request
-	spec      CommandSpec
-	native    bool
-	supports  Support
-	proc      proc.Process
-	client    *Client
-	hooks     []Hooks
-	ownerCtx  context.Context
-	startedAt time.Time
-	runCtx    context.Context
-	runCancel context.CancelFunc
-	ready     chan struct{}
-	readyOnce sync.Once
-	phase     processPhase
+	id           string
+	req          Request
+	spec         CommandSpec
+	native       bool
+	capabilities Capabilities
+	proc         proc.Process
+	client       *Client
+	hooks        []Hook
+	ownerCtx     context.Context
+	startedAt    time.Time
+	runCtx       context.Context
+	runCancel    context.CancelFunc
+	ready        chan struct{}
+	readyOnce    sync.Once
+	phase        processPhase
 
 	events         chan Event
 	done           chan struct{}
@@ -81,7 +81,19 @@ type Conversation struct {
 func requestSnapshot(req Request) Request {
 	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
 	req.Env = append([]string(nil), req.Env...)
+	req.Tags = cloneStringMap(req.Tags)
 	return req
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
 }
 
 func commandSpecSnapshot(spec CommandSpec) CommandSpec {
@@ -156,7 +168,7 @@ func (r *Conversation) InterruptAgent(ctx context.Context) error {
 	if finished {
 		return nil
 	}
-	if !r.supports.Interrupt {
+	if !r.capabilities.Interrupt {
 		return ErrInterruptUnsupported
 	}
 	if err := ctx.Err(); err != nil {
@@ -349,7 +361,10 @@ func (r *Conversation) inputUnavailableError() error {
 // and the assembled assistant message when the process completes.
 func (r *Conversation) Wait(ctx context.Context) (Result, error) {
 	if err := r.closeUnrequestedInput(); err != nil {
-		return Result{}, fmt.Errorf("close provider input before waiting: %w", err)
+		// A transport can fail while Wait is closing automatic input. Preserve
+		// that error, but still wait for the process lifecycle to finish so the
+		// caller receives its final captured result.
+		r.setProtocolError(fmt.Errorf("close provider input before waiting: %w", err))
 	}
 	if err := waitContext(ctx, r.done); err != nil {
 		return Result{}, err
@@ -438,10 +453,6 @@ func (r *Conversation) wait() {
 	r.settleActivities(activityStatus, time.Now())
 	finishedAt := time.Now()
 	code := exitCodeFromError(processErr)
-	var outputLogPaths map[string]string
-	if logged, ok := r.proc.(interface{ OutputLogPaths() map[string]string }); ok {
-		outputLogPaths = logged.OutputLogPaths()
-	}
 	r.mu.Lock()
 	if r.expectedShutdown || r.stopped {
 		processErr = nil
@@ -453,11 +464,16 @@ func (r *Conversation) wait() {
 	r.result.Message = r.streamMessage()
 	r.result.Output = r.stdout.String()
 	r.result.Stderr = r.stderr.String()
+	if r.protocolErr != nil && !strings.Contains(r.result.Stderr, r.protocolErr.Error()) {
+		if r.result.Stderr != "" && !strings.HasSuffix(r.result.Stderr, "\n") {
+			r.result.Stderr += "\n"
+		}
+		r.result.Stderr += r.protocolErr.Error() + "\n"
+	}
 	r.result.ExitCode = code
 	r.result.StartedAt = r.startedAt
 	r.result.FinishedAt = finishedAt
 	r.result.Duration = processDuration(r.startedAt, finishedAt)
-	r.result.OutputLogPaths = outputLogPaths
 	r.waitErr = waitErr
 	r.finished = true
 	result := r.result
@@ -690,7 +706,6 @@ func (r *Conversation) startHooks(ctx context.Context, startedAt time.Time) {
 		ModelName:       r.modelName(),
 		Prompt:          r.req.Prompt,
 		Workdir:         r.spec.Workdir,
-		OutputLogDir:    r.req.OutputLogDir,
 		CommandPath:     r.spec.Path,
 		CommandArgCount: len(r.spec.Args),
 		StartedAt:       startedAt,
@@ -699,13 +714,14 @@ func (r *Conversation) startHooks(ctx context.Context, startedAt time.Time) {
 		PGID:            r.pgid(),
 		Status:          "running",
 		Continuation:    r.req.Continuation,
+		Tags:            cloneStringMap(r.req.Tags),
 	}
 	event := LifecycleEvent{Kind: LifecycleStarted, Started: info}
 	r.hookMu.Lock()
 	defer r.hookMu.Unlock()
 	r.hookCtxs = make([]context.Context, len(r.hooks))
 	for i, hooks := range r.hooks {
-		r.hookCtxs[i] = safeHooks(hooks, baseCtx, event)
+		r.hookCtxs[i] = safeHook(hooks, baseCtx, event)
 	}
 }
 
@@ -727,7 +743,7 @@ func (r *Conversation) notifyHooks(event LifecycleEvent) {
 	r.hookMu.Lock()
 	defer r.hookMu.Unlock()
 	for i, hooks := range r.hooks {
-		r.hookCtxs[i] = safeHooks(hooks, r.hookContext(i), event)
+		r.hookCtxs[i] = safeHook(hooks, r.hookContext(i), event)
 	}
 }
 

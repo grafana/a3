@@ -7,9 +7,9 @@ title: a3
 > evolves.
 
 a3 is an experimental tool for teams that need to execute agent work across CLI
-coding agents through one CLI and Go API. Use the local CLI to run prompts,
-execute task files, or wire up GitHub Actions so a repository picks up issues
-and opens reviewable pull requests.
+coding agents through one CLI and Go API. Use the local CLI to run prompts or
+wire up GitHub Actions so a repository picks up issues and opens reviewable
+pull requests.
 
 Supported providers: Claude, Codex, Gemini, Cursor, Qwen, opencode, Pi, and a test-only
 `testecho` provider. The primary Go package is `github.com/grafana/a3`; the
@@ -34,8 +34,6 @@ below. For browser chat, start with the
   events, and lifecycle hooks.
 - [Generated Go API reference](go/index.html) - package documentation for every
   public Go package.
-- [Task files and GitHub Actions](task-actions.md) - `.a3/tasks/` files,
-  `a3 task run`, action inputs, and optional agent o11y capture.
 - [Migration guide](migration.md) - changes for the streaming API and o11y
   launcher rename.
 - [Development and testing](development.md) - test-first workflow, local
@@ -48,10 +46,10 @@ open reviewable pull requests. The copyable four-step setup - create the
 `AGENT` label, add the workflow, add provider credentials, and label an issue -
 lives in the [GitHub Action guide](github-action.md).
 
-Reusable prompts belong under `.a3/prompts/`. Issue-specific runs use
+Reusable prompts can live under `.a3/prompts/`. Issue-specific runs can use
 `.a3/prompts/issue-agent.md` so each generated PR body can describe the exact
-change. See [Task files and GitHub Actions](task-actions.md) for the full input
-reference, the autodev example, and optional agent o11y capture.
+change. See the [GitHub Action guide](github-action.md) for the full input
+reference and optional agent o11y capture.
 
 ## Go API
 
@@ -75,11 +73,11 @@ The primary package is `github.com/grafana/a3`. Its main types are `Client`,
 `client.Ask` for one-shot prompts, use `Client.Start`
 when you need `Stream(ctx)`, `Input()` writes, or `Stop(ctx, force)`, and use
 `Client.StartCommand` when another integration supplies the exact command but
-still needs A3 lifecycle ownership. Attach `Hooks` callbacks for
+still needs A3 lifecycle ownership. Attach `Hook` callbacks for
 logging, metrics, or telemetry.
 
 Put a worker or semaphore limit around `Start` for bounded batches, and use
-`EncodeRefs` when a later request should resume a provider session. See
+`EncodeContinuation` when a later request should resume a provider session. See
 the [Go API guide](go-api.md) for streaming and batch examples,
 [API and lifecycle](api-lifecycle.md) for complete lifecycle details, or browse
 the [generated Go API reference](go/index.html) for every exported package
@@ -107,8 +105,8 @@ a3 run --provider claude "Help me refactor this package."
 interactive session. Pi uses one JSONL RPC subprocess for the initial prompt and later input writes, and a3 captures
 the Pi session ID after input is closed so a later request can resume it.
 `a3-testecho` is a deterministic test helper for local lifecycle checks without
-a real agent CLI. The [Local CLI guide](cli-usage.md) covers installation, task
-files, Pi sessions, and provider logs in full.
+a real agent CLI. The [Local CLI guide](cli-usage.md) covers installation, Pi
+sessions, and provider logs in full.
 
 ## Providers
 
@@ -131,22 +129,14 @@ auth docs to sign in or supply an API key before a run:
 `A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
 not on the default path.
 
-Add `--o11y` (or `o11y: true` in a task file, `o11y: true` on the action) to
-run a provider under the [agento11y](https://github.com/grafana/agento11y)
-launcher. a3 runs `agento11y <agent> -- <args>`, so it works for `claude`,
-`codex`, `opencode`, and `pi`. Add repeatable `--o11y-tag key=value` values to
-label runs for filtering. The launcher reads `AGENTO11Y_*` credentials from the
-environment or `~/.config/agento11y/config.env`; set `A3_O11Y_BIN` when the
-`agento11y` binary is not on the default path. See
-[Agent o11y capture](task-actions.md#agent-o11y-capture).
+To record Grafana Agent Observability telemetry from Go, register the
+`pkg/instrumentation/agento11y` hook with `a3.WithHook`; see the
+[Go API guide](go-api.md#agent-observability).
 
 ## Focused References
 
 - [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Conversation`,
   streams, input, results, lifecycle hooks, conversations, and cancellation.
-- [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
-  `a3 task run`, action installation, optional agent o11y capture, and the autodev
-  example.
 - [Migration guide](migration.md): breaking API and configuration changes after
   `v0.2.1`.
 - [Development and testing](development.md): test-first workflow, local

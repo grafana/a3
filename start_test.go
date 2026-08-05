@@ -2,7 +2,7 @@
 //
 // System under test: immediate Client process startup.
 // These tests protect synchronous startup errors, unconstrained concurrent
-// starts, request snapshots, state persistence, and request validation.
+// starts, request snapshots, and request validation.
 
 package a3
 

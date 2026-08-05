@@ -50,8 +50,8 @@ env:
 	if req.Workdir != "/tmp/repo" {
 		t.Fatalf("Workdir = %q", req.Workdir)
 	}
-	if req.ConversationID != "codex=session-123" {
-		t.Fatalf("ConversationID = %q", req.ConversationID)
+	if req.Conversation != "codex=session-123" {
+		t.Fatalf("Conversation = %q", req.Conversation)
 	}
 	if req.OutputLogDir != "/tmp/a3-task-logs" {
 		t.Fatalf("OutputLogDir = %q", req.OutputLogDir)

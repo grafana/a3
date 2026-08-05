@@ -61,9 +61,9 @@ func (s *chatServer) prepareChat(_ *http.Request, message aiui.Message) (aiui.Ch
 	chatID := message.ChatID()
 	return aiui.Chat{
 		Request: a3.Request{
-			Provider:       s.provider,
-			Workdir:        s.workdir,
-			ConversationID: s.conversation(chatID),
+			Provider:     s.provider,
+			Workdir:      s.workdir,
+			Conversation: s.conversation(chatID),
 		},
 		Options: aiui.ChatOptions{
 			DisconnectPolicy: aiui.CancelProcess,

@@ -305,9 +305,9 @@ func TestEnqueuePreservesConversationAndPersistsRequestName(t *testing.T) {
 	defer cleanup()
 	conversation := EncodeConversation(map[string]string{"testecho": "session-1"})
 	process, err := client.Enqueue(context.Background(), Request{
-		Name:           "ci-review",
-		Provider:       ProviderTestEcho,
-		ConversationID: conversation,
+		Name:         "ci-review",
+		Provider:     ProviderTestEcho,
+		Conversation: conversation,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -31,13 +31,13 @@ func TestEnqueueCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 
 	conversation := EncodeConversation(map[string]string{"codex": "thread-123"})
 	req := Request{
-		Provider:       ProviderCodex,
-		Prompt:         "request prompt metadata",
-		Workdir:        "/request/workdir",
-		CommandPath:    "/request/provider-command",
-		ConversationID: conversation,
-		ExtraArgs:      []string{"--model", "request-model"},
-		Env:            []string{"REQUEST_ENV=ignored"},
+		Provider:     ProviderCodex,
+		Prompt:       "request prompt metadata",
+		Workdir:      "/request/workdir",
+		CommandPath:  "/request/provider-command",
+		Conversation: conversation,
+		ExtraArgs:    []string{"--model", "request-model"},
+		Env:          []string{"REQUEST_ENV=ignored"},
 	}
 	spec := CommandSpec{
 		Path:    "/opt/codex-app-server",

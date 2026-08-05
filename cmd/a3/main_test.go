@@ -1294,7 +1294,7 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Provider != a3.ProviderCodex || req.ConversationID != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
+	if req.Provider != a3.ProviderCodex || req.Conversation != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
 		t.Fatalf("request = %#v", req)
 	}
 	if req.Model != "gpt-5.5" || len(req.ExtraArgs) != 0 {

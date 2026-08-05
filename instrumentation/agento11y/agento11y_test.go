@@ -2,6 +2,7 @@ package agento11y
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -11,19 +12,22 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
-func TestHookRecordsOneSafeConversationOperation(t *testing.T) {
+func TestHookUsesOwnedClientIdentityAndTags(t *testing.T) {
 	spans := tracetest.NewSpanRecorder()
 	provider := trace.NewTracerProvider(trace.WithSpanProcessor(spans))
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 	client := sdk.NewClient(sdk.Config{
 		Tracer:           provider.Tracer("a3-test"),
 		GenerationExport: sdk.GenerationExportConfig{Protocol: sdk.GenerationExportProtocolNone},
+		AgentName:        "a3-reviewer",
+		Tags:             map[string]string{"service": "a3", "environment": "test"},
 	})
 	t.Cleanup(func() { _ = client.Shutdown(context.Background()) })
 
-	defaults := map[string]string{"service": "a3", "environment": "test"}
-	hook := New(Config{Client: client, Tags: defaults})
-	defaults["service"] = "mutated"
+	hook, err := New(client)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	startedAt := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	ctx := hook(context.Background(), a3.LifecycleEvent{
@@ -52,6 +56,9 @@ func TestHookRecordsOneSafeConversationOperation(t *testing.T) {
 			FinishedAt: startedAt.Add(time.Second),
 		},
 	})
+	if err := client.Flush(context.Background()); err != nil {
+		t.Fatalf("Flush after conversation = %v; hook must not shut down the caller-owned client", err)
+	}
 
 	ended := spans.Ended()
 	if len(ended) != 1 {
@@ -59,6 +66,7 @@ func TestHookRecordsOneSafeConversationOperation(t *testing.T) {
 	}
 	attrs := attributeMap(ended[0])
 	for key, want := range map[string]string{
+		"gen_ai.agent.name":         "a3-reviewer",
 		"gen_ai.provider.name":      "codex",
 		"gen_ai.request.model":      "gpt-5",
 		"agento11y.tag.service":     "request-service",
@@ -78,14 +86,13 @@ func TestHookRecordsOneSafeConversationOperation(t *testing.T) {
 	}
 }
 
-func TestMergeTagsRequestWinsAndReturnsSnapshot(t *testing.T) {
-	defaults := map[string]string{"same": "default", "default": "one"}
-	request := map[string]string{"same": "request", "request": "two"}
-	got := mergeTags(defaults, request)
-	defaults["default"] = "changed"
-	request["request"] = "changed"
-	if want := map[string]string{"same": "request", "default": "one", "request": "two"}; !mapsEqual(got, want) {
-		t.Fatalf("mergeTags() = %#v, want %#v", got, want)
+func TestNewRejectsNilClient(t *testing.T) {
+	hook, err := New(nil)
+	if hook != nil {
+		t.Fatal("New(nil) returned a hook")
+	}
+	if !errors.Is(err, ErrNilClient) {
+		t.Fatalf("New(nil) error = %v, want ErrNilClient", err)
 	}
 }
 
@@ -95,16 +102,4 @@ func attributeMap(span trace.ReadOnlySpan) map[string]string {
 		attrs[string(attr.Key)] = attr.Value.AsString()
 	}
 	return attrs
-}
-
-func mapsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for key, value := range a {
-		if b[key] != value {
-			return false
-		}
-	}
-	return true
 }

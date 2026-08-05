@@ -50,6 +50,15 @@ for package in "${packages[@]}"; do
   render_url "/pkg/${package}/" | rewrite_html >"${generated_dir}/${slug}.html"
 done
 
+# The Agent Observability adapter is a nested optional module so its heavy SDK
+# dependencies do not enter A3's root module. It still belongs in the published
+# API reference.
+agento11y_package="github.com/grafana/a3/instrumentation/agento11y"
+render_url "/pkg/${agento11y_package}/" | rewrite_html >"${generated_dir}/instrumentation-agento11y.html"
+find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
+  perl -pi \
+    -e 's|href="instrumentation/agento11y/"|href="instrumentation-agento11y.html"|g; s|href="https://pkg.go.dev/github.com/grafana/a3/instrumentation/agento11y"|href="instrumentation-agento11y.html"|g' {} +
+
 for package in "${packages[@]}"; do
   relative="${package#github.com/grafana/a3/pkg/}"
   slug="${relative//\//-}"

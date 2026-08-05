@@ -17,7 +17,8 @@ import (
 
 	"github.com/grafana/a3"
 	"github.com/grafana/a3/codex"
-	agento11y "github.com/grafana/a3/pkg/instrumentation/agento11y"
+	agento11y "github.com/grafana/a3/instrumentation/agento11y"
+	sdk "github.com/grafana/agento11y/go/agento11y"
 )
 
 // version may be set at link time with -ldflags "-X main.version=...".
@@ -38,9 +39,11 @@ func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
 }
 
 type runConfig struct {
-	testEchoBin string
-	color       bool
-	newClient   func(...a3.Option) (*a3.Client, func() error)
+	testEchoBin            string
+	color                  bool
+	newClient              func(...a3.Option) (*a3.Client, func() error)
+	newAgentO11yClient     func(sdk.Config) *sdk.Client
+	agentO11yConfigFromEnv func() (sdk.Config, error)
 }
 
 func runConfigFromEnv() (runConfig, error) {
@@ -141,7 +144,6 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliConversationEve
 		return 2
 	}
 	defer func() { _ = cleanup() }()
-
 	prompts, code, err := promptInputs("ask", flags.promptFiles, fs.Args(), stdin)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -456,7 +458,6 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 		return 2
 	}
 	defer func() { _ = cleanup() }()
-
 	prompts, code, err := promptInputs("run", flags.promptFiles, fs.Args(), stdin)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -613,8 +614,10 @@ type requestFlagValues struct {
 	promptFiles  []string
 	extraArgs    []string
 	testEchoBin  string
-	o11y         bool
-	o11yBackend  string
+	o11yEndpoint string
+	o11yProtocol string
+	o11yAuthMode string
+	o11yTenantID string
 	o11yTags     []string
 }
 
@@ -628,9 +631,11 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.continuation, "continuation", "", "encoded provider continuation references")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
-	fs.BoolVar(&values.o11y, "o11y", false, "record the conversation with Grafana Agent Observability")
-	fs.StringVar(&values.o11yBackend, "o11y-backend", "", "o11y backend to use when --o11y is set (default: grafana_agent)")
-	fs.Var(stringListFlag{values: &values.o11yTags}, "o11y-tag", "key=value telemetry tag; repeat for multiple tags")
+	fs.StringVar(&values.o11yEndpoint, "o11y-endpoint", "", "Agent Observability endpoint; also enables telemetry (default: AGENTO11Y_ENDPOINT)")
+	fs.StringVar(&values.o11yProtocol, "o11y-protocol", "", "Agent Observability transport: grpc or http (default: AGENTO11Y_PROTOCOL)")
+	fs.StringVar(&values.o11yAuthMode, "o11y-auth-mode", "", "Agent Observability auth mode: none, tenant, bearer, or basic (default: AGENTO11Y_AUTH_MODE)")
+	fs.StringVar(&values.o11yTenantID, "o11y-tenant-id", "", "Agent Observability tenant ID (default: AGENTO11Y_AUTH_TENANT_ID)")
+	fs.Var(stringListFlag{values: &values.o11yTags}, "o11y-tag", "key=value static telemetry tag; repeat for multiple tags")
 	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
 	fs.Var(stringListFlag{values: &values.promptFiles}, "prompt-file", "read the initial prompt from this file, or - for stdin with ask; repeat with ask to run independent prompts and print results as they finish")
 	return values
@@ -663,9 +668,6 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 	if v.provider == string(a3.TestEcho) && v.mode != "" {
 		extraArgs = append([]string{v.mode}, extraArgs...)
 	}
-	if v.o11yBackend != "" && strings.TrimSpace(v.o11yBackend) != "grafana_agent" {
-		return a3.Request{}, fmt.Errorf("unknown o11y backend: %s", v.o11yBackend)
-	}
 	req := a3.Request{
 		Provider:     a3.Provider(v.provider),
 		Model:        v.model,
@@ -680,33 +682,106 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 	return req, nil
 }
 
-// clientOptions returns telemetry configuration for this command invocation.
-// The CLI keeps its user-facing flags, but installs Agent Observability as a
-// lifecycle hook rather than rewriting the provider command.
-func (v *requestFlagValues) clientOptions() ([]a3.Option, error) {
-	if v.o11yBackend != "" && strings.TrimSpace(v.o11yBackend) != "grafana_agent" {
-		return nil, fmt.Errorf("unknown o11y backend: %s", v.o11yBackend)
-	}
-	if !v.o11y {
-		if len(v.o11yTags) > 0 || v.o11yBackend != "" {
-			return nil, fmt.Errorf("--o11y-tag and --o11y-backend require --o11y")
+func (v *requestFlagValues) clientOptions(cfg runConfig) ([]a3.Option, func() error, error) {
+	enabled := strings.TrimSpace(v.o11yEndpoint) != "" || strings.TrimSpace(os.Getenv("AGENTO11Y_ENDPOINT")) != ""
+	hasOptions := v.o11yProtocol != "" || v.o11yAuthMode != "" || v.o11yTenantID != "" || len(v.o11yTags) > 0
+	if !enabled {
+		if hasOptions {
+			return nil, nil, errors.New("Agent Observability options require --o11y-endpoint or AGENTO11Y_ENDPOINT")
 		}
-		return nil, nil
+		return nil, func() error { return nil }, nil
+	}
+
+	configFromEnv := cfg.agentO11yConfigFromEnv
+	if configFromEnv == nil {
+		configFromEnv = sdk.ConfigFromEnv
+	}
+	sdkConfig, err := configFromEnv()
+	if err != nil {
+		return nil, nil, fmt.Errorf("Agent Observability environment: %w", err)
+	}
+	if endpoint := strings.TrimSpace(v.o11yEndpoint); endpoint != "" {
+		sdkConfig.GenerationExport.Endpoint = endpoint
+	}
+	if protocol := strings.ToLower(strings.TrimSpace(v.o11yProtocol)); protocol != "" {
+		switch sdk.GenerationExportProtocol(protocol) {
+		case sdk.GenerationExportProtocolGRPC, sdk.GenerationExportProtocolHTTP:
+			sdkConfig.GenerationExport.Protocol = sdk.GenerationExportProtocol(protocol)
+		default:
+			return nil, nil, fmt.Errorf("invalid --o11y-protocol %q (want grpc or http)", v.o11yProtocol)
+		}
+	}
+	if mode := strings.ToLower(strings.TrimSpace(v.o11yAuthMode)); mode != "" {
+		switch sdk.ExportAuthMode(mode) {
+		case sdk.ExportAuthModeNone, sdk.ExportAuthModeTenant, sdk.ExportAuthModeBearer, sdk.ExportAuthModeBasic:
+			sdkConfig.GenerationExport.Auth.Mode = sdk.ExportAuthMode(mode)
+		default:
+			return nil, nil, fmt.Errorf("invalid --o11y-auth-mode %q (want none, tenant, bearer, or basic)", v.o11yAuthMode)
+		}
+	}
+	if tenantID := strings.TrimSpace(v.o11yTenantID); tenantID != "" {
+		sdkConfig.GenerationExport.Auth.TenantID = tenantID
 	}
 	tags, err := splitO11yTags(v.o11yTags)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return []a3.Option{a3.WithHook(agento11y.New(agento11y.Config{Tags: tags}))}, nil
+	if sdkConfig.Tags == nil && len(tags) > 0 {
+		sdkConfig.Tags = make(map[string]string, len(tags))
+	}
+	for key, value := range tags {
+		sdkConfig.Tags[key] = value
+	}
+	if err := validateAgentO11yAuth(sdkConfig.GenerationExport.Auth); err != nil {
+		return nil, nil, err
+	}
+
+	newSDKClient := cfg.newAgentO11yClient
+	if newSDKClient == nil {
+		newSDKClient = sdk.NewClient
+	}
+	sdkClient := newSDKClient(sdkConfig)
+	hook, err := agento11y.New(sdkClient)
+	if err != nil {
+		return nil, nil, err
+	}
+	return []a3.Option{a3.WithHook(hook)}, func() error {
+		return sdkClient.Shutdown(context.Background())
+	}, nil
+}
+
+func validateAgentO11yAuth(auth sdk.AuthConfig) error {
+	switch auth.Mode {
+	case "", sdk.ExportAuthModeNone:
+		return nil
+	case sdk.ExportAuthModeTenant:
+		if strings.TrimSpace(auth.TenantID) == "" {
+			return errors.New("Agent Observability tenant auth requires --o11y-tenant-id or AGENTO11Y_AUTH_TENANT_ID")
+		}
+	case sdk.ExportAuthModeBearer:
+		if strings.TrimSpace(auth.BearerToken) == "" {
+			return errors.New("Agent Observability bearer auth requires AGENTO11Y_AUTH_TOKEN")
+		}
+	case sdk.ExportAuthModeBasic:
+		if strings.TrimSpace(auth.BasicPassword) == "" {
+			return errors.New("Agent Observability basic auth requires AGENTO11Y_AUTH_TOKEN")
+		}
+		if strings.TrimSpace(auth.BasicUser) == "" && strings.TrimSpace(auth.TenantID) == "" {
+			return errors.New("Agent Observability basic auth requires AGENTO11Y_AUTH_TENANT_ID")
+		}
+	default:
+		return fmt.Errorf("invalid Agent Observability auth mode %q", auth.Mode)
+	}
+	return nil
 }
 
 func clientForFlags(existing *a3.Client, eventTap *cliConversationEventTap, flags *requestFlagValues, cfg runConfig) (*a3.Client, func() error, error) {
-	opts, err := flags.clientOptions()
+	opts, telemetryCleanup, err := flags.clientOptions(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
 	if len(opts) == 0 {
-		return existing, func() error { return nil }, nil
+		return existing, telemetryCleanup, nil
 	}
 	newClient := cfg.newClient
 	if newClient == nil {
@@ -715,11 +790,11 @@ func clientForFlags(existing *a3.Client, eventTap *cliConversationEventTap, flag
 			return client, client.Close
 		}
 	}
-	options := make([]a3.Option, 0, 1+len(opts))
-	options = append(options, a3.WithHook(eventTap.Hook))
-	options = append(options, opts...)
-	client, cleanup := newClient(options...)
-	return client, cleanup, nil
+	options := append([]a3.Option{a3.WithHook(eventTap.Hook)}, opts...)
+	client, clientCleanup := newClient(options...)
+	return client, func() error {
+		return errors.Join(clientCleanup(), telemetryCleanup())
+	}, nil
 }
 
 func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, string, string, error) {
@@ -757,9 +832,6 @@ func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, s
 	return parseArgs, model, sandbox, nil
 }
 
-// splitO11yTags parses repeatable --o11y-tag values into labels, accepting
-// comma-separated values as a migration convenience. Later values replace an
-// earlier value with the same key.
 func splitO11yTags(raw []string) (map[string]string, error) {
 	tags := make(map[string]string)
 	for _, value := range raw {
@@ -769,7 +841,8 @@ func splitO11yTags(raw []string) (map[string]string, error) {
 				continue
 			}
 			key, tagValue, ok := strings.Cut(trimmed, "=")
-			if !ok || strings.TrimSpace(key) == "" {
+			key = strings.TrimSpace(key)
+			if !ok || key == "" {
 				return nil, fmt.Errorf("invalid o11y tag %q (want key=value)", trimmed)
 			}
 			tags[key] = tagValue
@@ -968,7 +1041,7 @@ func usage(w io.Writer) {
   a3 ask --provider cursor --cursor-<native-flag> [value] "prompt"
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
   a3 ask --provider pi --pi-<native-flag> [value] "prompt"
-  a3 ask --provider claude --o11y [--o11y-tag key=value] "prompt"
+  a3 ask --provider claude --o11y-endpoint endpoint [--o11y-tag key=value] "prompt"
   a3 providers
   a3 version
   a3 --version`))

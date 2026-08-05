@@ -1,6 +1,6 @@
 [tasks.install]
 description = "Install the a3 CLI and test echo helper"
-run = "go install ./cmd/a3 ./cmd/a3-testecho"
+run = "(cd cmd/a3 && go install .) && go install ./cmd/a3-testecho"
 
 [tasks.logo]
 description = "Regenerate the a3 logo and icon PNGs in docs/assets"

@@ -80,6 +80,27 @@ fmt.Println(result.Message){% endhighlight %}
   </div>
 </section>
 
+<section class="docs-section" aria-labelledby="observability-title">
+  <div class="section-heading">
+    <p class="eyebrow">Optional instrumentation</p>
+    <h2 id="observability-title">Record Agent Observability telemetry</h2>
+  </div>
+  <p>The separate <code>github.com/grafana/a3/instrumentation/agento11y</code> module adapts an application-owned Grafana Agent Observability SDK client into an A3 lifecycle hook. Keeping it optional means the root A3 module does not depend on the SDK or OpenTelemetry.</p>
+  <pre><code>telemetry := sdk.NewClient(sdk.Config{
+    AgentName: "reviewer",
+    Tags:      map[string]string{"service": "reviewer"},
+})
+defer telemetry.Shutdown(context.Background())
+
+hook, err := agento11y.New(telemetry)
+if err != nil {
+    return err
+}
+client := a3.New(a3.WithHook(hook))</code></pre>
+  <p>The <code>a3</code> CLI is also a separate module and can opt in without changing the root library dependency graph. Set <code>AGENTO11Y_ENDPOINT</code> or pass <code>--o11y-endpoint</code>; endpoint presence enables telemetry. Transport, auth mode, tenant ID, and static tags can come from their canonical <code>AGENTO11Y_*</code> environment variables or matching non-secret CLI flags. Keep <code>AGENTO11Y_AUTH_TOKEN</code> in the environment or a secret store rather than exposing it in process arguments.</p>
+  <p><a href="{{ '/go/instrumentation-agento11y.html' | relative_url }}">Read the adapter API reference</a>.</p>
+</section>
+
 <section class="final-cta" aria-label="Documentation links">
   <h2>Ready to build?</h2>
   <p><a href="{{ '/go/' | relative_url }}">Read the Go API reference</a> or <a href="https://github.com/grafana/a3">view the source on GitHub</a>.</p>

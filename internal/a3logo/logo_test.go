@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: the a3logo package that draws the three-arrowhead a3 mark and the PNG assets it ships as.
+// System under test: the internal a3logo renderer for the three-arrowhead a3 mark.
 // These tests exercise arrowhead layout, canvas geometry, per-arrowhead colour, theme separators, render determinism, and the asset manifest.
 // The suite protects the published logo from silently losing an A, its transparent canvas, or its background-coloured separation.
 

@@ -4,7 +4,7 @@ run = "go install ./cmd/a3 ./cmd/a3-testecho"
 
 [tasks.logo]
 description = "Regenerate the a3 logo and icon PNGs in docs/assets"
-run = "go run ./cmd/a3-logo"
+run = "go run ./internal/cmd/a3-logo"
 
 [tasks.go-docs]
 description = "Regenerate the Go API reference in docs/go"

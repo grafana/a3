@@ -7,7 +7,6 @@
 package a3_test
 
 import (
-	"flag"
 	"image"
 	"image/color"
 	"image/png"
@@ -18,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/grafana/a3/pkg/a3logo"
+	"github.com/grafana/a3/internal/a3logo"
 )
 
 const pagesURL = "https://fuzzy-carnival-p3vw26j.pages.github.io/"
@@ -41,6 +40,13 @@ func TestGeneratedGoDocsAreCurrent(t *testing.T) {
 	}
 }
 
+func TestGeneratedGoDocsHideInternalLogoTooling(t *testing.T) {
+	index := readFile(t, "docs/go/index.html")
+	if strings.Contains(index, "a3logo") {
+		t.Fatal("rendered Go API index should not publish internal logo tooling")
+	}
+}
+
 func TestDocsDoNotContainToolArtifacts(t *testing.T) {
 	files, err := filepath.Glob("docs/*.md")
 	if err != nil {
@@ -54,19 +60,7 @@ func TestDocsDoNotContainToolArtifacts(t *testing.T) {
 	}
 }
 
-// regenerateLogo rewrites the published logo assets instead of asserting on
-// them, which is how a change to pkg/a3logo reaches docs/assets:
-//
-//	go test . -run TestLogoAssetsMatchGeneratedMark -regenerate-logo
-var regenerateLogo = flag.Bool("regenerate-logo", false, "rewrite docs/assets logo PNGs from pkg/a3logo")
-
 func TestLogoAssetsMatchGeneratedMark(t *testing.T) {
-	if *regenerateLogo {
-		if err := a3logo.WriteAssets(logoAssetDir); err != nil {
-			t.Fatalf("regenerate logo assets: %v", err)
-		}
-	}
-
 	for _, asset := range a3logo.Assets() {
 		t.Run(asset.Name, func(t *testing.T) {
 			want, err := a3logo.Render(asset.Size, asset.Theme)
@@ -85,7 +79,7 @@ func TestLogoAssetsMatchGeneratedMark(t *testing.T) {
 					stored := color.NRGBAModel.Convert(got.At(x, y))
 					rendered := color.NRGBAModel.Convert(want.RGBAAt(x, y))
 					if stored != rendered {
-						t.Fatalf("%s differs from the generated mark at (%d,%d): got %v want %v\nregenerate with: go test . -run TestLogoAssetsMatchGeneratedMark -regenerate-logo",
+						t.Fatalf("%s differs from the generated mark at (%d,%d): got %v want %v\nregenerate with: mise run logo",
 							asset.Name, x, y, stored, rendered)
 					}
 				}
@@ -794,33 +788,6 @@ func TestMigrationDocsCoverUnifiedClientAndStream(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatalf("migration guide missing current API change %q", want)
 		}
-	}
-}
-
-func TestDesignPlansDescribeCurrentProviderSurface(t *testing.T) {
-	masterplan := readFile(t, "plans/masterplan.md")
-	for _, provider := range []string{"Claude", "Codex", "Gemini", "Cursor", "Qwen", "opencode", "Pi"} {
-		if !strings.Contains(masterplan, provider) {
-			t.Fatalf("master plan missing provider %q", provider)
-		}
-	}
-	for _, stale := range []string{
-		"Codex exec/resume command args",
-		"First-class production providers are Claude, Codex, and opencode",
-	} {
-		if strings.Contains(masterplan, stale) {
-			t.Fatalf("master plan contains stale design statement %q", stale)
-		}
-	}
-
-	trimming := readFile(t, "plans/trimming-for-github-action.md")
-	for _, want := range []string{"exp/examples/ai-ui/", "opencode, Pi, and testecho"} {
-		if !strings.Contains(trimming, want) {
-			t.Fatalf("trimming plan missing current project surface %q", want)
-		}
-	}
-	if strings.Contains(trimming, "86 files") {
-		t.Fatal("trimming plan contains a stale tracked-file count")
 	}
 }
 

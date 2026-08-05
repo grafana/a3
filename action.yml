@@ -29,12 +29,24 @@ inputs:
     description: Go version used to install a3.
     required: false
     default: stable
-  o11y:
-    description: Set true to record the A3 conversation with Grafana Agent Observability. Pass AGENTO11Y_* credentials via workflow env.
+  o11y-endpoint:
+    description: Optional Grafana Agent Observability endpoint. Setting it enables telemetry; AGENTO11Y_ENDPOINT in the workflow environment also enables telemetry.
     required: false
-    default: "false"
+    default: ""
+  o11y-protocol:
+    description: Optional Agent Observability transport protocol, grpc or http. Defaults to AGENTO11Y_PROTOCOL.
+    required: false
+    default: ""
+  o11y-auth-mode:
+    description: Optional Agent Observability auth mode. Defaults to AGENTO11Y_AUTH_MODE. Supply tokens only through AGENTO11Y_AUTH_TOKEN in workflow secrets or environment.
+    required: false
+    default: ""
+  o11y-tenant-id:
+    description: Optional Agent Observability tenant ID. Defaults to AGENTO11Y_AUTH_TENANT_ID.
+    required: false
+    default: ""
   o11y-tags:
-    description: Comma-separated key=value telemetry tags added when o11y is true. For example, issue=123,cluster=cli.
+    description: Optional comma-separated key=value static telemetry tags. Explicit values override matching AGENTO11Y_TAGS entries.
     required: false
     default: ""
   install-provider-tools:
@@ -78,7 +90,7 @@ runs:
 
         if [ -n "$install_dir" ]; then
           # Build from checked-out action source to avoid fetching a private module over the network.
-          ( cd "$install_dir" && go install ./cmd/a3 )
+          ( cd "$install_dir/cmd/a3" && go install . )
         else
           go install "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
         fi
@@ -225,18 +237,28 @@ runs:
         A3_PROMPT: ${{ inputs.prompt }}
         A3_PROMPT_FILE: ${{ inputs.prompt-file }}
         A3_PROVIDER_ARGS: ${{ inputs.provider-args }}
-        A3_O11Y: ${{ inputs.o11y }}
+        A3_O11Y_ENDPOINT: ${{ inputs.o11y-endpoint }}
+        A3_O11Y_PROTOCOL: ${{ inputs.o11y-protocol }}
+        A3_O11Y_AUTH_MODE: ${{ inputs.o11y-auth-mode }}
+        A3_O11Y_TENANT_ID: ${{ inputs.o11y-tenant-id }}
         A3_O11Y_TAGS: ${{ inputs.o11y-tags }}
       run: |
         set -euo pipefail
 
         o11y_flags=()
-        case "$(printf '%s' "$A3_O11Y" | tr '[:upper:]' '[:lower:]')" in
-          true|1|yes|on)
-            o11y_flags=(--o11y)
-            ;;
-        esac
-        if [ "${#o11y_flags[@]}" -gt 0 ] && [ -n "$A3_O11Y_TAGS" ]; then
+        if [ -n "$A3_O11Y_ENDPOINT" ]; then
+          o11y_flags+=(--o11y-endpoint "$A3_O11Y_ENDPOINT")
+        fi
+        if [ -n "$A3_O11Y_PROTOCOL" ]; then
+          o11y_flags+=(--o11y-protocol "$A3_O11Y_PROTOCOL")
+        fi
+        if [ -n "$A3_O11Y_AUTH_MODE" ]; then
+          o11y_flags+=(--o11y-auth-mode "$A3_O11Y_AUTH_MODE")
+        fi
+        if [ -n "$A3_O11Y_TENANT_ID" ]; then
+          o11y_flags+=(--o11y-tenant-id "$A3_O11Y_TENANT_ID")
+        fi
+        if [ -n "$A3_O11Y_TAGS" ]; then
           o11y_flags+=(--o11y-tag "$A3_O11Y_TAGS")
         fi
 

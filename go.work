@@ -1,0 +1,11 @@
+go 1.25.7
+
+use (
+	.
+	./cmd/a3
+	./instrumentation/agento11y
+)
+
+replace github.com/grafana/a3 v0.4.1-0.20260805152625-6e9a2d71cc83 => .
+
+replace github.com/grafana/a3/instrumentation/agento11y v0.1.0 => ./instrumentation/agento11y

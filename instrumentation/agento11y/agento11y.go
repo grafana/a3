@@ -4,30 +4,21 @@ package agento11y
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/grafana/a3"
 	sdk "github.com/grafana/agento11y/go/agento11y"
 )
 
-// Config configures an Agent Observability lifecycle hook.
-type Config struct {
-	// Client records Agent Observability generations. When nil, New creates a
-	// client from the Agent Observability environment configuration.
-	//
-	// Supplying a client lets the application share its Agent Observability
-	// configuration and control when buffered telemetry is shut down.
-	Client *sdk.Client
-	// Tags are default telemetry labels. Request.Tags are merged over these
-	// labels for each conversation.
-	Tags map[string]string
-}
+// ErrNilClient reports that New was called without an Agent Observability
+// client.
+var ErrNilClient = errors.New("agento11y: nil client")
 
 type recorderContextKey struct{}
 
 type hook struct {
 	client *sdk.Client
-	tags   map[string]string
 }
 
 // New returns an A3 Hook that records one Agent Observability generation for
@@ -35,14 +26,15 @@ type hook struct {
 // and configured tags. It does not record prompts, raw process output, stderr,
 // or provider event data.
 //
-// Register the returned hook with a3.WithHook. Request.Tags override matching
-// Config.Tags for that conversation.
-func New(config Config) a3.Hook {
-	client := config.Client
+// Register the returned hook with a3.WithHook. The caller owns client and must
+// shut it down after all A3 conversations finish so buffered telemetry is
+// flushed. Configure process-level tags on the SDK client; Request.Tags are
+// applied per conversation and override matching client tags.
+func New(client *sdk.Client) (a3.Hook, error) {
 	if client == nil {
-		client = sdk.NewClient(sdk.Config{})
+		return nil, ErrNilClient
 	}
-	return (&hook{client: client, tags: cloneTags(config.Tags)}).handle
+	return (&hook{client: client}).handle, nil
 }
 
 func (h *hook) handle(ctx context.Context, event a3.LifecycleEvent) context.Context {
@@ -59,24 +51,14 @@ func (h *hook) started(ctx context.Context, info a3.ConversationInfo) context.Co
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if h.client == nil {
-		return ctx
-	}
-	// Agent Observability context tags are dimensions: unlike GenerationStart
-	// tags, they are emitted on both spans and metrics as well as exported with
-	// the generation record.
-	ctx = sdk.WithTags(ctx, mergeTags(h.tags, info.Tags))
+	ctx = sdk.WithTags(ctx, info.Tags)
 	ctx, recorder := h.client.StartStreamingGeneration(ctx, sdk.GenerationStart{
 		ConversationID: info.ID,
-		AgentName:      string(info.Provider),
 		OperationName:  "a3.conversation",
 		Model: sdk.ModelRef{
 			Provider: string(info.Provider),
 			Name:     info.ModelName,
 		},
-		// A3 does not have the provider's model input or output. Keep this
-		// operation metadata-only even if the supplied SDK client captures
-		// generation content elsewhere.
 		ContentCapture: sdk.ContentCaptureModeMetadataOnly,
 		StartedAt:      info.StartedAt,
 	})
@@ -105,29 +87,4 @@ func stopReason(result a3.Result) string {
 		return "completed"
 	}
 	return "failed"
-}
-
-func mergeTags(defaults, request map[string]string) map[string]string {
-	if len(defaults) == 0 && len(request) == 0 {
-		return nil
-	}
-	tags := cloneTags(defaults)
-	if tags == nil {
-		tags = make(map[string]string, len(request))
-	}
-	for key, value := range request {
-		tags[key] = value
-	}
-	return tags
-}
-
-func cloneTags(tags map[string]string) map[string]string {
-	if len(tags) == 0 {
-		return nil
-	}
-	clone := make(map[string]string, len(tags))
-	for key, value := range tags {
-		clone[key] = value
-	}
-	return clone
 }

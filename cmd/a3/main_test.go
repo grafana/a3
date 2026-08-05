@@ -28,6 +28,7 @@ import (
 	"github.com/grafana/a3"
 	"github.com/grafana/a3/codex"
 	"github.com/grafana/a3/pkg/mockproc"
+	sdk "github.com/grafana/agento11y/go/agento11y"
 )
 
 func TestCLIAskTestEcho(t *testing.T) {
@@ -1174,78 +1175,141 @@ func TestRunSignalsExitWhenRunFinishes(t *testing.T) {
 	}
 }
 
-func TestRequestFlagsO11yWrap(t *testing.T) {
-	t.Parallel()
-
-	_, err := parseRequestForTest([]string{"--provider", "claude"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"}); err != nil {
-		t.Fatalf("--o11y error = %v", err)
-	}
-}
-
-func TestRequestFlagsO11yConfig(t *testing.T) {
-	t.Parallel()
-
+func TestAgentO11yDisabledByDefault(t *testing.T) {
+	t.Setenv("AGENTO11Y_ENDPOINT", "")
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	flags := requestFlags(fs, runConfig{})
-	args, err := flags.prepareArgs([]string{
-		"--provider", "claude",
-		"--o11y",
-		"--o11y-backend", "grafana_agent",
-		"--o11y-tag", "project=hackathon, team=ai",
-		"--o11y-tag", "issue=42",
+	called := false
+	opts, cleanup, err := flags.clientOptions(runConfig{
+		agentO11yConfigFromEnv: func() (sdk.Config, error) {
+			called = true
+			return sdk.Config{}, nil
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.Parse(args); err != nil {
+	if len(opts) != 0 || called {
+		t.Fatalf("disabled telemetry: options=%d configCalled=%v", len(opts), called)
+	}
+	if err := cleanup(); err != nil {
 		t.Fatal(err)
 	}
-	opts, err := flags.clientOptions()
+}
+
+func TestAgentO11yEndpointFlagEnablesAndOverridesEnvironment(t *testing.T) {
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags := requestFlags(fs, runConfig{})
+	if err := fs.Parse([]string{
+		"--o11y-endpoint", "https://flag.example",
+		"--o11y-protocol", "http",
+		"--o11y-auth-mode", "tenant",
+		"--o11y-tenant-id", "flag-tenant",
+		"--o11y-tag", "same=flag,repo=a3",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var got sdk.Config
+	var client *sdk.Client
+	opts, cleanup, err := flags.clientOptions(runConfig{
+		agentO11yConfigFromEnv: func() (sdk.Config, error) {
+			return sdk.Config{
+				GenerationExport: sdk.GenerationExportConfig{
+					Endpoint: "https://env.example",
+					Protocol: sdk.GenerationExportProtocolGRPC,
+					Auth:     sdk.AuthConfig{Mode: sdk.ExportAuthModeBearer, TenantID: "env-tenant"},
+				},
+				Tags: map[string]string{"same": "env", "environment": "test"},
+			}, nil
+		},
+		newAgentO11yClient: func(config sdk.Config) *sdk.Client {
+			got = config
+			config.GenerationExport.Protocol = sdk.GenerationExportProtocolNone
+			client = sdk.NewClient(config)
+			return client
+		},
+	})
 	if err != nil {
-		t.Fatalf("--o11y configuration error = %v", err)
+		t.Fatal(err)
 	}
 	if len(opts) != 1 {
-		t.Fatalf("len(client options) = %d, want 1", len(opts))
+		t.Fatalf("options = %d, want 1", len(opts))
+	}
+	if got.GenerationExport.Endpoint != "https://flag.example" || got.GenerationExport.Protocol != sdk.GenerationExportProtocolHTTP {
+		t.Fatalf("export config = %#v", got.GenerationExport)
+	}
+	if got.GenerationExport.Auth.Mode != sdk.ExportAuthModeTenant || got.GenerationExport.Auth.TenantID != "flag-tenant" {
+		t.Fatalf("auth config = %#v", got.GenerationExport.Auth)
+	}
+	if want := map[string]string{"same": "flag", "environment": "test", "repo": "a3"}; !reflect.DeepEqual(got.Tags, want) {
+		t.Fatalf("tags = %#v, want %#v", got.Tags, want)
+	}
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Flush(context.Background()); !errors.Is(err, sdk.ErrClientShutdown) {
+		t.Fatalf("Flush after cleanup = %v, want ErrClientShutdown", err)
 	}
 }
 
-func TestRequestFlagsO11yTagsRequireO11y(t *testing.T) {
-	t.Parallel()
-
+func TestAgentO11yEndpointEnvironmentEnables(t *testing.T) {
+	t.Setenv("AGENTO11Y_ENDPOINT", "https://env.example")
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	flags := requestFlags(fs, runConfig{})
-	args, err := flags.prepareArgs([]string{"--provider", "claude", "--o11y-tag", "repo=a3"})
+	created := false
+	opts, cleanup, err := flags.clientOptions(runConfig{
+		agentO11yConfigFromEnv: func() (sdk.Config, error) {
+			return sdk.Config{GenerationExport: sdk.GenerationExportConfig{Endpoint: "https://env.example"}}, nil
+		},
+		newAgentO11yClient: func(config sdk.Config) *sdk.Client {
+			created = config.GenerationExport.Endpoint == "https://env.example"
+			config.GenerationExport.Protocol = sdk.GenerationExportProtocolNone
+			return sdk.NewClient(config)
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.Parse(args); err != nil {
-		t.Fatal(err)
+	if len(opts) != 1 || !created {
+		t.Fatalf("environment telemetry: options=%d created=%v", len(opts), created)
 	}
-	_, err = flags.clientOptions()
-	if err == nil || !strings.Contains(err.Error(), "require --o11y") {
-		t.Fatalf("error = %v, want --o11y requirement", err)
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestRequestFlagsRejectUnknownO11yBackend(t *testing.T) {
-	t.Parallel()
-
+func TestAgentO11yRejectsInvalidConfiguration(t *testing.T) {
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	flags := requestFlags(fs, runConfig{})
-	args, err := flags.prepareArgs([]string{"--provider", "claude", "--o11y", "--o11y-backend", "custom"})
-	if err != nil {
+	if err := fs.Parse([]string{"--o11y-endpoint", "example", "--o11y-protocol", "smtp"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.Parse(args); err != nil {
+	if _, _, err := flags.clientOptions(runConfig{agentO11yConfigFromEnv: func() (sdk.Config, error) {
+		return sdk.Config{}, nil
+	}}); err == nil || !strings.Contains(err.Error(), "invalid --o11y-protocol") {
+		t.Fatalf("invalid protocol error = %v", err)
+	}
+
+	fs = flag.NewFlagSet("test", flag.ContinueOnError)
+	flags = requestFlags(fs, runConfig{})
+	if err := fs.Parse([]string{"--o11y-endpoint", "example"}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = flags.clientOptions()
-	if err == nil || !strings.Contains(err.Error(), "unknown o11y backend") {
-		t.Fatalf("error = %v, want unknown o11y backend", err)
+	if _, _, err := flags.clientOptions(runConfig{agentO11yConfigFromEnv: func() (sdk.Config, error) {
+		return sdk.Config{}, errors.New("invalid AGENTO11Y_AUTH_MODE")
+	}}); err == nil || !strings.Contains(err.Error(), "Agent Observability environment") {
+		t.Fatalf("invalid environment error = %v", err)
+	}
+
+	fs = flag.NewFlagSet("test", flag.ContinueOnError)
+	flags = requestFlags(fs, runConfig{})
+	if err := fs.Parse([]string{"--o11y-endpoint", "example", "--o11y-auth-mode", "bearer"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := flags.clientOptions(runConfig{agentO11yConfigFromEnv: func() (sdk.Config, error) {
+		return sdk.Config{}, nil
+	}}); err == nil || !strings.Contains(err.Error(), "AGENTO11Y_AUTH_TOKEN") {
+		t.Fatalf("missing token error = %v", err)
 	}
 }
 
@@ -1270,7 +1334,7 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 		"--gemini-<native-flag>",
 		"--qwen-<native-flag>",
 		"--pi-<native-flag>",
-		"--o11y",
+		"--o11y-endpoint",
 		"a3 providers",
 	} {
 		if !strings.Contains(stderr.String(), want) {

@@ -60,6 +60,49 @@ jobs:
       - name: Run tests
         run: go test ./...
 
+  agento11y-test:
+    name: Agent Observability adapter tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: instrumentation/agento11y
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: instrumentation/agento11y/go.mod
+
+      - name: Run tests
+        run: go test ./...
+
+  cli-test:
+    name: CLI tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cmd/a3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: cmd/a3/go.mod
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Verify local installation
+        run: go install .
+
   ai-ui-client-test:
     name: Vercel AI UI client compatibility
     needs: changes

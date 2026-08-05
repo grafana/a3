@@ -72,11 +72,13 @@
 		
 		<div id="short-nav">
 			<dl>
-			<dd><code>import "github.com/grafana/a3/pkg/instrumentation/agento11y"</code></dd>
+			<dd><code>import "github.com/grafana/a3/instrumentation/agento11y"</code></dd>
 			</dl>
 			<dl>
 			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
 			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
+			
+				<dd><a href="#pkg-examples" class="examplesLink">Examples</a></dd>
 			
 			
 			</dl>
@@ -107,20 +109,27 @@ Agent Observability.
 			<dl>
 			
 			
-			
-				
-				<dd><a href="#New">func New(config Config) a3.Hook</a></dd>
+				<dd><a href="#pkg-variables">Variables</a></dd>
 			
 			
 				
-				<dd><a href="#Config">type Config</a></dd>
-				
-				
+				<dd><a href="#New">func New(client *sdk.Client) (a3.Hook, error)</a></dd>
+			
 			
 			
 			</dl>
 			</div><!-- #manual-nav -->
 
+		
+		<div id="pkg-examples">
+			<h3>Examples</h3>
+			<div class="js-expandAll expandAll collapsed">(Expand All)</div>
+			<dl>
+			
+			<dd><a class="exampleLink" href="#example_New">New</a></dd>
+			
+			</dl>
+		</div>
 		
 
 		
@@ -128,7 +137,7 @@ Agent Observability.
 			<p>
 			<span style="font-size:90%">
 			
-				<a href="https://github.com/grafana/a3/blob/main/pkg/instrumentation/agento11y/agento11y.go">agento11y.go</a>
+				<a href="https://github.com/grafana/a3/blob/main/instrumentation/agento11y/agento11y.go">agento11y.go</a>
 			
 			</span>
 			</p>
@@ -140,60 +149,71 @@ Agent Observability.
 
 		
 		
+			<h2 id="pkg-variables">Variables</h2>
+			
+				<p>ErrNilClient reports that New was called without an Agent Observability
+client.
+
+				<pre>var <span id="ErrNilClient">ErrNilClient</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;agento11y: nil client&#34;)</pre>
+			
+		
 		
 			
 			
-			<h2 id="New">func <a href="https://github.com/grafana/a3/blob/main/pkg/instrumentation/agento11y/agento11y.go?s=1238:1269#L30">New</a>
+			<h2 id="New">func <a href="https://github.com/grafana/a3/blob/main/instrumentation/agento11y/agento11y.go?s=1017:1062#L23">New</a>
 				<a class="permalink" href="#New">&#xb6;</a>
 				
 				
 			</h2>
-			<pre>func New(config <a href="#Config">Config</a>) <a href="index.html">a3</a>.<a href="index.html#Hook">Hook</a></pre>
+			<pre>func New(client *<a href="https://pkg.go.dev/github.com/grafana/agento11y/go/agento11y">sdk</a>.<a href="https://pkg.go.dev/github.com/grafana/agento11y/go/agento11y#Client">Client</a>) (<a href="index.html">a3</a>.<a href="index.html#Hook">Hook</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
 			<p>New returns an A3 Hook that records one Agent Observability generation for
 each A3 conversation. It records provider, selected model, timing, outcome,
 and configured tags. It does not record prompts, raw process output, stderr,
 or provider event data.
-<p>Register the returned hook with a3.WithHook. Request.Tags override matching
-Config.Tags for that conversation.
+<p>Register the returned hook with a3.WithHook. The caller owns client and must
+shut it down after all A3 conversations finish so buffered telemetry is
+flushed. Configure process-level tags on the SDK client; Request.Tags are
+applied per conversation and override matching client tags.
 
-			
-			
-
+			<div id="example_New" class="toggle">
+	<div class="collapsed">
+		<p class="exampleHeading toggleButton">▹ <span class="text">Example</span></p>
+	</div>
+	<div class="expanded">
+		<p class="exampleHeading toggleButton">▾ <span class="text">Example</span></p>
 		
 		
-			
-			
-			<h2 id="Config">type <a href="https://github.com/grafana/a3/blob/main/pkg/instrumentation/agento11y/agento11y.go?s=287:750#L4">Config</a>
-				<a class="permalink" href="#Config">&#xb6;</a>
-				
-				
-			</h2>
-			<p>Config configures an Agent Observability lifecycle hook.
+		
+			<p>Code:</p>
+			<pre class="code">
+telemetry := sdk.NewClient(sdk.Config{
+    AgentName: &#34;reviewer&#34;,
+    Tags:      map[string]string{&#34;service&#34;: &#34;reviewer&#34;},
+})
+defer telemetry.Shutdown(context.Background())
 
-			<pre>type Config struct {
-<span id="Config.Client"></span>    <span class="comment">// Client records Agent Observability generations. When nil, New creates a</span>
-    <span class="comment">// client from the Agent Observability environment configuration.</span>
-    <span class="comment">//</span>
-    <span class="comment">// Supplying a client lets the application share its Agent Observability</span>
-    <span class="comment">// configuration and control when buffered telemetry is shut down.</span>
-    Client *<a href="https://pkg.go.dev/github.com/grafana/agento11y/go/agento11y">sdk</a>.<a href="https://pkg.go.dev/github.com/grafana/agento11y/go/agento11y#Client">Client</a>
-<span id="Config.Tags"></span>    <span class="comment">// Tags are default telemetry labels. Request.Tags are merged over these</span>
-    <span class="comment">// labels for each conversation.</span>
-    Tags map[<a href="https://pkg.go.dev/builtin#string">string</a>]<a href="https://pkg.go.dev/builtin#string">string</a>
+hook, err := New(telemetry)
+if err != nil {
+    panic(err)
 }
+client := a3.New(a3.WithHook(hook))
+defer client.Close()
+
+request := a3.Request{
+    Provider: a3.Codex,
+    Prompt:   &#34;Review this repository.&#34;,
+    Tags:     map[string]string{&#34;repo&#34;: &#34;a3&#34;},
+}
+_ = request
 </pre>
+			
+		
+	</div>
+</div>
 
 			
 
-			
-
-			
-			
-			
-
-			
-
-			
+		
 		
 	
 

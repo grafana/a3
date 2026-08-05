@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 
 	"github.com/grafana/a3/providers"
 	appserver "github.com/grafana/a3/providers/codex/internal/appserver"
-	"github.com/grafana/a3/providers/internal/providerutil"
 )
 
 // Build returns the Codex CLI command for req.
 func Build(req providers.Request) (providers.CommandSpec, error) {
-	if err := providerutil.RejectManagedArgs(req.ExtraArgs,
+	if err := rejectManagedArgs(req.ExtraArgs,
 		"--stdio", "--listen", "--ws-auth", "--ws-token-file", "--ws-token-sha256", "--ws-shared-secret-file", "--ws-issuer", "--ws-audience", "--ws-max-clock-skew-seconds",
 	); err != nil {
 		return providers.CommandSpec{}, err
@@ -22,7 +23,7 @@ func Build(req providers.Request) (providers.CommandSpec, error) {
 	args := []string{"app-server", "--stdio"}
 	args = append(args, req.ExtraArgs...)
 	return providers.CommandSpec{
-		Path:    providerutil.CommandPath(req, "A3_CODEX_BIN", "codex"),
+		Path:    commandPath(req, "A3_CODEX_BIN", "codex"),
 		Args:    args,
 		Env:     req.Env,
 		Workdir: req.Workdir,
@@ -215,3 +216,24 @@ func (r *Runtime) Stop() error { return r.inner.Stop() }
 
 // Completed reports whether a terminal turn notification was received.
 func (r *Runtime) Completed() bool { return r.inner.Completed() }
+
+func commandPath(req providers.Request, envKey, fallback string) string {
+	if req.CommandPath != "" {
+		return req.CommandPath
+	}
+	if value := os.Getenv(envKey); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func rejectManagedArgs(args []string, names ...string) error {
+	for _, arg := range args {
+		for _, name := range names {
+			if arg == name || strings.HasPrefix(arg, name+"=") {
+				return fmt.Errorf("provider transport flag %q is managed by a3", arg)
+			}
+		}
+	}
+	return nil
+}

@@ -2,8 +2,9 @@
 package testecho
 
 import (
+	"os"
+
 	"github.com/grafana/a3/providers"
-	"github.com/grafana/a3/providers/internal/providerutil"
 )
 
 // Build returns the deterministic testecho command for req.
@@ -13,9 +14,19 @@ func Build(req providers.Request) (providers.CommandSpec, error) {
 		args = []string{"echo"}
 	}
 	return providers.CommandSpec{
-		Path:    providerutil.CommandPath(req, "A3_TESTECHO_BIN", "a3-testecho"),
+		Path:    commandPath(req, "A3_TESTECHO_BIN", "a3-testecho"),
 		Args:    args,
 		Env:     req.Env,
 		Workdir: req.Workdir,
 	}, nil
+}
+
+func commandPath(req providers.Request, envKey, fallback string) string {
+	if req.CommandPath != "" {
+		return req.CommandPath
+	}
+	if value := os.Getenv(envKey); value != "" {
+		return value
+	}
+	return fallback
 }

@@ -4,11 +4,14 @@ package pi
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/grafana/a3/providers"
-	"github.com/grafana/a3/providers/internal/providerutil"
 )
+
+const maxActivityDetailBytes = 2048
 
 // Build returns the Pi CLI command for req.
 func Build(req providers.Request) (providers.CommandSpec, error) {
@@ -23,7 +26,7 @@ func Build(req providers.Request) (providers.CommandSpec, error) {
 	}
 	args = append(args, req.ExtraArgs...)
 	return providers.CommandSpec{
-		Path:    providerutil.CommandPath(req, "A3_PI_BIN", "pi"),
+		Path:    commandPath(req, "A3_PI_BIN", "pi"),
 		Args:    args,
 		Env:     req.Env,
 		Workdir: req.Workdir,
@@ -80,13 +83,92 @@ func Parse(data string) providers.StreamEvent {
 			event.Text = append(event.Text, providers.TextFragment{ID: "agent", Text: text, Complete: true})
 		}
 	case "tool_execution_start":
-		event.Activities = append(event.Activities, providerutil.ToolActivity("pi:"+native.ToolCallID, native.ToolName, native.Args, "running"))
+		event.Activities = append(event.Activities, toolActivity("pi:"+native.ToolCallID, native.ToolName, native.Args, "running"))
 	case "tool_execution_end":
 		status := "completed"
 		if native.IsError {
 			status = "failed"
 		}
-		event.Activities = append(event.Activities, providerutil.ToolActivity("pi:"+native.ToolCallID, native.ToolName, nil, status))
+		event.Activities = append(event.Activities, toolActivity("pi:"+native.ToolCallID, native.ToolName, nil, status))
 	}
 	return event
+}
+
+func commandPath(req providers.Request, envKey, fallback string) string {
+	if req.CommandPath != "" {
+		return req.CommandPath
+	}
+	if value := os.Getenv(envKey); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func toolActivity(id, name string, input map[string]any, status string) providers.Activity {
+	kind := classifyTool(name)
+	label := firstString(input, "command", "file_path", "path", "query", "url", "prompt")
+	if label == "" {
+		label = name
+	}
+	detail := ""
+	if len(input) > 0 {
+		detail = boundedDetail(input)
+	}
+	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
+}
+
+func classifyTool(name string) string {
+	name = strings.ToLower(name)
+	switch {
+	case containsAny(name, "bash", "shell", "command", "exec"):
+		return "command"
+	case containsAny(name, "edit", "write", "patch", "file_change"):
+		return "file-change"
+	case containsAny(name, "websearch", "web_search", "webfetch", "web_fetch"):
+		return "web-search"
+	case containsAny(name, "task", "agent", "delegate"):
+		return "delegated-agent"
+	case strings.Contains(name, "image"):
+		return "image"
+	default:
+		return "tool"
+	}
+}
+
+func containsAny(value string, values ...string) bool {
+	for _, candidate := range values {
+		if strings.Contains(value, candidate) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstString(values map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := values[key].(string); ok && value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func boundedDetail(value any) string {
+	if value == nil {
+		return ""
+	}
+	var detail string
+	if text, ok := value.(string); ok {
+		detail = text
+	} else if encoded, err := json.Marshal(value); err == nil {
+		detail = string(encoded)
+	}
+	if len(detail) <= maxActivityDetailBytes {
+		return detail
+	}
+	end := maxActivityDetailBytes
+	for end > 0 && !utf8.ValidString(detail[:end]) {
+		end--
+	}
+	return detail[:end] + "…"
 }

@@ -123,6 +123,29 @@ if err != nil {
 }
 fmt.Println(result.Message)
 </pre>
+<p>A3 can continue a conversation that was started directly with a provider.
+<a href="#Continuation">Continuation</a> is intentionally the selected provider&apos;s opaque native
+session or thread ID, not an A3-only token. Set <a href="#Request.Provider">Request.Provider</a> to the
+provider that created the ID; A3 passes it through that provider&apos;s native
+resume mechanism:
+<pre>nativeThreadID := &quot;thread-started-outside-a3&quot;
+conversation, err := client.Start(ctx, a3.Request{
+	Provider:     a3.Codex,
+	Continuation: a3.Continuation(nativeThreadID),
+	Prompt:       &quot;Continue by reviewing the uncommitted changes.&quot;,
+})
+if err != nil {
+	return err
+}
+result, err := conversation.Wait(ctx)
+if err != nil {
+	return err
+}
+fmt.Println(result.Message)
+</pre>
+<p>Because the continuation is known at startup, the conversation emits a
+replayable <a href="#ContinuationEvent">ContinuationEvent</a> promptly. <a href="#Result.Continuation">Result.Continuation</a> retains the
+provider&apos;s latest/final native ID after completion.
 <p>Advanced use starts a live conversation. Stream returns lifecycle, text, and
 activity events in order, allowing a UI to render a response as it arrives.
 Calling Input transfers input-closure responsibility to the caller, so close

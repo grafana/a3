@@ -34,15 +34,27 @@ arguments that A3 does not manage itself.
 
 `a3.Continuation` is one opaque, provider-native session or thread ID. It is
 not a multi-provider bundle: `Request.Provider` determines which provider
-interprets it. A caller that already knows the native ID can use it directly:
+interprets it. This means A3 can continue a conversation originally started
+directly with a provider. A caller that already knows the matching native ID
+can convert it directly and start with a new prompt:
 
 ```go
-request := a3.Request{
+nativeThreadID := "thread-started-outside-a3"
+conversation, err := client.Start(ctx, a3.Request{
 	Provider:     a3.Codex,
-	Continuation: a3.Continuation(threadID),
+	Continuation: a3.Continuation(nativeThreadID),
 	Prompt:       "Continue the review.",
+})
+if err != nil {
+	return err
 }
 ```
+
+The provider must match the ID: A3 treats the value as opaque and passes it
+through that provider's native resume mechanism. The resulting conversation
+emits a replayable `ContinuationEvent` when the ID is known (immediately for
+this resumed case), and `Result.Continuation` retains the latest/final native
+value after completion.
 
 Older A3 releases encoded several providers' IDs into one continuation bundle.
 Before upgrading persisted state, decode that bundle with the older release and

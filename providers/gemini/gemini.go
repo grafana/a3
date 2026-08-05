@@ -4,15 +4,18 @@ package gemini
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/grafana/a3/providers"
-	"github.com/grafana/a3/providers/internal/providerutil"
 )
+
+const maxActivityDetailBytes = 2048
 
 // Build returns the Gemini CLI command for req.
 func Build(req providers.Request) (providers.CommandSpec, error) {
-	if err := providerutil.RejectManagedArgs(req.ExtraArgs, "--output-format", "-o"); err != nil {
+	if err := rejectManagedArgs(req.ExtraArgs, "--output-format", "-o"); err != nil {
 		return providers.CommandSpec{}, err
 	}
 	args := []string{}
@@ -25,7 +28,7 @@ func Build(req providers.Request) (providers.CommandSpec, error) {
 	args = append(args, "--output-format", "stream-json")
 	args = append(args, req.ExtraArgs...)
 	return providers.CommandSpec{
-		Path:    providerutil.CommandPath(req, "A3_GEMINI_BIN", "gemini"),
+		Path:    commandPath(req, "A3_GEMINI_BIN", "gemini"),
 		Args:    args,
 		Env:     req.Env,
 		Workdir: req.Workdir,
@@ -68,7 +71,7 @@ func Parse(data string) providers.StreamEvent {
 		}
 		event.Text = append(event.Text, fragment)
 	case "tool_use":
-		event.Activities = append(event.Activities, providerutil.ToolActivity("gemini:"+native.ToolID, native.ToolName, native.Parameters, "running"))
+		event.Activities = append(event.Activities, toolActivity("gemini:"+native.ToolID, native.ToolName, native.Parameters, "running"))
 	case "tool_result":
 		status := "completed"
 		if strings.EqualFold(native.Status, "error") {
@@ -80,7 +83,7 @@ func Parse(data string) providers.StreamEvent {
 			event.Text = append(event.Text, providers.TextFragment{ID: "agent", Text: native.Result, Complete: true, Summary: true})
 		}
 		if strings.EqualFold(native.Status, "error") {
-			detail := providerutil.FirstNonEmpty(providerutil.ErrorDetail(native.Error), native.Result)
+			detail := firstNonEmpty(errorDetail(native.Error), native.Result)
 			if detail == "" {
 				event.Err = fmt.Errorf("gemini result failed")
 			} else {
@@ -109,4 +112,127 @@ func contentText(raw json.RawMessage) string {
 		}
 	}
 	return text
+}
+
+func commandPath(req providers.Request, envKey, fallback string) string {
+	if req.CommandPath != "" {
+		return req.CommandPath
+	}
+	if value := os.Getenv(envKey); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func rejectManagedArgs(args []string, names ...string) error {
+	for _, arg := range args {
+		for _, name := range names {
+			if arg == name || strings.HasPrefix(arg, name+"=") {
+				return fmt.Errorf("provider transport flag %q is managed by a3", arg)
+			}
+		}
+	}
+	return nil
+}
+
+func toolActivity(id, name string, input map[string]any, status string) providers.Activity {
+	kind := classifyTool(name)
+	label := firstString(input, "command", "file_path", "path", "query", "url", "prompt")
+	if label == "" {
+		label = name
+	}
+	detail := ""
+	if len(input) > 0 {
+		detail = boundedDetail(input)
+	}
+	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
+}
+
+func classifyTool(name string) string {
+	name = strings.ToLower(name)
+	switch {
+	case containsAny(name, "bash", "shell", "command", "exec"):
+		return "command"
+	case containsAny(name, "edit", "write", "patch", "file_change"):
+		return "file-change"
+	case containsAny(name, "websearch", "web_search", "webfetch", "web_fetch"):
+		return "web-search"
+	case containsAny(name, "task", "agent", "delegate"):
+		return "delegated-agent"
+	case strings.Contains(name, "image"):
+		return "image"
+	default:
+		return "tool"
+	}
+}
+
+func containsAny(value string, values ...string) bool {
+	for _, candidate := range values {
+		if strings.Contains(value, candidate) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstString(values map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := values[key].(string); ok && value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func boundedDetail(value any) string {
+	if value == nil {
+		return ""
+	}
+	var detail string
+	if text, ok := value.(string); ok {
+		detail = text
+	} else if encoded, err := json.Marshal(value); err == nil {
+		detail = string(encoded)
+	}
+	if len(detail) <= maxActivityDetailBytes {
+		return detail
+	}
+	end := maxActivityDetailBytes
+	for end > 0 && !utf8.ValidString(detail[:end]) {
+		end--
+	}
+	return detail[:end] + "…"
+}
+
+func errorDetail(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var message string
+	if json.Unmarshal(raw, &message) == nil {
+		return message
+	}
+	var object struct {
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	if json.Unmarshal(raw, &object) == nil {
+		if detail := firstNonEmpty(object.Message, object.Error); detail != "" {
+			return detail
+		}
+	}
+	var value any
+	if json.Unmarshal(raw, &value) == nil {
+		return boundedDetail(value)
+	}
+	return ""
 }

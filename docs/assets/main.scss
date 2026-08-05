@@ -141,11 +141,10 @@ a:hover { color: #ffb66d; }
 
 .providers h2 {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 650;
-  letter-spacing: 0.12em;
+  letter-spacing: -0.01em;
   margin: 0 0 22px;
-  text-transform: uppercase;
 }
 
 .provider-strip {
@@ -183,15 +182,6 @@ a:hover { color: #ffb66d; }
 
 .section-heading { margin-bottom: 28px; }
 
-.eyebrow {
-  color: var(--orange-bright);
-  font-size: 13px;
-  font-weight: 750;
-  letter-spacing: 0.12em;
-  margin: 0 0 8px;
-  text-transform: uppercase;
-}
-
 .docs-section h2,
 .uses h2,
 .final-cta h2 {
@@ -218,6 +208,35 @@ pre {
   overflow-x: auto;
   padding: 22px 24px;
 }
+
+figure.highlight {
+  background: transparent;
+  margin: 16px 0;
+}
+
+figure.highlight pre { margin: 0; }
+
+// Rouge's server-side tokens keep examples readable without shipping a
+// client-side syntax-highlighting library.
+.highlight .c,
+.highlight .c1,
+.highlight .cm { color: #858b98; }
+.highlight .k,
+.highlight .kd,
+.highlight .kn,
+.highlight .kr { color: #ff7b72; }
+.highlight .kt,
+.highlight .nb { color: #d2a8ff; }
+.highlight .s,
+.highlight .s1,
+.highlight .s2 { color: #a5d6ff; }
+.highlight .mi,
+.highlight .mf { color: #79c0ff; }
+.highlight .n,
+.highlight .na,
+.highlight .nx { color: #f5f1ed; }
+.highlight .o,
+.highlight .p { color: #c9d1d9; }
 
 pre code {
   font-size: 14px;

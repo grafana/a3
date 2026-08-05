@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 )
 
 var (
@@ -58,6 +57,88 @@ func (r *Runtime) handleInteractionRequest(id json.RawMessage, method string, pa
 	return true
 }
 
+type serverRequestLifecycle interface {
+	resolveExternally()
+}
+
+func serverRequestKey(id json.RawMessage) string {
+	return strings.TrimSpace(string(id))
+}
+
+func (r *Runtime) registerServerRequest(id json.RawMessage, request serverRequestLifecycle) {
+	r.mu.Lock()
+	r.serverRequests[serverRequestKey(id)] = request
+	r.mu.Unlock()
+}
+
+func (r *Runtime) unregisterServerRequest(id json.RawMessage, request serverRequestLifecycle) {
+	key := serverRequestKey(id)
+	r.mu.Lock()
+	if r.serverRequests[key] == request {
+		delete(r.serverRequests, key)
+	}
+	r.mu.Unlock()
+}
+
+func (r *Runtime) resolveServerRequest(id json.RawMessage) {
+	key := serverRequestKey(id)
+	r.mu.Lock()
+	request := r.serverRequests[key]
+	delete(r.serverRequests, key)
+	r.mu.Unlock()
+	if request != nil {
+		request.resolveExternally()
+	}
+}
+
+type approvalResponse struct {
+	runtime   *Runtime
+	requestID json.RawMessage
+	canceled  chan struct{}
+	respond   func(Response) error
+
+	mu   sync.Mutex
+	done bool
+}
+
+func (r *Runtime) newApprovalResponse(id json.RawMessage, respond func(Response) error) *approvalResponse {
+	response := &approvalResponse{
+		runtime:   r,
+		requestID: append(json.RawMessage(nil), id...),
+		canceled:  make(chan struct{}),
+		respond:   respond,
+	}
+	r.registerServerRequest(id, response)
+	return response
+}
+
+func (r *approvalResponse) send(ctx context.Context, response Response) error {
+	if err := interactionContextError(ctx); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return ErrInteractionResponded
+	}
+	if err := r.respond(response); err != nil {
+		return err
+	}
+	r.done = true
+	r.runtime.unregisterServerRequest(r.requestID, r)
+	return nil
+}
+
+func (r *approvalResponse) resolveExternally() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return
+	}
+	r.done = true
+	close(r.canceled)
+}
+
 type approvalRequest struct {
 	ThreadID           string            `json:"threadId"`
 	ItemID             string            `json:"itemId"`
@@ -81,6 +162,13 @@ func (r *Runtime) handleCommandApproval(id, raw json.RawMessage) {
 		interactionID = request.ItemID
 	}
 	choices, decisions := approvalDecisions(request.AvailableDecisions)
+	response := r.newApprovalResponse(id, func(response Response) error {
+		decision, err := approvalDecision(response, decisions)
+		if err != nil {
+			return err
+		}
+		return r.writeResponse(id, map[string]any{"decision": decision})
+	})
 	interaction := Interaction{
 		ID:       interactionID,
 		ThreadID: r.publicThreadID(request.ThreadID),
@@ -88,15 +176,9 @@ func (r *Runtime) handleCommandApproval(id, raw json.RawMessage) {
 		Title:    "Approve command",
 		Prompt:   firstInteractionText(request.Reason, request.Command),
 		Choices:  choices,
-		Canceled: make(chan struct{}),
+		Canceled: response.canceled,
+		Respond:  response.send,
 	}
-	interaction.Respond = guardedResponse(func(response Response) error {
-		decision, err := approvalDecision(response, decisions)
-		if err != nil {
-			return err
-		}
-		return r.writeResponse(id, map[string]any{"decision": decision})
-	})
 	r.publishInteraction(interaction)
 }
 
@@ -107,6 +189,13 @@ func (r *Runtime) handleFileChangeApproval(id, raw json.RawMessage) {
 		return
 	}
 	choices, decisions := approvalDecisions(nil)
+	response := r.newApprovalResponse(id, func(response Response) error {
+		decision, err := approvalDecision(response, decisions)
+		if err != nil {
+			return err
+		}
+		return r.writeResponse(id, map[string]any{"decision": decision})
+	})
 	interaction := Interaction{
 		ID:       request.ItemID,
 		ThreadID: r.publicThreadID(request.ThreadID),
@@ -114,15 +203,9 @@ func (r *Runtime) handleFileChangeApproval(id, raw json.RawMessage) {
 		Title:    "Approve file changes",
 		Prompt:   firstInteractionText(request.Reason, request.GrantRoot),
 		Choices:  choices,
-		Canceled: make(chan struct{}),
+		Canceled: response.canceled,
+		Respond:  response.send,
 	}
-	interaction.Respond = guardedResponse(func(response Response) error {
-		decision, err := approvalDecision(response, decisions)
-		if err != nil {
-			return err
-		}
-		return r.writeResponse(id, map[string]any{"decision": decision})
-	})
 	r.publishInteraction(interaction)
 }
 
@@ -137,16 +220,7 @@ func (r *Runtime) handlePermissionsApproval(id, raw json.RawMessage) {
 		r.fail(errors.New("decode codex requested permissions"))
 		return
 	}
-	interaction := Interaction{
-		ID:       request.ItemID,
-		ThreadID: r.publicThreadID(request.ThreadID),
-		Kind:     "permission",
-		Title:    "Grant permissions",
-		Prompt:   firstInteractionText(request.Reason, request.Cwd),
-		Choices:  defaultApprovalChoices(),
-		Canceled: make(chan struct{}),
-	}
-	interaction.Respond = guardedResponse(func(response Response) error {
+	response := r.newApprovalResponse(id, func(response Response) error {
 		decision, err := simpleApprovalDecision(response)
 		if err != nil {
 			return err
@@ -167,14 +241,23 @@ func (r *Runtime) handlePermissionsApproval(id, raw json.RawMessage) {
 		}
 		return r.writeResponse(id, map[string]any{"permissions": permissions, "scope": scope})
 	})
+	interaction := Interaction{
+		ID:       request.ItemID,
+		ThreadID: r.publicThreadID(request.ThreadID),
+		Kind:     "permission",
+		Title:    "Grant permissions",
+		Prompt:   firstInteractionText(request.Reason, request.Cwd),
+		Choices:  defaultApprovalChoices(),
+		Canceled: response.canceled,
+		Respond:  response.send,
+	}
 	r.publishInteraction(interaction)
 }
 
 type userInputRequest struct {
-	ThreadID         string                     `json:"threadId"`
-	ItemID           string                     `json:"itemId"`
-	AutoResolutionMS *uint64                    `json:"autoResolutionMs"`
-	Questions        []userInputQuestionRequest `json:"questions"`
+	ThreadID  string                     `json:"threadId"`
+	ItemID    string                     `json:"itemId"`
+	Questions []userInputQuestionRequest `json:"questions"`
 }
 
 type userInputQuestionRequest struct {
@@ -191,8 +274,8 @@ type userInputOptionRequest struct {
 	Description string `json:"description"`
 }
 
-// userInputGroup serializes grouped answers, cancellation, and auto-resolution
-// around one native JSON-RPC result.
+// userInputGroup serializes grouped answers and native resolution around one
+// JSON-RPC result.
 type userInputGroup struct {
 	runtime   *Runtime
 	requestID json.RawMessage
@@ -202,7 +285,6 @@ type userInputGroup struct {
 	answers   map[string][]string
 	answered  map[string]bool
 	done      bool
-	timer     *time.Timer
 }
 
 type userInputQuestion struct {
@@ -263,10 +345,10 @@ func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
 			},
 		})
 	}
+	r.registerServerRequest(id, group)
 	for _, interaction := range interactions {
 		r.publishInteraction(interaction)
 	}
-	group.startAutoResolution(request.AutoResolutionMS)
 }
 
 func (g *userInputGroup) respond(ctx context.Context, questionID string, response Response) error {
@@ -282,10 +364,13 @@ func (g *userInputGroup) respond(ctx context.Context, questionID string, respons
 		if len(response.ChoiceIDs) > 0 || response.Text != "" {
 			return fmt.Errorf("%w: cancellation must not include an answer", ErrInvalidInteractionResponse)
 		}
+		if err := g.runtime.writeRPCError(g.requestID, "interaction cancelled"); err != nil {
+			return err
+		}
 		g.done = true
-		g.stopTimerLocked()
 		g.cancelUnansweredLocked(questionID)
-		return g.runtime.writeRPCError(g.requestID, "interaction cancelled")
+		g.runtime.unregisterServerRequest(g.requestID, g)
+		return nil
 	}
 	question, ok := g.questions[questionID]
 	if !ok {
@@ -300,28 +385,21 @@ func (g *userInputGroup) respond(ctx context.Context, questionID string, respons
 	if len(g.answered) != len(g.questions) {
 		return nil
 	}
-	g.done = true
-	g.stopTimerLocked()
 	answers := make(map[string]any, len(g.answers))
 	for id, values := range g.answers {
 		answers[id] = map[string]any{"answers": values}
 	}
-	return g.runtime.writeResponse(g.requestID, map[string]any{"answers": answers})
+	if err := g.runtime.writeResponse(g.requestID, map[string]any{"answers": answers}); err != nil {
+		delete(g.answers, questionID)
+		delete(g.answered, questionID)
+		return err
+	}
+	g.done = true
+	g.runtime.unregisterServerRequest(g.requestID, g)
+	return nil
 }
 
-func (g *userInputGroup) startAutoResolution(milliseconds *uint64) {
-	if milliseconds == nil {
-		return
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.done {
-		return
-	}
-	g.timer = time.AfterFunc(durationMilliseconds(*milliseconds), g.expire)
-}
-
-func (g *userInputGroup) expire() {
+func (g *userInputGroup) resolveExternally() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.done {
@@ -338,20 +416,6 @@ func (g *userInputGroup) cancelUnansweredLocked(except string) {
 		}
 		close(question.canceled)
 	}
-}
-
-func (g *userInputGroup) stopTimerLocked() {
-	if g.timer != nil {
-		g.timer.Stop()
-	}
-}
-
-func durationMilliseconds(milliseconds uint64) time.Duration {
-	const maxMilliseconds = uint64((1<<63 - 1) / int64(time.Millisecond))
-	if milliseconds > maxMilliseconds {
-		return time.Duration(1<<63 - 1)
-	}
-	return time.Duration(milliseconds) * time.Millisecond
 }
 
 func userInputAnswer(question userInputQuestion, response Response) ([]string, error) {
@@ -513,27 +577,6 @@ func firstInteractionText(values ...string) string {
 		}
 	}
 	return ""
-}
-
-// guardedResponse ensures one successfully written native response per prompt.
-func guardedResponse(respond func(Response) error) func(context.Context, Response) error {
-	var mu sync.Mutex
-	resolved := false
-	return func(ctx context.Context, response Response) error {
-		if err := interactionContextError(ctx); err != nil {
-			return err
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if resolved {
-			return ErrInteractionResponded
-		}
-		if err := respond(response); err != nil {
-			return err
-		}
-		resolved = true
-		return nil
-	}
 }
 
 func interactionContextError(ctx context.Context) error {

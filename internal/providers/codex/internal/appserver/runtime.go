@@ -77,6 +77,7 @@ type Runtime struct {
 	turnID           string
 	active           map[string]Activity
 	threads          map[string]Thread
+	serverRequests   map[string]serverRequestLifecycle
 	settled          bool
 	interruptPending bool
 }
@@ -84,12 +85,13 @@ type Runtime struct {
 // New creates a Codex app-server runtime over stdin.
 func New(stdin io.Writer, config Config, callbacks Callbacks) *Runtime {
 	return &Runtime{
-		stdin:     stdin,
-		config:    config,
-		callbacks: callbacks,
-		nextID:    3,
-		active:    make(map[string]Activity),
-		threads:   make(map[string]Thread),
+		stdin:          stdin,
+		config:         config,
+		callbacks:      callbacks,
+		nextID:         3,
+		active:         make(map[string]Activity),
+		threads:        make(map[string]Thread),
+		serverRequests: make(map[string]serverRequestLifecycle),
 	}
 }
 
@@ -268,6 +270,13 @@ func validateSandbox(sandbox string) error {
 
 func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 	switch method {
+	case "serverRequest/resolved":
+		var event struct {
+			RequestID json.RawMessage `json:"requestId"`
+		}
+		if json.Unmarshal(params, &event) == nil && hasRPCID(event.RequestID) {
+			r.resolveServerRequest(event.RequestID)
+		}
 	case "item/agentMessage/delta":
 		var event struct {
 			ThreadID string `json:"threadId"`

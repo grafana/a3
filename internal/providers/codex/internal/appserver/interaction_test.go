@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 )
@@ -98,6 +99,120 @@ func TestRuntimePublishesApprovalInteractions(t *testing.T) {
 	}
 }
 
+func TestRuntimeResolvedNotificationCancelsApprovalInteractions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		request      string
+		notification string
+	}{
+		{
+			name:         "command",
+			request:      `{"id":"command-rpc","method":"item/commandExecution/requestApproval","params":{"threadId":"thread-1","itemId":"cmd-1","command":"go test ./..."}}`,
+			notification: `{"method":"serverRequest/resolved","params":{"threadId":"thread-1","requestId":"command-rpc"}}`,
+		},
+		{
+			name:         "file change",
+			request:      `{"id":7,"method":"item/fileChange/requestApproval","params":{"threadId":"thread-1","itemId":"patch-1"}}`,
+			notification: `{"method":"serverRequest/resolved","params":{"threadId":"thread-1","requestId":7}}`,
+		},
+		{
+			name:         "permissions",
+			request:      `{"id":"permissions-rpc","method":"item/permissions/requestApproval","params":{"threadId":"thread-1","itemId":"permissions-1","permissions":{"network":{"enabled":true}}}}`,
+			notification: `{"method":"serverRequest/resolved","params":{"threadId":"thread-1","requestId":"permissions-rpc"}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var stdin bytes.Buffer
+			var interaction Interaction
+			runtime := New(&stdin, Config{}, Callbacks{Interaction: func(event Interaction) {
+				interaction = event
+			}})
+
+			runtime.HandleLine(tt.request)
+			runtime.HandleLine(tt.notification)
+
+			select {
+			case <-interaction.Canceled:
+			case <-time.After(time.Second):
+				t.Fatal("resolved interaction was not canceled")
+			}
+			if err := interaction.Respond(context.Background(), Response{Cancel: true}); !errors.Is(err, ErrInteractionResponded) {
+				t.Fatalf("late response = %v, want ErrInteractionResponded", err)
+			}
+			if stdin.Len() != 0 {
+				t.Fatalf("resolved interaction wrote native response: %q", stdin.String())
+			}
+		})
+	}
+}
+
+func TestRuntimeResolvedNotificationDoesNotCancelAcceptedApproval(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var interaction Interaction
+	runtime := New(&stdin, Config{}, Callbacks{Interaction: func(event Interaction) { interaction = event }})
+	runtime.HandleLine(`{"id":"rpc-1","method":"item/commandExecution/requestApproval","params":{"threadId":"thread-1","itemId":"cmd-1","command":"go test ./..."}}`)
+
+	if err := interaction.Respond(context.Background(), Response{ChoiceIDs: []string{"accept"}}); err != nil {
+		t.Fatal(err)
+	}
+	runtime.HandleLine(`{"method":"serverRequest/resolved","params":{"threadId":"thread-1","requestId":"rpc-1"}}`)
+
+	assertInteractionOpen(t, interaction.Canceled)
+	if got := rpcLines(t, stdin.String()); len(got) != 1 {
+		t.Fatalf("native responses = %#v, want one", got)
+	}
+}
+
+func TestRuntimeResolvedNotificationAndApprovalResponseAreAtomic(t *testing.T) {
+	t.Parallel()
+
+	for range 100 {
+		var stdin bytes.Buffer
+		var interaction Interaction
+		runtime := New(&stdin, Config{}, Callbacks{Interaction: func(event Interaction) { interaction = event }})
+		runtime.HandleLine(`{"id":"rpc-1","method":"item/commandExecution/requestApproval","params":{"threadId":"thread-1","itemId":"cmd-1","command":"go test ./..."}}`)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		result := make(chan error, 1)
+		go func() {
+			defer wg.Done()
+			result <- interaction.Respond(context.Background(), Response{ChoiceIDs: []string{"accept"}})
+		}()
+		go func() {
+			defer wg.Done()
+			runtime.HandleLine(`{"method":"serverRequest/resolved","params":{"threadId":"thread-1","requestId":"rpc-1"}}`)
+		}()
+		wg.Wait()
+
+		err := <-result
+		if err == nil {
+			if got := rpcLines(t, stdin.String()); len(got) != 1 {
+				t.Fatalf("successful response writes = %#v, want one", got)
+			}
+			assertInteractionOpen(t, interaction.Canceled)
+			continue
+		}
+		if !errors.Is(err, ErrInteractionResponded) {
+			t.Fatalf("response error = %v, want nil or ErrInteractionResponded", err)
+		}
+		select {
+		case <-interaction.Canceled:
+		case <-time.After(time.Second):
+			t.Fatal("externally resolved interaction was not canceled")
+		}
+		if stdin.Len() != 0 {
+			t.Fatalf("resolved response wrote stdin: %q", stdin.String())
+		}
+	}
+}
+
 func TestRuntimeAggregatesRequestUserInputQuestions(t *testing.T) {
 	t.Parallel()
 
@@ -145,6 +260,79 @@ func TestRuntimeAggregatesRequestUserInputQuestions(t *testing.T) {
 	}}
 	if !reflect.DeepEqual(lines[0]["result"], wantResult) {
 		t.Fatalf("result = %#v, want %#v", lines[0]["result"], wantResult)
+	}
+}
+
+func TestRuntimeResolvedNotificationCancelsUnansweredUserInputQuestions(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var interactions []Interaction
+	runtime := New(&stdin, Config{}, Callbacks{Interaction: func(event Interaction) {
+		interactions = append(interactions, event)
+	}})
+	runtime.HandleLine(`{"id":9,"method":"item/tool/requestUserInput","params":{"threadId":"thread-1","itemId":"input-1","questions":[{"id":"first","question":"First?","options":[{"label":"Yes"}]},{"id":"last","question":"Last?","options":[{"label":"Yes"}]}]}}`)
+
+	if err := interactions[0].Respond(context.Background(), Response{ChoiceIDs: []string{"Yes"}}); err != nil {
+		t.Fatalf("answer first question: %v", err)
+	}
+	runtime.HandleLine(`{"method":"serverRequest/resolved","params":{"threadId":"thread-1","requestId":9}}`)
+
+	assertInteractionOpen(t, interactions[0].Canceled)
+	select {
+	case <-interactions[1].Canceled:
+	case <-time.After(time.Second):
+		t.Fatal("unanswered question was not canceled")
+	}
+	if err := interactions[1].Respond(context.Background(), Response{ChoiceIDs: []string{"Yes"}}); !errors.Is(err, ErrInteractionResponded) {
+		t.Fatalf("late response = %v, want ErrInteractionResponded", err)
+	}
+	if stdin.Len() != 0 {
+		t.Fatalf("resolved request wrote native response: %q", stdin.String())
+	}
+}
+
+func TestRuntimeResolvedNotificationAndUserInputResponseAreAtomic(t *testing.T) {
+	t.Parallel()
+
+	for range 100 {
+		var stdin bytes.Buffer
+		var interaction Interaction
+		runtime := New(&stdin, Config{}, Callbacks{Interaction: func(event Interaction) { interaction = event }})
+		runtime.HandleLine(`{"id":"input-rpc","method":"item/tool/requestUserInput","params":{"threadId":"thread-1","itemId":"input-1","questions":[{"id":"only","question":"Only?","options":[{"label":"Yes"}]}]}}`)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		result := make(chan error, 1)
+		go func() {
+			defer wg.Done()
+			result <- interaction.Respond(context.Background(), Response{ChoiceIDs: []string{"Yes"}})
+		}()
+		go func() {
+			defer wg.Done()
+			runtime.HandleLine(`{"method":"serverRequest/resolved","params":{"threadId":"thread-1","requestId":"input-rpc"}}`)
+		}()
+		wg.Wait()
+
+		err := <-result
+		if err == nil {
+			if got := rpcLines(t, stdin.String()); len(got) != 1 {
+				t.Fatalf("successful response writes = %#v, want one", got)
+			}
+			assertInteractionOpen(t, interaction.Canceled)
+			continue
+		}
+		if !errors.Is(err, ErrInteractionResponded) {
+			t.Fatalf("response error = %v, want nil or ErrInteractionResponded", err)
+		}
+		select {
+		case <-interaction.Canceled:
+		case <-time.After(time.Second):
+			t.Fatal("externally resolved question was not canceled")
+		}
+		if stdin.Len() != 0 {
+			t.Fatalf("resolved response wrote stdin: %q", stdin.String())
+		}
 	}
 }
 
@@ -209,71 +397,6 @@ func TestRuntimeCancelingUserInputCancelsUnansweredSiblings(t *testing.T) {
 	}
 	if got := rpcLines(t, stdin.String()); len(got) != 1 || got[0]["error"] == nil {
 		t.Fatalf("native responses = %#v, want one cancellation", got)
-	}
-}
-
-func TestRuntimeAutoResolutionCancelsUnansweredQuestions(t *testing.T) {
-	t.Parallel()
-
-	var stdin bytes.Buffer
-	var interactions []Interaction
-	runtime := New(&stdin, Config{}, Callbacks{Interaction: func(event Interaction) {
-		interactions = append(interactions, event)
-	}})
-	runtime.HandleLine(`{"id":"input-rpc","method":"item/tool/requestUserInput","params":{"threadId":"thread-1","itemId":"input-1","autoResolutionMs":10,"questions":[{"id":"first","question":"First?","options":[{"label":"Yes"}]},{"id":"last","question":"Last?","options":[{"label":"Yes"}]}]}}`)
-
-	if len(interactions) != 2 {
-		t.Fatalf("interactions = %#v, want two", interactions)
-	}
-	if err := interactions[0].Respond(context.Background(), Response{ChoiceIDs: []string{"Yes"}}); err != nil {
-		t.Fatalf("answer first question: %v", err)
-	}
-	select {
-	case <-interactions[1].Canceled:
-	case <-time.After(time.Second):
-		t.Fatal("auto-resolution did not cancel unanswered question")
-	}
-	assertInteractionOpen(t, interactions[0].Canceled)
-	if err := interactions[1].Respond(context.Background(), Response{ChoiceIDs: []string{"Yes"}}); !errors.Is(err, ErrInteractionResponded) {
-		t.Fatalf("late auto-resolved response = %v, want ErrInteractionResponded", err)
-	}
-	if stdin.Len() != 0 {
-		t.Fatalf("auto-resolution wrote native response: %q", stdin.String())
-	}
-}
-
-func TestRuntimeAutoResolutionAndFinalAnswerAreAtomic(t *testing.T) {
-	t.Parallel()
-
-	for range 100 {
-		var stdin bytes.Buffer
-		var interaction Interaction
-		runtime := New(&stdin, Config{}, Callbacks{Interaction: func(event Interaction) { interaction = event }})
-		runtime.HandleLine(`{"id":"input-rpc","method":"item/tool/requestUserInput","params":{"threadId":"thread-1","itemId":"input-1","autoResolutionMs":0,"questions":[{"id":"only","question":"Only?","options":[{"label":"Yes"}]}]}}`)
-
-		result := make(chan error, 1)
-		go func() {
-			result <- interaction.Respond(context.Background(), Response{ChoiceIDs: []string{"Yes"}})
-		}()
-		err := <-result
-		if err == nil {
-			if got := rpcLines(t, stdin.String()); len(got) != 1 {
-				t.Fatalf("successful response writes = %#v, want one", got)
-			}
-			assertInteractionOpen(t, interaction.Canceled)
-			continue
-		}
-		if !errors.Is(err, ErrInteractionResponded) {
-			t.Fatalf("response error = %v, want nil or ErrInteractionResponded", err)
-		}
-		select {
-		case <-interaction.Canceled:
-		case <-time.After(time.Second):
-			t.Fatal("auto-resolved interaction did not close cancellation channel")
-		}
-		if stdin.Len() != 0 {
-			t.Fatalf("expired response wrote stdin: %q", stdin.String())
-		}
 	}
 }
 

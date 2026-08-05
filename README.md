@@ -31,5 +31,7 @@ if err != nil {
 fmt.Println(result.Message)
 ```
 
+Features include provider-neutral conversations, streamed events, continuation, lifecycle hooks, exact-command execution, and capability-aware follow-ups and agent interruption.
+
 - [Documentation](https://fuzzy-carnival-p3vw26j.pages.github.io/)
 - [Go API reference](https://fuzzy-carnival-p3vw26j.pages.github.io/go/)

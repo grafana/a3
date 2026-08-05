@@ -62,10 +62,11 @@
 //
 // Advanced use starts a live conversation. Stream returns lifecycle, child
 // thread, text, and activity events in order, allowing a UI to render a response
-// as it arrives. The root conversation has an empty ThreadID. Providers that
-// expose child identity emit ThreadEvent snapshots and attribute their ordinary
-// text and activity events with the matching ThreadID. ThreadID is local to
-// streamed child work; it is not a Continuation and cannot resume a session.
+// as it arrives. Use [Conversation.IsRootThread] to distinguish root output
+// from child-thread output. Providers that expose child identity emit
+// ThreadEvent snapshots and attribute their ordinary text and activity events
+// with the matching ThreadID. ThreadID is local to streamed child work; it is
+// not a Continuation and cannot resume a session.
 // Calling Input transfers input-closure responsibility to the caller, so close
 // it after the final caller message. If Input is never called, Wait closes it
 // automatically before waiting for the provider to finish:
@@ -90,10 +91,14 @@
 //		case a3.ThreadEvent:
 //			// Update the child thread identified by event.ID.
 //		case a3.TextEvent:
-//			// event.ThreadID is empty for the root conversation.
+//			if conversation.IsRootThread(event.ThreadID) {
+//				// Render root-conversation text.
+//			}
 //			fmt.Print(event.Delta)
 //		case a3.ActivityEvent:
-//			// Attribute activity with event.ThreadID when non-empty.
+//			if !conversation.IsRootThread(event.ThreadID) {
+//				// Attribute activity to the child identified by event.ThreadID.
+//			}
 //		}
 //	}
 //	// Wait returns the final summary after the stream has closed.

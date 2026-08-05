@@ -33,11 +33,11 @@ arguments that A3 does not manage itself.
 ## Child thread compatibility
 
 A3 represents provider-created child work as threads on the same ordered
-conversation stream. The root `Conversation` is implicit: an empty `ThreadID`
-on `TextEvent` or `ActivityEvent` means the root conversation. A non-empty ID
-attributes the event to a child announced by `ThreadEvent`. A `ThreadEvent`
-contains only structural lifecycle data (`ID`, `ParentID`, and `Status`);
-conversation content remains in ordinary text and activity events.
+conversation stream. The root `Conversation` is implicit. Use
+`conversation.IsRootThread(event.ThreadID)` to distinguish root output from
+child work announced by `ThreadEvent`. A `ThreadEvent` contains only structural
+lifecycle data (`ID`, `ParentID`, and `Status`); conversation content remains in
+ordinary text and activity events.
 
 `ThreadID` and `Continuation` serve different scopes. A continuation is the
 provider-native ID used to resume the root conversation later. A thread ID

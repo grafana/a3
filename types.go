@@ -185,8 +185,8 @@ func (ConversationEvent) streamEvent() {}
 type TextEvent struct {
 	// ID identifies the logical assistant stream that produced the text.
 	ID string
-	// ThreadID identifies the child thread that produced the text. It is empty
-	// for the root conversation.
+	// ThreadID identifies the thread that produced the text. Use
+	// Conversation.IsRootThread to determine whether it is the root thread.
 	ThreadID ThreadID
 	// Text is the full assistant message accumulated so far.
 	Text string
@@ -271,8 +271,8 @@ const (
 // update, allowing a UI to position activity among streamed text.
 type ActivityEvent struct {
 	ID string
-	// ThreadID identifies the child thread that produced the activity. It is
-	// empty for the root conversation.
+	// ThreadID identifies the thread that produced the activity. Use
+	// Conversation.IsRootThread to determine whether it is the root thread.
 	ThreadID   ThreadID
 	Kind       ActivityKind
 	Status     Status

@@ -22,7 +22,9 @@
 // github.com/grafana/a3/pkg/instrumentation.Instrumenter when a command should
 // be wrapped or have environment added before launch.
 //
-// Basic use starts an agent, waits for its answer, and then closes the client:
+// Basic use starts an agent, waits for its answer, and then closes the client.
+// Ask owns the short-lived conversation for you, so it is the best default when
+// one prompt and one final result are all the caller needs:
 //
 //	client := a3.New()
 //	defer client.Close()
@@ -37,8 +39,10 @@
 //	fmt.Println(result.Message)
 //
 // Advanced use starts a live conversation. Stream returns lifecycle, text, and
-// activity events in order. Calling Input transfers input-closure responsibility
-// to the caller, so close it after the final caller message:
+// activity events in order, allowing a UI to render a response as it arrives.
+// Calling Input transfers input-closure responsibility to the caller, so close
+// it after the final caller message. If Input is never called, Wait closes it
+// automatically before waiting for the provider to finish:
 //
 //	conversation, err := client.Start(ctx, a3.Request{
 //		Provider: a3.Claude,
@@ -61,7 +65,12 @@
 //			// Update an activity view.
 //		}
 //	}
+//	// Wait returns the final summary after the stream has closed.
 //	result, err := conversation.Wait(ctx)
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Println(result.Message)
 //
 // See the package README for a concise walkthrough and links to the complete
 // API, CLI, and GitHub Action guides.

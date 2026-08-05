@@ -6,6 +6,8 @@ import (
 	"io"
 	"sync"
 	"time"
+
+	"github.com/grafana/a3/pkg/instrumentation"
 )
 
 // Provider names the coding-agent CLI integration a request should run.
@@ -51,10 +53,11 @@ const (
 
 // Request describes one coding-agent process.
 //
-// A Request is a snapshot: Start, Ask, and task loading copy the values
-// they need and do not observe later mutations. Prompt is the initial user
-// message. ExtraArgs are native provider arguments and are passed after the
-// arguments managed by a3.
+// A Request is a snapshot: Start, Ask, and task loading copy the slice values
+// they need and do not observe later mutations. Instrumenter is retained as an
+// interface value and must be safe for concurrent use. Prompt is the initial
+// user message. ExtraArgs are native provider arguments and are passed after
+// the arguments managed by a3.
 type Request struct {
 	// Name is an optional task name persisted with process state.
 	Name string
@@ -81,35 +84,10 @@ type Request struct {
 	Env []string
 	// OutputLogDir enables raw stdout/stderr capture into timestamped log files.
 	OutputLogDir string
-	// O11y optionally runs the provider CLI under an agent o11y launcher. Only
-	// providers the selected backend knows how to launch can be wrapped.
-	O11y O11y
+	// Instrumenter optionally prepares the process command immediately before
+	// launch. It is separate from process lifecycle events and callbacks.
+	Instrumenter instrumentation.Instrumenter
 }
-
-// O11y configures optional wrapping through an agent o11y launcher.
-//
-// When Enabled is true, a3 asks the selected Backend to launch the
-// provider and forwards the original provider arguments after `--`. Backends
-// only support providers they know how to start. Tags are backend-specific
-// key=value labels attached to the captured process.
-type O11y struct {
-	// Enabled wraps the provider command with the selected o11y backend.
-	Enabled bool
-	// Backend selects the launcher integration. Empty means O11yGrafanaAgent.
-	Backend O11yBackend
-	// Tags are backend-specific key=value labels attached to the process.
-	Tags []string
-}
-
-// O11yBackend identifies an o11y launcher integration.
-//
-// The empty value means the default backend, currently O11yGrafanaAgent.
-type O11yBackend string
-
-const (
-	// O11yGrafanaAgent runs providers through grafana/agento11y.
-	O11yGrafanaAgent O11yBackend = "grafana_agent"
-)
 
 // EventType classifies raw process lifecycle and stream events.
 type EventType string

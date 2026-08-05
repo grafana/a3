@@ -157,16 +157,44 @@ still available for integrations that truly own an exact command, but it uses
 generic structured-output parsing and does not enable a provider's managed
 native runtime.
 
-## Agent o11y
+## Process instrumentation and Agent o11y
 
-The launcher integration uses generic o11y terminology and plugs into
-`grafana/agento11y`. The default backend is `grafana_agent`, which runs:
+The Go API now exposes a vendor-neutral process-launch extension point instead
+of Grafana-specific configuration in the root package. `Request.O11y`, `O11y`,
+`O11yBackend`, `O11yGrafanaAgent`, and the root `ErrO11y*` errors were removed.
+Configure Grafana Agent Observability through its implementation package:
+
+```go
+import grafanainstrumentation "github.com/grafana/a3/pkg/instrumentation/grafana"
+
+request.Instrumenter = grafanainstrumentation.New(
+	grafanainstrumentation.Config{
+		Agent: "codex",
+		Tags:  []string{"project=a3"},
+	},
+)
+```
+
+Custom integrations implement `instrumentation.Instrumenter`, which transforms
+a `proc.Command` immediately before launch. It is deliberately separate from
+the A3 process stream and lifecycle callback APIs. Instrumentation now applies
+to both provider-built `Start` commands and exact `StartCommand` specs.
+Grafana-specific validation errors are now `grafana.ErrInvalidTag` and
+`grafana.ErrUnsupportedAgent`.
+
+The A3 CLI, task YAML, and GitHub Action retain their `o11y` flags and fields.
+The root `LoadTaskFile` helpers no longer construct vendor-specific
+instrumentation; Go callers that load a task file directly must attach an
+instrumenter themselves. This is the unavoidable compatibility break that
+keeps core A3 independent of Grafana-specific code.
+
+The Grafana implementation continues to run:
 
 ```text
 agento11y <agent> [--tag key=value] -- <provider args>
 ```
 
-Supported wrapped providers are `claude`, `codex`, `opencode`, and `pi`.
+Supported wrapped agents remain `claude`, `codex`, `opencode`, and `pi`.
 
 ## Vercel AI SDK UI
 

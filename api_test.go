@@ -49,6 +49,18 @@ func TestPrimaryAPIDoesNotExposeQueueOperations(t *testing.T) {
 	}
 }
 
+func TestPrimaryAPIUsesVendorNeutralInstrumentation(t *testing.T) {
+	t.Parallel()
+
+	requestType := reflect.TypeOf(a3.Request{})
+	if _, ok := requestType.FieldByName("Instrumenter"); !ok {
+		t.Fatal("Request does not expose Instrumenter")
+	}
+	if _, ok := requestType.FieldByName("O11y"); ok {
+		t.Fatal("Request exposes vendor-specific O11y configuration")
+	}
+}
+
 func TestPrimaryAPIUsesConversationType(t *testing.T) {
 	t.Parallel()
 

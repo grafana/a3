@@ -80,7 +80,6 @@ type Process struct {
 func requestSnapshot(req Request) Request {
 	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
 	req.Env = append([]string(nil), req.Env...)
-	req.O11y.Tags = append([]string(nil), req.O11y.Tags...)
 	return req
 }
 

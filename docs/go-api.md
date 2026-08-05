@@ -89,6 +89,45 @@ check which production provider CLIs are available before choosing one. See
 returns only `Result`. Use `Start` when the caller needs to consume those
 events.
 
+## Instrument Process Launches
+
+Set `Request.Instrumenter` when a process command should be wrapped or have
+environment added immediately before launch. The interface lives in the focused
+`github.com/grafana/a3/pkg/instrumentation` package and receives a
+`proc.Command`:
+
+```go
+type Instrumenter interface {
+	Instrument(context.Context, proc.Command) (proc.Command, error)
+}
+```
+
+Grafana Agent Observability is an implementation rather than a core A3
+dependency:
+
+```go
+import grafanainstrumentation "github.com/grafana/a3/pkg/instrumentation/grafana"
+
+process, err := client.Start(ctx, a3.Request{
+	Provider: a3.Codex,
+	Prompt:   "Review this repository.",
+	Instrumenter: grafanainstrumentation.New(grafanainstrumentation.Config{
+		Agent: "codex",
+		Tags:  []string{"project=a3", "team=ai"},
+	}),
+})
+```
+
+The instrumenter runs once after A3 builds a provider command and immediately
+before it launches the process. It also applies to `StartCommand`; that method
+still preserves the supplied command exactly before instrumentation. An
+instrumentation error is returned directly from `Start` or `StartCommand`, and
+no process is launched.
+
+Instrumentation is intentionally not an event hook. Consume `Process.Stream`
+for provider-neutral text, activity, and lifecycle events, or use the separate
+`ProcessHandler` API when raw lifecycle callbacks are needed.
+
 ## Run Batches
 
 `Client` deliberately has no queue or concurrency policy. For batch work, put

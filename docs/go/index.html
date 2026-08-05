@@ -107,6 +107,10 @@ Pi uses its JSONL RPC mode for both one-shot and live processes.
 wait on, and stop.
 <li><a href="#Result">Result</a> is the final outcome once a process has exited.
 </ul>
+<p>Process launch instrumentation is deliberately separate from those
+lifecycle APIs. Set <a href="#Request.Instrumenter">Request.Instrumenter</a> to an implementation of
+github.com/grafana/a3/pkg/instrumentation.Instrumenter when a command should
+be wrapped or have environment added before launch.
 <p>See the package README for a concise walkthrough and links to the complete
 API, CLI, and GitHub Action guides.
 
@@ -200,16 +204,6 @@ API, CLI, and GitHub Action guides.
 			
 				
 				<dd><a href="#EventType">type EventType</a></dd>
-				
-				
-			
-				
-				<dd><a href="#O11y">type O11y</a></dd>
-				
-				
-			
-				
-				<dd><a href="#O11yBackend">type O11yBackend</a></dd>
 				
 				
 			
@@ -381,25 +375,6 @@ API, CLI, and GitHub Action guides.
 			
 				
 				<pre>var (
-    <span class="comment">// ErrUnknownProvider is returned when Request.Provider is empty or not one</span>
-    <span class="comment">// of the supported provider constants.</span>
-    <span id="ErrUnknownProvider">ErrUnknownProvider</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;unknown provider&#34;)
-    <span class="comment">// ErrUnknownO11yBackend is returned when Request.O11y names a backend a3</span>
-    <span class="comment">// does not know how to launch.</span>
-    <span id="ErrUnknownO11yBackend">ErrUnknownO11yBackend</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;unknown o11y backend&#34;)
-    <span class="comment">// ErrO11yUnsupportedProvider is returned when Request.O11y is enabled for a</span>
-    <span class="comment">// provider the selected backend cannot wrap.</span>
-    <span id="ErrO11yUnsupportedProvider">ErrO11yUnsupportedProvider</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;o11y backend cannot wrap provider&#34;)
-    <span class="comment">// ErrO11yInvalidTag is returned when a Request.O11y.Tags entry is not a</span>
-    <span class="comment">// key=value pair with a non-empty key.</span>
-    <span id="ErrO11yInvalidTag">ErrO11yInvalidTag</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;invalid o11y tag&#34;)
-    <span class="comment">// ErrO11yTagsWithoutWrap is returned when Request.O11y.Tags is set without</span>
-    <span class="comment">// Request.O11y.Enabled, so the tags would have nowhere to go.</span>
-    <span id="ErrO11yTagsWithoutWrap">ErrO11yTagsWithoutWrap</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;o11y tags require o11y wrapping&#34;)
-)</pre>
-			
-				
-				<pre>var (
     <span class="comment">// ErrClientClosed is returned when a process is started after the client is</span>
     <span class="comment">// closed.</span>
     <span id="ErrClientClosed">ErrClientClosed</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: client closed&#34;)
@@ -417,6 +392,13 @@ API, CLI, and GitHub Action guides.
 				<p>ErrInvalidConversationID reports malformed encoded conversation state.
 
 				<pre>var <span id="ErrInvalidConversationID">ErrInvalidConversationID</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;invalid conversation id&#34;)</pre>
+			
+				
+				<pre>var (
+    <span class="comment">// ErrUnknownProvider is returned when Request.Provider is empty or not one</span>
+    <span class="comment">// of the supported provider constants.</span>
+    <span id="ErrUnknownProvider">ErrUnknownProvider</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;unknown provider&#34;)
+)</pre>
 			
 		
 		
@@ -439,7 +421,7 @@ it kills the process group. os.ErrNotExist is returned when id is unknown.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9095:9271#L241">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8347:8523#L219">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -474,7 +456,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7907:7931#L211">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7159:7183#L189">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -511,7 +493,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8547:8573#L227">ActivityStatus</a>
+			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7799:7825#L205">ActivityStatus</a>
 				<a class="permalink" href="#ActivityStatus">&#xb6;</a>
 				
 				
@@ -542,7 +524,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12128:12282#L317">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11380:11534#L295">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -566,7 +548,7 @@ process finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=12437:12469#L329">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=11689:11721#L307">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -581,7 +563,7 @@ client when it is no longer needed to stop and release owned processes.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=14445:14515#L404">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=13697:13767#L382">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -596,7 +578,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=12763:12793#L344">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=12015:12045#L322">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -624,15 +606,15 @@ process. Startup failures are returned directly.
 				
 			
 				
-				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=921:1020#L33">StartCommand</a>
+				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=970:1069#L33">StartCommand</a>
 					<a class="permalink" href="#Client.StartCommand">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func (c *<a href="#Client">Client</a>) StartCommand(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, req <a href="#Request">Request</a>, spec <a href="#CommandSpec">CommandSpec</a>) (*<a href="#Process">Process</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
-				<p>StartCommand launches spec exactly as supplied. It does not call the provider
-command builder, select a native provider protocol, or merge command fields
-from req into spec.
+				<p>StartCommand launches spec without rebuilding it from provider fields. It
+does not select a native provider protocol or merge command fields from req
+into spec. Request.Instrumenter may wrap spec immediately before launch.
 
 				
 				
@@ -641,7 +623,7 @@ from req into spec.
 		
 			
 			
-			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/provider.go?s=774:1068#L15">CommandSpec</a>
+			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/provider.go?s=763:1057#L14">CommandSpec</a>
 				<a class="permalink" href="#CommandSpec">&#xb6;</a>
 				
 				
@@ -771,7 +753,7 @@ raw-URL-base64 encoded so it can be passed through flags and JSON safely.
 		
 			
 			
-			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4580:4808#L122">Event</a>
+			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3832:4060#L100">Event</a>
 				<a class="permalink" href="#Event">&#xb6;</a>
 				
 				
@@ -804,7 +786,7 @@ EventExit is emitted after the process has finished and buffers are settled.
 		
 			
 			
-			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3945:3966#L105">EventType</a>
+			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3197:3218#L83">EventType</a>
 				<a class="permalink" href="#EventType">&#xb6;</a>
 				
 				
@@ -839,72 +821,7 @@ EventExit is emitted after the process has finished and buffers are settled.
 		
 			
 			
-			<h2 id="O11y">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3309:3598#L85">O11y</a>
-				<a class="permalink" href="#O11y">&#xb6;</a>
-				
-				
-			</h2>
-			<p>O11y configures optional wrapping through an agent o11y launcher.
-<p>When Enabled is true, a3 asks the selected Backend to launch the
-provider and forwards the original provider arguments after `--`. Backends
-only support providers they know how to start. Tags are backend-specific
-key=value labels attached to the captured process.
-
-			<pre>type O11y struct {
-<span id="O11y.Enabled"></span>    <span class="comment">// Enabled wraps the provider command with the selected o11y backend.</span>
-    Enabled <a href="https://pkg.go.dev/builtin#bool">bool</a>
-<span id="O11y.Backend"></span>    <span class="comment">// Backend selects the launcher integration. Empty means O11yGrafanaAgent.</span>
-    Backend <a href="#O11yBackend">O11yBackend</a>
-<span id="O11y.Tags"></span>    <span class="comment">// Tags are backend-specific key=value labels attached to the process.</span>
-    Tags []<a href="https://pkg.go.dev/builtin#string">string</a>
-}
-</pre>
-
-			
-
-			
-
-			
-			
-			
-
-			
-
-			
-		
-			
-			
-			<h2 id="O11yBackend">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3733:3756#L97">O11yBackend</a>
-				<a class="permalink" href="#O11yBackend">&#xb6;</a>
-				
-				
-			</h2>
-			<p>O11yBackend identifies an o11y launcher integration.
-<p>The empty value means the default backend, currently O11yGrafanaAgent.
-
-			<pre>type O11yBackend <a href="https://pkg.go.dev/builtin#string">string</a></pre>
-
-			
-				
-				<pre>const (
-    <span class="comment">// O11yGrafanaAgent runs providers through grafana/agento11y.</span>
-    <span id="O11yGrafanaAgent">O11yGrafanaAgent</span> <a href="#O11yBackend">O11yBackend</a> = &#34;grafana_agent&#34;
-)</pre>
-			
-
-			
-
-			
-			
-			
-
-			
-
-			
-		
-			
-			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13632:13657#L380">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12884:12909#L358">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -923,7 +840,7 @@ key=value labels attached to the captured process.
 
 			
 				
-				<h3 id="WithHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=14092:14139#L394">WithHandler</a>
+				<h3 id="WithHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=13344:13391#L372">WithHandler</a>
 					<a class="permalink" href="#WithHandler">&#xb6;</a>
 					
 					
@@ -936,7 +853,7 @@ additive; pass it more than once to call multiple handlers for every process.
 				
 			
 				
-				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=13751:13787#L384">WithStateDir</a>
+				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=13003:13039#L362">WithStateDir</a>
 					<a class="permalink" href="#WithStateDir">&#xb6;</a>
 					
 					
@@ -985,7 +902,7 @@ otherwise.
 
 			
 				
-				<h3 id="Process.ID">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=2493:2522#L87">ID</a>
+				<h3 id="Process.ID">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=2436:2465#L86">ID</a>
 					<a class="permalink" href="#Process.ID">&#xb6;</a>
 					
 					
@@ -1000,7 +917,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Process.Input">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=3297:3337#L120">Input</a>
+				<h3 id="Process.Input">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=3240:3280#L119">Input</a>
 					<a class="permalink" href="#Process.Input">&#xb6;</a>
 					
 					
@@ -1018,7 +935,7 @@ writes because their initial prompt and protocol input are owned by A3.
 				
 			
 				
-				<h3 id="Process.InterruptAgent">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=3851:3910#L132">InterruptAgent</a>
+				<h3 id="Process.InterruptAgent">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=3794:3853#L131">InterruptAgent</a>
 					<a class="permalink" href="#Process.InterruptAgent">&#xb6;</a>
 					
 					
@@ -1037,7 +954,7 @@ Exact commands and other providers return ErrInterruptUnsupported.
 				
 			
 				
-				<h3 id="Process.Stop">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=7855:7916#L324">Stop</a>
+				<h3 id="Process.Stop">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=7798:7859#L323">Stop</a>
 					<a class="permalink" href="#Process.Stop">&#xb6;</a>
 					
 					
@@ -1068,7 +985,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Process.Wait">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=7440:7499#L312">Wait</a>
+				<h3 id="Process.Wait">func (*Process) <a href="https://github.com/grafana/a3/blob/main/process_lifecycle.go?s=7383:7442#L311">Wait</a>
 					<a class="permalink" href="#Process.Wait">&#xb6;</a>
 					
 					
@@ -1086,7 +1003,7 @@ message when the process completes.
 		
 			
 			
-			<h2 id="ProcessEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6540:7143#L172">ProcessEvent</a>
+			<h2 id="ProcessEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5792:6395#L150">ProcessEvent</a>
 				<a class="permalink" href="#ProcessEvent">&#xb6;</a>
 				
 				
@@ -1131,7 +1048,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ProcessHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10863:11272#L288">ProcessHandler</a>
+			<h2 id="ProcessHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10115:10524#L266">ProcessHandler</a>
 				<a class="permalink" href="#ProcessHandler">&#xb6;</a>
 				
 				
@@ -1239,7 +1156,7 @@ directories are treated as an empty process list.
 		
 			
 			
-			<h2 id="ProcessState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5151:5175#L140">ProcessState</a>
+			<h2 id="ProcessState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4403:4427#L118">ProcessState</a>
 				<a class="permalink" href="#ProcessState">&#xb6;</a>
 				
 				
@@ -1274,7 +1191,7 @@ directories are treated as an empty process list.
 		
 			
 			
-			<h2 id="ProcessSupport">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5942:6190#L158">ProcessSupport</a>
+			<h2 id="ProcessSupport">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5194:5442#L136">ProcessSupport</a>
 				<a class="permalink" href="#ProcessSupport">&#xb6;</a>
 				
 				
@@ -1307,7 +1224,7 @@ authoritative because process state can change after a capability check.
 		
 			
 			
-			<h2 id="Provider">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=319:339#L6">Provider</a>
+			<h2 id="Provider">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=365:385#L8">Provider</a>
 				<a class="permalink" href="#Provider">&#xb6;</a>
 				
 				
@@ -1401,16 +1318,17 @@ reported as unavailable entries instead of errors.
 		
 			
 			
-			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1716:2959#L48">Request</a>
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1855:3130#L51">Request</a>
 				<a class="permalink" href="#Request">&#xb6;</a>
 				
 				
 			</h2>
 			<p>Request describes one coding-agent process.
-<p>A Request is a snapshot: Start, Ask, and task loading copy the values
-they need and do not observe later mutations. Prompt is the initial user
-message. ExtraArgs are native provider arguments and are passed after the
-arguments managed by a3.
+<p>A Request is a snapshot: Start, Ask, and task loading copy the slice values
+they need and do not observe later mutations. Instrumenter is retained as an
+interface value and must be safe for concurrent use. Prompt is the initial
+user message. ExtraArgs are native provider arguments and are passed after
+the arguments managed by a3.
 
 			<pre>type Request struct {
 <span id="Request.Name"></span>    <span class="comment">// Name is an optional task name persisted with process state.</span>
@@ -1438,9 +1356,9 @@ arguments managed by a3.
     Env []<a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Request.OutputLogDir"></span>    <span class="comment">// OutputLogDir enables raw stdout/stderr capture into timestamped log files.</span>
     OutputLogDir <a href="https://pkg.go.dev/builtin#string">string</a>
-<span id="Request.O11y"></span>    <span class="comment">// O11y optionally runs the provider CLI under an agent o11y launcher. Only</span>
-    <span class="comment">// providers the selected backend knows how to launch can be wrapped.</span>
-    O11y <a href="#O11y">O11y</a>
+<span id="Request.Instrumenter"></span>    <span class="comment">// Instrumenter optionally prepares the process command immediately before</span>
+    <span class="comment">// launch. It is separate from process lifecycle events and callbacks.</span>
+    Instrumenter <a href="instrumentation.html">instrumentation</a>.<a href="instrumentation.html#Instrumenter">Instrumenter</a>
 }
 </pre>
 
@@ -1454,7 +1372,7 @@ arguments managed by a3.
 
 			
 				
-				<h3 id="LoadTaskFile">func <a href="https://github.com/grafana/a3/blob/main/taskfile.go?s=1114:1161#L27">LoadTaskFile</a>
+				<h3 id="LoadTaskFile">func <a href="https://github.com/grafana/a3/blob/main/taskfile.go?s=963:1010#L24">LoadTaskFile</a>
 					<a class="permalink" href="#LoadTaskFile">&#xb6;</a>
 					
 					
@@ -1466,7 +1384,7 @@ arguments managed by a3.
 				
 			
 				
-				<h3 id="LoadTaskFileWithDefaults">func <a href="https://github.com/grafana/a3/blob/main/taskfile.go?s=1306:1392#L32">LoadTaskFileWithDefaults</a>
+				<h3 id="LoadTaskFileWithDefaults">func <a href="https://github.com/grafana/a3/blob/main/taskfile.go?s=1155:1241#L29">LoadTaskFileWithDefaults</a>
 					<a class="permalink" href="#LoadTaskFileWithDefaults">&#xb6;</a>
 					
 					
@@ -1482,7 +1400,7 @@ arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9595:10702#L258">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8847:9954#L236">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
@@ -1535,7 +1453,7 @@ always populated once Wait returns, even when the returned error is non-nil.
 		
 			
 			
-			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1036:1055#L31">Sandbox</a>
+			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1082:1101#L33">Sandbox</a>
 				<a class="permalink" href="#Sandbox">&#xb6;</a>
 				
 				
@@ -1570,7 +1488,7 @@ value leaves policy selection to Codex.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5027:5072#L135">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4279:4324#L113">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
@@ -1625,7 +1543,7 @@ fields. Explicit task-file values always win over defaults.
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7550:7807#L199">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6802:7059#L177">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				
@@ -1824,6 +1742,28 @@ message, so callers can use the same API either way.
 				
 					<td class="pkg-synopsis">
 						Package a3log provides slog-based lifecycle logging for a3 processes.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="pkg/instrumentation/">instrumentation</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package instrumentation defines the process-launch extension point used by A3 and observability-specific implementations.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 40px;">
+						<a href="pkg/instrumentation/grafana/">grafana</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package grafana instruments A3 process launches with Grafana Agent Observability&#39;s agento11y launcher.
 					</td>
 				</tr>
 			

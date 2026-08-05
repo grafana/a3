@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -18,40 +20,40 @@ import (
 //
 // Callers can consume provider-neutral Stream events, write input to interactive
 // providers, Stop the conversation, or Wait for the final Result. Passive
-// lifecycle callbacks are delivered through ConversationHooks. Conversation
+// lifecycle callbacks are delivered through Hook. Conversation
 // methods are safe to call from multiple goroutines unless a provider-specific
 // transport documents otherwise.
 type Conversation struct {
-	// Supports is the conversation capability snapshot. Callers should treat it as
+	// Capabilities is the conversation capability snapshot. Callers should treat it as
 	// read-only and use operation errors as authoritative.
-	Supports Support `json:"-"`
+	Capabilities Capabilities `json:"-"`
 
-	id        string
-	req       Request
-	spec      CommandSpec
-	native    bool
-	supports  Support
-	proc      proc.Process
-	stateDir  string
-	client    *Client
-	hooks     []ConversationHooks
-	ownerCtx  context.Context
-	startedAt time.Time
-	runCtx    context.Context
-	runCancel context.CancelFunc
-	ready     chan struct{}
-	readyOnce sync.Once
-	phase     processPhase
+	id           string
+	req          Request
+	spec         CommandSpec
+	native       bool
+	capabilities Capabilities
+	proc         proc.Process
+	client       *Client
+	hooks        []Hook
+	ownerCtx     context.Context
+	startedAt    time.Time
+	runCtx       context.Context
+	runCancel    context.CancelFunc
+	ready        chan struct{}
+	readyOnce    sync.Once
+	phase        processPhase
 
-	events       chan Event
-	done         chan struct{}
-	capWG        sync.WaitGroup
-	piRPC        *piRPCTransport
-	codexRPC     *codexapp.Runtime
-	eventsClosed bool
-	inputMu      sync.Mutex
-	inputClosed  bool
-	inputDone    bool
+	events         chan Event
+	done           chan struct{}
+	capWG          sync.WaitGroup
+	piRPC          *piRPCTransport
+	codexRPC       *codexapp.Runtime
+	eventsClosed   bool
+	inputMu        sync.Mutex
+	inputRequested bool
+	inputClosed    bool
+	inputDone      bool
 
 	streamMu          sync.Mutex
 	streamEvents      []StreamEvent
@@ -68,7 +70,6 @@ type Conversation struct {
 	waitErr          error
 	protocolErr      error
 	captureErr       error
-	stateErr         error
 	finished         bool
 	stopped          bool
 	expectedShutdown bool
@@ -81,7 +82,19 @@ type Conversation struct {
 func requestSnapshot(req Request) Request {
 	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
 	req.Env = append([]string(nil), req.Env...)
+	req.Tags = cloneStringMap(req.Tags)
 	return req
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
 }
 
 func commandSpecSnapshot(spec CommandSpec) CommandSpec {
@@ -123,11 +136,18 @@ func (r *Conversation) eventStream() <-chan Event {
 // Input returns a writer for provider input.
 //
 // Write sends input and leaves input open for later writes. Close marks input
-// complete without stopping the process. For stdin-based providers, each write
-// is normalized to end with a newline. Pi uses its JSONL RPC transport and sends
-// each write as a steering prompt. Managed Codex app-server processes reject
-// writes because their initial prompt and protocol input are owned by A3.
+// complete without stopping the process. Once Input is called, the caller owns
+// closing it after the final message. If Input is never called, Wait closes
+// provider input automatically. Call Input before Wait: if Wait establishes
+// automatic input closure first, later writes fail because input is closed.
+// For stdin-based providers, each write is normalized to end with a newline.
+// Pi uses its JSONL RPC transport and sends each write as a steering prompt.
+// Managed Codex app-server processes reject writes because their initial prompt
+// and protocol input are owned by A3.
 func (r *Conversation) Input() io.WriteCloser {
+	r.inputMu.Lock()
+	r.inputRequested = true
+	r.inputMu.Unlock()
 	return processInput{process: r}
 }
 
@@ -149,7 +169,7 @@ func (r *Conversation) InterruptAgent(ctx context.Context) error {
 	if finished {
 		return nil
 	}
-	if !r.supports.Interrupt {
+	if !r.capabilities.Interrupt {
 		return ErrInterruptUnsupported
 	}
 	if err := ctx.Err(); err != nil {
@@ -264,6 +284,26 @@ func (r *Conversation) closeInput() error {
 	}
 }
 
+func (r *Conversation) closeUnrequestedInput() error {
+	select {
+	case <-r.done:
+		return nil
+	default:
+	}
+	r.inputMu.Lock()
+	defer r.inputMu.Unlock()
+	if r.inputRequested || r.inputClosed {
+		return nil
+	}
+	r.inputClosed = true
+	select {
+	case <-r.ready:
+		return r.closeAttachedInputLocked()
+	default:
+		return nil
+	}
+}
+
 func (r *Conversation) finishInputStartup() {
 	r.inputMu.Lock()
 	defer r.inputMu.Unlock()
@@ -316,10 +356,17 @@ func (r *Conversation) inputUnavailableError() error {
 
 // Wait blocks until the process finishes or ctx is canceled.
 //
-// Canceling ctx stops waiting only; it does not stop the provider process. The
-// returned result includes captured output and the assembled assistant
-// message when the process completes.
+// Canceling ctx stops waiting only; it does not stop the provider process. If
+// Input was never called, Wait closes provider input before it waits. Otherwise
+// the caller owns closing input. The returned result includes captured output
+// and the assembled assistant message when the process completes.
 func (r *Conversation) Wait(ctx context.Context) (Result, error) {
+	if err := r.closeUnrequestedInput(); err != nil && !errors.Is(err, os.ErrClosed) {
+		// A transport can fail while Wait is closing automatic input. Preserve
+		// that error, but still wait for the process lifecycle to finish so the
+		// caller receives its final captured result.
+		r.setProtocolError(fmt.Errorf("close provider input before waiting: %w", err))
+	}
 	if err := waitContext(ctx, r.done); err != nil {
 		return Result{}, err
 	}
@@ -398,7 +445,7 @@ func (r *Conversation) wait() {
 		activityStatus = ActivityStatusStopped
 	} else {
 		r.mu.Lock()
-		failed := processErr != nil || r.protocolErr != nil || r.captureErr != nil || r.stateErr != nil
+		failed := processErr != nil || r.protocolErr != nil || r.captureErr != nil
 		r.mu.Unlock()
 		if failed {
 			activityStatus = ActivityStatusFailed
@@ -407,42 +454,31 @@ func (r *Conversation) wait() {
 	r.settleActivities(activityStatus, time.Now())
 	finishedAt := time.Now()
 	code := exitCodeFromError(processErr)
-	var outputLogPaths map[string]string
-	if logged, ok := r.proc.(interface{ OutputLogPaths() map[string]string }); ok {
-		outputLogPaths = logged.OutputLogPaths()
-	}
 	r.mu.Lock()
 	if r.expectedShutdown || r.stopped {
 		processErr = nil
 	}
-	waitErr := errors.Join(processErr, r.protocolErr, r.captureErr, r.stateErr)
+	waitErr := errors.Join(processErr, r.protocolErr, r.captureErr)
 	if r.stopped {
-		waitErr = errors.Join(ErrStopped, r.captureErr, r.stateErr)
+		waitErr = errors.Join(ErrStopped, r.captureErr)
 	}
 	r.result.Message = r.streamMessage()
 	r.result.Output = r.stdout.String()
 	r.result.Stderr = r.stderr.String()
+	if r.protocolErr != nil && !strings.Contains(r.result.Stderr, r.protocolErr.Error()) {
+		if r.result.Stderr != "" && !strings.HasSuffix(r.result.Stderr, "\n") {
+			r.result.Stderr += "\n"
+		}
+		r.result.Stderr += r.protocolErr.Error() + "\n"
+	}
 	r.result.ExitCode = code
 	r.result.StartedAt = r.startedAt
 	r.result.FinishedAt = finishedAt
 	r.result.Duration = processDuration(r.startedAt, finishedAt)
-	r.result.OutputLogPaths = outputLogPaths
 	r.waitErr = waitErr
 	r.finished = true
 	result := r.result
 	r.mu.Unlock()
-	if err := writeConversationState(r.stateDir, r, "exited"); err != nil {
-		r.mu.Lock()
-		r.stateErr = errors.Join(r.stateErr, fmt.Errorf("persist exited process state: %w", err))
-		if r.stopped {
-			r.waitErr = errors.Join(ErrStopped, r.captureErr, r.stateErr)
-		} else {
-			r.waitErr = errors.Join(r.waitErr, r.stateErr)
-		}
-		waitErr = r.waitErr
-		result = r.result
-		r.mu.Unlock()
-	}
 	r.finishProcessStream(waitErr, result.ExitCode, finishedAt)
 	if waitErr != nil {
 		r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=%d error=%v", code, waitErr)})
@@ -467,22 +503,22 @@ func (r *Conversation) finishLifecycle() {
 func (r *Conversation) updatePiConversation(sessionID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conversation, err := r.result.Refs.WithProvider(Pi, sessionID)
+	conversation, err := r.result.Continuation.WithProvider(Pi, sessionID)
 	if err != nil {
 		return err
 	}
-	r.result.Refs = conversation
+	r.result.Continuation = conversation
 	return nil
 }
 
 func (r *Conversation) updateCodexConversation(threadID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conversation, err := r.result.Refs.WithProvider(Codex, threadID)
+	conversation, err := r.result.Continuation.WithProvider(Codex, threadID)
 	if err != nil {
 		return err
 	}
-	r.result.Refs = conversation
+	r.result.Continuation = conversation
 	return nil
 }
 
@@ -538,12 +574,6 @@ func (r *Conversation) shutdownCodex() {
 	}
 }
 
-func (r *Conversation) addStateError(err error) {
-	r.mu.Lock()
-	r.stateErr = errors.Join(r.stateErr, err)
-	r.mu.Unlock()
-}
-
 func (r *Conversation) markStopped() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -552,6 +582,49 @@ func (r *Conversation) markStopped() bool {
 	}
 	r.stopped = true
 	return true
+}
+
+func (r *Conversation) modelName() string {
+	if r.req.Model != "" {
+		return r.req.Model
+	}
+	return explicitModelNameFromArgs(r.req.ExtraArgs)
+}
+
+func explicitModelNameFromArgs(args []string) string {
+	skipNext := false
+	for i, arg := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if arg == "--model" {
+			if i+1 >= len(args) {
+				return ""
+			}
+			value := args[i+1]
+			if value == "" || strings.HasPrefix(value, "-") {
+				continue
+			}
+			return value
+		}
+		if strings.HasPrefix(arg, "--model=") {
+			return strings.TrimPrefix(arg, "--model=")
+		}
+		if argConsumesValue(arg) {
+			skipNext = true
+		}
+	}
+	return ""
+}
+
+func argConsumesValue(arg string) bool {
+	switch arg {
+	case "-p", "--prompt", "--resume", "--session":
+		return true
+	default:
+		return false
+	}
 }
 
 func (r *Conversation) wasStopped() bool {
@@ -634,7 +707,6 @@ func (r *Conversation) startHooks(ctx context.Context, startedAt time.Time) {
 		ModelName:       r.modelName(),
 		Prompt:          r.req.Prompt,
 		Workdir:         r.spec.Workdir,
-		OutputLogDir:    r.req.OutputLogDir,
 		CommandPath:     r.spec.Path,
 		CommandArgCount: len(r.spec.Args),
 		StartedAt:       startedAt,
@@ -642,14 +714,15 @@ func (r *Conversation) startHooks(ctx context.Context, startedAt time.Time) {
 		PID:             r.pid(),
 		PGID:            r.pgid(),
 		Status:          "running",
-		Refs:            r.req.Refs,
+		Continuation:    r.req.Continuation,
+		Tags:            cloneStringMap(r.req.Tags),
 	}
-	event := ConversationLifecycleEvent{Kind: ConversationLifecycleStarted, Started: info}
+	event := LifecycleEvent{Kind: LifecycleStarted, Started: info}
 	r.hookMu.Lock()
 	defer r.hookMu.Unlock()
 	r.hookCtxs = make([]context.Context, len(r.hooks))
 	for i, hooks := range r.hooks {
-		r.hookCtxs[i] = safeConversationHooks(hooks, baseCtx, event)
+		r.hookCtxs[i] = safeHook(hooks, baseCtx, event)
 	}
 }
 
@@ -657,21 +730,21 @@ func (r *Conversation) activityHooks(activity Event) {
 	if len(r.hooks) == 0 {
 		return
 	}
-	r.notifyHooks(ConversationLifecycleEvent{Kind: ConversationLifecycleActivity, Activity: activity})
+	r.notifyHooks(LifecycleEvent{Kind: LifecycleActivity, Activity: activity})
 }
 
 func (r *Conversation) finishHooks(result Result) {
 	if len(r.hooks) == 0 {
 		return
 	}
-	r.notifyHooks(ConversationLifecycleEvent{Kind: ConversationLifecycleFinished, Finished: result})
+	r.notifyHooks(LifecycleEvent{Kind: LifecycleFinished, Finished: result})
 }
 
-func (r *Conversation) notifyHooks(event ConversationLifecycleEvent) {
+func (r *Conversation) notifyHooks(event LifecycleEvent) {
 	r.hookMu.Lock()
 	defer r.hookMu.Unlock()
 	for i, hooks := range r.hooks {
-		r.hookCtxs[i] = safeConversationHooks(hooks, r.hookContext(i), event)
+		r.hookCtxs[i] = safeHook(hooks, r.hookContext(i), event)
 	}
 }
 

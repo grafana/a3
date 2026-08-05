@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: Refs encoding and provider-specific conversation state updates.
+// System under test: Continuation encoding and provider-specific conversation state updates.
 // These tests exercise raw URL base64 round trips, preserving unknown providers, and invalid input handling.
 // The suite protects conversation continuity data from corruption across provider integrations.
 
@@ -15,14 +15,14 @@ import (
 
 func TestConversationIDDoesNotExposeCharacterOnlyValidityCheck(t *testing.T) {
 	t.Parallel()
-	if _, ok := reflect.TypeOf(Refs("")).MethodByName("IsRawURLEncoded"); ok {
-		t.Fatal("Refs exposes IsRawURLEncoded; use Values for validation")
+	if _, ok := reflect.TypeOf(Continuation("")).MethodByName("IsRawURLEncoded"); ok {
+		t.Fatal("Continuation exposes IsRawURLEncoded; use Values for validation")
 	}
 }
 
 func TestConversationIDRoundTripRawURLBase64(t *testing.T) {
 	t.Parallel()
-	id := EncodeRefs(map[string]string{
+	id := EncodeContinuation(map[string]string{
 		"claude":   "abc",
 		"codex":    "def",
 		"opencode": "ghi",
@@ -41,7 +41,7 @@ func TestConversationIDRoundTripRawURLBase64(t *testing.T) {
 
 func TestConversationIDUpdatePreservesUnknownProviders(t *testing.T) {
 	t.Parallel()
-	id := EncodeRefs(map[string]string{"claude": "abc", "future": "zzz"})
+	id := EncodeContinuation(map[string]string{"claude": "abc", "future": "zzz"})
 	next, err := id.WithProvider(Codex, "def")
 	if err != nil {
 		t.Fatal(err)
@@ -57,8 +57,8 @@ func TestConversationIDUpdatePreservesUnknownProviders(t *testing.T) {
 
 func TestConversationIDInvalidInput(t *testing.T) {
 	t.Parallel()
-	_, err := Refs("%not-base64").Values()
-	if !errors.Is(err, ErrInvalidRefs) {
-		t.Fatalf("got %v, want ErrInvalidRefs", err)
+	_, err := Continuation("%not-base64").Values()
+	if !errors.Is(err, ErrInvalidContinuation) {
+		t.Fatalf("got %v, want ErrInvalidContinuation", err)
 	}
 }

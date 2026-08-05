@@ -54,12 +54,17 @@ result, err := conversation.Wait(ctx)
 <-streamDone
 ```
 
+If a conversation needs no additional input, call `Wait` directly. It closes
+provider input automatically before waiting. Once `Input()` has been called,
+close that writer after the final message; call `Input()` before `Wait`, because
+`Wait` may otherwise close input before a later write.
+
 Optional controls are advertised on the conversation. For example, a frontend can
-combine the running lifecycle state with `conversation.Supports.Interrupt` before
+combine the running lifecycle state with `conversation.Capabilities.Interrupt` before
 calling the provider-aware operation:
 
 ```go
-if conversation.Supports.Interrupt {
+if conversation.Capabilities.Interrupt {
 	if err := conversation.InterruptAgent(ctx); err != nil {
 		return err
 	}
@@ -80,7 +85,7 @@ contract.
 Use `client.Ask` for one-shot prompts, `client.Start` when you need the assistant
 stream and lifecycle control, `client.StartCommand` when an integration supplies
 the exact command but still needs A3 lifecycle ownership, and `Request.Name`
-to label persisted work. Use `a3.DiscoverProviders(ctx)` to
+to label application-level work. Use `a3.DiscoverProviders(ctx)` to
 check which production provider CLIs are available before choosing one. See
 [API and lifecycle](api-lifecycle.md) for the full `Client`,
 `Request`, `Conversation`, and `Result` reference.
@@ -89,44 +94,27 @@ check which production provider CLIs are available before choosing one. See
 returns only `Result`. Use `Start` when the caller needs to consume those
 events.
 
-## Instrument Process Launches
+## Agent Observability
 
-Set `Request.Instrumenter` when a process command should be wrapped or have
-environment added immediately before launch. The interface lives in the focused
-`github.com/grafana/a3/pkg/instrumentation` package and receives a
-`proc.Command`:
-
-```go
-type Instrumenter interface {
-	Instrument(context.Context, proc.Command) (proc.Command, error)
-}
-```
-
-Grafana Agent Observability is an implementation rather than a core A3
-dependency:
+`pkg/instrumentation/agento11y` adapts the Agent Observability SDK to A3's
+lifecycle `Hook`. Register it with `WithHook`; it records provider, model,
+timing, outcome, and tags without sending prompts or raw process output.
 
 ```go
-import grafanainstrumentation "github.com/grafana/a3/pkg/instrumentation/grafana"
+import agento11y "github.com/grafana/a3/pkg/instrumentation/agento11y"
 
-process, err := client.Start(ctx, a3.Request{
+client := a3.New(a3.WithHook(agento11y.New(agento11y.Config{
+	Tags: map[string]string{"service": "reviewer"},
+})))
+
+conversation, err := client.Start(ctx, a3.Request{
 	Provider: a3.Codex,
 	Prompt:   "Review this repository.",
-	Instrumenter: grafanainstrumentation.New(grafanainstrumentation.Config{
-		Agent: "codex",
-		Tags:  []string{"project=a3", "team=ai"},
-	}),
+	Tags:     map[string]string{"repo": "a3"},
 })
 ```
 
-The instrumenter runs once after A3 builds a provider command and immediately
-before it launches the process. It also applies to `StartCommand`; that method
-still preserves the supplied command exactly before instrumentation. An
-instrumentation error is returned directly from `Start` or `StartCommand`, and
-no process is launched.
-
-Instrumentation is intentionally not an event hook. Consume `Conversation.Stream`
-for provider-neutral text, activity, and lifecycle events, or use the separate
-`ConversationHooks` API when raw lifecycle callbacks are needed.
+Request tags override matching hook tags for that conversation.
 
 ## Run Batches
 
@@ -180,7 +168,7 @@ a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.m
 ```
 
 Repeated prompt files are independent agent calls. The CLI prints each result
-when it finishes, so output order is not guaranteed. `Request.Refs` is
+when it finishes, so output order is not guaranteed. `Request.Continuation` is
 preserved; leave it empty for independent batch sessions.
 
 ## Related Documentation

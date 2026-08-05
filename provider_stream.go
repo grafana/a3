@@ -259,11 +259,11 @@ func (r *Conversation) updateProviderConversation(provider Provider, sessionID s
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conversation, err := r.result.Refs.WithProvider(provider, sessionID)
+	conversation, err := r.result.Continuation.WithProvider(provider, sessionID)
 	if err != nil {
 		return fmt.Errorf("capture %s conversation: %w", provider, err)
 	}
-	r.result.Refs = conversation
+	r.result.Continuation = conversation
 	return nil
 }
 

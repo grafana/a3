@@ -20,7 +20,7 @@ import (
 func TestHandlerDecodesAndServesChat(t *testing.T) {
 	t.Parallel()
 
-	client := a3.New(a3.WithStateDir(t.TempDir()))
+	client := a3.New()
 	defer client.Close()
 	finished := make(chan a3.Result, 1)
 	handler := NewHandler(client, func(_ *http.Request, message Message) (Chat, error) {
@@ -114,7 +114,7 @@ func TestHandlerReturnsHTTPErrorBeforeStreaming(t *testing.T) {
 func TestHandlerFinishedReceivesServeError(t *testing.T) {
 	t.Parallel()
 
-	client := a3.New(a3.WithStateDir(t.TempDir()))
+	client := a3.New()
 	defer client.Close()
 	finished := make(chan error, 1)
 	handler := NewHandler(client, func(*http.Request, Message) (Chat, error) {

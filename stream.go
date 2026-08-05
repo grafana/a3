@@ -279,7 +279,7 @@ func (r *Conversation) processEvent(state ConversationState, exitCode int, at ti
 	return ConversationEvent{
 		ID:       r.id,
 		Provider: r.req.Provider,
-		Supports: r.supports,
+		Capabilities: r.capabilities,
 		State:    state,
 		PID:      pid,
 		PGID:     pgid,

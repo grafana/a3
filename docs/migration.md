@@ -2,7 +2,7 @@
 title: Migration Guide
 ---
 
-This guide covers the breaking Go API and task configuration changes after `v0.2.1`.
+This guide covers the breaking Go API and configuration changes after `v0.2.1`.
 The current development API intentionally does not preserve the old entry points.
 
 ## Conversation API rename
@@ -13,16 +13,16 @@ is an intentional breaking rename with no compatibility aliases:
 | Previous API | Current API |
 | --- | --- |
 | `Process` | `Conversation` |
-| `ProcessEvent`, `ProcessState`, `ProcessSupport` | `ConversationEvent`, `ConversationState`, `Support` |
-| `ProcessInfo`, `ListProcesses`, `SignalProcess` | `ConversationInfo`, `ListConversations`, `StopConversation` |
-| continuation type `Conversation` | `Refs` |
-| `EncodeConversation` | `EncodeRefs` |
-| `Request.Conversation`, `Result.Conversation` | `Request.Refs`, `Result.Refs` |
-| `ProcessHandler`, `WithHandler` | `ConversationHooks`, `WithConversationHooks` |
-| `a3log.NewHandler` | `a3log.NewConversationHooks` |
+| `ProcessEvent`, `ProcessState`, `ProcessSupport` | `ConversationEvent`, `ConversationState`, `Capabilities` |
+| `ProcessInfo` | `ConversationInfo` |
+| continuation type `Conversation` | `Continuation` |
+| `EncodeConversation` | `EncodeContinuation` |
+| `Request.Conversation`, `Result.Conversation` | `Request.Continuation`, `Result.Continuation` |
+| `ProcessHandler`, `WithHandler` | `Hook`, `WithHook` |
+| `a3log.NewHandler` | `a3log.NewConversationHook` |
 
-`ConversationHooks` is a single callback function rather than a three-method
-interface. Switch on `ConversationLifecycleEvent.Kind` and use the matching
+`Hook` is a single callback function rather than a three-method
+interface. Switch on `LifecycleEvent.Kind` and use the matching
 `Started`, `Activity`, or `Finished` payload. A3 passes the callback's returned
 `context.Context` to its next lifecycle event, preserving optional
 per-conversation state without forcing callers to implement no-op methods.
@@ -31,9 +31,8 @@ panic-isolated, and given its own context chain.
 
 Durable IDs now use the `a3-conversation-` prefix. The AI UI adapter emits
 `data-conversation` parts and uses `ContinueConversation` /
-`CancelConversation`. CLI equivalents are now `a3 conversations`,
-`a3 stop <conversation-id> [--force]`, and `--refs`; task YAML uses
-`refs`.
+`CancelConversation`. Provider continuation state is now carried by
+`--continuation`.
 
 ## Primary import and client lifecycle
 
@@ -88,8 +87,7 @@ fmt.Print(result.Message)
 
 For a batch, put the desired worker or semaphore limit around `Start` in the
 application. The A3 CLI owns a three-conversation concurrency limit for repeated prompt files.
-`Request.Name` still labels persisted work when an application needs a
-human-readable name, and `a3 task run` remains supported.
+`Request.Name` labels a conversation for application-level use.
 
 Canceling the context passed to `Start` stops that running conversation. Canceling a
 context passed to `Wait` or `Stream` detaches only that waiter or subscriber.
@@ -133,16 +131,16 @@ raw captured subprocess streams.
 
 ## Conversation references
 
-The encoded continuation type is now `Refs`; the former
+The encoded continuation type is now `Continuation`; the former
 `Conversation` and `ConversationID` names were removed.
-`Request.Refs` accepts it and
-`Result.Refs` returns the updated value:
+`Request.Continuation` accepts it and
+`Result.Continuation` returns the updated value:
 
 ```go
 result, err := client.Ask(ctx, a3.Request{
 	Provider:     a3.Pi,
 	Prompt:       "Continue the review.",
-	Refs: previous.Refs,
+	Continuation: previous.Continuation,
 })
 ```
 
@@ -179,8 +177,7 @@ protocol failures.
 Use `Request.Model` for the provider model rather than duplicating a managed
 `--model` flag in `ExtraArgs`. `Request.Sandbox` selects a typed Codex app-server
 policy: `SandboxReadOnly`, `SandboxWorkspaceWrite`, or
-`SandboxDangerFullAccess`. The corresponding task YAML fields are `model` and
-`sandbox`.
+`SandboxDangerFullAccess`.
 
 Codex now uses its managed app-server protocol for normalized text, activity,
 conversation, model, sandbox, and cancellation behavior. `StartCommand` is
@@ -188,44 +185,11 @@ still available for integrations that truly own an exact command, but it uses
 generic structured-output parsing and does not enable a provider's managed
 native runtime.
 
-## Process instrumentation and Agent o11y
+## Agent Observability
 
-The Go API now exposes a vendor-neutral process-launch extension point instead
-of Grafana-specific configuration in the root package. `Request.O11y`, `O11y`,
-`O11yBackend`, `O11yGrafanaAgent`, and the root `ErrO11y*` errors were removed.
-Configure Grafana Agent Observability through its implementation package:
-
-```go
-import grafanainstrumentation "github.com/grafana/a3/pkg/instrumentation/grafana"
-
-request.Instrumenter = grafanainstrumentation.New(
-	grafanainstrumentation.Config{
-		Agent: "codex",
-		Tags:  []string{"project=a3"},
-	},
-)
-```
-
-Custom integrations implement `instrumentation.Instrumenter`, which transforms
-a `proc.Command` immediately before launch. It is deliberately separate from
-the A3 process stream and lifecycle callback APIs. Instrumentation now applies
-to both provider-built `Start` commands and exact `StartCommand` specs.
-Grafana-specific validation errors are now `grafana.ErrInvalidTag` and
-`grafana.ErrUnsupportedAgent`.
-
-The A3 CLI, task YAML, and GitHub Action retain their `o11y` flags and fields.
-The root `LoadTaskFile` helpers no longer construct vendor-specific
-instrumentation; Go callers that load a task file directly must attach an
-instrumenter themselves. This is the unavoidable compatibility break that
-keeps core A3 independent of Grafana-specific code.
-
-The Grafana implementation continues to run:
-
-```text
-agento11y <agent> [--tag key=value] -- <provider args>
-```
-
-Supported wrapped agents remain `claude`, `codex`, `opencode`, and `pi`.
+Grafana Agent Observability is now a lifecycle hook rather than a command
+wrapper. Register `agento11y.New` with `a3.WithHook`. Its config tags are
+defaults; `Request.Tags` override matching keys for one conversation.
 
 ## Vercel AI SDK UI
 

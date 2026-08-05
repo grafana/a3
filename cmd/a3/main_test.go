@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the a3 command-line interface and its request construction for provider-backed runs.
-// These tests exercise ask, run, task, providers, conversations, stop, version, prompt-file, flag parsing, streaming, and output-log behavior.
+// These tests exercise ask, run, task, providers, conversations, stop, version, prompt-file, flag parsing, and streaming.
 // The suite protects the user-facing CLI contract and provider passthrough semantics.
 
 package main
@@ -26,14 +26,14 @@ import (
 	"time"
 
 	"github.com/grafana/a3"
+	"github.com/grafana/a3/codex"
 	"github.com/grafana/a3/pkg/mockproc"
-	"github.com/grafana/a3/pkg/proc"
 )
 
 func TestCLIAskTestEcho(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
+	cfg := runConfig{testEchoBin: bin}
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"ask", "--provider", "testecho", "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 0 {
@@ -47,7 +47,6 @@ func TestCLIAskTestEcho(t *testing.T) {
 func TestCLIAskStreamingReturnsWhenProviderFailsToStart(t *testing.T) {
 	t.Parallel()
 
-	stateDir := t.TempDir()
 	missingBin := filepath.Join(t.TempDir(), "missing-a3-testecho")
 	var stdout, stderr bytes.Buffer
 	done := make(chan int, 1)
@@ -58,7 +57,6 @@ func TestCLIAskStreamingReturnsWhenProviderFailsToStart(t *testing.T) {
 			&stderr,
 			strings.NewReader(""),
 			runConfig{
-				stateDir:    stateDir,
 				testEchoBin: missingBin,
 			},
 		)
@@ -80,7 +78,7 @@ func TestCLIAskStreamingReturnsWhenProviderFailsToStart(t *testing.T) {
 func TestCLIAskColorWiring(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin, color: true}
+	cfg := runConfig{testEchoBin: bin, color: true}
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"ask", "--provider", "testecho", "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 0 {
@@ -107,7 +105,7 @@ func TestCLIAskReadsPromptFile(t *testing.T) {
 		&stdout,
 		&stderr,
 		strings.NewReader(""),
-		runConfig{stateDir: t.TempDir(), testEchoBin: bin},
+		runConfig{testEchoBin: bin},
 	)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
@@ -131,14 +129,13 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stateDir := t.TempDir()
-	conversation := a3.EncodeRefs(map[string]string{"testecho": "old-session"})
+	conversation := a3.EncodeContinuation(map[string]string{"testecho": "old-session"})
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig(
 		[]string{
 			"ask",
 			"--provider", "testecho",
-			"--refs", conversation.String(),
+			"--continuation", conversation.String(),
 			"--no-stream-output",
 			"--prompt-file", first,
 			"--prompt-file", second,
@@ -146,7 +143,7 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 		&stdout,
 		&stderr,
 		strings.NewReader(""),
-		runConfig{stateDir: stateDir, testEchoBin: bin},
+		runConfig{testEchoBin: bin},
 	)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
@@ -158,18 +155,6 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 		t.Fatalf("stdout lines = %#v, want %#v in any order\nstdout: %q", gotLines, wantLines, stdout.String())
 	}
 
-	runs, err := a3.ListConversations(stateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(runs) != 2 {
-		t.Fatalf("len(runs) = %d, want 2", len(runs))
-	}
-	for _, run := range runs {
-		if run.Refs != conversation {
-			t.Fatalf("run %s Conversation = %q, want preserved %q", run.ID, run.Refs, conversation)
-		}
-	}
 }
 
 func TestRunAskBatchLimitsConcurrentPromptFiles(t *testing.T) {
@@ -292,7 +277,7 @@ func TestCLIAskReadsPromptFileFromStdin(t *testing.T) {
 		&stdout,
 		&stderr,
 		strings.NewReader("hello from stdin\n"),
-		runConfig{stateDir: t.TempDir(), testEchoBin: bin},
+		runConfig{testEchoBin: bin},
 	)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
@@ -311,7 +296,7 @@ func TestCLIRunSupportsPiRPCMultiTurn(t *testing.T) {
 		&stdout,
 		&stderr,
 		strings.NewReader("second\n"),
-		runConfig{stateDir: t.TempDir()},
+		runConfig{},
 	)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
@@ -335,7 +320,7 @@ func TestCLIRunReadsPromptFile(t *testing.T) {
 		&stdout,
 		&stderr,
 		strings.NewReader(""),
-		runConfig{stateDir: t.TempDir(), testEchoBin: bin},
+		runConfig{testEchoBin: bin},
 	)
 	if code != 0 {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
@@ -356,7 +341,7 @@ func TestCLIVersion(t *testing.T) {
 			t.Parallel()
 
 			var stdout, stderr bytes.Buffer
-			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: filepath.Join(t.TempDir(), "missing", "state")})
+			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader(""), runConfig{})
 			if code != 0 {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
@@ -467,13 +452,12 @@ func TestRunWithConfigReportsCleanupFailure(t *testing.T) {
 
 	cleanupErr := errors.New("close conversation hooks")
 	cfg := runConfig{
-		stateDir: t.TempDir(),
 		newClient: func(...a3.Option) (*a3.Client, func() error) {
 			return &a3.Client{}, func() error { return cleanupErr }
 		},
 	}
 	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"conversations"}, &stdout, &stderr, strings.NewReader(""), cfg)
+	code := runWithConfig([]string{"providers"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 1 {
 		t.Fatalf("code = %d, want 1; stderr = %q", code, stderr.String())
 	}
@@ -487,7 +471,6 @@ func TestRunWithConfigCleanupFailureDoesNotMaskCommandFailure(t *testing.T) {
 
 	cleanupErr := errors.New("close conversation hooks")
 	cfg := runConfig{
-		stateDir: t.TempDir(),
 		newClient: func(...a3.Option) (*a3.Client, func() error) {
 			return &a3.Client{}, func() error { return cleanupErr }
 		},
@@ -517,7 +500,7 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 	t.Setenv("A3_PI_BIN", "")
 
 	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"providers"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	code := runWithConfig([]string{"providers"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -546,7 +529,7 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 func TestCLIRunForwardsStdinAndStreamsStdout(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
+	cfg := runConfig{testEchoBin: bin}
 
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"run", "--provider", "testecho"}, &stdout, &stderr, strings.NewReader("hello\nbye\n"), cfg)
@@ -603,8 +586,7 @@ func TestCLIRequestWorkdir(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			stateDir := t.TempDir()
-			cfg := runConfig{stateDir: stateDir, testEchoBin: bin}
+			cfg := runConfig{testEchoBin: bin}
 			cwd := t.TempDir()
 			t.Chdir(cwd)
 
@@ -617,16 +599,6 @@ func TestCLIRequestWorkdir(t *testing.T) {
 				t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 			}
 
-			runs, err := a3.ListConversations(stateDir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(runs) != 1 {
-				t.Fatalf("len(runs) = %d, want 1", len(runs))
-			}
-			if runs[0].Workdir != wantDir {
-				t.Fatalf("Workdir = %q, want %q", runs[0].Workdir, wantDir)
-			}
 		})
 	}
 }
@@ -634,7 +606,7 @@ func TestCLIRequestWorkdir(t *testing.T) {
 func TestCLIAskErrorExit(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
+	cfg := runConfig{testEchoBin: bin}
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"ask", "--provider", "testecho", "--testecho-mode", "error", "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
 	if code != 7 {
@@ -642,141 +614,6 @@ func TestCLIAskErrorExit(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "testecho error") {
 		t.Fatalf("stderr = %q", stderr.String())
-	}
-}
-
-func TestCLIAskWritesOutputLogs(t *testing.T) {
-	t.Parallel()
-
-	bin := buildTestEcho(t)
-	logDir := t.TempDir()
-	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
-	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"ask", "--provider", "testecho", "--output-log-dir", logDir, "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
-	if code != 0 {
-		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
-	}
-	if stdout.String() != "> hello\necho: hello\n" {
-		t.Fatalf("stdout = %q", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), "output logs in "+logDir+":") ||
-		!strings.Contains(stderr.String(), "  stdout: ") || !strings.Contains(stderr.String(), "  stderr: ") {
-		t.Fatalf("stderr = %q, want output log paths", stderr.String())
-	}
-
-	entries, err := os.ReadDir(logDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Raw stdout + raw stderr logs, plus the conservative lifecycle JSONL.
-	if len(entries) != 3 {
-		t.Fatalf("len(entries) = %d, want 3", len(entries))
-	}
-	var foundStdout bool
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(logDir, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(entry.Name(), "stdout") && string(data) == "echo: hello\n" {
-			foundStdout = true
-		}
-	}
-	if !foundStdout {
-		t.Fatalf("stdout log not found in %v", entries)
-	}
-}
-
-func TestCLIAskWritesProcessLifecycleLogWithOutputLogDir(t *testing.T) {
-	t.Parallel()
-
-	bin := buildTestEcho(t)
-	logDir := t.TempDir()
-	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
-	var stdout, stderr bytes.Buffer
-	const secret = "classified-token"
-
-	code := runWithConfig([]string{"ask", "--provider", "testecho", "--output-log-dir", logDir, secret}, &stdout, &stderr, strings.NewReader(""), cfg)
-	if code != 0 {
-		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
-	}
-
-	data, err := os.ReadFile(filepath.Join(logDir, "a3-conversation-lifecycle.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), secret) {
-		t.Fatalf("lifecycle log contains prompt or stream content: %s", data)
-	}
-
-	records := decodeCLILogRecords(t, data)
-	assertCLILogRecord(t, records, "a3 conversation started", map[string]any{
-		"provider": string(a3.TestEcho),
-		"status":   "running",
-	})
-	assertCLILogRecord(t, records, "a3 conversation activity", map[string]any{
-		"provider":   string(a3.TestEcho),
-		"event_type": string(a3.EventStdout),
-	})
-	assertCLILogRecord(t, records, "a3 conversation finished", map[string]any{
-		"provider":  string(a3.TestEcho),
-		"status":    "succeeded",
-		"exit_code": float64(0),
-	})
-}
-
-func TestPrintOutputLogPaths(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		paths map[string]string
-		want  string
-	}{
-		{
-			name:  "no paths prints nothing",
-			paths: nil,
-			want:  "",
-		},
-		{
-			name: "shared dir factored out once",
-			paths: map[string]string{
-				"stdout": ".a3-logs/20260620T080728Z-claude-pid2252-stdout.log",
-				"stderr": ".a3-logs/20260620T080728Z-claude-pid2252-stderr.log",
-			},
-			want: "output logs in .a3-logs:\n" +
-				"  stderr: 20260620T080728Z-claude-pid2252-stderr.log\n" +
-				"  stdout: 20260620T080728Z-claude-pid2252-stdout.log\n",
-		},
-		{
-			name: "single stream",
-			paths: map[string]string{
-				"stdout": ".a3-logs/20260620T080728Z-claude-pid2252-stdout.log",
-			},
-			want: "output logs in .a3-logs:\n" +
-				"  stdout: 20260620T080728Z-claude-pid2252-stdout.log\n",
-		},
-		{
-			name: "differing dirs fall back to full paths",
-			paths: map[string]string{
-				"stdout": "/tmp/a/out.log",
-				"stderr": "/tmp/b/err.log",
-			},
-			want: "output log stderr: /tmp/b/err.log\n" +
-				"output log stdout: /tmp/a/out.log\n",
-		},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var buf bytes.Buffer
-			printOutputLogPaths(&buf, a3.Result{OutputLogPaths: tt.paths})
-			if buf.String() != tt.want {
-				t.Fatalf("printOutputLogPaths() = %q, want %q", buf.String(), tt.want)
-			}
-		})
 	}
 }
 
@@ -822,7 +659,7 @@ func TestCLIAskStreamsOutputByDefault(t *testing.T) {
 	t.Parallel()
 
 	bin := buildTestEcho(t)
-	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
+	cfg := runConfig{testEchoBin: bin}
 	stdout := newStreamCapture()
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
@@ -871,7 +708,7 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	).Reply("{\"type\":\"system\",\"subtype\":\"init\"}\n")
 
 	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"ask", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	code := runWithConfig([]string{"ask", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
 	if code != 0 {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
 	}
@@ -907,7 +744,7 @@ func TestCLIAskRawEmitsRawJSONStream(t *testing.T) {
 	).Reply(reply)
 
 	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"ask", "--raw", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	code := runWithConfig([]string{"ask", "--raw", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
 	if code != 0 {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
 	}
@@ -926,7 +763,7 @@ func TestCLIAskClaudeRejectsManagedOutputFormat(t *testing.T) {
 	defer cleanup()
 	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
 	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"ask", "--provider", "claude", "--claude-output-format", "text", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	code := runWithConfig([]string{"ask", "--provider", "claude", "--claude-output-format", "text", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
 	if code == 0 || !strings.Contains(stderr.String(), `provider transport flag "--output-format" is managed by a3`) {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
 	}
@@ -944,7 +781,7 @@ func TestCLIAskCanDisableStreaming(t *testing.T) {
 	t.Parallel()
 
 	bin := buildTestEcho(t)
-	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
+	cfg := runConfig{testEchoBin: bin}
 	stdout := newStreamCapture()
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
@@ -976,180 +813,10 @@ func TestCLIAskCanDisableStreaming(t *testing.T) {
 	}
 }
 
-func TestCLITaskRunTestEcho(t *testing.T) {
-	t.Parallel()
-
-	bin := buildTestEcho(t)
-	taskFile := writeCLITaskFile(t, `
-provider: testecho
-prompt: hello
-`)
-
-	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"task", "run", taskFile}, &stdout, &stderr, strings.NewReader(""), runConfig{
-		stateDir:    t.TempDir(),
-		testEchoBin: bin,
-	})
-	if code != 0 {
-		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
-	}
-	if stdout.String() != "> hello\necho: hello\n" {
-		t.Fatalf("stdout = %q", stdout.String())
-	}
-	if stderr.String() != "" {
-		t.Fatalf("stderr = %q", stderr.String())
-	}
-}
-
-func TestCLITaskRunUsesOutputLogFallback(t *testing.T) {
-	t.Parallel()
-
-	bin := buildTestEcho(t)
-	logDir := t.TempDir()
-	taskFile := writeCLITaskFile(t, `
-provider: testecho
-prompt: hello
-`)
-
-	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"task", "run", "--output-log-dir", logDir, taskFile}, &stdout, &stderr, strings.NewReader(""), runConfig{
-		stateDir:    t.TempDir(),
-		testEchoBin: bin,
-	})
-	if code != 0 {
-		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
-	}
-	if !strings.Contains(stderr.String(), "output logs in "+logDir+":") ||
-		!strings.Contains(stderr.String(), "  stdout: ") || !strings.Contains(stderr.String(), "  stderr: ") {
-		t.Fatalf("stderr = %q, want output log paths", stderr.String())
-	}
-	entries, err := os.ReadDir(logDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Raw stdout + raw stderr logs, plus the conservative lifecycle JSONL.
-	if len(entries) != 3 {
-		t.Fatalf("len(entries) = %d, want 3", len(entries))
-	}
-}
-
-func TestCLITaskRunPropagatesProviderExit(t *testing.T) {
-	mockCodex, cleanup := mockproc.New("codex")
-	defer cleanup()
-	t.Setenv("A3_CODEX_BIN", mockCodex.Command)
-
-	mockCodex.On(
-		mockproc.Args("app-server"),
-		mockproc.Flags("--stdio"),
-	).Exit(5, "codex failed\n")
-
-	taskFile := writeCLITaskFile(t, `
-provider: codex
-model: gpt-5.5
-sandbox: read-only
-prompt: Review this repository.
-`)
-
-	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"task", "run", taskFile}, &stdout, &stderr, strings.NewReader(""), runConfig{
-		stateDir: t.TempDir(),
-	})
-	if code != 5 {
-		t.Fatalf("code = %d, want 5; stderr = %q", code, stderr.String())
-	}
-	// The compact renderer prints the prompt; the provider's failure output
-	// goes to stderr, so stdout holds only the "> prompt" line.
-	if stdout.String() != "> Review this repository.\n" {
-		t.Fatalf("stdout = %q", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), "codex failed") {
-		t.Fatalf("stderr = %q", stderr.String())
-	}
-}
-
-func TestCLITaskUsageErrors(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		args []string
-		want string
-	}{
-		{name: "missing subcommand", args: []string{"task"}, want: "task requires subcommand run"},
-		{name: "unknown subcommand", args: []string{"task", "show", "task.yaml"}, want: `unknown task command "show"`},
-		{name: "missing file", args: []string{"task", "run"}, want: "task run requires exactly one task file"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var stdout, stderr bytes.Buffer
-			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
-			if code != 2 {
-				t.Fatalf("code = %d, want 2", code)
-			}
-			if !strings.Contains(stderr.String(), tt.want) {
-				t.Fatalf("stderr = %q, want %q", stderr.String(), tt.want)
-			}
-			if stdout.String() != "" {
-				t.Fatalf("stdout = %q", stdout.String())
-			}
-		})
-	}
-}
-
-func TestCLIConversationsListsState(t *testing.T) {
-	t.Parallel()
-	bin := buildTestEcho(t)
-	cfg := runConfig{stateDir: t.TempDir(), testEchoBin: bin}
-	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"ask", "--provider", "testecho", "hello"}, &stdout, &stderr, strings.NewReader(""), cfg)
-	if code != 0 {
-		t.Fatalf("ask code = %d, stderr = %q", code, stderr.String())
-	}
-	stdout.Reset()
-	stderr.Reset()
-	code = runWithConfig([]string{"conversations"}, &stdout, &stderr, strings.NewReader(""), cfg)
-	if code != 0 {
-		t.Fatalf("conversations code = %d, stderr = %q", code, stderr.String())
-	}
-	if !strings.Contains(stdout.String(), "testecho") || !strings.Contains(stdout.String(), "exited") {
-		t.Fatalf("conversations stdout = %q", stdout.String())
-	}
-}
-
-func TestCLIStopKnownConversation(t *testing.T) {
-	t.Parallel()
-	bin := buildTestEcho(t)
-	stateDir := t.TempDir()
-	cfg := runConfig{stateDir: stateDir, testEchoBin: bin}
-
-	eventTap := newCLIConversationEventTap()
-	client := a3.New(a3.WithStateDir(stateDir), a3.WithConversationHooks(eventTap.Hooks))
-	defer client.Close()
-	run, err := client.Start(t.Context(), a3.Request{Provider: a3.TestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitForCLIOutput(t, eventTap.Subscribe(run.ID()), "ready")
-
-	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"stop", run.ID()}, &stdout, &stderr, cfg)
-	if code != 0 {
-		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	if _, err := run.Wait(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestCLIFlagParsing(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr bytes.Buffer
-	code := runWithConfig([]string{"ask", "--provider", "testecho"}, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+	code := runWithConfig([]string{"ask", "--provider", "testecho"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
 	if code != 2 {
 		t.Fatalf("code = %d, want 2", code)
 	}
@@ -1193,7 +860,7 @@ func TestCLIPromptFileUsageErrors(t *testing.T) {
 			t.Parallel()
 
 			var stdout, stderr bytes.Buffer
-			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader("stdin prompt\n"), runConfig{stateDir: t.TempDir()})
+			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader("stdin prompt\n"), runConfig{})
 			if code != 2 {
 				t.Fatalf("code = %d, want 2; stderr = %q", code, stderr.String())
 			}
@@ -1222,7 +889,7 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 		{
 			name: "codex sandbox",
 			args: []string{"--provider", "codex", "--codex-sandbox", "read-only", "prompt"},
-			want: a3.Request{Provider: a3.Codex, Sandbox: "read-only"},
+			want: a3.Request{Provider: a3.Codex, Codex: codex.WithSandbox(codex.SandboxReadOnly)},
 		},
 		{
 			name: "codex equals form",
@@ -1287,7 +954,7 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if req.Provider != tt.want.Provider || req.Model != tt.want.Model || req.Sandbox != tt.want.Sandbox || !slices.Equal(req.ExtraArgs, tt.want.ExtraArgs) {
+			if req.Provider != tt.want.Provider || req.Model != tt.want.Model || req.Codex != tt.want.Codex || !slices.Equal(req.ExtraArgs, tt.want.ExtraArgs) {
 				t.Fatalf("request = %#v, want %#v", req, tt.want)
 			}
 		})
@@ -1298,16 +965,15 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 	t.Parallel()
 	req, err := parseRequestForTest([]string{
 		"--provider", "codex",
-		"--refs", "abc",
+		"--continuation", "abc",
 		"--workdir", "/tmp/work",
-		"--output-log-dir", "/tmp/a3-test-logs",
 		"--codex-model", "gpt-5.5",
 		"prompt",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Provider != a3.Codex || req.Refs != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
+	if req.Provider != a3.Codex || req.Continuation != "abc" || req.Workdir != "/tmp/work" {
 		t.Fatalf("request = %#v", req)
 	}
 	if req.Model != "gpt-5.5" || len(req.ExtraArgs) != 0 {
@@ -1320,25 +986,6 @@ func TestRequestFlagsRejectUnknownCodexAppServerFlag(t *testing.T) {
 	_, err := parseRequestForTest([]string{"--provider", "codex", "--codex-fast", "prompt"})
 	if err == nil || !strings.Contains(err.Error(), `unsupported Codex app-server option "--codex-fast"`) {
 		t.Fatalf("error = %v", err)
-	}
-}
-
-func TestRequestFlagsEnableDefaultOutputLogs(t *testing.T) {
-	t.Parallel()
-
-	req, err := parseRequestForTest([]string{
-		"--provider", "testecho",
-		"--log-output",
-		"prompt",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.OutputLogDir == "" {
-		t.Fatal("OutputLogDir is empty")
-	}
-	if !strings.HasPrefix(req.OutputLogDir, os.TempDir()) {
-		t.Fatalf("OutputLogDir = %q, want under %q", req.OutputLogDir, os.TempDir())
 	}
 }
 
@@ -1440,7 +1087,7 @@ func TestCLIMismatchedProviderNativeFlagReturnsUsageError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var stdout, stderr bytes.Buffer
-			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader(""), runConfig{stateDir: t.TempDir()})
+			code := runWithConfig(tt.args, &stdout, &stderr, strings.NewReader(""), runConfig{})
 			if code != 2 {
 				t.Fatalf("code = %d, want 2", code)
 			}
@@ -1530,27 +1177,21 @@ func TestRunSignalsExitWhenRunFinishes(t *testing.T) {
 func TestRequestFlagsO11yWrap(t *testing.T) {
 	t.Parallel()
 
-	off, err := parseRequestForTest([]string{"--provider", "claude"})
+	_, err := parseRequestForTest([]string{"--provider", "claude"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if off.Instrumenter != nil {
-		t.Fatal("Instrumenter is set without --o11y")
-	}
-
-	on, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if on.Instrumenter == nil {
-		t.Fatal("Instrumenter is nil with --o11y")
+	if _, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"}); err != nil {
+		t.Fatalf("--o11y error = %v", err)
 	}
 }
 
 func TestRequestFlagsO11yConfig(t *testing.T) {
 	t.Parallel()
 
-	req, err := parseRequestForTest([]string{
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags := requestFlags(fs, runConfig{})
+	args, err := flags.prepareArgs([]string{
 		"--provider", "claude",
 		"--o11y",
 		"--o11y-backend", "grafana_agent",
@@ -1560,62 +1201,51 @@ func TestRequestFlagsO11yConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := req.Instrumenter.Instrument(context.Background(), proc.Command{Path: "claude", Args: []string{"-p", "hello"}})
-	if err != nil {
+	if err := fs.Parse(args); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"claude", "--tag", "project=hackathon", "--tag", "team=ai", "--tag", "issue=42", "--", "-p", "hello"}
-	if got.Path != "agento11y" || !reflect.DeepEqual(got.Args, want) {
-		t.Fatalf("instrumented command = %#v, want agento11y %#v", got, want)
+	opts, err := flags.clientOptions()
+	if err != nil {
+		t.Fatalf("--o11y configuration error = %v", err)
 	}
+	if len(opts) != 1 {
+		t.Fatalf("len(client options) = %d, want 1", len(opts))
+	}
+}
 
-	none, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"})
+func TestRequestFlagsO11yTagsRequireO11y(t *testing.T) {
+	t.Parallel()
+
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags := requestFlags(fs, runConfig{})
+	args, err := flags.prepareArgs([]string{"--provider", "claude", "--o11y-tag", "repo=a3"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err = none.Instrumenter.Instrument(context.Background(), proc.Command{Path: "claude"})
-	if err != nil {
+	if err := fs.Parse(args); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"claude", "--"}; !reflect.DeepEqual(got.Args, want) {
-		t.Fatalf("Args = %#v, want %#v", got.Args, want)
+	_, err = flags.clientOptions()
+	if err == nil || !strings.Contains(err.Error(), "require --o11y") {
+		t.Fatalf("error = %v, want --o11y requirement", err)
 	}
 }
 
 func TestRequestFlagsRejectUnknownO11yBackend(t *testing.T) {
 	t.Parallel()
 
-	_, err := parseRequestForTest([]string{"--provider", "claude", "--o11y", "--o11y-backend", "custom"})
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags := requestFlags(fs, runConfig{})
+	args, err := flags.prepareArgs([]string{"--provider", "claude", "--o11y", "--o11y-backend", "custom"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	_, err = flags.clientOptions()
 	if err == nil || !strings.Contains(err.Error(), "unknown o11y backend") {
 		t.Fatalf("error = %v, want unknown o11y backend", err)
-	}
-}
-
-func TestLoadTaskFileRequestConfiguresO11yInstrumentation(t *testing.T) {
-	t.Parallel()
-
-	path := writeCLITaskFile(t, `
-provider: claude
-prompt: hello
-o11y: true
-o11y_backend: grafana_agent
-o11y_tags:
-  - project=a3
-`)
-	req, err := loadTaskFileRequest(path, a3.TaskFileDefaults{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.Instrumenter == nil {
-		t.Fatal("Instrumenter is nil with o11y: true")
-	}
-	got, err := req.Instrumenter.Instrument(context.Background(), proc.Command{Path: "claude", Args: []string{"-p", "hello"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"claude", "--tag", "project=a3", "--", "-p", "hello"}
-	if got.Path != "agento11y" || !reflect.DeepEqual(got.Args, want) {
-		t.Fatalf("instrumented command = %#v, want agento11y %#v", got, want)
 	}
 }
 
@@ -1734,16 +1364,6 @@ func providerExecutableName(name string) string {
 		return name + ".exe"
 	}
 	return name
-}
-
-func writeCLITaskFile(t *testing.T, body string) string {
-	t.Helper()
-
-	path := filepath.Join(t.TempDir(), "task.yaml")
-	if err := os.WriteFile(path, []byte(strings.TrimPrefix(body, "\n")), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 type recordingPromptStarter struct {

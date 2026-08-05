@@ -1,7 +1,7 @@
 // Test overview:
 //
-// System under test: a3log ConversationHooks that emit structured logs for conversation lifecycle events.
-// These tests exercise lifecycle logging, provider metadata, output-log paths, elapsed timing, and default redaction of prompts and streams.
+// System under test: a3log Hook that emit structured logs for conversation lifecycle events.
+// These tests exercise lifecycle logging, provider metadata, elapsed timing, and default redaction of prompts and streams.
 // The suite protects useful operational logs without leaking sensitive request or response content.
 
 package a3log_test
@@ -30,14 +30,13 @@ func TestConversationHooksLogLifecycle(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
 		ReplaceAttr: dropRecordTime,
 	}))
-	hooks := a3log.NewConversationHooks(logger)
+	hooks := a3log.NewConversationHook(logger)
 
-	var _ a3.ConversationHooks = hooks
+	var _ a3.Hook = hooks
 
 	bin := buildTestEcho(t)
 	c := a3.New(
-		a3.WithStateDir(t.TempDir()),
-		a3.WithConversationHooks(hooks),
+		a3.WithHook(hooks),
 	)
 	defer c.Close()
 
@@ -87,8 +86,7 @@ func TestConversationHooksDoNotLogPromptOrStreamContentByDefault(t *testing.T) {
 
 	bin := buildTestEcho(t)
 	c := a3.New(
-		a3.WithStateDir(t.TempDir()),
-		a3.WithConversationHooks(a3log.NewConversationHooks(logger)),
+		a3.WithHook(a3log.NewConversationHook(logger)),
 	)
 	defer c.Close()
 
@@ -113,12 +111,12 @@ func TestConversationHooksLogFinishedTiming(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
 		ReplaceAttr: dropRecordTime,
 	}))
-	hooks := a3log.NewConversationHooks(logger)
+	hooks := a3log.NewConversationHook(logger)
 
 	started := time.Date(2026, 2, 3, 4, 5, 6, 789123456, time.UTC)
 	finished := started.Add(2*time.Second + 345*time.Millisecond)
-	hooks(context.Background(), a3.ConversationLifecycleEvent{
-		Kind: a3.ConversationLifecycleFinished,
+	hooks(context.Background(), a3.LifecycleEvent{
+		Kind: a3.LifecycleFinished,
 		Finished: a3.Result{
 			ID:         "conversation_timing",
 			Provider:   a3.Claude,

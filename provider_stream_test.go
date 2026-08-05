@@ -124,7 +124,7 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 			if !reflect.DeepEqual(activities, tt.wantEvents) {
 				t.Fatalf("activities = %#v, want %#v", activities, tt.wantEvents)
 			}
-			values, err := process.result.Refs.Values()
+			values, err := process.result.Continuation.Values()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -248,7 +248,7 @@ func TestClientAskFailsOnStructuredProviderErrorWithSuccessfulExit(t *testing.T)
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	go func() {
 		process := fake.waitForProcess(t)

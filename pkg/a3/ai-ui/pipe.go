@@ -180,9 +180,9 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			Value: conversationData{
 				State:    event.State,
 				Provider: event.Provider,
-				Supports: conversationSupportData{
-					Interrupt: event.Supports.Interrupt,
-					Input:     event.Supports.Input,
+				Capabilities: conversationCapabilitiesData{
+					Interrupt: event.Capabilities.Interrupt,
+					FollowUp:  event.Capabilities.FollowUp,
 				},
 				PID:      event.PID,
 				PGID:     event.PGID,
@@ -231,18 +231,18 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 }
 
 type conversationData struct {
-	State    a3.ConversationState    `json:"state"`
-	Provider a3.Provider             `json:"provider"`
-	Supports conversationSupportData `json:"supports"`
-	PID      int                     `json:"pid"`
-	PGID     int                     `json:"pgid"`
-	ExitCode int                     `json:"exitCode"`
-	Time     time.Time               `json:"time"`
+	State        a3.ConversationState         `json:"state"`
+	Provider     a3.Provider                  `json:"provider"`
+	Capabilities conversationCapabilitiesData `json:"capabilities"`
+	PID          int                          `json:"pid"`
+	PGID         int                          `json:"pgid"`
+	ExitCode     int                          `json:"exitCode"`
+	Time         time.Time                    `json:"time"`
 }
 
-type conversationSupportData struct {
+type conversationCapabilitiesData struct {
 	Interrupt bool `json:"interrupt"`
-	Input     bool `json:"input"`
+	FollowUp  bool `json:"followUp"`
 }
 
 type activityData struct {

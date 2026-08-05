@@ -2,7 +2,7 @@
 //
 // System under test: immediate Client process startup.
 // These tests protect synchronous startup errors, unconstrained concurrent
-// starts, request snapshots, state persistence, and request validation.
+// starts, request snapshots, and request validation.
 
 package a3
 
@@ -10,14 +10,15 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/grafana/a3/codex"
 )
 
 func TestStartLaunchesEveryProcessImmediately(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	first, err := client.Start(context.Background(), Request{Provider: Claude, Prompt: "first"})
@@ -56,7 +57,7 @@ func TestStartReturnsStartupFailureSynchronously(t *testing.T) {
 
 	fake := newFakeRunner()
 	fake.failNext = 1
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
@@ -71,49 +72,30 @@ func TestStartReturnsStartupFailureSynchronously(t *testing.T) {
 	}
 }
 
-func TestStartPreservesConversationAndPersistsRequestName(t *testing.T) {
+func TestStartPreservesConversationContinuation(t *testing.T) {
 	t.Parallel()
 
-	stateDir := t.TempDir()
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(stateDir))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
-	conversation := EncodeRefs(map[string]string{"testecho": "session-1"})
+	conversation := EncodeContinuation(map[string]string{"testecho": "session-1"})
 	process, err := client.Start(context.Background(), Request{
-		Name:     "ci-review",
-		Provider: TestEcho,
-		Refs:     conversation,
+		Name:         "ci-review",
+		Provider:     TestEcho,
+		Continuation: conversation,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	subprocess := fake.waitForProcess(t)
 
-	deadline := time.Now().Add(time.Second)
-	for {
-		states, err := ListConversations(stateDir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(states) == 1 {
-			if states[0].ID != process.ID() || states[0].Name != "ci-review" || states[0].Refs != conversation {
-				t.Fatalf("process state = %#v", states[0])
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for named process state")
-		}
-		time.Sleep(time.Millisecond)
-	}
-
 	subprocess.finish(nil)
 	result, err := process.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Refs != conversation {
-		t.Fatalf("Conversation = %q, want %q", result.Refs, conversation)
+	if result.Continuation != conversation {
+		t.Fatalf("Conversation = %q, want %q", result.Continuation, conversation)
 	}
 }
 
@@ -121,12 +103,12 @@ func TestStartRejectsInvalidCodexSandboxBeforeLaunch(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	process, err := client.Start(context.Background(), Request{
 		Provider: Codex,
-		Sandbox:  Sandbox("host-filesystem"),
+		Codex:    codex.WithSandbox(codex.Sandbox("host-filesystem")),
 	})
 	if err == nil || !strings.Contains(err.Error(), `unsupported codex sandbox "host-filesystem"`) {
 		t.Fatalf("Start process = %#v, error = %v", process, err)

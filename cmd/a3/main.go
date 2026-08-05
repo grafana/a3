@@ -7,30 +7,22 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 
 	"github.com/grafana/a3"
-	"github.com/grafana/a3/pkg/a3log"
-	"github.com/grafana/a3/pkg/instrumentation"
-	grafanainstrumentation "github.com/grafana/a3/pkg/instrumentation/grafana"
-	"gopkg.in/yaml.v3"
+	"github.com/grafana/a3/codex"
+	agento11y "github.com/grafana/a3/pkg/instrumentation/agento11y"
 )
 
 // version may be set at link time with -ldflags "-X main.version=...".
 // Release builds installed from a module version use Go build metadata instead.
 var version string
-
-const conversationLifecycleLogFile = "a3-conversation-lifecycle.jsonl"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Stdin))
@@ -46,7 +38,6 @@ func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
 }
 
 type runConfig struct {
-	stateDir    string
 	testEchoBin string
 	color       bool
 	newClient   func(...a3.Option) (*a3.Client, func() error)
@@ -54,7 +45,6 @@ type runConfig struct {
 
 func runConfigFromEnv() (runConfig, error) {
 	return runConfig{
-		stateDir:    os.Getenv("A3_STATE_DIR"),
 		testEchoBin: os.Getenv("A3_TESTECHO_BIN"),
 		color:       colorEnabled(),
 	}, nil
@@ -78,7 +68,6 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 		return runVersion(args[1:], stdout, stderr)
 	}
 
-	stateDir := cfg.stateDir
 	eventTap := newCLIConversationEventTap()
 	newClient := cfg.newClient
 	if newClient == nil {
@@ -88,9 +77,7 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 		}
 	}
 	client, cleanup := newClient(
-		a3.WithStateDir(stateDir),
-		a3.WithConversationHooks(eventTap.Hooks),
-		a3.WithConversationHooks(newCLIConversationLifecycleLogHooks(stderr)),
+		a3.WithHook(eventTap.Hook),
 	)
 	defer func() {
 		if err := cleanup(); err != nil {
@@ -107,14 +94,8 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 		return runAsk(ctx, client, eventTap, args[1:], stdout, stderr, stdin, cfg)
 	case "run":
 		return runInteractive(ctx, client, eventTap, args[1:], stdout, stderr, stdin, cfg)
-	case "task":
-		return runTask(ctx, client, eventTap, args[1:], stdout, stderr, cfg)
 	case "providers":
 		return runProviders(ctx, args[1:], stdout, stderr)
-	case "conversations":
-		return runConversations(stateDir, stdout, stderr)
-	case "stop":
-		return runStop(stateDir, args[1:], stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n", args[0])
 		usage(stderr)
@@ -154,6 +135,12 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliConversationEve
 	if err := fs.Parse(parseArgs); err != nil {
 		return 2
 	}
+	client, cleanup, err := clientForFlags(client, eventTap, flags, cfg)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	defer func() { _ = cleanup() }()
 
 	prompts, code, err := promptInputs("ask", flags.promptFiles, fs.Args(), stdin)
 	if err != nil {
@@ -177,7 +164,6 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliConversationEve
 			fmt.Fprint(stderr, result.Stderr)
 		}
 		fmt.Fprintln(stderr, err)
-		printOutputLogPaths(stderr, result)
 		if result.ExitCode > 0 {
 			return result.ExitCode
 		}
@@ -186,7 +172,6 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliConversationEve
 	if !flags.streamOutput {
 		fmt.Fprint(stdout, resultDisplay(result, flags.rawOutput))
 	}
-	printOutputLogPaths(stderr, result)
 	return result.ExitCode
 }
 
@@ -255,14 +240,12 @@ func runAskBatchConversations(ctx context.Context, starter cliPromptStarter, req
 		if done.err != nil {
 			fmt.Fprint(stderr, done.result.Stderr)
 			fmt.Fprintf(stderr, "prompt file %s: %v\n", done.source, done.err)
-			printOutputLogPaths(stderr, done.result)
 			if done.result.ExitCode > 0 {
 				return done.result.ExitCode
 			}
 			return 1
 		}
 		fmt.Fprint(stdout, resultDisplay(done.result, raw))
-		printOutputLogPaths(stderr, done.result)
 	}
 	return 0
 }
@@ -294,66 +277,6 @@ func waitStartedPromptConversation(ctx context.Context, process startedPromptCon
 		result:                    result,
 		err:                       err,
 	}
-}
-
-func runTask(ctx context.Context, client *a3.Client, eventTap *cliConversationEventTap, args []string, stdout, stderr io.Writer, cfg runConfig) int {
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, "task requires subcommand run")
-		return 2
-	}
-	switch args[0] {
-	case "run":
-		return runTaskRun(ctx, client, eventTap, args[1:], stdout, stderr, cfg)
-	default:
-		fmt.Fprintf(stderr, "unknown task command %q\n", args[0])
-		return 2
-	}
-}
-
-func runTaskRun(ctx context.Context, client *a3.Client, eventTap *cliConversationEventTap, args []string, stdout, stderr io.Writer, cfg runConfig) int {
-	fs := flag.NewFlagSet("task run", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	var outputLogDir string
-	var streamOutput bool
-	var rawOutput bool
-	fs.StringVar(&outputLogDir, "output-log-dir", "", "fallback output log directory when the task file omits output_log_dir")
-	registerStreamOutputFlags(fs, &streamOutput, &rawOutput)
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "task run requires exactly one task file")
-		return 2
-	}
-
-	req, err := loadTaskFileRequest(fs.Arg(0), a3.TaskFileDefaults{
-		OutputLogDir: outputLogDir,
-	})
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	if req.Provider == a3.TestEcho {
-		req.CommandPath = cfg.testEchoBin
-	}
-
-	result, err := clientAsk(ctx, client, eventTap, req, stdout, stderr, streamOutput, rawOutput, cfg.color)
-	if err != nil {
-		if !streamOutput {
-			fmt.Fprint(stderr, result.Stderr)
-		}
-		fmt.Fprintln(stderr, err)
-		printOutputLogPaths(stderr, result)
-		if result.ExitCode > 0 {
-			return result.ExitCode
-		}
-		return 1
-	}
-	if !streamOutput {
-		fmt.Fprint(stdout, resultDisplay(result, rawOutput))
-	}
-	printOutputLogPaths(stderr, result)
-	return result.ExitCode
 }
 
 func resultDisplay(result a3.Result, raw bool) string {
@@ -462,96 +385,6 @@ func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliConversation
 	return result, err
 }
 
-type cliConversationLifecycleLogHooks struct {
-	stderr io.Writer
-}
-
-type cliConversationLifecycleLogKey struct{}
-
-type cliConversationLifecycleLog struct {
-	hooks a3.ConversationHooks
-	file  *os.File
-}
-
-func newCLIConversationLifecycleLogHooks(stderr io.Writer) a3.ConversationHooks {
-	hooks := cliConversationLifecycleLogHooks{stderr: stderr}
-	return hooks.call
-}
-
-func (h cliConversationLifecycleLogHooks) call(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
-	switch event.Kind {
-	case a3.ConversationLifecycleStarted:
-		return h.started(ctx, event)
-	case a3.ConversationLifecycleActivity:
-		return h.activity(ctx, event)
-	case a3.ConversationLifecycleFinished:
-		return h.finished(ctx, event)
-	}
-	return ctx
-}
-
-func (h cliConversationLifecycleLogHooks) started(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	info := event.Started
-	if info.OutputLogDir == "" {
-		return ctx
-	}
-	if err := os.MkdirAll(info.OutputLogDir, 0o700); err != nil {
-		h.warn("create lifecycle log dir: %v", err)
-		return ctx
-	}
-	path := filepath.Join(info.OutputLogDir, conversationLifecycleLogFile)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		h.warn("create lifecycle log: %v", err)
-		return ctx
-	}
-	log := &cliConversationLifecycleLog{
-		hooks: a3log.NewConversationHooks(slog.New(slog.NewJSONHandler(file, nil))),
-		file:  file,
-	}
-	hooksCtx := log.hooks(ctx, event)
-	return context.WithValue(hooksCtx, cliConversationLifecycleLogKey{}, log)
-}
-
-func (h cliConversationLifecycleLogHooks) activity(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
-	log, ok := cliConversationLifecycleLogFromContext(ctx)
-	if !ok {
-		return ctx
-	}
-	return log.hooks(ctx, event)
-}
-
-func (h cliConversationLifecycleLogHooks) finished(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
-	log, ok := cliConversationLifecycleLogFromContext(ctx)
-	if !ok {
-		return ctx
-	}
-	defer func() {
-		if err := log.file.Close(); err != nil {
-			h.warn("close lifecycle log: %v", err)
-		}
-	}()
-	return log.hooks(ctx, event)
-}
-
-func (h cliConversationLifecycleLogHooks) warn(format string, args ...any) {
-	if h.stderr == nil {
-		return
-	}
-	fmt.Fprintf(h.stderr, format+"\n", args...)
-}
-
-func cliConversationLifecycleLogFromContext(ctx context.Context) (*cliConversationLifecycleLog, bool) {
-	if ctx == nil {
-		return nil, false
-	}
-	log, ok := ctx.Value(cliConversationLifecycleLogKey{}).(*cliConversationLifecycleLog)
-	return log, ok
-}
-
 func hasLongFlag(args []string, name string) bool {
 	for _, arg := range args {
 		if arg == name || strings.HasPrefix(arg, name+"=") {
@@ -617,6 +450,12 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 	if err := fs.Parse(parseArgs); err != nil {
 		return 2
 	}
+	client, cleanup, err := clientForFlags(client, eventTap, flags, cfg)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	defer func() { _ = cleanup() }()
 
 	prompts, code, err := promptInputs("run", flags.promptFiles, fs.Args(), stdin)
 	if err != nil {
@@ -674,7 +513,11 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 
 	inputCtx, cancelInput := context.WithCancel(ctx)
 	defer cancelInput()
-	go forwardInput(inputCtx, stdin, run)
+	// Claim the input stream before Wait. Wait closes input automatically when
+	// no caller has requested it; doing this inside the goroutine races that
+	// automatic close against the first stdin line.
+	input := run.Input()
+	go forwardInput(inputCtx, stdin, input)
 
 	waitDone := make(chan struct{})
 	handleInteractiveSignals(run, waitDone, cancelInput)
@@ -686,13 +529,11 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 	<-eventsDone
 	if err != nil {
 		fmt.Fprintln(stderr, err)
-		printOutputLogPaths(stderr, result)
 		if result.ExitCode > 0 {
 			return result.ExitCode
 		}
 		return 1
 	}
-	printOutputLogPaths(stderr, result)
 	return result.ExitCode
 }
 
@@ -760,51 +601,15 @@ func runProviders(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	return 0
 }
 
-func runConversations(stateDir string, stdout, stderr io.Writer) int {
-	runs, err := a3.ListConversations(stateDir)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	fmt.Fprintln(stdout, "CONVERSATION ID\tPROVIDER\tWORKDIR\tSTARTED\tUPDATED\tPID\tPGID\tSTATUS\tREFS")
-	for _, run := range runs {
-		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
-			run.ID, run.Provider, run.Workdir,
-			run.StartedAt.Format(time.RFC3339), run.UpdatedAt.Format(time.RFC3339),
-			run.PID, run.PGID, run.Status, run.Refs)
-	}
-	return 0
-}
-
-func runStop(stateDir string, args []string, stderr io.Writer) int {
-	fs := flag.NewFlagSet("stop", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	force := fs.Bool("force", false, "force the provider process to stop")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "stop requires a conversation id")
-		return 2
-	}
-	if err := a3.StopConversation(stateDir, fs.Arg(0), *force); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	return 0
-}
-
 type requestFlagValues struct {
 	provider     string
 	model        string
 	sandbox      string
-	refs         string
+	continuation string
 	workdir      string
 	mode         string
-	logOutput    bool
 	streamOutput bool
 	rawOutput    bool
-	outputLogDir string
 	promptFiles  []string
 	extraArgs    []string
 	testEchoBin  string
@@ -820,15 +625,13 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	}
 	values := &requestFlagValues{workdir: workdir, testEchoBin: cfg.testEchoBin}
 	fs.StringVar(&values.provider, "provider", "", "provider")
-	fs.StringVar(&values.refs, "refs", "", "encoded provider continuation references")
+	fs.StringVar(&values.continuation, "continuation", "", "encoded provider continuation references")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
-	fs.BoolVar(&values.o11y, "o11y", false, "wrap the provider CLI with an agent o11y launcher")
+	fs.BoolVar(&values.o11y, "o11y", false, "record the conversation with Grafana Agent Observability")
 	fs.StringVar(&values.o11yBackend, "o11y-backend", "", "o11y backend to use when --o11y is set (default: grafana_agent)")
-	fs.Var(stringListFlag{values: &values.o11yTags}, "o11y-tag", "key=value tag forwarded to the o11y launcher; repeat for multiple tags")
-	fs.BoolVar(&values.logOutput, "log-output", false, "write provider stdout and stderr logs under /tmp")
+	fs.Var(stringListFlag{values: &values.o11yTags}, "o11y-tag", "key=value telemetry tag; repeat for multiple tags")
 	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
-	fs.StringVar(&values.outputLogDir, "output-log-dir", "", "write provider stdout and stderr logs to this directory")
 	fs.Var(stringListFlag{values: &values.promptFiles}, "prompt-file", "read the initial prompt from this file, or - for stdin with ask; repeat with ask to run independent prompts and print results as they finish")
 	return values
 }
@@ -860,23 +663,16 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 	if v.provider == string(a3.TestEcho) && v.mode != "" {
 		extraArgs = append([]string{v.mode}, extraArgs...)
 	}
-	instrumenter, err := o11yInstrumenter(v.o11y, a3.Provider(v.provider), v.o11yBackend, splitO11yTags(v.o11yTags))
-	if err != nil {
-		return a3.Request{}, err
+	if v.o11yBackend != "" && strings.TrimSpace(v.o11yBackend) != "grafana_agent" {
+		return a3.Request{}, fmt.Errorf("unknown o11y backend: %s", v.o11yBackend)
 	}
 	req := a3.Request{
 		Provider:     a3.Provider(v.provider),
 		Model:        v.model,
-		Sandbox:      a3.Sandbox(v.sandbox),
-		Refs:         a3.Refs(v.refs),
+		Codex:        codex.Options{Sandbox: codex.Sandbox(v.sandbox)},
+		Continuation: a3.Continuation(v.continuation),
 		Workdir:      v.workdir,
 		ExtraArgs:    extraArgs,
-		Instrumenter: instrumenter,
-	}
-	if v.outputLogDir != "" {
-		req.OutputLogDir = v.outputLogDir
-	} else if v.logOutput {
-		req.OutputLogDir = defaultOutputLogDir()
 	}
 	if req.Provider == a3.TestEcho {
 		req.CommandPath = v.testEchoBin
@@ -884,47 +680,46 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 	return req, nil
 }
 
-func o11yInstrumenter(enabled bool, provider a3.Provider, backend string, tags []string) (instrumentation.Instrumenter, error) {
-	if !enabled {
-		if len(tags) > 0 {
-			return nil, fmt.Errorf("o11y tags require o11y wrapping")
+// clientOptions returns telemetry configuration for this command invocation.
+// The CLI keeps its user-facing flags, but installs Agent Observability as a
+// lifecycle hook rather than rewriting the provider command.
+func (v *requestFlagValues) clientOptions() ([]a3.Option, error) {
+	if v.o11yBackend != "" && strings.TrimSpace(v.o11yBackend) != "grafana_agent" {
+		return nil, fmt.Errorf("unknown o11y backend: %s", v.o11yBackend)
+	}
+	if !v.o11y {
+		if len(v.o11yTags) > 0 || v.o11yBackend != "" {
+			return nil, fmt.Errorf("--o11y-tag and --o11y-backend require --o11y")
 		}
 		return nil, nil
 	}
-	backend = strings.TrimSpace(backend)
-	if backend != "" && backend != "grafana_agent" {
-		return nil, fmt.Errorf("unknown o11y backend: %s", backend)
+	tags, err := splitO11yTags(v.o11yTags)
+	if err != nil {
+		return nil, err
 	}
-	return grafanainstrumentation.New(grafanainstrumentation.Config{
-		Agent: string(provider),
-		Tags:  tags,
-	}), nil
+	return []a3.Option{a3.WithHook(agento11y.New(agento11y.Config{Tags: tags}))}, nil
 }
 
-type taskFileO11y struct {
-	Enabled bool     `yaml:"o11y"`
-	Backend string   `yaml:"o11y_backend"`
-	Tags    []string `yaml:"o11y_tags"`
-}
-
-func loadTaskFileRequest(path string, defaults a3.TaskFileDefaults) (a3.Request, error) {
-	req, err := a3.LoadTaskFileWithDefaults(path, defaults)
+func clientForFlags(existing *a3.Client, eventTap *cliConversationEventTap, flags *requestFlagValues, cfg runConfig) (*a3.Client, func() error, error) {
+	opts, err := flags.clientOptions()
 	if err != nil {
-		return a3.Request{}, err
+		return nil, nil, err
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return a3.Request{}, fmt.Errorf("read task file %s instrumentation: %w", path, err)
+	if len(opts) == 0 {
+		return existing, func() error { return nil }, nil
 	}
-	var config taskFileO11y
-	if err := yaml.Unmarshal(data, &config); err != nil {
-		return a3.Request{}, fmt.Errorf("parse task file %s instrumentation: %w", path, err)
+	newClient := cfg.newClient
+	if newClient == nil {
+		newClient = func(options ...a3.Option) (*a3.Client, func() error) {
+			client := a3.New(options...)
+			return client, client.Close
+		}
 	}
-	req.Instrumenter, err = o11yInstrumenter(config.Enabled, req.Provider, config.Backend, config.Tags)
-	if err != nil {
-		return a3.Request{}, fmt.Errorf("task file %s: %w", path, err)
-	}
-	return req, nil
+	options := make([]a3.Option, 0, 1+len(opts))
+	options = append(options, a3.WithHook(eventTap.Hook))
+	options = append(options, opts...)
+	client, cleanup := newClient(options...)
+	return client, cleanup, nil
 }
 
 func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, string, string, error) {
@@ -962,20 +757,25 @@ func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, s
 	return parseArgs, model, sandbox, nil
 }
 
-// splitO11yTags parses repeatable --o11y-tag values into trimmed key=value
-// entries, accepting comma-separated values as a migration convenience.
-// Format validation is left to a3 request validation so the error surfaces
-// with the rest of the run setup.
-func splitO11yTags(raw []string) []string {
-	var tags []string
+// splitO11yTags parses repeatable --o11y-tag values into labels, accepting
+// comma-separated values as a migration convenience. Later values replace an
+// earlier value with the same key.
+func splitO11yTags(raw []string) (map[string]string, error) {
+	tags := make(map[string]string)
 	for _, value := range raw {
 		for _, part := range strings.Split(value, ",") {
-			if trimmed := strings.TrimSpace(part); trimmed != "" {
-				tags = append(tags, trimmed)
+			trimmed := strings.TrimSpace(part)
+			if trimmed == "" {
+				continue
 			}
+			key, tagValue, ok := strings.Cut(trimmed, "=")
+			if !ok || strings.TrimSpace(key) == "" {
+				return nil, fmt.Errorf("invalid o11y tag %q (want key=value)", trimmed)
+			}
+			tags[key] = tagValue
 		}
 	}
-	return tags
+	return tags, nil
 }
 
 type promptValue struct {
@@ -1034,56 +834,6 @@ func promptInputs(command string, promptFiles []string, args []string, stdin io.
 	default:
 		return nil, 2, fmt.Errorf("unknown prompt command %q", command)
 	}
-}
-
-func defaultOutputLogDir() string {
-	return filepath.Join(os.TempDir(), "a3-output-logs")
-}
-
-func printOutputLogPaths(w io.Writer, result a3.Result) {
-	if len(result.OutputLogPaths) == 0 {
-		return
-	}
-	streams := make([]string, 0, len(result.OutputLogPaths))
-	for stream := range result.OutputLogPaths {
-		streams = append(streams, stream)
-	}
-	sort.Strings(streams)
-
-	// The logs share one directory, so print it once and list each stream's
-	// file beneath it instead of repeating the full path on every line.
-	dir, shared := commonLogDir(result.OutputLogPaths)
-	if !shared {
-		for _, stream := range streams {
-			fmt.Fprintf(w, "output log %s: %s\n", stream, result.OutputLogPaths[stream])
-		}
-		return
-	}
-
-	fmt.Fprintf(w, "output logs in %s:\n", dir)
-	for _, stream := range streams {
-		fmt.Fprintf(w, "  %s: %s\n", stream, filepath.Base(result.OutputLogPaths[stream]))
-	}
-}
-
-// commonLogDir returns the directory shared by every path. It reports false
-// when the paths live in different directories, so callers can fall back to
-// printing each path in full.
-func commonLogDir(paths map[string]string) (string, bool) {
-	var dir string
-	first := true
-	for _, path := range paths {
-		d := filepath.Dir(path)
-		if first {
-			dir = d
-			first = false
-			continue
-		}
-		if d != dir {
-			return "", false
-		}
-	}
-	return dir, true
 }
 
 func providerValue(args []string) a3.Provider {
@@ -1191,8 +941,7 @@ func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 	return providerValueFlags[provider][name]
 }
 
-func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Conversation) {
-	input := run.Input()
+func forwardInput(ctx context.Context, stdin io.Reader, input io.WriteCloser) {
 	sc := bufio.NewScanner(stdin)
 	for sc.Scan() {
 		select {
@@ -1211,9 +960,8 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Conversation) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--refs refs] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--refs refs] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
-  a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
+  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--prompt-file path] ["prompt"]
   a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
@@ -1222,8 +970,6 @@ func usage(w io.Writer) {
   a3 ask --provider pi --pi-<native-flag> [value] "prompt"
   a3 ask --provider claude --o11y [--o11y-tag key=value] "prompt"
   a3 providers
-  a3 conversations
-  a3 stop <conversation-id> [--force]
   a3 version
   a3 --version`))
 }

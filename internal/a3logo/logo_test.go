@@ -1,8 +1,10 @@
 // Test overview:
 //
-// System under test: the internal a3logo renderer for the three-arrowhead a3 mark.
-// These tests exercise arrowhead layout, canvas geometry, per-arrowhead colour, theme separators, render determinism, and the asset manifest.
-// The suite protects the published logo from silently losing an A, its transparent canvas, or its background-coloured separation.
+// System under test: the internal a3logo renderer for the three-arrowhead-plus-3 a3 mark.
+// These tests exercise arrowhead layout, the trailing numeral, canvas geometry,
+// per-arrowhead colour, theme separators, render determinism, and the asset manifest.
+// The suite protects the published logo from silently losing an A or 3, its
+// transparent canvas, or its background-coloured separation.
 
 package a3logo
 
@@ -20,16 +22,16 @@ func TestLettersSpellThreeArrowheadAs(t *testing.T) {
 	}
 
 	wantColors := []color.RGBA{
-		{R: 0xEA, G: 0x58, B: 0x0C, A: 0xFF},
-		{R: 0xF5, G: 0x9E, B: 0x0B, A: 0xFF},
-		{R: 0xFB, G: 0xBF, B: 0x24, A: 0xFF},
+		{R: 0xFF, G: 0xD3, B: 0xAC, A: 0xFF},
+		{R: 0xFB, G: 0xA9, B: 0x5C, A: 0xFF},
+		{R: 0xF4, G: 0x77, B: 0x21, A: 0xFF},
 	}
 	for i, letter := range letters {
 		if letter.Width <= 0 || letter.Height <= 0 {
 			t.Fatalf("letter %d has empty box %vx%v", i, letter.Width, letter.Height)
 		}
 		if letter.Start != wantColors[i] || letter.End != wantColors[i] {
-			t.Fatalf("letter %d should use solid option 05 orange %v, got %v to %v", i, wantColors[i], letter.Start, letter.End)
+			t.Fatalf("letter %d should use its warm solid colour %v, got %v to %v", i, wantColors[i], letter.Start, letter.End)
 		}
 		if i == 0 {
 			continue
@@ -47,6 +49,14 @@ func TestLettersSpellThreeArrowheadAs(t *testing.T) {
 		if letter.Left <= previous.Left+previous.Width/2 {
 			t.Fatalf("letter %d should leave each arrowhead readable, got left %v too close to %v", i, letter.Left, previous.Left)
 		}
+	}
+
+	three := Three()
+	if three.Left <= letters[len(letters)-1].Left+letters[len(letters)-1].Width {
+		t.Fatalf("trailing 3 should follow the A motif, got left %v", three.Left)
+	}
+	if three.Start != (color.RGBA{R: 0xD3, G: 0x4B, B: 0x11, A: 0xFF}) || three.End != three.Start {
+		t.Fatalf("trailing 3 should use the strongest orange, got %v to %v", three.Start, three.End)
 	}
 
 	for i, letter := range letters {
@@ -131,6 +141,27 @@ func TestRenderShowsEveryLetter(t *testing.T) {
 		if share := float64(count) / float64(total); share < 0.1 {
 			t.Fatalf("letter %d covers only %.1f%% of the coloured mark, it should stay visible", i, share*100)
 		}
+	}
+}
+
+func TestRenderShowsTrailingThree(t *testing.T) {
+	mark, err := Render(512, ThemeDark)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+
+	three := Three()
+	visible := 0
+	for y := mark.Bounds().Min.Y; y < mark.Bounds().Max.Y; y++ {
+		for x := mark.Bounds().Min.X; x < mark.Bounds().Max.X; x++ {
+			pixel := mark.RGBAAt(x, y)
+			if pixel.A == 0xFF && colorDistance(pixel, three.Start) < 40 {
+				visible++
+			}
+		}
+	}
+	if visible < 512 {
+		t.Fatalf("trailing 3 should remain visible, got %d coloured pixels", visible)
 	}
 }
 

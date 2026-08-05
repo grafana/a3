@@ -9,7 +9,6 @@ import (
 
 	"github.com/grafana/a3/internal/codexapp"
 	"github.com/grafana/a3/pkg/proc"
-	"github.com/grafana/a3/pkg/proclog"
 )
 
 type processPhase uint8
@@ -39,7 +38,7 @@ func (c *Client) Start(ctx context.Context, req Request) (*Conversation, error) 
 
 // StartCommand launches spec without rebuilding it from provider fields. It
 // does not select a native provider protocol or merge command fields from req
-// into spec. Request.Instrumenter may wrap spec immediately before launch.
+// into spec.
 func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Conversation, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -58,38 +57,20 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		return nil, ErrClientClosed
 	}
 
-	if req.Instrumenter != nil {
-		command, err := req.Instrumenter.Instrument(ctx, proc.Command{
-			Path:    spec.Path,
-			Args:    append([]string(nil), spec.Args...),
-			Env:     append([]string(nil), spec.Env...),
-			Workdir: spec.Workdir,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("instrument process command: %w", err)
-		}
-		spec = CommandSpec{
-			Path:    command.Path,
-			Args:    append([]string(nil), command.Args...),
-			Env:     append([]string(nil), command.Env...),
-			Workdir: command.Workdir,
-		}
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	runCtx, runCancel := context.WithCancel(context.WithoutCancel(ctx))
-	supports := processSupport(req.Provider, native)
+	capabilities := processCapabilities(req.Provider, native)
 	process := &Conversation{
-		Supports:     supports,
+		Capabilities: capabilities,
 		id:           newConversationID(),
 		req:          req,
 		spec:         spec,
 		native:       native,
-		supports:     supports,
-		stateDir:     c.stateDir,
+		capabilities: capabilities,
 		client:       c,
-		hooks:        append([]ConversationHooks(nil), c.hooks...),
+		hooks:        append([]Hook(nil), c.hooks...),
 		ownerCtx:     ctx,
 		runCtx:       runCtx,
 		runCancel:    runCancel,
@@ -99,10 +80,10 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		streamNotify: make(chan struct{}),
 		streamActive: make(map[string]ActivityEvent),
 		result: Result{
-			ID:       "",
-			Provider: req.Provider,
-			Refs:     req.Refs,
-			ExitCode: -1,
+			ID:           "",
+			Provider:     req.Provider,
+			Continuation: req.Continuation,
+			ExitCode:     -1,
 		},
 	}
 	process.result.ID = process.id
@@ -132,13 +113,13 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 	return process, nil
 }
 
-func processSupport(provider Provider, native bool) Support {
+func processCapabilities(provider Provider, native bool) Capabilities {
 	if !native {
-		return Support{Input: true}
+		return Capabilities{FollowUp: true}
 	}
-	return Support{
+	return Capabilities{
 		Interrupt: provider == Codex || provider == Pi,
-		Input:     provider != Codex,
+		FollowUp:  provider != Codex,
 	}
 }
 
@@ -204,18 +185,6 @@ func (r *Conversation) launch() error {
 		r.finishBeforeStart(err)
 		return err
 	}
-	if r.req.OutputLogDir != "" {
-		subprocess = proclog.WrapProcess(r.runCtx, proc.Command{
-			Path:    r.spec.Path,
-			Args:    r.spec.Args,
-			Env:     r.spec.Env,
-			Workdir: r.spec.Workdir,
-		}, subprocess, proclog.Recorder{Dir: r.req.OutputLogDir}, proclog.Metadata{
-			Provider: string(r.req.Provider),
-			ID:       r.id,
-		})
-	}
-
 	startedAt := time.Now()
 	r.mu.Lock()
 	r.proc = subprocess
@@ -233,9 +202,6 @@ func (r *Conversation) launch() error {
 
 	r.startHooks(r.ownerCtx, startedAt)
 	r.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
-	if err := writeConversationState(r.stateDir, r, "running"); err != nil {
-		r.addStateError(fmt.Errorf("persist running process state: %w", err))
-	}
 	r.capWG.Add(2)
 	if r.piRPC != nil {
 		go r.capturePiRPC(subprocess.Stdout())
@@ -277,7 +243,7 @@ func (r *Conversation) launch() error {
 }
 
 func (r *Conversation) configureCodex(subprocess proc.Process) {
-	conversation, err := r.req.Refs.Get(Codex)
+	conversation, err := r.req.Continuation.Get(Codex)
 	if err != nil {
 		r.setProtocolError(err)
 		return
@@ -287,7 +253,7 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 		Workdir:      r.spec.Workdir,
 		Conversation: conversation,
 		Model:        r.req.Model,
-		Sandbox:      string(r.req.Sandbox),
+		Sandbox:      string(r.req.Codex.Sandbox),
 	}, codexapp.Callbacks{
 		Text: func(event codexapp.Text) {
 			r.appendStreamDelta(event.ID, event.Delta)

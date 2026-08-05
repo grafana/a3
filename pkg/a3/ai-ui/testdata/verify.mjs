@@ -26,9 +26,9 @@ for (const data of chunks) {
     throw new Error(`invalid ${chunk.type} chunk: ${result.error}`);
   }
   if (chunk.type === "data-conversation") {
-    assert.deepEqual(Object.keys(chunk.data.supports), ["interrupt", "input"]);
-    assert.equal(typeof chunk.data.supports.interrupt, "boolean");
-    assert.equal(typeof chunk.data.supports.input, "boolean");
+    assert.deepEqual(Object.keys(chunk.data.capabilities), ["interrupt", "followUp"]);
+    assert.equal(typeof chunk.data.capabilities.interrupt, "boolean");
+    assert.equal(typeof chunk.data.capabilities.followUp, "boolean");
   }
 }
 
@@ -97,7 +97,7 @@ assert.equal(conversations.length, 1, "same-ID conversation updates should recon
 assert.equal(conversations[0].id, "a3-conversation-1");
 assert.equal(conversations[0].data.state, "completed");
 assert.equal(conversations[0].data.provider, "codex");
-assert.deepEqual(conversations[0].data.supports, { interrupt: true, input: false });
+assert.deepEqual(conversations[0].data.capabilities, { interrupt: true, followUp: false });
 assert.equal(conversations[0].data.pid, 43122);
 assert.equal(conversations[0].data.pgid, 43122);
 assert.equal(conversations[0].data.exitCode, 0);

@@ -49,37 +49,34 @@ func TestPrimaryAPIDoesNotExposeQueueOperations(t *testing.T) {
 	}
 }
 
-func TestPrimaryAPIUsesVendorNeutralInstrumentation(t *testing.T) {
+func TestPrimaryAPIDoesNotExposeVendorSpecificInstrumentation(t *testing.T) {
 	t.Parallel()
 
 	requestType := reflect.TypeOf(a3.Request{})
-	if _, ok := requestType.FieldByName("Instrumenter"); !ok {
-		t.Fatal("Request does not expose Instrumenter")
-	}
 	if _, ok := requestType.FieldByName("O11y"); ok {
 		t.Fatal("Request exposes vendor-specific O11y configuration")
 	}
 }
 
-func TestPrimaryAPIUsesRefsType(t *testing.T) {
+func TestPrimaryAPIUsesContinuationType(t *testing.T) {
 	t.Parallel()
 
-	refs := a3.EncodeRefs(map[string]string{"codex": "thread-1"})
-	var typed a3.Refs = refs
+	continuation := a3.EncodeContinuation(map[string]string{"codex": "thread-1"})
+	var typed a3.Continuation = continuation
 
-	request := a3.Request{Refs: typed}
-	if request.Refs != refs {
-		t.Fatalf("Refs = %q, want %q", request.Refs, refs)
+	request := a3.Request{Continuation: typed}
+	if request.Continuation != continuation {
+		t.Fatalf("Continuation = %q, want %q", request.Continuation, continuation)
 	}
 }
 
 func TestPrimaryAPIUsesSupportType(t *testing.T) {
 	t.Parallel()
 
-	var support a3.Support
-	event := a3.ConversationEvent{Supports: support}
-	if event.Supports != support {
-		t.Fatalf("Supports = %#v, want %#v", event.Supports, support)
+	var support a3.Capabilities
+	event := a3.ConversationEvent{Capabilities: support}
+	if event.Capabilities != support {
+		t.Fatalf("Capabilities = %#v, want %#v", event.Capabilities, support)
 	}
 }
 
@@ -111,7 +108,7 @@ func primaryAPIExample(ctx context.Context, prompt string) error {
 		case a3.TextEvent:
 			fmt.Print(event.Delta)
 		case a3.ConversationEvent:
-			_, _, _, _ = event.PID, event.PGID, event.State, event.Supports
+			_, _, _, _ = event.PID, event.PGID, event.State, event.Capabilities
 		}
 	}
 	return nil

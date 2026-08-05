@@ -1,10 +1,6 @@
 name: grafana/a3 agent
-description: Run a grafana/a3 agentic prompt or YAML task with a configured provider CLI.
+description: Run a grafana/a3 agentic prompt with a configured provider CLI.
 inputs:
-  task-file:
-    description: Optional path to a structured task YAML file in the checked-out repository.
-    required: false
-    default: ""
   provider:
     description: Provider to use when running a prompt directly, such as codex.
     required: false
@@ -33,20 +29,12 @@ inputs:
     description: Go version used to install a3.
     required: false
     default: stable
-  output-log-dir:
-    description: Fallback directory for provider stdout and stderr logs when the task omits output_log_dir.
-    required: false
-    default: ""
   o11y:
-    description: Set true to wrap the provider CLI with the grafana/agento11y launcher so runs are captured by Grafana Agent o11y. Pass AGENTO11Y_* credentials via workflow env.
+    description: Set true to record the A3 conversation with Grafana Agent Observability. Pass AGENTO11Y_* credentials via workflow env.
     required: false
     default: "false"
-  o11y-version:
-    description: Version of github.com/grafana/agento11y/plugins/agento11y/cmd/agento11y to install when o11y is true.
-    required: false
-    default: latest
   o11y-tags:
-    description: Comma-separated key=value tags forwarded to the agento11y launcher when o11y is true, so captured runs can be filtered. For example, issue=123,cluster=cli.
+    description: Comma-separated key=value telemetry tags added when o11y is true. For example, issue=123,cluster=cli.
     required: false
     default: ""
   install-provider-tools:
@@ -59,14 +47,11 @@ inputs:
     default: ""
 outputs:
   mode:
-    description: Execution mode used by the action, either prompt or task.
+    description: Execution mode used by the action.
     value: ${{ steps.run-a3.outputs.mode }}
   provider:
-    description: Provider selected for the run, or task-file when the action runs a task file.
+    description: Provider selected for the run.
     value: ${{ steps.run-a3.outputs.provider }}
-  output-log-dir:
-    description: Directory used for provider stdout and stderr logs.
-    value: ${{ steps.run-a3.outputs.output-log-dir }}
   execution-label:
     description: Human-readable execution label used for the provider log group.
     value: ${{ steps.run-a3.outputs.execution-label }}
@@ -97,15 +82,6 @@ runs:
         else
           go install "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
         fi
-
-    - name: Install agento11y launcher
-      if: ${{ inputs.o11y == 'true' }}
-      shell: bash
-      env:
-        AGENTO11Y_VERSION: ${{ inputs.o11y-version }}
-      run: |
-        set -euo pipefail
-        go install "github.com/grafana/agento11y/plugins/agento11y/cmd/agento11y@${AGENTO11Y_VERSION}"
 
     - name: Set up Node
       if: ${{ inputs.install-provider-tools != '' && inputs.install-provider-tools != 'false' }}
@@ -241,16 +217,14 @@ runs:
           sudo chmod +x /usr/local/bin/a3-screenshot
         fi
 
-    - name: Run grafana/a3 prompt or task
+    - name: Run grafana/a3 prompt
       id: run-a3
       shell: bash
       env:
-        A3_TASK_FILE: ${{ inputs.task-file }}
         A3_PROVIDER: ${{ inputs.provider }}
         A3_PROMPT: ${{ inputs.prompt }}
         A3_PROMPT_FILE: ${{ inputs.prompt-file }}
         A3_PROVIDER_ARGS: ${{ inputs.provider-args }}
-        A3_OUTPUT_LOG_DIR: ${{ inputs.output-log-dir }}
         A3_O11Y: ${{ inputs.o11y }}
         A3_O11Y_TAGS: ${{ inputs.o11y-tags }}
       run: |
@@ -266,13 +240,6 @@ runs:
           o11y_flags+=(--o11y-tag "$A3_O11Y_TAGS")
         fi
 
-        output_log_dir="$A3_OUTPUT_LOG_DIR"
-        if [ -z "$output_log_dir" ]; then
-          output_log_dir="${RUNNER_TEMP:-/tmp}/a3-logs"
-        fi
-        mkdir -p "$output_log_dir"
-
-        task_file="$A3_TASK_FILE"
         provider="$A3_PROVIDER"
         prompt="$A3_PROMPT"
         prompt_file="$A3_PROMPT_FILE"
@@ -292,25 +259,15 @@ runs:
           echo "::stop-commands::$stop_token"
           printf 'mode: %s\n' "$mode"
           printf 'provider: %s\n' "${provider:-}"
-          printf 'task_file: %s\n' "${task_file:-}"
           printf 'prompt_file: %s\n' "${prompt_file:-}"
           printf 'provider_args_count: %s\n' "${#provider_args[@]}"
           if [ "${#provider_args[@]}" -gt 0 ]; then
             printf 'provider args:\n'
             printf '%s\n' "${provider_args[@]}"
           fi
-          printf 'output_log_dir: %s\n' "$output_log_dir"
           printf '\n'
 
-          if [ -n "$task_file" ]; then
-            printf 'task file input (%s):\n' "$task_file"
-            if [ -r "$task_file" ]; then
-              cat -- "$task_file"
-              printf '\n'
-            else
-              printf 'task file is not readable before running a3\n'
-            fi
-          elif [ -n "$prompt_file" ]; then
+          if [ -n "$prompt_file" ]; then
             printf 'prompt file input (%s):\n' "$prompt_file"
             if [ -r "$prompt_file" ]; then
               cat -- "$prompt_file"
@@ -334,16 +291,14 @@ runs:
 
           {
             printf 'mode=%s\n' "$mode"
-            printf 'provider=%s\n' "${provider:-task-file}"
-            printf 'output-log-dir=%s\n' "$output_log_dir"
+            printf 'provider=%s\n' "$provider"
             printf 'execution-label=%s\n' "$execution_label"
           } >> "$GITHUB_OUTPUT"
         }
 
         run_a3() {
           echo "::group::$execution_label"
-          printf 'provider: %s\n' "${provider:-task-file}"
-          printf 'output_log_dir: %s\n' "$output_log_dir"
+          printf 'provider: %s\n' "$provider"
           printf 'heartbeat_interval: 60s\n'
           printf 'started_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
@@ -374,18 +329,6 @@ runs:
           return "$status"
         }
 
-        if [ -n "$task_file" ]; then
-          if [ -n "$provider" ] || [ -n "$prompt" ] || [ -n "$prompt_file" ] || [ "${#provider_args[@]}" -gt 0 ]; then
-            echo "task-file cannot be combined with provider, prompt, prompt-file, or provider-args" >&2
-            exit 2
-          fi
-          execution_label="a3: task run"
-          write_action_outputs "task"
-          log_request "task"
-          run_a3 a3 task run --stream-output --output-log-dir "$output_log_dir" "$task_file"
-          exit 0
-        fi
-
         if [ -n "$prompt" ] && [ -n "$prompt_file" ]; then
           echo "prompt and prompt-file inputs are mutually exclusive" >&2
           exit 2
@@ -403,8 +346,8 @@ runs:
         write_action_outputs "prompt"
         log_request "prompt"
         if [ -n "$prompt_file" ]; then
-          run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" --prompt-file "$prompt_file"
+          run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" "${provider_args[@]}" --prompt-file "$prompt_file"
           exit 0
         fi
 
-        run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" --output-log-dir "$output_log_dir" "${provider_args[@]}" "$prompt"
+        run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" "${provider_args[@]}" "$prompt"

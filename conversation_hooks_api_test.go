@@ -12,14 +12,14 @@ func TestConversationHooksAreSingleAdditiveLifecycleCallback(t *testing.T) {
 	type contextKey string
 	type observation struct {
 		name        string
-		kind        ConversationLifecycleEventKind
+		kind        Lifecycle
 		contextStep int
 	}
 
 	var mu sync.Mutex
 	var observations []observation
-	record := func(name string) ConversationHooks {
-		return func(ctx context.Context, event ConversationLifecycleEvent) context.Context {
+	record := func(name string) Hook {
+		return func(ctx context.Context, event LifecycleEvent) context.Context {
 			step, _ := ctx.Value(contextKey(name)).(int)
 			mu.Lock()
 			observations = append(observations, observation{
@@ -35,12 +35,11 @@ func TestConversationHooksAreSingleAdditiveLifecycleCallback(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithConversationHooks(record("first")),
-		WithConversationHooks(func(context.Context, ConversationLifecycleEvent) context.Context {
+		WithHook(record("first")),
+		WithHook(func(context.Context, LifecycleEvent) context.Context {
 			panic("hook panic")
 		}),
-		WithConversationHooks(record("second")),
+		WithHook(record("second")),
 	)
 	defer cleanup()
 
@@ -68,10 +67,10 @@ func TestConversationHooksAreSingleAdditiveLifecycleCallback(t *testing.T) {
 		if len(sequence) < 3 {
 			t.Fatalf("%s observations = %#v, want started, activity, and finished events", name, sequence)
 		}
-		if sequence[0].kind != ConversationLifecycleStarted {
+		if sequence[0].kind != LifecycleStarted {
 			t.Fatalf("%s first event = %q, want started", name, sequence[0].kind)
 		}
-		if sequence[len(sequence)-1].kind != ConversationLifecycleFinished {
+		if sequence[len(sequence)-1].kind != LifecycleFinished {
 			t.Fatalf("%s final event = %q, want finished", name, sequence[len(sequence)-1].kind)
 		}
 		for index, got := range sequence {

@@ -23,7 +23,7 @@ import (
 func TestServeChatStreamsA3ConversationAsUIMessage(t *testing.T) {
 	t.Parallel()
 
-	client := a3.New(a3.WithStateDir(t.TempDir()))
+	client := a3.New()
 	defer client.Close()
 	response := httptest.NewRecorder()
 	result, err := ServeChat(context.Background(), response, client, a3.Request{
@@ -67,7 +67,7 @@ func TestServeChatStreamsA3ConversationAsUIMessage(t *testing.T) {
 func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 	t.Parallel()
 
-	client := a3.New(a3.WithStateDir(t.TempDir()))
+	client := a3.New()
 	defer client.Close()
 	response := httptest.NewRecorder()
 	result, err := ServeChat(context.Background(), response, client, a3.Request{
@@ -100,7 +100,7 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 func TestServeChatStreamsSafeStartError(t *testing.T) {
 	t.Parallel()
 
-	client := a3.New(a3.WithStateDir(t.TempDir()))
+	client := a3.New()
 	defer client.Close()
 	ids := make(map[string]struct{})
 	for range 2 {
@@ -149,7 +149,7 @@ func TestServeChatStreamsSafeStartError(t *testing.T) {
 func TestServeChatRepresentsCancellationSeparatelyFromFailure(t *testing.T) {
 	t.Parallel()
 
-	client := a3.New(a3.WithStateDir(t.TempDir()))
+	client := a3.New()
 	defer client.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	response := newCancelingResponse(cancel, 4)
@@ -178,7 +178,7 @@ func TestServeChatRepresentsCancellationSeparatelyFromFailure(t *testing.T) {
 func TestContinueConversationCapturesResultAfterBrowserCancellation(t *testing.T) {
 	t.Parallel()
 
-	client := a3.New(a3.WithStateDir(t.TempDir()))
+	client := a3.New()
 	defer client.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	response := newCancelingResponse(cancel, 4)
@@ -312,9 +312,9 @@ func assertSuccessfulConversationFrames(t *testing.T, frames []projectedConversa
 		t.Fatalf("conversation frames = %#v, want running, completed", frames)
 	}
 	wantStates := []a3.ConversationState{a3.ConversationStateRunning, a3.ConversationStateCompleted}
-	wantSupports := conversationSupportData{Input: true}
+	wantCapabilities := conversationCapabilitiesData{FollowUp: true}
 	for i, frame := range frames {
-		if frame.ID != result.ID || frame.Data.Provider != a3.TestEcho || frame.Data.State != wantStates[i] || frame.Data.Supports != wantSupports || frame.Data.Time.IsZero() {
+		if frame.ID != result.ID || frame.Data.Provider != a3.TestEcho || frame.Data.State != wantStates[i] || frame.Data.Capabilities != wantCapabilities || frame.Data.Time.IsZero() {
 			t.Fatalf("conversation frame %d = %#v", i, frame)
 		}
 	}

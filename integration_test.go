@@ -26,7 +26,7 @@ import (
 func TestRealProcessEchoAsk(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
+	c, cleanup := newTestClient()
 	defer cleanup()
 	result, err := c.Ask(context.Background(), Request{Provider: TestEcho, CommandPath: bin, Prompt: "hello"})
 	if err != nil {
@@ -40,7 +40,7 @@ func TestRealProcessEchoAsk(t *testing.T) {
 func TestRealProcessErrorExit(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
+	c, cleanup := newTestClient()
 	defer cleanup()
 	result, err := c.Ask(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"error"}})
 	if err == nil {
@@ -63,7 +63,7 @@ func TestClientAskUsesStructuredProviderCommand(t *testing.T) {
 		mockproc.Flags("--model", "gpt-5.5"),
 	).Reply(`{"type":"message","role":"assistant","content":"mocked gemini","delta":true}` + "\n")
 
-	c, clientCleanup := newTestClient(WithStateDir(t.TempDir()))
+	c, clientCleanup := newTestClient()
 	defer clientCleanup()
 	result, err := c.Ask(context.Background(), Request{
 		Provider:    Gemini,
@@ -95,7 +95,7 @@ func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
 	t.Parallel()
 
 	piRPC := buildTestEcho(t)
-	client, cleanup := newTestClient(WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient()
 	defer cleanup()
 	result, err := client.Ask(context.Background(), Request{
 		Provider:    Pi,
@@ -112,7 +112,7 @@ func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
 	if result.Message != "rpc: Summarize this repository." {
 		t.Fatalf("message = %q", result.Message)
 	}
-	sessionID, err := result.Refs.Get(Pi)
+	sessionID, err := result.Continuation.Get(Pi)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
 func TestRealProcessStreamingOrder(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
+	c, cleanup := newTestClient()
 	defer cleanup()
 	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"slow"}})
 	if err != nil {
@@ -148,7 +148,7 @@ func TestRealProcessStreamingOrder(t *testing.T) {
 func TestRealProcessShutdownHang(t *testing.T) {
 	t.Parallel()
 	bin := buildTestEcho(t)
-	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
+	c, cleanup := newTestClient()
 	defer cleanup()
 	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
 	if err != nil {
@@ -175,7 +175,7 @@ func TestRealProcessGroupCleansSpawnedChild(t *testing.T) {
 		t.Skip("process-group cleanup test is unix-specific")
 	}
 	bin := buildTestEcho(t)
-	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
+	c, cleanup := newTestClient()
 	defer cleanup()
 	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
 	if err != nil {
@@ -204,7 +204,7 @@ func TestClientCleanupKillsSpawnedChild(t *testing.T) {
 		t.Skip("process-group cleanup test is unix-specific")
 	}
 	bin := buildTestEcho(t)
-	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
+	c, cleanup := newTestClient()
 	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"spawn"}})
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestRealProcessReapsOrphanAfterExit(t *testing.T) {
 		t.Skip("process-group cleanup test is unix-specific")
 	}
 	bin := buildTestEcho(t)
-	c, cleanup := newTestClient(WithStateDir(t.TempDir()))
+	c, cleanup := newTestClient()
 	defer cleanup()
 	run, err := c.Start(context.Background(), Request{Provider: TestEcho, CommandPath: bin, ExtraArgs: []string{"orphan"}})
 	if err != nil {
@@ -280,7 +280,10 @@ func buildTestEcho(t *testing.T) string {
 
 func waitForChildPID(t *testing.T, events <-chan Event) int {
 	t.Helper()
-	timeout := time.After(time.Second)
+	// These integration tests compile and launch a real helper process. Allow for
+	// loaded local and CI machines rather than treating scheduler delay as a
+	// process-lifecycle failure.
+	timeout := time.After(5 * time.Second)
 	for {
 		select {
 		case ev, ok := <-events:
@@ -303,7 +306,7 @@ func waitForChildPID(t *testing.T, events <-chan Event) int {
 
 func waitForLine(t *testing.T, events <-chan Event, line string) {
 	t.Helper()
-	timeout := time.After(time.Second)
+	timeout := time.After(5 * time.Second)
 	for {
 		select {
 		case ev, ok := <-events:

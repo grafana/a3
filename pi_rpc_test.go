@@ -440,6 +440,7 @@ type recordingWriteCloser struct {
 	buf      bytes.Buffer
 	closed   bool
 	writeErr error
+	closeErr error
 }
 
 func (w *recordingWriteCloser) Write(p []byte) (int, error) {
@@ -458,7 +459,7 @@ func (w *recordingWriteCloser) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closed = true
-	return nil
+	return w.closeErr
 }
 
 func (w *recordingWriteCloser) String() string {

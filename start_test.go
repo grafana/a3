@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/grafana/a3/codex"
+	"github.com/grafana/a3/pkg/codex"
 )
 
 func TestStartLaunchesEveryProcessImmediately(t *testing.T) {

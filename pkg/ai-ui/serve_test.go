@@ -243,7 +243,7 @@ func testEchoBinary(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a3-testecho")
-	cmd := exec.Command("go", "build", "-o", path, "../../../cmd/a3-testecho")
+	cmd := exec.Command("go", "build", "-o", path, "../../cmd/a3-testecho")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build testecho: %v\n%s", err, out)
 	}

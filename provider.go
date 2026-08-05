@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	codexoptions "github.com/grafana/a3/codex"
+	codexoptions "github.com/grafana/a3/pkg/codex"
 	providercmd "github.com/grafana/a3/providers"
 	"github.com/grafana/a3/providers/claude"
 	"github.com/grafana/a3/providers/codex"

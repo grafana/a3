@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grafana/a3/pkg/mockproc"
+	"github.com/grafana/a3/pkg/proc/mockproc"
 )
 
 func TestRealProcessEchoAsk(t *testing.T) {

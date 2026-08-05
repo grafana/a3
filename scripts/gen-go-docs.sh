@@ -9,7 +9,7 @@ trap 'rm -rf "${generated_dir}"' EXIT
 
 mapfile -t packages < <(
   cd "${repo_root}"
-  go list ./codex ./pkg/... ./providers/... | grep -v '/internal/'
+  go list ./pkg/... ./providers/... | grep -v '/internal/'
 )
 
 render_url() {
@@ -67,6 +67,25 @@ for package in "${packages[@]}"; do
 	find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
 		perl -pi \
 			-e "s|href=\"pkg/${relative}/\"|href=\"${slug}.html\"|g; s|href=\"${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
+done
+
+# godoc renders direct child packages with parent-relative links. Rewrite them
+# on the parent page after the global package links, including basename
+# collisions such as pkg/codex and providers/codex.
+for package in "${packages[@]}"; do
+	relative="${package#github.com/grafana/a3/}"
+	relative="${relative#pkg/}"
+	if [[ "${relative}" != */* ]]; then
+		continue
+	fi
+	parent="${relative%/*}"
+	child="${relative##*/}"
+	parent_slug="${parent//\//-}"
+	slug="${relative//\//-}"
+	parent_page="${generated_dir}/${parent_slug}.html"
+	if [[ -f "${parent_page}" ]]; then
+		perl -pi -e "s|href=\"${child}/\"|href=\"${slug}.html\"|g; s|href=\"${child}.html\"|href=\"${slug}.html\"|g" "${parent_page}"
+	fi
 done
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
   perl -pi \

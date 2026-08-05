@@ -26,8 +26,8 @@ import (
 	"time"
 
 	"github.com/grafana/a3"
-	"github.com/grafana/a3/codex"
-	"github.com/grafana/a3/pkg/mockproc"
+	"github.com/grafana/a3/pkg/codex"
+	"github.com/grafana/a3/pkg/proc/mockproc"
 	sdk "github.com/grafana/agento11y/go/agento11y"
 )
 

@@ -1,6 +1,6 @@
 # A3 AI UI
 
-`github.com/grafana/a3/pkg/a3/ai-ui` connects an A3 conversation to the Vercel AI
+`github.com/grafana/a3/pkg/ai-ui` connects an A3 conversation to the Vercel AI
 SDK `UIMessage` protocol. It accepts the request body produced by
 `DefaultChatTransport` and writes the SSE stream consumed by `useChat` from
 `@ai-sdk/react` or `@ai-sdk/svelte`.
@@ -163,6 +163,6 @@ not change between providers.
 The wire fixtures are tested in Go and against the pinned Vercel client itself:
 
 ```sh
-go test ./pkg/a3/ai-ui
-(cd pkg/a3/ai-ui/testdata && npm ci && npm test)
+go test ./pkg/ai-ui
+(cd pkg/ai-ui/testdata && npm ci && npm test)
 ```

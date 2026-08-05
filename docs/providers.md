@@ -11,7 +11,7 @@ Provider-specific command construction, resume behavior, structured event
 parsing, continuation capture, and error interpretation live in the public
 `github.com/grafana/a3/providers/<name>` packages. Most callers can use the
 root `a3.Client` API without importing those implementation packages. The
-separate `github.com/grafana/a3/codex` package contains the public Codex options
+separate `github.com/grafana/a3/pkg/codex` package contains the public Codex options
 used by `Request.Codex`.
 
 ## Supported providers

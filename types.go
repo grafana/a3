@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/grafana/a3/codex"
+	"github.com/grafana/a3/pkg/codex"
 )
 
 // Provider names the coding-agent CLI integration a request should run.

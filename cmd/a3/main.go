@@ -16,8 +16,8 @@ import (
 	"syscall"
 
 	"github.com/grafana/a3"
-	"github.com/grafana/a3/codex"
 	agento11y "github.com/grafana/a3/instrumentation/agento11y"
+	"github.com/grafana/a3/pkg/codex"
 	sdk "github.com/grafana/agento11y/go/agento11y"
 )
 

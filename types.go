@@ -74,7 +74,7 @@ type Request struct {
 	// CommandPath overrides the provider executable path.
 	CommandPath string
 	// Conversation carries provider-specific continuation state.
-	Conversation ConversationID
+	Conversation Conversation
 	// ExtraArgs are provider-native arguments appended after a3-managed args.
 	ExtraArgs []string
 	// Env contains KEY=value additions for the child process environment.
@@ -284,7 +284,7 @@ type Result struct {
 	// ExitCode is the process exit code, or -1 when no process code is available.
 	ExitCode int
 	// Conversation is the provider continuation state after the process.
-	Conversation ConversationID
+	Conversation Conversation
 	// StartedAt is when the provider process started.
 	StartedAt time.Time
 	// FinishedAt is when the provider process and stream capture finished.

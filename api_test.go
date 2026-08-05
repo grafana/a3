@@ -36,6 +36,18 @@ func TestPrimaryAPIUsesRootPackageAndShortNames(t *testing.T) {
 	}
 }
 
+func TestPrimaryAPIUsesConversationType(t *testing.T) {
+	t.Parallel()
+
+	conversation := a3.EncodeConversation(map[string]string{"codex": "thread-1"})
+	var typed a3.Conversation = conversation
+
+	request := a3.Request{Conversation: typed}
+	if request.Conversation != conversation {
+		t.Fatalf("Conversation = %q, want %q", request.Conversation, conversation)
+	}
+}
+
 // primaryAPIExample is deliberately compile-only. It mirrors the documented
 // one-shot and streaming API without starting a real coding-agent process.
 func primaryAPIExample(ctx context.Context, prompt string) error {

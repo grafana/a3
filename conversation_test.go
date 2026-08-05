@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: ConversationID encoding and provider-specific conversation state updates.
+// System under test: Conversation encoding and provider-specific conversation state updates.
 // These tests exercise raw URL base64 round trips, preserving unknown providers, and invalid input handling.
 // The suite protects conversation continuity data from corruption across provider integrations.
 
@@ -15,8 +15,8 @@ import (
 
 func TestConversationIDDoesNotExposeCharacterOnlyValidityCheck(t *testing.T) {
 	t.Parallel()
-	if _, ok := reflect.TypeOf(ConversationID("")).MethodByName("IsRawURLEncoded"); ok {
-		t.Fatal("ConversationID exposes IsRawURLEncoded; use Values for validation")
+	if _, ok := reflect.TypeOf(Conversation("")).MethodByName("IsRawURLEncoded"); ok {
+		t.Fatal("Conversation exposes IsRawURLEncoded; use Values for validation")
 	}
 }
 
@@ -57,7 +57,7 @@ func TestConversationIDUpdatePreservesUnknownProviders(t *testing.T) {
 
 func TestConversationIDInvalidInput(t *testing.T) {
 	t.Parallel()
-	_, err := ConversationID("%not-base64").Values()
+	_, err := Conversation("%not-base64").Values()
 	if !errors.Is(err, ErrInvalidConversationID) {
 		t.Fatalf("got %v, want ErrInvalidConversationID", err)
 	}

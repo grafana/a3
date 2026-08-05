@@ -844,7 +844,7 @@ func (v *requestFlagValues) request() a3.Request {
 		Provider:     a3.Provider(v.provider),
 		Model:        v.model,
 		Sandbox:      a3.Sandbox(v.sandbox),
-		Conversation: a3.ConversationID(v.conversation),
+		Conversation: a3.Conversation(v.conversation),
 		Workdir:      v.workdir,
 		ExtraArgs:    extraArgs,
 		O11y: a3.O11y{

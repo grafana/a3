@@ -67,3 +67,22 @@ Use `Process.Input`, `Process.InterruptAgent`, `Process.Stop`, and
 - [CLI](docs/cli-usage.md)
 - [GitHub Action](docs/github-action.md)
 - [Vercel AI SDK adapter](pkg/a3/ai-ui/README.md)
+
+## Provider compatibility
+
+| Capability | Claude | Codex | Gemini | Cursor | Qwen | opencode | Pi |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Ask | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Text stream | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Tool activity | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Conversation resume | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Model selection | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Live input | Limited | — | Limited | Limited | Limited | Limited | ✓ |
+| Agent interrupt | — | ✓ | — | — | — | — | ✓ |
+| Sandbox | — | ✓ | — | — | — | — | — |
+| Agent o11y | ✓ | ✓ | — | — | — | ✓ | ✓ |
+| GitHub Action install | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+See the [API lifecycle guide](docs/api-lifecycle.md) for live-input and
+interruption semantics, and the [GitHub Action guide](docs/github-action.md)
+for provider installation and authentication details.

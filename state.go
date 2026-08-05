@@ -48,7 +48,7 @@ type ProcessInfo struct {
 	// Status is the persisted lifecycle status, such as running or exited.
 	Status string `json:"status"`
 	// Conversation is the provider continuation state recorded for the process.
-	Conversation ConversationID `json:"conversation"`
+	Conversation Conversation `json:"conversation"`
 }
 
 // ListProcesses reads persisted process state from stateDir.
@@ -146,7 +146,7 @@ func writeProcessState(stateDir string, r *Process, status string) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
-func (r *Process) stateConversation() ConversationID {
+func (r *Process) stateConversation() Conversation {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.result.Conversation

@@ -6,7 +6,7 @@ Only work on issues that carry the `AGENT` label. Ignore issues without it.
 The structured task that uses this prompt is run with
 `a3 task run .a3/tasks/autodev.yaml`.
 
-When invoked from GitHub Actions, use `uses: grafana/a3@v0.6.0` and run this prompt
+When invoked from GitHub Actions, use `uses: grafana/a3@v0.7.0` and run this prompt
 file or the structured task file.
 
 Start by running:

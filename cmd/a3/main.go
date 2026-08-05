@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -41,6 +40,8 @@ func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
 type runConfig struct {
 	testEchoBin            string
 	color                  bool
+	stdinIsTerminal        func(io.Reader) bool
+	newTerminalReader      func(io.Reader) cliTerminalReader
 	newClient              func(...a3.Option) (*a3.Client, func() error)
 	newAgentO11yClient     func(sdk.Config) *sdk.Client
 	agentO11yConfigFromEnv func() (sdk.Config, error)
@@ -470,6 +471,7 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 		return 2
 	}
 	req.Prompt = prompts[0].Text
+	req.Interactions = cliInteractionMode("run", req.Provider, stdin, cfg)
 	run, err := client.Start(ctx, req)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -513,21 +515,44 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 	}()
 
 	inputCtx, cancelInput := context.WithCancel(ctx)
-	defer cancelInput()
-	// Claim the input stream before Wait. Wait closes input automatically when
-	// no caller has requested it; doing this inside the goroutine races that
-	// automatic close against the first stdin line.
-	input := run.Input()
-	go forwardInput(inputCtx, stdin, input)
+	reader := cliTerminalReaderFor(stdin, cfg)
+	arbiter := newCLIInputArbiter(run, reader, stderr, req.Interactions == a3.InteractionRelay)
+	arbiterResult := make(chan error, 1)
+	go func() {
+		err := arbiter.Run(inputCtx)
+		if err != nil {
+			_ = run.Stop(context.Background(), false)
+		}
+		arbiterResult <- err
+	}()
+	var (
+		cancelInputOnce sync.Once
+		joinInputOnce   sync.Once
+		inputErr        error
+	)
+	stopInput := func() { cancelInputOnce.Do(cancelInput) }
+	joinInput := func() {
+		joinInputOnce.Do(func() {
+			stopInput()
+			inputErr = <-arbiterResult
+		})
+	}
+	defer joinInput()
 
 	waitDone := make(chan struct{})
-	handleInteractiveSignals(run, waitDone, cancelInput)
+	handleInteractiveSignals(run, waitDone, stopInput)
 
 	result, err := run.Wait(context.Background())
 	close(waitDone)
-	cancelInput()
+	joinInput()
 	eventTap.Close(run.ID())
 	<-eventsDone
+	if inputErr != nil {
+		fmt.Fprintln(stderr, inputErr)
+		if err == nil {
+			return 1
+		}
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		if result.ExitCode > 0 {
@@ -1012,23 +1037,6 @@ var providerValueFlags = map[a3.Provider]map[string]bool{
 // take a separate value token.
 func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 	return providerValueFlags[provider][name]
-}
-
-func forwardInput(ctx context.Context, stdin io.Reader, input io.WriteCloser) {
-	sc := bufio.NewScanner(stdin)
-	for sc.Scan() {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-		if _, err := io.WriteString(input, sc.Text()); err != nil {
-			return
-		}
-	}
-	if err := input.Close(); err != nil {
-		return
-	}
 }
 
 func usage(w io.Writer) {

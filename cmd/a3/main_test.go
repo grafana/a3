@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -702,11 +703,14 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	defer cleanup()
 	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
 	mockClaude.On(
-		mockproc.Flags("-p", "hello"),
+		mockproc.Flags("--print"),
 		mockproc.Flags("--output-format", "stream-json"),
 		mockproc.Flags("--verbose"),
 		mockproc.Flags("--include-partial-messages"),
-	).Reply("{\"type\":\"system\",\"subtype\":\"init\"}\n")
+		mockproc.Flags("--input-format", "stream-json"),
+		mockproc.Flags("--permission-mode", "dontAsk"),
+	).Reply("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"a3-control-1\",\"response\":{}}}\n" +
+		"{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"session\",\"is_error\":false}\n")
 
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"ask", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
@@ -726,36 +730,34 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("len(calls) = %d, want 1", len(calls))
 	}
-	want := []string{"-p", "hello", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
+	want := []string{"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json", "--permission-mode", "dontAsk"}
 	if !reflect.DeepEqual(calls[0].Args, want) {
 		t.Fatalf("claude args = %#v, want %#v", calls[0].Args, want)
 	}
 }
 
-func TestCLIAskRawEmitsRawJSONStream(t *testing.T) {
+func TestCLIAskRawDoesNotLeakManagedClaudeProtocol(t *testing.T) {
 	mockClaude, cleanup := mockproc.New("claude")
 	defer cleanup()
 	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
 
-	reply := `{"type":"system","subtype":"init"}` + "\n" +
+	reply := `{"type":"control_response","response":{"subtype":"success","request_id":"a3-control-1","response":{}}}` + "\n" +
 		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello back"}]}}` + "\n"
 	mockClaude.On(
-		mockproc.Flags("-p", "hello"),
+		mockproc.Flags("--print"),
 		mockproc.Flags("--output-format", "stream-json"),
-	).Reply(reply)
+		mockproc.Flags("--input-format", "stream-json"),
+		mockproc.Flags("--permission-mode", "dontAsk"),
+	).Reply(reply + `{"type":"result","subtype":"success","session_id":"session","is_error":false}` + "\n")
 
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"ask", "--raw", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
 	if code != 0 {
 		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
 	}
-	// With --raw, stdout is the verbatim provider JSON stream: no compact
-	// markers, no dropped lines, no prompt line.
-	if stdout.String() != reply {
-		t.Fatalf("stdout = %q, want raw stream %q", stdout.String(), reply)
-	}
-	if strings.Contains(stdout.String(), "> hello") || strings.Contains(stdout.String(), "< hello back") {
-		t.Fatalf("raw mode emitted compact markers: %q", stdout.String())
+	// Managed Claude control records are provider-private, including in raw mode.
+	if stdout.String() != "" {
+		t.Fatalf("stdout leaked managed Claude records: %q", stdout.String())
 	}
 }
 
@@ -1175,6 +1177,36 @@ func TestRunSignalsExitWhenRunFinishes(t *testing.T) {
 	}
 }
 
+func TestRunSignalStopsInputBeforeConversation(t *testing.T) {
+	t.Parallel()
+
+	var inputStopped atomic.Bool
+	stopper := &orderedStopper{inputStopped: &inputStopped, called: make(chan bool, 1)}
+	waitDone := make(chan struct{})
+	sigCh := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handleRunSignalChannel(stopper, waitDone, sigCh, func() { inputStopped.Store(true) })
+	}()
+
+	sigCh <- os.Interrupt
+	select {
+	case stoppedFirst := <-stopper.called:
+		if !stoppedFirst {
+			t.Fatal("conversation Stop ran before the input arbiter stopped")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for conversation stop")
+	}
+	close(waitDone)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("signal handler did not exit")
+	}
+}
+
 func TestAgentO11yDisabledByDefault(t *testing.T) {
 	t.Setenv("AGENTO11Y_ENDPOINT", "")
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
@@ -1315,6 +1347,16 @@ func TestAgentO11yRejectsInvalidConfiguration(t *testing.T) {
 
 type recordingStopper struct {
 	calls chan bool
+}
+
+type orderedStopper struct {
+	inputStopped *atomic.Bool
+	called       chan bool
+}
+
+func (s *orderedStopper) Stop(context.Context, bool) error {
+	s.called <- s.inputStopped.Load()
+	return nil
 }
 
 func (s *recordingStopper) Stop(_ context.Context, force bool) error {

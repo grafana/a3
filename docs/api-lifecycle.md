@@ -75,7 +75,38 @@ Key fields:
 | `ExtraArgs` | Native provider arguments not represented by a managed `Request` field. |
 | `Env` | Extra environment entries appended to the process environment. |
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
-| `O11y` | Optional launcher wrapping for agent o11y capture. |
+| `Instrumenter` | Optional vendor-neutral command instrumentation immediately before process launch. |
+
+### Process instrumentation
+
+`Request.Instrumenter` implements the one-method interface from
+`github.com/grafana/a3/pkg/instrumentation`:
+
+```go
+type Instrumenter interface {
+	Instrument(context.Context, proc.Command) (proc.Command, error)
+}
+```
+
+A3 calls it once after building the provider command and before starting the
+child. Implementations can wrap the executable or add environment entries. The
+returned command is snapshotted before launch. If instrumentation fails,
+`Start` returns the error and does not launch or track a process.
+
+Grafana Agent Observability is kept outside the core package in
+`github.com/grafana/a3/pkg/instrumentation/grafana`:
+
+```go
+request.Instrumenter = grafanainstrumentation.New(
+	grafanainstrumentation.Config{
+		Agent: "claude",
+		Tags:  []string{"project=a3"},
+	},
+)
+```
+
+The instrumentation contract is only about process launch. It does not receive
+the provider-neutral `Process.Stream` or raw lifecycle callbacks.
 
 ## Provider Discovery
 
@@ -254,11 +285,13 @@ if err != nil {
 ```
 
 `StartCommand` launches the `CommandSpec` without rebuilding it or merging
-`Request.CommandPath`, `Request.ExtraArgs`, `Request.Env`,
-`Request.Workdir`, or `Request.O11y`. The request remains the source of provider
-and prompt metadata, generic structured-output parsing, conversation state,
-and output logging policy. The returned `Process` uses the same handlers, state
-tracking, input, stream, stop, wait, and cleanup path as `Start`.
+`Request.CommandPath`, `Request.ExtraArgs`, `Request.Env`, or
+`Request.Workdir`. `Request.Instrumenter` is the one command-affecting request
+field: A3 applies it to the exact spec immediately before launch. The request
+remains the source of provider and prompt metadata, generic structured-output
+parsing, conversation state, and output logging policy. The returned `Process`
+uses the same handlers, state tracking, input, stream, stop, wait, and cleanup
+path as `Start`.
 
 `Input()` returns an `io.WriteCloser` for provider input. Pi interprets each
 write as a steering prompt. Codex app-server owns its protocol stdin, so Codex

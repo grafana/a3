@@ -27,6 +27,7 @@ import (
 
 	"github.com/grafana/a3"
 	"github.com/grafana/a3/pkg/mockproc"
+	"github.com/grafana/a3/pkg/proc"
 )
 
 func TestCLIAskTestEcho(t *testing.T) {
@@ -1533,16 +1534,16 @@ func TestRequestFlagsO11yWrap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if off.O11y.Enabled {
-		t.Fatal("O11y.Enabled = true without --o11y, want false")
+	if off.Instrumenter != nil {
+		t.Fatal("Instrumenter is set without --o11y")
 	}
 
 	on, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !on.O11y.Enabled {
-		t.Fatal("O11y.Enabled = false with --o11y, want true")
+	if on.Instrumenter == nil {
+		t.Fatal("Instrumenter is nil with --o11y")
 	}
 }
 
@@ -1559,20 +1560,62 @@ func TestRequestFlagsO11yConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.O11y.Backend != a3.O11yGrafanaAgent {
-		t.Fatalf("O11y.Backend = %q, want %q", req.O11y.Backend, a3.O11yGrafanaAgent)
+	got, err := req.Instrumenter.Instrument(context.Background(), proc.Command{Path: "claude", Args: []string{"-p", "hello"}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	want := []string{"project=hackathon", "team=ai", "issue=42"}
-	if !reflect.DeepEqual(req.O11y.Tags, want) {
-		t.Fatalf("O11y.Tags = %#v, want %#v", req.O11y.Tags, want)
+	want := []string{"claude", "--tag", "project=hackathon", "--tag", "team=ai", "--tag", "issue=42", "--", "-p", "hello"}
+	if got.Path != "agento11y" || !reflect.DeepEqual(got.Args, want) {
+		t.Fatalf("instrumented command = %#v, want agento11y %#v", got, want)
 	}
 
 	none, err := parseRequestForTest([]string{"--provider", "claude", "--o11y"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(none.O11y.Tags) != 0 {
-		t.Fatalf("O11y.Tags = %#v, want empty", none.O11y.Tags)
+	got, err = none.Instrumenter.Instrument(context.Background(), proc.Command{Path: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"claude", "--"}; !reflect.DeepEqual(got.Args, want) {
+		t.Fatalf("Args = %#v, want %#v", got.Args, want)
+	}
+}
+
+func TestRequestFlagsRejectUnknownO11yBackend(t *testing.T) {
+	t.Parallel()
+
+	_, err := parseRequestForTest([]string{"--provider", "claude", "--o11y", "--o11y-backend", "custom"})
+	if err == nil || !strings.Contains(err.Error(), "unknown o11y backend") {
+		t.Fatalf("error = %v, want unknown o11y backend", err)
+	}
+}
+
+func TestLoadTaskFileRequestConfiguresO11yInstrumentation(t *testing.T) {
+	t.Parallel()
+
+	path := writeCLITaskFile(t, `
+provider: claude
+prompt: hello
+o11y: true
+o11y_backend: grafana_agent
+o11y_tags:
+  - project=a3
+`)
+	req, err := loadTaskFileRequest(path, a3.TaskFileDefaults{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Instrumenter == nil {
+		t.Fatal("Instrumenter is nil with o11y: true")
+	}
+	got, err := req.Instrumenter.Instrument(context.Background(), proc.Command{Path: "claude", Args: []string{"-p", "hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"claude", "--tag", "project=a3", "--", "-p", "hello"}
+	if got.Path != "agento11y" || !reflect.DeepEqual(got.Args, want) {
+		t.Fatalf("instrumented command = %#v, want agento11y %#v", got, want)
 	}
 }
 
@@ -1616,7 +1659,7 @@ func parseRequestForTest(args []string) (a3.Request, error) {
 	if err := fs.Parse(parseArgs); err != nil {
 		return a3.Request{}, err
 	}
-	return flags.request(), nil
+	return flags.request()
 }
 
 func runCLI(args []string, stdout, stderr *bytes.Buffer, cfg runConfig) int {

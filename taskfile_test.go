@@ -64,39 +64,15 @@ env:
 	}
 }
 
-func TestLoadTaskFileParsesO11yWrap(t *testing.T) {
+func TestLoadTaskFileLeavesInstrumentationToCaller(t *testing.T) {
 	t.Parallel()
 
-	on, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\no11y: true\n"))
+	req, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\no11y: true\no11y_tags:\n  - project=a3\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !on.O11y.Enabled {
-		t.Fatal("O11y.Enabled = false with o11y: true, want true")
-	}
-
-	off, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if off.O11y.Enabled {
-		t.Fatal("O11y.Enabled = true without o11y field, want false")
-	}
-}
-
-func TestLoadTaskFileParsesO11yConfig(t *testing.T) {
-	t.Parallel()
-
-	req, err := LoadTaskFile(writeTaskFile(t, "provider: claude\nprompt: hello\no11y: true\no11y_backend: grafana_agent\no11y_tags:\n  - project=hackathon\n  - team=ai\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.O11y.Backend != O11yGrafanaAgent {
-		t.Fatalf("O11y.Backend = %q, want %q", req.O11y.Backend, O11yGrafanaAgent)
-	}
-	want := []string{"project=hackathon", "team=ai"}
-	if !reflect.DeepEqual(req.O11y.Tags, want) {
-		t.Fatalf("O11y.Tags = %#v, want %#v", req.O11y.Tags, want)
+	if req.Instrumenter != nil {
+		t.Fatal("LoadTaskFile configured vendor-specific instrumentation")
 	}
 }
 

@@ -21,6 +21,9 @@ import (
 
 	"github.com/grafana/a3"
 	"github.com/grafana/a3/pkg/a3log"
+	"github.com/grafana/a3/pkg/instrumentation"
+	grafanainstrumentation "github.com/grafana/a3/pkg/instrumentation/grafana"
+	"gopkg.in/yaml.v3"
 )
 
 // version may be set at link time with -ldflags "-X main.version=...".
@@ -158,7 +161,11 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap
 		return code
 	}
 
-	req := flags.request()
+	req, err := flags.request()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
 	if len(prompts) > 1 {
 		return runAskBatch(ctx, client, req, prompts, stdout, stderr, flags.rawOutput)
 	}
@@ -319,7 +326,7 @@ func runTaskRun(ctx context.Context, client *a3.Client, eventTap *cliProcessEven
 		return 2
 	}
 
-	req, err := a3.LoadTaskFileWithDefaults(fs.Arg(0), a3.TaskFileDefaults{
+	req, err := loadTaskFileRequest(fs.Arg(0), a3.TaskFileDefaults{
 		OutputLogDir: outputLogDir,
 	})
 	if err != nil {
@@ -603,7 +610,11 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliProcess
 		return code
 	}
 
-	req := flags.request()
+	req, err := flags.request()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
 	req.Prompt = prompts[0].Text
 	run, err := client.Start(ctx, req)
 	if err != nil {
@@ -830,10 +841,14 @@ func (v *requestFlagValues) prepareArgs(args []string) ([]string, error) {
 	return parseArgs, nil
 }
 
-func (v *requestFlagValues) request() a3.Request {
+func (v *requestFlagValues) request() (a3.Request, error) {
 	extraArgs := append([]string(nil), v.extraArgs...)
 	if v.provider == string(a3.TestEcho) && v.mode != "" {
 		extraArgs = append([]string{v.mode}, extraArgs...)
+	}
+	instrumenter, err := o11yInstrumenter(v.o11y, a3.Provider(v.provider), v.o11yBackend, splitO11yTags(v.o11yTags))
+	if err != nil {
+		return a3.Request{}, err
 	}
 	req := a3.Request{
 		Provider:     a3.Provider(v.provider),
@@ -842,11 +857,7 @@ func (v *requestFlagValues) request() a3.Request {
 		Conversation: a3.Conversation(v.conversation),
 		Workdir:      v.workdir,
 		ExtraArgs:    extraArgs,
-		O11y: a3.O11y{
-			Enabled: v.o11y,
-			Backend: a3.O11yBackend(strings.TrimSpace(v.o11yBackend)),
-			Tags:    splitO11yTags(v.o11yTags),
-		},
+		Instrumenter: instrumenter,
 	}
 	if v.outputLogDir != "" {
 		req.OutputLogDir = v.outputLogDir
@@ -856,7 +867,50 @@ func (v *requestFlagValues) request() a3.Request {
 	if req.Provider == a3.TestEcho {
 		req.CommandPath = v.testEchoBin
 	}
-	return req
+	return req, nil
+}
+
+func o11yInstrumenter(enabled bool, provider a3.Provider, backend string, tags []string) (instrumentation.Instrumenter, error) {
+	if !enabled {
+		if len(tags) > 0 {
+			return nil, fmt.Errorf("o11y tags require o11y wrapping")
+		}
+		return nil, nil
+	}
+	backend = strings.TrimSpace(backend)
+	if backend != "" && backend != "grafana_agent" {
+		return nil, fmt.Errorf("unknown o11y backend: %s", backend)
+	}
+	return grafanainstrumentation.New(grafanainstrumentation.Config{
+		Agent: string(provider),
+		Tags:  tags,
+	}), nil
+}
+
+type taskFileO11y struct {
+	Enabled bool     `yaml:"o11y"`
+	Backend string   `yaml:"o11y_backend"`
+	Tags    []string `yaml:"o11y_tags"`
+}
+
+func loadTaskFileRequest(path string, defaults a3.TaskFileDefaults) (a3.Request, error) {
+	req, err := a3.LoadTaskFileWithDefaults(path, defaults)
+	if err != nil {
+		return a3.Request{}, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return a3.Request{}, fmt.Errorf("read task file %s instrumentation: %w", path, err)
+	}
+	var config taskFileO11y
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		return a3.Request{}, fmt.Errorf("parse task file %s instrumentation: %w", path, err)
+	}
+	req.Instrumenter, err = o11yInstrumenter(config.Enabled, req.Provider, config.Backend, config.Tags)
+	if err != nil {
+		return a3.Request{}, fmt.Errorf("task file %s: %w", path, err)
+	}
+	return req, nil
 }
 
 func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, string, string, error) {

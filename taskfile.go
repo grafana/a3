@@ -28,9 +28,6 @@ type taskFile struct {
 	OutputLogDir string            `yaml:"output_log_dir"`
 	Args         []string          `yaml:"args"`
 	Env          map[string]string `yaml:"env"`
-	O11y         bool              `yaml:"o11y"`
-	O11yBackend  string            `yaml:"o11y_backend"`
-	O11yTags     []string          `yaml:"o11y_tags"`
 }
 
 // LoadTaskFile reads a YAML task file and converts it to an A3 request.
@@ -74,11 +71,6 @@ func LoadTaskFileWithDefaults(path string, defaults TaskFileDefaults) (Request, 
 		ExtraArgs:    append([]string(nil), file.Args...),
 		Env:          taskEnv(file.Env),
 		OutputLogDir: outputLogDir,
-		O11y: O11y{
-			Enabled: file.O11y,
-			Backend: O11yBackend(strings.TrimSpace(file.O11yBackend)),
-			Tags:    append([]string(nil), file.O11yTags...),
-		},
 	}, nil
 }
 

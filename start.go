@@ -37,9 +37,9 @@ func (c *Client) Start(ctx context.Context, req Request) (*Process, error) {
 	return c.start(ctx, req, spec, true)
 }
 
-// StartCommand launches spec exactly as supplied. It does not call the provider
-// command builder, select a native provider protocol, or merge command fields
-// from req into spec.
+// StartCommand launches spec without rebuilding it from provider fields. It
+// does not select a native provider protocol or merge command fields from req
+// into spec. Request.Instrumenter may wrap spec immediately before launch.
 func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Process, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -51,6 +51,34 @@ func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec
 }
 
 func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, native bool) (*Process, error) {
+	c.mu.Lock()
+	cleaned := c.cleaned
+	c.mu.Unlock()
+	if cleaned {
+		return nil, ErrClientClosed
+	}
+
+	if req.Instrumenter != nil {
+		command, err := req.Instrumenter.Instrument(ctx, proc.Command{
+			Path:    spec.Path,
+			Args:    append([]string(nil), spec.Args...),
+			Env:     append([]string(nil), spec.Env...),
+			Workdir: spec.Workdir,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("instrument process command: %w", err)
+		}
+		spec = CommandSpec{
+			Path:    command.Path,
+			Args:    append([]string(nil), command.Args...),
+			Env:     append([]string(nil), command.Env...),
+			Workdir: command.Workdir,
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	runCtx, runCancel := context.WithCancel(context.WithoutCancel(ctx))
 	supports := processSupport(req.Provider, native)
 	process := &Process{

@@ -17,6 +17,11 @@
 //     wait on, and stop.
 //   - [Result] is the final outcome once a process has exited.
 //
+// Process launch instrumentation is deliberately separate from those
+// lifecycle APIs. Set [Request.Instrumenter] to an implementation of
+// github.com/grafana/a3/pkg/instrumentation.Instrumenter when a command should
+// be wrapped or have environment added before launch.
+//
 // See the package README for a concise walkthrough and links to the complete
 // API, CLI, and GitHub Action guides.
 package a3

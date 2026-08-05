@@ -90,6 +90,29 @@ Use `Process.Input`, `Process.InterruptAgent`, `Process.Stop`, and
 [Go API guide](docs/go-api.md), [lifecycle guide](docs/api-lifecycle.md), and
 [generated package reference](docs/go/index.html) for the complete API.
 
+## Instrument process launches
+
+`Request.Instrumenter` is a small, vendor-neutral extension point for wrapping
+the command A3 is about to launch. Grafana Agent Observability is available as
+a separate implementation:
+
+```go
+import grafanainstrumentation "github.com/grafana/a3/pkg/instrumentation/grafana"
+
+process, err := client.Start(ctx, a3.Request{
+	Provider: a3.Codex,
+	Prompt:   "Review this repository.",
+	Instrumenter: grafanainstrumentation.New(grafanainstrumentation.Config{
+		Agent: "codex",
+		Tags:  []string{"project=a3"},
+	}),
+})
+```
+
+Implement `instrumentation.Instrumenter` to add another launch wrapper or
+environment-based integration. Instrumentation does not receive A3 stream or
+lifecycle events; those APIs remain separate.
+
 ## Other entry points
 
 - [CLI](docs/cli-usage.md)

@@ -57,9 +57,9 @@ type interactionReplyRequest struct {
 }
 
 // NewHandler returns a Handler for Vercel's DefaultChatTransport.
-// Prepare supplies application-owned a3 settings and optional completion work
-// after the handler has decoded and validated the incoming UIMessage. Request
-// bodies are limited to 1 MiB.
+// The prepare callback supplies application-owned a3 settings and optional
+// completion work after the handler has decoded and validated the incoming
+// UIMessage. Request bodies are limited to 1 MiB.
 func NewHandler(client *a3.Client, prepare func(*http.Request, Message) (Chat, error)) *Handler {
 	return &Handler{
 		client:        client,
@@ -109,7 +109,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // InteractionReplies returns an authenticated POST endpoint for replying to
 // running interactions emitted by conversations owned by this Handler. A nil
 // authorizer rejects every request. Applications should also protect the
-// endpoint with their normal authentication middleware.
+// endpoint with their normal authentication middleware. The JSON body contains
+// conversationId, interactionId, and response. Success returns 204; malformed
+// or invalid requests return 400, rejected authorization 403, unknown or
+// expired IDs 404, completed interactions 409, transport failures 502, and
+// unexpected failures 500. Error bodies never contain response values or
+// provider details.
 func (h *Handler) InteractionReplies(authorize InteractionReplyAuthorizer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

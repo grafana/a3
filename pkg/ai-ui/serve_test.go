@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/grafana/a3"
 )
@@ -195,6 +196,40 @@ func TestContinueConversationCapturesResultAfterBrowserCancellation(t *testing.T
 	}
 	if !containsString(sseData(response.Body.String()), `{"type":"abort","reason":"request cancelled"}`) {
 		t.Fatalf("response does not contain abort: %s", response.Body.String())
+	}
+}
+
+func TestContinueConversationCancelsInteractionsAfterBrowserCancellation(t *testing.T) {
+	client := a3.New()
+	defer func() { _ = client.Close() }()
+	commandPath := testEchoBinary(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	response := newCancelingResponse(cancel, 4)
+	type outcome struct {
+		result a3.Result
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := ServeChat(ctx, response, client, a3.Request{
+			Provider:    a3.TestEcho,
+			CommandPath: commandPath,
+			ExtraArgs:   []string{"interaction"},
+		}, ChatOptions{DisconnectPolicy: ContinueConversation})
+		done <- outcome{result: result, err: err}
+	}()
+
+	select {
+	case got := <-done:
+		if !errors.Is(got.err, ErrAborted) {
+			t.Fatalf("err = %v, want ErrAborted", got.err)
+		}
+		if got.result.Message != "interaction cancelled\n" {
+			t.Fatalf("result.Message = %q, want interaction cancellation", got.result.Message)
+		}
+	case <-time.After(2 * time.Second):
+		_ = client.Close()
+		t.Fatal("ServeChat remained blocked after its interaction subscriber disconnected")
 	}
 }
 

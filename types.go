@@ -104,8 +104,7 @@ type Event struct {
 //
 // Implementations are closed to this package. Callers consume concrete
 // ConversationEvent, ContinuationEvent, ThreadEvent, TextEvent, ActivityEvent,
-// and InteractionEvent values
-// with a type switch:
+// and InteractionEvent values with a type switch:
 //
 //	for event := range conversation.Stream(ctx) {
 //		switch event := event.(type) {
@@ -119,6 +118,8 @@ type Event struct {
 //			// Render event.Delta.
 //		case ActivityEvent:
 //			// Show provider-neutral work activity.
+//		case InteractionEvent:
+//			// Ask the user, then call conversation.InteractionReply.
 //		}
 //	}
 type StreamEvent interface {
@@ -224,17 +225,19 @@ func (ContinuationEvent) streamEvent() {}
 // An empty ThreadID always means the root conversation.
 type ThreadID string
 
-// Status describes the lifecycle state of a child thread or activity.
+// Status describes the lifecycle state of a child thread, activity, or
+// interaction.
 type Status string
 
 const (
-	// StatusRunning means the thread or activity is active.
+	// StatusRunning means the thread, activity, or interaction is active.
 	StatusRunning Status = "running"
-	// StatusCompleted means the thread or activity settled successfully.
+	// StatusCompleted means the thread, activity, or interaction settled successfully.
 	StatusCompleted Status = "completed"
-	// StatusFailed means the thread or activity settled with an error.
+	// StatusFailed means the thread, activity, or interaction settled with an error.
 	StatusFailed Status = "failed"
-	// StatusStopped means the thread or activity was deliberately stopped.
+	// StatusStopped means the thread, activity, or interaction was stopped,
+	// canceled, or expired.
 	StatusStopped Status = "stopped"
 )
 
@@ -254,7 +257,8 @@ const (
 )
 
 // InteractionEvent represents one provider-initiated prompt in the
-// conversation stream.
+// conversation stream. Choices and AllowText are independent, and Multiple
+// applies only to selected choice IDs.
 type InteractionEvent struct {
 	// ID identifies this prompt and correlates a later call to
 	// Conversation.InteractionReply.
@@ -298,7 +302,9 @@ type InteractionChoice struct {
 	Description string
 }
 
-// InteractionResponse is the caller's answer to one running interaction.
+// InteractionResponse is the caller's answer to one running interaction. Text
+// and ChoiceIDs are mutually exclusive, and a response without either must set
+// Cancel.
 type InteractionResponse struct {
 	// ChoiceIDs contains selected choice IDs, with at most one unless Multiple is
 	// true.
@@ -309,9 +315,14 @@ type InteractionResponse struct {
 	Cancel bool
 }
 
-// InteractionHandler answers a provider prompt synchronously relative to
-// ordered public stream delivery. Provider protocol reading continues while the
-// handler runs.
+// InteractionHandler answers a provider prompt while ordered public stream
+// delivery is paused. Provider protocol reading and buffering continue while
+// the handler runs. If the handler returns an error, a3 ignores its response,
+// sends a safe provider-appropriate cancellation, decline, or error, and emits
+// a failed interaction without exposing handler or response details. Secret
+// response material is sent only to the provider and is never copied into
+// streams, replay, hooks, logs, or errors. The provider decides whether it
+// continues or terminates after the response.
 type InteractionHandler func(context.Context, InteractionEvent) (InteractionResponse, error)
 
 // ThreadEvent is one provider-neutral child-thread lifecycle snapshot.

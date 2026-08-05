@@ -11,7 +11,8 @@ import (
 
 const defaultStreamID = "agent"
 
-// Stream returns ordered provider-neutral lifecycle, text, and activity events.
+// Stream returns ordered provider-neutral lifecycle, text, activity, and
+// interaction events.
 //
 // The stream replays events that happened before the caller subscribed, emits
 // new events until the process finishes, and then closes. Canceling ctx stops this
@@ -28,7 +29,7 @@ func (r *Conversation) Stream(ctx context.Context) <-chan StreamEvent {
 		for {
 			r.streamMu.Lock()
 			for next < len(r.streamEvents) {
-				event := r.streamEvents[next]
+				event := cloneStreamEvent(r.streamEvents[next])
 				next++
 				r.streamMu.Unlock()
 				select {
@@ -53,6 +54,13 @@ func (r *Conversation) Stream(ctx context.Context) <-chan StreamEvent {
 		}
 	}()
 	return out
+}
+
+func cloneStreamEvent(event StreamEvent) StreamEvent {
+	if interaction, ok := event.(InteractionEvent); ok {
+		return cloneInteractionEvent(interaction)
+	}
+	return event
 }
 
 // IsRootThread reports whether id identifies the conversation's root thread.

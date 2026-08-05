@@ -12,18 +12,20 @@ import (
 	"syscall"
 	"time"
 
+	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
+	providertestecho "github.com/grafana/a3/internal/providers/testecho"
 	"github.com/grafana/a3/pkg/proc"
 )
 
 // Conversation is one live coding-agent conversation.
 //
-// Callers can consume provider-neutral Stream events, write input to interactive
-// providers, Stop the conversation, or Wait for the final Result. Passive
-// lifecycle callbacks are delivered through Hook. Conversation
-// methods are safe to call from multiple goroutines unless a provider-specific
-// transport documents otherwise.
+// Callers can consume provider-neutral Stream events, answer provider prompts
+// with InteractionReply, write input to interactive providers, Stop the
+// conversation, or Wait for the final Result. Passive lifecycle callbacks are
+// delivered through Hook. Conversation methods are safe to call from multiple
+// goroutines unless a provider-specific transport documents otherwise.
 type Conversation struct {
 	// Capabilities is the conversation capability snapshot. Callers should treat it as
 	// read-only and use operation errors as authoritative.
@@ -48,8 +50,10 @@ type Conversation struct {
 	events         chan Event
 	done           chan struct{}
 	capWG          sync.WaitGroup
+	claudeRPC      *providerclaude.Runtime
 	piRPC          *providerpi.Runtime
 	codexRPC       *providercodex.Runtime
+	testEchoRPC    *providertestecho.Runtime
 	eventsClosed   bool
 	inputMu        sync.Mutex
 	inputRequested bool
@@ -266,6 +270,12 @@ func (r *Conversation) writeInput(ctx context.Context, text string) error {
 	if r.codexRPC != nil {
 		return errors.New("process input is managed by the Codex runtime")
 	}
+	if r.claudeRPC != nil {
+		return r.claudeRPC.Send(ctx, text)
+	}
+	if r.testEchoRPC != nil {
+		return errors.New("process input is managed by the TestEcho interaction runtime")
+	}
 	if r.piRPC != nil {
 		return r.piRPC.Send(ctx, text)
 	}
@@ -339,6 +349,20 @@ func (r *Conversation) closeAttachedInputLocked() error {
 		r.inputDone = true
 		return nil
 	}
+	if r.claudeRPC != nil {
+		if err := r.claudeRPC.FinishInput(); err != nil {
+			return err
+		}
+		r.inputDone = true
+		return nil
+	}
+	if r.testEchoRPC != nil {
+		if err := r.testEchoRPC.FinishInput(); err != nil {
+			return err
+		}
+		r.inputDone = true
+		return nil
+	}
 	if r.piRPC != nil {
 		if err := r.piRPC.FinishInput(); err != nil {
 			return err
@@ -372,13 +396,15 @@ func (r *Conversation) inputUnavailableError() error {
 //
 // Canceling ctx stops waiting only; it does not stop the provider process. If
 // Input was never called, Wait closes provider input before it waits. Otherwise
-// the caller owns closing input. The returned result includes captured output
-// and the assembled assistant message when the process completes.
+// the caller owns closing input. When no interaction handler or public Stream
+// owns provider prompts, Wait cancels them before waiting. The returned result
+// includes captured output and the assembled assistant message when the process
+// completes.
 func (r *Conversation) Wait(ctx context.Context) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	r.prepareInteractionWait(ctx)
+	r.prepareInteractionWait()
 	if err := r.closeUnrequestedInput(); err != nil && !errors.Is(err, os.ErrClosed) {
 		// A transport can fail while Wait is closing automatic input. Preserve
 		// that error, but still wait for the process lifecycle to finish so the
@@ -417,23 +443,11 @@ func (r *Conversation) capture(reader io.Reader, typ EventType) {
 	}
 }
 
-func (r *Conversation) capturePiRPC(reader interface{}) {
-	defer r.capWG.Done()
-	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
-		if err := scanLines(rd, EventStdout, func(event Event) {
-			r.emit(event)
-			r.piRPC.HandleLine(event.Data)
-		}); err != nil {
-			r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
-		}
-	}
-}
-
-func (r *Conversation) captureCodexRPC(reader io.Reader) {
+func (r *Conversation) captureRPC(reader io.Reader, handleLine func(string)) {
 	defer r.capWG.Done()
 	err := scanLines(reader, EventStdout, func(event Event) {
 		r.emit(event)
-		r.codexRPC.HandleLine(event.Data)
+		handleLine(event.Data)
 	})
 	if err != nil {
 		r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
@@ -446,6 +460,9 @@ func (r *Conversation) wait() {
 	r.stopInteractions()
 	if r.piRPC != nil && !r.piRPC.Completed() {
 		r.setProtocolError(errors.New("unexpected pi rpc EOF before session state was captured"))
+	}
+	if r.claudeRPC != nil && !r.claudeRPC.Completed() && !r.wasStopped() {
+		r.setProtocolError(errors.New("unexpected claude stream-json EOF before result"))
 	}
 	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(errors.New("unexpected codex app-server EOF before turn completion"))
@@ -566,14 +583,27 @@ func (r *Conversation) completeCodex(completion providercodex.Completion) {
 
 func (r *Conversation) prepareStop() error {
 	r.markStopped()
-	if r.codexRPC == nil {
-		return nil
+	r.cancelInteractions()
+	var stopErr error
+	if r.codexRPC != nil {
+		if err := r.codexRPC.Stop(); err != nil {
+			r.setProtocolError(fmt.Errorf("interrupt codex turn: %w", err))
+			stopErr = errors.Join(stopErr, err)
+		}
 	}
-	if err := r.codexRPC.Stop(); err != nil {
-		r.setProtocolError(fmt.Errorf("interrupt codex turn: %w", err))
-		return err
+	if r.claudeRPC != nil {
+		if err := r.claudeRPC.Stop(); err != nil {
+			r.setProtocolError(fmt.Errorf("stop claude stream: %w", err))
+			stopErr = errors.Join(stopErr, err)
+		}
 	}
-	return nil
+	if r.testEchoRPC != nil {
+		if err := r.testEchoRPC.Stop(); err != nil {
+			r.setProtocolError(fmt.Errorf("stop testecho interaction: %w", err))
+			stopErr = errors.Join(stopErr, err)
+		}
+	}
+	return stopErr
 }
 
 func (r *Conversation) shutdownCodex() {

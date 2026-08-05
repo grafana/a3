@@ -21,13 +21,13 @@ func TestStartLaunchesEveryProcessImmediately(t *testing.T) {
 	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
-	first, err := client.Start(context.Background(), Request{Provider: Claude, Prompt: "first"})
+	first, err := client.Start(context.Background(), Request{Provider: Gemini, Prompt: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	firstSubprocess := fake.waitForProcess(t)
 
-	second, err := client.Start(context.Background(), Request{Provider: Claude, Prompt: "second"})
+	second, err := client.Start(context.Background(), Request{Provider: Gemini, Prompt: "second"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,10 +36,10 @@ func TestStartLaunchesEveryProcessImmediately(t *testing.T) {
 	if first.ID() == "" || second.ID() == "" || first.ID() == second.ID() {
 		t.Fatalf("process IDs = %q, %q; want distinct durable IDs", first.ID(), second.ID())
 	}
-	if got := poolPromptArg(firstSubprocess.spec); got != "first" {
+	if got := promptArg(firstSubprocess.spec); got != "first" {
 		t.Fatalf("first prompt = %q, want first", got)
 	}
-	if got := poolPromptArg(secondSubprocess.spec); got != "second" {
+	if got := promptArg(secondSubprocess.spec); got != "second" {
 		t.Fatalf("second prompt = %q, want second", got)
 	}
 
@@ -118,9 +118,9 @@ func TestStartRejectsInvalidCodexSandboxBeforeLaunch(t *testing.T) {
 	}
 }
 
-func poolPromptArg(spec CommandSpec) string {
+func promptArg(spec CommandSpec) string {
 	for i := 0; i < len(spec.Args)-1; i++ {
-		if spec.Args[i] == "-p" {
+		if spec.Args[i] == "-p" || spec.Args[i] == "--prompt" {
 			return spec.Args[i+1]
 		}
 	}

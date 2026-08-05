@@ -30,7 +30,7 @@ func TestBuildAddsPromptResumeAndExtraArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantArgs := []string{"--resume", "abc", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json", "--model", "sonnet"}
+	wantArgs := []string{"--resume", "abc", "--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json", "--permission-prompt-tool", "stdio", "--model", "sonnet"}
 	if spec.Path != "claude" || !reflect.DeepEqual(spec.Args, wantArgs) {
 		t.Fatalf("got %q %#v, want claude %#v", spec.Path, spec.Args, wantArgs)
 	}
@@ -39,6 +39,16 @@ func TestBuildAddsPromptResumeAndExtraArgs(t *testing.T) {
 	}
 	if spec.Workdir != "/tmp/project" {
 		t.Fatalf("Workdir = %q, want /tmp/project", spec.Workdir)
+	}
+}
+
+func TestBuildRejectsManagedPrintMode(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"--print", "-p", "--permission-prompt-tool"} {
+		if _, err := Build(providers.Request{ExtraArgs: []string{arg}}); err == nil || !strings.Contains(err.Error(), "managed by a3") {
+			t.Errorf("Build ExtraArgs %q error = %v, want managed argument error", arg, err)
+		}
 	}
 }
 

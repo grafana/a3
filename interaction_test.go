@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -157,6 +158,44 @@ func TestStreamInteractionReplyCompletesExactlyOnceAndReplacesReplay(t *testing.
 	}
 }
 
+func TestInteractionStreamEventsAreClonedForEachSubscriber(t *testing.T) {
+	conversation, finish := newInteractionTestConversation(t, nil)
+	defer finish()
+	first := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, first)
+
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{
+			ID: "immutable-1", Choices: []InteractionChoice{{ID: "allow", Label: "Allow"}},
+		},
+		Reply: func(context.Context, InteractionResponse) error { return nil },
+	})
+	running := requireStreamEventType[InteractionEvent](t, first)
+	running.Choices[0].Label = "mutated"
+
+	second := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, second)
+	replayedRunning := requireStreamEventType[InteractionEvent](t, second)
+	if replayedRunning.Choices[0].Label != "Allow" {
+		t.Fatalf("replayed running choice = %q, want isolated copy", replayedRunning.Choices[0].Label)
+	}
+
+	if err := conversation.InteractionReply(context.Background(), running.ID, InteractionResponse{ChoiceIDs: []string{"allow"}}); err != nil {
+		t.Fatal(err)
+	}
+	third := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, third)
+	terminal := requireStreamEventType[InteractionEvent](t, third)
+	terminal.Response.ChoiceIDs[0] = "mutated"
+
+	fourth := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, fourth)
+	replayedTerminal := requireStreamEventType[InteractionEvent](t, fourth)
+	if got := replayedTerminal.Response.ChoiceIDs[0]; got != "allow" {
+		t.Fatalf("replayed terminal choice = %q, want isolated copy", got)
+	}
+}
+
 func TestInteractionReplyValidationLeavesPromptRunning(t *testing.T) {
 	conversation, finish := newInteractionTestConversation(t, nil)
 	defer finish()
@@ -272,6 +311,324 @@ func TestConcurrentInteractionRepliesSendExactlyOnce(t *testing.T) {
 	}
 }
 
+func TestSuccessfulReplyWinsConversationShutdownRace(t *testing.T) {
+	conversation, finish := newInteractionTestConversation(t, nil)
+	defer finish()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "shutdown-race-1", Choices: []InteractionChoice{{ID: "yes"}}},
+		Reply: func(context.Context, InteractionResponse) error {
+			close(entered)
+			<-release
+			return nil
+		},
+	})
+
+	replied := make(chan error, 1)
+	go func() {
+		replied <- conversation.InteractionReply(context.Background(), "shutdown-race-1", InteractionResponse{ChoiceIDs: []string{"yes"}})
+	}()
+	<-entered
+	conversation.stopInteractions()
+	close(release)
+	if err := <-replied; err != nil {
+		t.Fatalf("accepted reply error = %v, want nil", err)
+	}
+}
+
+func TestGracefulStopMarksCanceledHandlerReplyStopped(t *testing.T) {
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(
+		withProcessRunner(fake),
+		WithInteractionHandler(func(context.Context, InteractionEvent) (InteractionResponse, error) {
+			return InteractionResponse{Text: "answer"}, nil
+		}),
+	)
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	providerReplyEntered := make(chan struct{})
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "stop-handler-reply-1", AllowText: true},
+		Reply: func(ctx context.Context, _ InteractionResponse) error {
+			close(providerReplyEntered)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	})
+	<-providerReplyEntered
+
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- conversation.Stop(context.Background(), false) }()
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+
+	stream := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, stream)
+	terminal := requireStreamEventType[InteractionEvent](t, stream)
+	subprocess.finish(nil)
+	if err := <-stopDone; err != nil {
+		t.Fatal(err)
+	}
+	if terminal.Status != StatusStopped || terminal.Response != nil {
+		t.Fatalf("handler reply canceled by Stop = %#v", terminal)
+	}
+}
+
+func TestGracefulStopSettlesBlockedHandlerReplyAndResumesDelivery(t *testing.T) {
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(
+		withProcessRunner(fake),
+		WithInteractionHandler(func(context.Context, InteractionEvent) (InteractionResponse, error) {
+			return InteractionResponse{Text: "answer"}, nil
+		}),
+	)
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	stream := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, stream)
+
+	providerReplyEntered := make(chan struct{})
+	releaseProviderReply := make(chan struct{})
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "stop-blocked-handler-reply-1", AllowText: true},
+		Reply: func(context.Context, InteractionResponse) error {
+			close(providerReplyEntered)
+			<-releaseProviderReply
+			return nil
+		},
+	})
+	<-providerReplyEntered
+	conversation.appendStreamDelta("after-interaction", "after")
+
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- conversation.Stop(context.Background(), false) }()
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+
+	var first, second StreamEvent
+	var deliveryTimedOut bool
+	select {
+	case first = <-stream:
+	case <-time.After(time.Second):
+		deliveryTimedOut = true
+	}
+	if !deliveryTimedOut {
+		select {
+		case second = <-stream:
+		case <-time.After(time.Second):
+			deliveryTimedOut = true
+		}
+	}
+
+	close(releaseProviderReply)
+	subprocess.finish(nil)
+	if err := <-stopDone; err != nil {
+		t.Fatal(err)
+	}
+	if deliveryTimedOut {
+		t.Fatal("Stop did not settle the blocked interaction and resume ordered delivery")
+	}
+	terminal, ok := first.(InteractionEvent)
+	if !ok || terminal.Status != StatusStopped || terminal.Response != nil {
+		t.Fatalf("first event after Stop = %#v, want stopped interaction", first)
+	}
+	text, ok := second.(TextEvent)
+	if !ok || text.Delta != "after" {
+		t.Fatalf("second event after Stop = %#v, want buffered text", second)
+	}
+}
+
+func TestGracefulStopMarksCanceledUnattendedReplyStopped(t *testing.T) {
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	waitDone := make(chan error, 1)
+	go func() {
+		_, err := conversation.Wait(context.Background())
+		waitDone <- err
+	}()
+	waitForClosedStdin(t, subprocess.stdin)
+
+	providerReplyEntered := make(chan struct{})
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "stop-unattended-reply-1", AllowText: true},
+		Reply: func(ctx context.Context, _ InteractionResponse) error {
+			close(providerReplyEntered)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	})
+	<-providerReplyEntered
+
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- conversation.Stop(context.Background(), false) }()
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+
+	stream := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, stream)
+	terminal := requireStreamEventType[InteractionEvent](t, stream)
+	subprocess.finish(nil)
+	if err := <-stopDone; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-waitDone; !errors.Is(err, ErrStopped) {
+		t.Fatalf("Wait error = %v, want ErrStopped", err)
+	}
+	if terminal.Status != StatusStopped || terminal.Response != nil {
+		t.Fatalf("unattended reply canceled by Stop = %#v", terminal)
+	}
+}
+
+func TestProviderCancellationStopsPendingInteraction(t *testing.T) {
+	conversation, finish := newInteractionTestConversation(t, nil)
+	defer finish()
+	stream := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, stream)
+	canceled := make(chan struct{})
+	var replies atomic.Int32
+	conversation.handleProviderInteraction(providerInteraction{
+		Event:    InteractionEvent{ID: "provider-canceled-1", Choices: []InteractionChoice{{ID: "yes"}}},
+		Canceled: canceled,
+		Reply: func(context.Context, InteractionResponse) error {
+			replies.Add(1)
+			return nil
+		},
+	})
+	requireStreamEventType[InteractionEvent](t, stream)
+	close(canceled)
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		err := conversation.InteractionReply(context.Background(), "provider-canceled-1", InteractionResponse{ChoiceIDs: []string{"yes"}})
+		if errors.Is(err, ErrInteractionUnknown) {
+			break
+		}
+		if err == nil {
+			t.Fatal("reply succeeded after provider cancellation")
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("reply error = %v, want ErrInteractionUnknown", err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if replies.Load() != 0 {
+		t.Fatalf("provider replies = %d, want 0", replies.Load())
+	}
+
+	replay := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, replay)
+	terminal := requireStreamEventType[InteractionEvent](t, replay)
+	if terminal.Status != StatusStopped || terminal.Response != nil {
+		t.Fatalf("provider-canceled replay = %#v", terminal)
+	}
+}
+
+func TestProviderCancellationWinsInFlightReplyFailure(t *testing.T) {
+	conversation, finish := newInteractionTestConversation(t, nil)
+	defer finish()
+	canceled := make(chan struct{})
+	conversation.handleProviderInteraction(providerInteraction{
+		Event:    InteractionEvent{ID: "provider-race-1", Choices: []InteractionChoice{{ID: "yes"}}},
+		Canceled: canceled,
+		Reply: func(context.Context, InteractionResponse) error {
+			close(canceled)
+			return errors.New("provider request already resolved")
+		},
+	})
+
+	err := conversation.InteractionReply(context.Background(), "provider-race-1", InteractionResponse{ChoiceIDs: []string{"yes"}})
+	if !errors.Is(err, ErrInteractionUnknown) {
+		t.Fatalf("reply error = %v, want ErrInteractionUnknown", err)
+	}
+
+	replay := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, replay)
+	terminal := requireStreamEventType[InteractionEvent](t, replay)
+	if terminal.Status != StatusStopped || terminal.Response != nil {
+		t.Fatalf("provider-canceled replay = %#v", terminal)
+	}
+}
+
+func TestAlreadyCanceledProviderInteractionSkipsHandler(t *testing.T) {
+	canceled := make(chan struct{})
+	close(canceled)
+	conversation, finish := newInteractionTestConversation(t, func(context.Context, InteractionEvent) (InteractionResponse, error) {
+		t.Fatal("handler called for an already-canceled interaction")
+		return InteractionResponse{}, nil
+	})
+	defer finish()
+	conversation.handleProviderInteraction(providerInteraction{
+		Event:    InteractionEvent{ID: "already-canceled-1", AllowText: true},
+		Canceled: canceled,
+		Reply: func(context.Context, InteractionResponse) error {
+			t.Fatal("provider reply sent for an already-canceled interaction")
+			return nil
+		},
+	})
+
+	stream := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, stream)
+	terminal := requireStreamEventType[InteractionEvent](t, stream)
+	if terminal.Status != StatusStopped {
+		t.Fatalf("already-canceled interaction = %#v", terminal)
+	}
+}
+
+func TestLateInteractionAfterShutdownIsCanceledAtProvider(t *testing.T) {
+	for _, cancelRun := range []bool{false, true} {
+		t.Run(map[bool]string{false: "active run context", true: "canceled run context"}[cancelRun], func(t *testing.T) {
+			conversation, finish := newInteractionTestConversation(t, nil)
+			defer finish()
+			conversation.cancelInteractions()
+			if cancelRun {
+				conversation.runCancel()
+			}
+			replied := make(chan struct {
+				response InteractionResponse
+				ctxErr   error
+			}, 1)
+			conversation.handleProviderInteraction(providerInteraction{
+				Event: InteractionEvent{ID: "late-shutdown-1", AllowText: true},
+				Reply: func(ctx context.Context, response InteractionResponse) error {
+					replied <- struct {
+						response InteractionResponse
+						ctxErr   error
+					}{response: response, ctxErr: ctx.Err()}
+					return nil
+				},
+			})
+
+			select {
+			case got := <-replied:
+				if got.ctxErr != nil || !reflect.DeepEqual(got.response, InteractionResponse{Cancel: true}) {
+					t.Fatalf("provider cancellation = %#v, ctx error = %v", got.response, got.ctxErr)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("late provider interaction was not canceled")
+			}
+
+			replay := conversation.Stream(context.Background())
+			requireStreamEventType[ConversationEvent](t, replay)
+			terminal := requireStreamEventType[InteractionEvent](t, replay)
+			if terminal.Status != StatusStopped || terminal.Response != nil {
+				t.Fatalf("late shutdown replay = %#v", terminal)
+			}
+		})
+	}
+}
+
 func TestInteractionHandlerErrorFailsClosed(t *testing.T) {
 	providerReply := make(chan InteractionResponse, 1)
 	conversation, finish := newInteractionTestConversation(t, func(context.Context, InteractionEvent) (InteractionResponse, error) {
@@ -302,6 +659,35 @@ func TestInteractionHandlerErrorFailsClosed(t *testing.T) {
 	}
 	if got.ID != "handler-error-1" || got.Status != StatusFailed || got.Response != nil {
 		t.Fatalf("failed handler replay = %#v", got)
+	}
+}
+
+func TestProviderCancellationWinsHandlerReplyFailure(t *testing.T) {
+	releaseHandler := make(chan struct{})
+	conversation, finish := newInteractionTestConversation(t, func(context.Context, InteractionEvent) (InteractionResponse, error) {
+		<-releaseHandler
+		return InteractionResponse{Text: "answer"}, nil
+	})
+	defer finish()
+	canceled := make(chan struct{})
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "handler-provider-race-1", AllowText: true},
+		Reply: func(context.Context, InteractionResponse) error {
+			close(canceled)
+			return errors.New("provider request already resolved")
+		},
+	})
+	conversation.interactionMu.Lock()
+	conversation.interactions["handler-provider-race-1"].canceled = canceled
+	conversation.interactionMu.Unlock()
+	close(releaseHandler)
+
+	waitForInteractionPhase(t, conversation, "handler-provider-race-1", interactionPhaseExpired)
+	replay := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, replay)
+	terminal := requireStreamEventType[InteractionEvent](t, replay)
+	if terminal.Status != StatusStopped || terminal.Response != nil {
+		t.Fatalf("provider-canceled handler replay = %#v", terminal)
 	}
 }
 
@@ -401,6 +787,198 @@ func TestWaitCancelsUnownedInteraction(t *testing.T) {
 	}
 }
 
+func TestCanceledWaitStillSendsUnattendedCancellation(t *testing.T) {
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+
+	replied := make(chan struct {
+		response InteractionResponse
+		err      error
+	}, 1)
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "canceled-wait-1", AllowText: true},
+		Reply: func(ctx context.Context, response InteractionResponse) error {
+			replied <- struct {
+				response InteractionResponse
+				err      error
+			}{response: response, err: ctx.Err()}
+			return ctx.Err()
+		},
+	})
+
+	waitCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := conversation.Wait(waitCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Wait error = %v, want context.Canceled", err)
+	}
+	got := <-replied
+	if got.err != nil || !got.response.Cancel {
+		t.Fatalf("provider cancellation = %#v, context error = %v", got.response, got.err)
+	}
+
+	subprocess.finish(nil)
+	if _, err := conversation.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWaitContextCancelsWhileUnattendedReplyIsBlocked(t *testing.T) {
+	conversation, finish := newInteractionTestConversation(t, nil)
+	release := make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		finish()
+	}()
+	entered := make(chan struct{})
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "blocked-wait-1", AllowText: true},
+		Reply: func(context.Context, InteractionResponse) error {
+			close(entered)
+			<-release
+			return nil
+		},
+	})
+
+	waitCtx, cancel := context.WithCancel(context.Background())
+	waitDone := make(chan error, 1)
+	go func() {
+		_, err := conversation.Wait(waitCtx)
+		waitDone <- err
+	}()
+	<-entered
+	cancel()
+	select {
+	case err := <-waitDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Wait error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Wait remained blocked in unattended interaction reply")
+	}
+	close(release)
+}
+
+func TestWaitSkipsProviderReplyForExpiredInteraction(t *testing.T) {
+	conversation, finish := newInteractionTestConversation(t, nil)
+	defer finish()
+	var replies atomic.Int32
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "expired-wait-1", AllowText: true},
+		Reply: func(context.Context, InteractionResponse) error {
+			replies.Add(1)
+			return errors.New("provider request already expired")
+		},
+	})
+	canceled := make(chan struct{})
+	conversation.interactionMu.Lock()
+	conversation.interactions["expired-wait-1"].canceled = canceled
+	conversation.interactionMu.Unlock()
+	close(canceled)
+
+	waitCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := conversation.Wait(waitCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Wait error = %v, want context.Canceled", err)
+	}
+
+	waitForInteractionPhase(t, conversation, "expired-wait-1", interactionPhaseExpired)
+	if replies.Load() != 0 {
+		t.Fatalf("provider replies = %d, want 0", replies.Load())
+	}
+
+	replay := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, replay)
+	terminal := requireStreamEventType[InteractionEvent](t, replay)
+	if terminal.Status != StatusStopped || terminal.Response != nil {
+		t.Fatalf("expired replay = %#v", terminal)
+	}
+}
+
+func TestProviderCancellationWinsUnattendedReplyFailure(t *testing.T) {
+	conversation, finish := newInteractionTestConversation(t, nil)
+	defer finish()
+	canceled := make(chan struct{})
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "wait-provider-race-1", AllowText: true},
+		Reply: func(context.Context, InteractionResponse) error {
+			close(canceled)
+			return errors.New("provider request already resolved")
+		},
+	})
+	conversation.interactionMu.Lock()
+	conversation.interactions["wait-provider-race-1"].canceled = canceled
+	conversation.interactionMu.Unlock()
+
+	waitCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := conversation.Wait(waitCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Wait error = %v, want context.Canceled", err)
+	}
+	waitForInteractionPhase(t, conversation, "wait-provider-race-1", interactionPhaseExpired)
+
+	replay := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, replay)
+	terminal := requireStreamEventType[InteractionEvent](t, replay)
+	if terminal.Status != StatusStopped || terminal.Response != nil {
+		t.Fatalf("provider-canceled Wait replay = %#v", terminal)
+	}
+}
+
+func TestStopCancelsInteractionHandlerBeforeProcessExit(t *testing.T) {
+	entered := make(chan struct{})
+	canceled := make(chan struct{})
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(
+		withProcessRunner(fake),
+		WithInteractionHandler(func(ctx context.Context, _ InteractionEvent) (InteractionResponse, error) {
+			close(entered)
+			<-ctx.Done()
+			close(canceled)
+			return InteractionResponse{}, ctx.Err()
+		}),
+	)
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "stop-handler-1", AllowText: true},
+		Reply: func(context.Context, InteractionResponse) error {
+			t.Fatal("stopped handler reached provider")
+			return nil
+		},
+	})
+	<-entered
+
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- conversation.Stop(context.Background(), false) }()
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		subprocess.finish(nil)
+		<-stopDone
+		t.Fatal("interaction handler remained active after Stop began")
+	}
+
+	subprocess.finish(nil)
+	if err := <-stopDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newInteractionTestConversation(t *testing.T, handler InteractionHandler) (*Conversation, func()) {
 	t.Helper()
 	fake := newFakeRunner()
@@ -434,6 +1012,23 @@ func requireStreamEventType[T StreamEvent](t *testing.T, stream <-chan StreamEve
 		t.Fatalf("timed out waiting for %T", *new(T))
 	}
 	return *new(T)
+}
+
+func waitForInteractionPhase(t *testing.T, conversation *Conversation, id string, want interactionPhase) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for {
+		conversation.interactionMu.Lock()
+		phase := conversation.interactions[id].phase
+		conversation.interactionMu.Unlock()
+		if phase == want {
+			return
+		}
+		if phase == interactionPhaseTerminal || phase == interactionPhaseExpired || time.Now().After(deadline) {
+			t.Fatalf("interaction phase = %v, want %v", phase, want)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func containsInteractionSecret(event InteractionEvent, secret string) bool {

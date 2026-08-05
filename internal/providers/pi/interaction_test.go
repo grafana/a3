@@ -184,6 +184,24 @@ func TestRuntimeInteractionWithoutTimeoutDoesNotExpire(t *testing.T) {
 	}
 }
 
+func TestRuntimeInteractionWithZeroTimeoutDoesNotExpire(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	var interaction Interaction
+	runtime := NewRuntime(stdin, RuntimeCallbacks{Interaction: func(event Interaction) { interaction = event }})
+	runtime.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"input","title":"Name","timeout":0}`)
+
+	select {
+	case <-interaction.Canceled:
+		t.Fatal("interaction with zero timeout expired")
+	case <-time.After(20 * time.Millisecond):
+	}
+	if err := interaction.Respond(context.Background(), Response{Text: "on time"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInteractionTimeoutAndResponseAreAtomic(t *testing.T) {
 	t.Parallel()
 

@@ -446,7 +446,6 @@ func userInputAnswer(question userInputQuestion, response Response) ([]string, e
 	return append([]string(nil), response.ChoiceIDs...), nil
 }
 
-// publishInteraction forwards a prompt or cancels it when no root callback is installed.
 func (r *Runtime) publishInteraction(interaction Interaction) {
 	if r.callbacks.Interaction != nil {
 		r.callbacks.Interaction(interaction)

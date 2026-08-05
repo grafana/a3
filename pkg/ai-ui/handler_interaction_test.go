@@ -1,9 +1,3 @@
-// Test overview:
-//
-// System under test: the authenticated HTTP bridge for replies to live a3
-// interactions. These tests protect authorization ordering, error mapping,
-// one-shot forwarding, and response secrecy.
-
 package aiui
 
 import (

@@ -38,7 +38,10 @@ a3 prompt from its latest user text, and calls `ServeChat`. `ServeChat` works
 with every a3 provider through the same `Conversation.Stream` contract. Set
 `Chat.Finished` when the application needs to persist `result.Continuation` or
 log the detailed backend error. Use `DecodeMessage` and `ServeChat` directly
-when an application needs to control the HTTP lifecycle itself.
+when an application needs to control the HTTP lifecycle itself. Direct
+`ServeChat` calls are not registered with a `Handler`, so applications using
+that lower-level path must also own interaction reply routing; use `NewHandler`
+for the built-in authenticated reply endpoint.
 
 `InteractionReplies` is a separate POST endpoint for conversations started by
 that `Handler`. Its `InteractionReplyAuthorizer` receives the request and the
@@ -69,8 +72,10 @@ generic HTTP text and never include submitted values or provider error detail.
 The live-conversation registration is removed when the chat handler settles.
 
 `ContinueConversation`, the default disconnect policy, lets a3 settle independently
-of the HTTP request. `CancelConversation` gracefully stops a3 when the request ends.
-In either case, `ServeChat` returns only after the a3 result has settled.
+of the HTTP request. Once the browser is gone, it safely cancels pending and
+future interactions rather than leaving the provider waiting.
+`CancelConversation` gracefully stops a3 when the request ends. In either case,
+`ServeChat` returns only after the a3 result has settled.
 
 The preparation callback receives a validated, deliberately small `Message`.
 Use `ChatID` to load conversation state, `ID` for the triggering message,

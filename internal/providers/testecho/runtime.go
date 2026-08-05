@@ -9,78 +9,47 @@ import (
 	"sync"
 )
 
-// Choice is one provider-normalized test interaction choice.
 type Choice struct {
-	// ID is the stable deterministic choice identifier.
-	ID string
-	// Label is the concise choice text.
-	Label string
-	// Description gives optional context about the choice.
+	ID          string
+	Label       string
 	Description string
 }
 
-// Response is one provider-normalized test interaction response.
 type Response struct {
-	// ChoiceIDs contains the selected deterministic choice identifiers.
 	ChoiceIDs []string
-	// Text contains an optional free-text answer.
-	Text string
-	// Cancel requests deterministic cancellation.
-	Cancel bool
+	Text      string
+	Cancel    bool
 }
 
-// Interaction is one provider-normalized deterministic test prompt.
 type Interaction struct {
-	// ID identifies the deterministic prompt.
-	ID string
-	// ThreadID attributes the prompt to a deterministic child thread.
-	ThreadID string
-	// Kind classifies the deterministic prompt.
-	Kind string
-	// Title is a compact heading for the prompt.
-	Title string
-	// Prompt is the question presented to the caller.
-	Prompt string
-	// Choices contains the deterministic selectable answers.
-	Choices []Choice
-	// AllowText reports whether free text is accepted.
+	ID        string
+	ThreadID  string
+	Kind      string
+	Title     string
+	Prompt    string
+	Choices   []Choice
 	AllowText bool
-	// Multiple reports whether several choices may be selected.
-	Multiple bool
-	// Secret marks response material that must be redacted.
-	Secret bool
-	// Respond serializes one answer to the deterministic helper.
-	Respond func(context.Context, Response) error
+	Multiple  bool
+	Secret    bool
+	Respond   func(context.Context, Response) error
 }
 
-// RuntimeCallbacks project deterministic test prompts into root orchestration.
 type RuntimeCallbacks struct {
-	// Interaction receives deterministic provider prompts.
 	Interaction func(Interaction)
 }
 
-// Runtime manages TestEcho's deterministic interaction protocol.
 type Runtime struct {
-	// stdin is the helper's response transport.
-	stdin io.WriteCloser
-	// callbacks project deterministic prompts into a3.
+	stdin     io.WriteCloser
 	callbacks RuntimeCallbacks
 
-	// writeMu serializes response writes and stdin closure.
 	writeMu sync.Mutex
-	// mu protects all lifecycle and pending-request state below.
-	mu sync.Mutex
-	// pending records interaction IDs and whether a response is in flight.
+	mu      sync.Mutex
 	pending map[string]bool
-	// closing reports that public input ownership has ended.
 	closing bool
-	// closed reports that stdin was physically closed.
-	closed bool
-	// seen reports that the helper emitted its deterministic prompt.
-	seen bool
+	closed  bool
+	seen    bool
 }
 
-// NewRuntime creates a TestEcho interaction runtime over stdin.
 func NewRuntime(stdin io.WriteCloser, callbacks RuntimeCallbacks) *Runtime {
 	if callbacks.Interaction == nil {
 		callbacks.Interaction = func(Interaction) {}
@@ -88,7 +57,6 @@ func NewRuntime(stdin io.WriteCloser, callbacks RuntimeCallbacks) *Runtime {
 	return &Runtime{stdin: stdin, callbacks: callbacks, pending: make(map[string]bool)}
 }
 
-// HandleLine consumes one deterministic interaction record.
 func (r *Runtime) HandleLine(line string) {
 	var event struct {
 		Type      string   `json:"type"`
@@ -163,7 +131,6 @@ func (r *Runtime) respond(ctx context.Context, id string, response Response) err
 	return err
 }
 
-// FinishInput closes stdin once the deterministic interaction is answered.
 func (r *Runtime) FinishInput() error {
 	r.mu.Lock()
 	r.closing = true
@@ -171,7 +138,6 @@ func (r *Runtime) FinishInput() error {
 	return r.closeIfIdle()
 }
 
-// Stop closes the deterministic interaction protocol immediately.
 func (r *Runtime) Stop() error {
 	r.mu.Lock()
 	r.closing = true

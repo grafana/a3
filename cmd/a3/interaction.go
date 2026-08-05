@@ -12,8 +12,6 @@ import (
 	"github.com/grafana/a3"
 )
 
-// unattendedInteractionHandler prevents ask and batch commands from waiting
-// indefinitely for input that no user is present to provide.
 func unattendedInteractionHandler(context.Context, a3.InteractionEvent) (a3.InteractionResponse, error) {
 	return a3.InteractionResponse{Cancel: true}, nil
 }

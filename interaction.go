@@ -10,8 +10,8 @@ var (
 	// ErrInteractionUnknown identifies a reply for an unknown or expired
 	// interaction ID.
 	ErrInteractionUnknown = errors.New("a3: interaction unknown")
-	// ErrInteractionCompleted identifies a duplicate reply or a reply to an
-	// already-settled interaction.
+	// ErrInteractionCompleted identifies a reply to an interaction that is
+	// already being answered or has completed.
 	ErrInteractionCompleted = errors.New("a3: interaction completed")
 	// ErrInteractionInvalid identifies a response whose shape is not accepted by
 	// the interaction prompt.
@@ -36,8 +36,8 @@ func (e *InteractionUnknownError) Error() string {
 // Unwrap makes InteractionUnknownError compatible with ErrInteractionUnknown.
 func (e *InteractionUnknownError) Unwrap() error { return ErrInteractionUnknown }
 
-// InteractionCompletedError reports a duplicate reply or a reply to an
-// already-settled interaction.
+// InteractionCompletedError reports a reply to an interaction that is already
+// being answered or has completed.
 type InteractionCompletedError struct {
 	// ID is the interaction ID supplied by the caller.
 	ID string
@@ -91,8 +91,9 @@ func (e *InteractionTransportError) Error() string {
 func (e *InteractionTransportError) Unwrap() error { return ErrInteractionTransport }
 
 type providerInteraction struct {
-	Event InteractionEvent
-	Reply func(context.Context, InteractionResponse) error
+	Event    InteractionEvent
+	Reply    func(context.Context, InteractionResponse) error
+	Canceled <-chan struct{}
 }
 
 type interactionOwner uint8
@@ -109,15 +110,18 @@ const (
 	interactionPhaseRunning interactionPhase = iota
 	interactionPhaseReplying
 	interactionPhaseTerminal
+	interactionPhaseExpired
 )
 
 type conversationInteraction struct {
 	event        InteractionEvent
 	reply        func(context.Context, InteractionResponse) error
+	canceled     <-chan struct{}
 	owner        interactionOwner
 	phase        interactionPhase
 	journalIndex int
 	cancel       context.CancelFunc
+	done         chan struct{}
 }
 
 type streamDeliveryOperation func() string
@@ -132,8 +136,13 @@ func (r *Conversation) handleProviderInteraction(interaction providerInteraction
 }
 
 // InteractionReply completes the identified running stream-owned interaction
-// exactly once. Lookup and validation failures send nothing to the provider and
-// leave the interaction running. Transport failures settle it as failed.
+// exactly once. A non-nil error means the reply was not accepted as a
+// successful completion. Lookup and validation failures send nothing to the
+// provider and leave a still-valid interaction running when retry is possible;
+// transport failures settle it as failed. An already-canceled ctx is returned
+// directly. Other errors match
+// ErrInteractionUnknown, ErrInteractionCompleted, ErrInteractionInvalid, or
+// ErrInteractionTransport and never expose response material.
 func (r *Conversation) InteractionReply(ctx context.Context, id string, response InteractionResponse) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -143,28 +152,56 @@ func (r *Conversation) InteractionReply(ctx context.Context, id string, response
 	}
 
 	response = cloneInteractionResponse(response)
+	replyCtx, cancel := r.interactionReplyContext(ctx)
 	r.interactionMu.Lock()
 	record, ok := r.interactions[id]
 	if !ok || record.owner != interactionOwnerStream {
 		r.interactionMu.Unlock()
+		cancel()
+		return &InteractionUnknownError{ID: id}
+	}
+	if record.phase == interactionPhaseExpired {
+		r.interactionMu.Unlock()
+		cancel()
+		return &InteractionUnknownError{ID: id}
+	}
+	if interactionCancellationReady(record.canceled) {
+		r.interactionMu.Unlock()
+		cancel()
+		r.expireInteraction(record)
 		return &InteractionUnknownError{ID: id}
 	}
 	if record.phase != interactionPhaseRunning {
 		r.interactionMu.Unlock()
+		cancel()
+		return &InteractionCompletedError{ID: id}
+	}
+	if r.interactionsClosed {
+		r.interactionMu.Unlock()
+		cancel()
 		return &InteractionCompletedError{ID: id}
 	}
 	if reason := validateInteractionResponse(record.event, response); reason != "" {
 		r.interactionMu.Unlock()
+		cancel()
 		return &InteractionInvalidError{ID: id, Reason: reason}
 	}
 	record.phase = interactionPhaseReplying
+	record.cancel = cancel
 	r.interactionMu.Unlock()
 
 	safeResponse := cloneInteractionResponse(response)
-	replyCtx, cancel := r.interactionReplyContext(ctx)
 	err := sendInteractionReply(replyCtx, record.reply, response)
 	cancel()
 	if err != nil {
+		if interactionCancellationReady(record.canceled) {
+			r.expireInteraction(record)
+			return &InteractionUnknownError{ID: id}
+		}
+		if r.interactionShutdownStarted() {
+			r.finishInteraction(record, StatusStopped, nil)
+			return &InteractionCompletedError{ID: id}
+		}
 		r.finishInteraction(record, StatusFailed, nil)
 		return &InteractionTransportError{ID: id}
 	}
@@ -172,9 +209,7 @@ func (r *Conversation) InteractionReply(ctx context.Context, id string, response
 	if response.Cancel {
 		status = StatusStopped
 	}
-	if !r.finishInteraction(record, status, &safeResponse) {
-		return &InteractionCompletedError{ID: id}
-	}
+	r.finishInteraction(record, status, &safeResponse)
 	return nil
 }
 
@@ -198,6 +233,7 @@ func (r *Conversation) beginProviderInteraction(interaction providerInteraction)
 		r.interactionMu.Unlock()
 		event.Status = StatusStopped
 		r.appendInteractionStreamEvent(event)
+		r.cancelLateProviderInteraction(interaction)
 		return ""
 	}
 
@@ -211,26 +247,77 @@ func (r *Conversation) beginProviderInteraction(interaction providerInteraction)
 	record := &conversationInteraction{
 		event:        event,
 		reply:        interaction.Reply,
+		canceled:     interaction.Canceled,
 		owner:        owner,
 		phase:        interactionPhaseRunning,
 		journalIndex: -1,
+		done:         make(chan struct{}),
 	}
 	r.interactions[event.ID] = record
+	if interactionCancellationReady(interaction.Canceled) {
+		record.phase = interactionPhaseExpired
+		event.Status = StatusStopped
+		record.event = event
+		close(record.done)
+		r.interactionMu.Unlock()
+		r.appendInteractionStreamEvent(event)
+		return ""
+	}
 	if owner == interactionOwnerStream {
 		record.journalIndex = r.appendInteractionStreamEvent(event)
 		r.interactionMu.Unlock()
+		r.watchProviderInteractionCancellation(record, interaction.Canceled)
 		return ""
 	}
 
 	handlerCtx, cancel := context.WithCancel(r.runCtx)
 	record.cancel = cancel
 	r.interactionMu.Unlock()
+	r.watchProviderInteractionCancellation(record, interaction.Canceled)
 	if owner == interactionOwnerHandler {
 		go r.runInteractionHandler(handlerCtx, record, handler)
 	} else {
 		go r.runUnattendedInteraction(handlerCtx, record)
 	}
 	return event.ID
+}
+
+func (r *Conversation) cancelLateProviderInteraction(interaction providerInteraction) {
+	if interactionCancellationReady(interaction.Canceled) {
+		return
+	}
+	go func() {
+		err := sendInteractionReply(context.Background(), interaction.Reply, InteractionResponse{Cancel: true})
+		if err != nil && !interactionCancellationReady(interaction.Canceled) {
+			r.setProtocolError(errors.New("cancel provider interaction during shutdown: transport failure"))
+		}
+	}()
+}
+
+func (r *Conversation) watchProviderInteractionCancellation(record *conversationInteraction, canceled <-chan struct{}) {
+	if canceled == nil {
+		return
+	}
+	go func() {
+		select {
+		case <-canceled:
+			r.expireInteraction(record)
+		case <-record.done:
+		case <-r.runCtx.Done():
+		}
+	}()
+}
+
+func interactionCancellationReady(canceled <-chan struct{}) bool {
+	if canceled == nil {
+		return false
+	}
+	select {
+	case <-canceled:
+		return true
+	default:
+		return false
+	}
 }
 
 func (r *Conversation) runInteractionHandler(ctx context.Context, record *conversationInteraction, handler InteractionHandler) {
@@ -255,7 +342,15 @@ func (r *Conversation) runInteractionHandler(ctx context.Context, record *conver
 		return
 	}
 	if err := sendInteractionReply(ctx, record.reply, providerResponse); err != nil {
-		status = StatusFailed
+		if interactionCancellationReady(record.canceled) {
+			r.expireInteraction(record)
+			return
+		}
+		if r.interactionShutdownStarted() {
+			status = StatusStopped
+		} else {
+			status = StatusFailed
+		}
 		publicResponse = nil
 	}
 	r.finishInteraction(record, status, publicResponse)
@@ -271,33 +366,79 @@ func (r *Conversation) runUnattendedInteraction(ctx context.Context, record *con
 func (r *Conversation) sendUnattendedInteraction(ctx context.Context, record *conversationInteraction) {
 	status := StatusStopped
 	response := InteractionResponse{Cancel: true}
+	publicResponse := &response
 	replyCtx, cancel := r.interactionReplyContext(ctx)
+	r.interactionMu.Lock()
+	if record.phase != interactionPhaseReplying {
+		r.interactionMu.Unlock()
+		cancel()
+		return
+	}
+	if interactionCancellationReady(record.canceled) {
+		r.interactionMu.Unlock()
+		cancel()
+		r.expireInteraction(record)
+		return
+	}
+	record.cancel = cancel
+	r.interactionMu.Unlock()
 	if err := sendInteractionReply(replyCtx, record.reply, response); err != nil {
-		status = StatusFailed
+		if interactionCancellationReady(record.canceled) {
+			cancel()
+			r.expireInteraction(record)
+			return
+		}
+		if !r.interactionShutdownStarted() {
+			status = StatusFailed
+		}
+		publicResponse = nil
 	}
 	cancel()
-	r.finishInteraction(record, status, &response)
+	r.finishInteraction(record, status, publicResponse)
 }
 
 func (r *Conversation) claimInteractionReply(record *conversationInteraction) bool {
 	r.interactionMu.Lock()
-	defer r.interactionMu.Unlock()
-	if record.phase != interactionPhaseRunning {
-		return false
-	}
-	record.phase = interactionPhaseReplying
-	return true
-}
-
-func (r *Conversation) finishInteraction(record *conversationInteraction, status Status, response *InteractionResponse) bool {
-	r.interactionMu.Lock()
-	if record.phase == interactionPhaseTerminal {
+	if r.interactionsClosed || record.phase != interactionPhaseRunning {
 		r.interactionMu.Unlock()
 		return false
 	}
-	record.phase = interactionPhaseTerminal
+	if interactionCancellationReady(record.canceled) {
+		r.interactionMu.Unlock()
+		r.expireInteraction(record)
+		return false
+	}
+	record.phase = interactionPhaseReplying
+	r.interactionMu.Unlock()
+	return true
+}
+
+func (r *Conversation) interactionShutdownStarted() bool {
+	r.interactionMu.Lock()
+	defer r.interactionMu.Unlock()
+	return r.interactionsClosed
+}
+
+func (r *Conversation) finishInteraction(record *conversationInteraction, status Status, response *InteractionResponse) bool {
+	return r.settleInteraction(record, status, response, interactionPhaseTerminal)
+}
+
+func (r *Conversation) expireInteraction(record *conversationInteraction) bool {
+	return r.settleInteraction(record, StatusStopped, nil, interactionPhaseExpired)
+}
+
+func (r *Conversation) settleInteraction(record *conversationInteraction, status Status, response *InteractionResponse, phase interactionPhase) bool {
+	r.interactionMu.Lock()
+	if record.phase == interactionPhaseTerminal || record.phase == interactionPhaseExpired {
+		r.interactionMu.Unlock()
+		return false
+	}
+	record.phase = phase
 	if record.cancel != nil {
 		record.cancel()
+	}
+	if record.done != nil {
+		close(record.done)
 	}
 	event := cloneInteractionEvent(record.event)
 	event.Status = status
@@ -323,7 +464,7 @@ func (r *Conversation) finishInteraction(record *conversationInteraction, status
 	return true
 }
 
-func (r *Conversation) prepareInteractionWait(ctx context.Context) {
+func (r *Conversation) prepareInteractionWait() {
 	if r.interactionHandler != nil {
 		return
 	}
@@ -334,15 +475,23 @@ func (r *Conversation) prepareInteractionWait(ctx context.Context) {
 	}
 	r.waitOwnsInteractions = true
 	var pending []*conversationInteraction
+	var expired []*conversationInteraction
 	for _, record := range r.interactions {
 		if record.owner == interactionOwnerStream && record.phase == interactionPhaseRunning {
+			if interactionCancellationReady(record.canceled) {
+				expired = append(expired, record)
+				continue
+			}
 			record.phase = interactionPhaseReplying
 			pending = append(pending, record)
 		}
 	}
 	r.interactionMu.Unlock()
+	for _, record := range expired {
+		r.expireInteraction(record)
+	}
 	for _, record := range pending {
-		r.sendUnattendedInteraction(ctx, record)
+		go r.sendUnattendedInteraction(r.runCtx, record)
 	}
 }
 
@@ -353,19 +502,37 @@ func (r *Conversation) claimInteractionStream() {
 }
 
 func (r *Conversation) stopInteractions() {
+	r.settleInteractions(true)
+}
+
+func (r *Conversation) cancelInteractions() {
+	r.settleInteractions(false)
+}
+
+func (r *Conversation) settleInteractions(force bool) {
 	r.interactionMu.Lock()
-	if r.interactionsClosed {
+	if r.interactionsClosed && !force {
 		r.interactionMu.Unlock()
 		return
 	}
 	r.interactionsClosed = true
 	pending := make([]*conversationInteraction, 0, len(r.interactions))
+	var canceling []context.CancelFunc
 	for _, record := range r.interactions {
-		if record.phase != interactionPhaseTerminal {
+		switch record.phase {
+		case interactionPhaseRunning:
+			pending = append(pending, record)
+		case interactionPhaseReplying:
+			if record.cancel != nil {
+				canceling = append(canceling, record.cancel)
+			}
 			pending = append(pending, record)
 		}
 	}
 	r.interactionMu.Unlock()
+	for _, cancel := range canceling {
+		cancel()
+	}
 	for _, record := range pending {
 		r.finishInteraction(record, StatusStopped, nil)
 	}

@@ -19,7 +19,7 @@ func TestBuildCommandSelectsNativeStructuredRuntime(t *testing.T) {
 		provider Provider
 		wantArgs []string
 	}{
-		{name: "claude", provider: Claude, wantArgs: []string{"-p", "hello", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}},
+		{name: "claude", provider: Claude, wantArgs: []string{"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json", "--permission-prompt-tool", "stdio"}},
 		{name: "codex", provider: Codex, wantArgs: []string{"app-server", "--stdio"}},
 		{name: "gemini", provider: Gemini, wantArgs: []string{"--prompt", "hello", "--output-format", "stream-json"}},
 		{name: "cursor", provider: Cursor, wantArgs: []string{"-p", "--force", "--output-format", "stream-json", "--stream-partial-output", "hello"}},

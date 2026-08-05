@@ -9,6 +9,7 @@ import (
 	"github.com/grafana/a3/internal/providers/opencode"
 	"github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/internal/providers/qwen"
+	"github.com/grafana/a3/internal/providers/testecho"
 )
 
 func parseProviderStreamEvent(provider Provider, data string) providers.StreamEvent {
@@ -27,6 +28,8 @@ func parseProviderStreamEvent(provider Provider, data string) providers.StreamEv
 		return opencode.Parse(data)
 	case Pi:
 		return pi.Parse(data)
+	case TestEcho:
+		return testecho.Parse(data)
 	default:
 		return providers.StreamEvent{}
 	}

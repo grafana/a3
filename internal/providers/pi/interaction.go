@@ -120,7 +120,6 @@ func (p *Runtime) textInteractionResponder(id string) func(Response) error {
 	}
 }
 
-// publishInteraction forwards a dialog or cancels it when no root callback is installed.
 func (p *Runtime) publishInteraction(interaction Interaction) {
 	if p.emitInteraction != nil {
 		p.emitInteraction(interaction)
@@ -179,7 +178,7 @@ func guardedInteractionResponse(timeout time.Duration, respond func(Response) er
 }
 
 func piInteractionTimeout(milliseconds *uint64) time.Duration {
-	if milliseconds == nil {
+	if milliseconds == nil || *milliseconds == 0 {
 		return -1
 	}
 	const maxMilliseconds = uint64((1<<63 - 1) / int64(time.Millisecond))

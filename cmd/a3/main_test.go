@@ -774,11 +774,14 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	defer cleanup()
 	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
 	mockClaude.On(
-		mockproc.Flags("-p", "hello"),
+		mockproc.Flags("--print"),
 		mockproc.Flags("--output-format", "stream-json"),
 		mockproc.Flags("--verbose"),
 		mockproc.Flags("--include-partial-messages"),
-	).Reply("{\"type\":\"system\",\"subtype\":\"init\"}\n")
+		mockproc.Flags("--input-format", "stream-json"),
+		mockproc.Flags("--permission-prompt-tool", "stdio"),
+	).Reply("{\"type\":\"system\",\"subtype\":\"init\"}\n" +
+		"{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}\n")
 
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"ask", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
@@ -798,7 +801,7 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("len(calls) = %d, want 1", len(calls))
 	}
-	want := []string{"-p", "hello", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
+	want := []string{"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json", "--permission-prompt-tool", "stdio"}
 	if !reflect.DeepEqual(calls[0].Args, want) {
 		t.Fatalf("claude args = %#v, want %#v", calls[0].Args, want)
 	}
@@ -810,10 +813,13 @@ func TestCLIAskRawEmitsRawJSONStream(t *testing.T) {
 	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
 
 	reply := `{"type":"system","subtype":"init"}` + "\n" +
-		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello back"}]}}` + "\n"
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello back"}]}}` + "\n" +
+		`{"type":"result","subtype":"success","is_error":false}` + "\n"
 	mockClaude.On(
-		mockproc.Flags("-p", "hello"),
+		mockproc.Flags("--print"),
 		mockproc.Flags("--output-format", "stream-json"),
+		mockproc.Flags("--input-format", "stream-json"),
+		mockproc.Flags("--permission-prompt-tool", "stdio"),
 	).Reply(reply)
 
 	var stdout, stderr bytes.Buffer

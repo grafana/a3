@@ -9,102 +9,64 @@ import (
 	"sync"
 )
 
-// RuntimeConfig contains the values needed to start one managed Claude stream.
 type RuntimeConfig struct {
-	// Prompt is the initial user message sent after initialization.
 	Prompt string
 }
 
-// Choice is one provider-normalized permission decision.
 type Choice struct {
-	// ID is the stable provider decision identifier.
-	ID string
-	// Label is the concise decision text presented to users.
-	Label string
-	// Description gives optional context about the decision.
+	ID          string
+	Label       string
 	Description string
 }
 
-// Response is one provider-normalized interaction response.
 type Response struct {
-	// ChoiceIDs contains the selected provider decision identifiers.
 	ChoiceIDs []string
-	// Text contains a free-text answer when supported.
-	Text string
-	// Cancel requests a safe denial and interruption.
-	Cancel bool
+	Text      string
+	Cancel    bool
 }
 
-// Interaction is one provider-normalized Claude permission request.
 type Interaction struct {
-	// ID identifies the native control request.
-	ID string
-	// ThreadID identifies the Claude sub-agent that requested permission.
-	ThreadID string
-	// Kind classifies the provider-normalized prompt.
-	Kind string
-	// Title is a compact heading for the prompt.
-	Title string
-	// Prompt is the permission question presented to the user.
-	Prompt string
-	// Choices contains the supported permission decisions.
-	Choices []Choice
-	// AllowText reports whether Claude accepts a free-text answer.
+	ID        string
+	ThreadID  string
+	Kind      string
+	Title     string
+	Prompt    string
+	Choices   []Choice
 	AllowText bool
-	// Multiple reports whether several choices may be selected.
-	Multiple bool
-	// Secret reports whether response material must be redacted.
-	Secret bool
-	// Respond serializes one answer to Claude's control protocol.
-	Respond func(context.Context, Response) error
+	Multiple  bool
+	Secret    bool
+	Respond   func(context.Context, Response) error
+	Canceled  <-chan struct{}
 }
 
-// RuntimeCallbacks project Claude control requests into root orchestration.
 type RuntimeCallbacks struct {
-	// Interaction receives provider-normalized permission requests.
 	Interaction func(Interaction)
-	// Error receives terminal control-protocol errors.
-	Error func(error)
+	Error       func(error)
 }
 
-// permissionRequest retains native data needed only when an answer is sent.
 type permissionRequest struct {
-	// input is the original tool input required by an allow response.
-	input map[string]any
-	// responding prevents concurrent responses from being serialized twice.
+	input      map[string]any
 	responding bool
+	canceled   chan struct{}
 }
 
-// Runtime manages Claude's bidirectional stream-json control protocol.
 type Runtime struct {
-	// stdin is Claude's bidirectional stream-json input.
-	stdin io.WriteCloser
-	// config is the immutable runtime configuration snapshot.
-	config RuntimeConfig
-	// callbacks project protocol state into a3.
+	stdin     io.WriteCloser
+	config    RuntimeConfig
 	callbacks RuntimeCallbacks
 
-	// writeMu serializes JSONL writes and stdin closure.
 	writeMu sync.Mutex
-	// mu protects all runtime lifecycle and request state below.
-	mu sync.Mutex
-	// started reports whether initialization was sent.
+	mu      sync.Mutex
 	started bool
-	// ready reports whether initialization completed successfully.
-	ready bool
-	// closing reports that public input ownership has ended.
+	ready   bool
 	closing bool
-	// closed reports that stdin was physically closed.
-	closed bool
-	// active counts user turns awaiting a result record.
-	active int
-	// settled reports whether the latest user turn produced a result.
+	closed  bool
+	active  int
 	settled bool
-	// pending contains unanswered native permission requests by request ID.
 	pending map[string]*permissionRequest
+	queued  []string
 }
 
-// NewRuntime creates a managed Claude stream-json runtime over stdin.
 func NewRuntime(stdin io.WriteCloser, config RuntimeConfig, callbacks RuntimeCallbacks) *Runtime {
 	if callbacks.Interaction == nil {
 		callbacks.Interaction = func(Interaction) {}
@@ -118,7 +80,6 @@ func NewRuntime(stdin io.WriteCloser, config RuntimeConfig, callbacks RuntimeCal
 	}
 }
 
-// Start begins Claude's control-protocol initialization handshake.
 func (r *Runtime) Start() error {
 	r.mu.Lock()
 	if r.started {
@@ -138,7 +99,6 @@ func (r *Runtime) Start() error {
 	})
 }
 
-// HandleLine consumes one Claude stream-json record.
 func (r *Runtime) HandleLine(line string) {
 	var envelope struct {
 		Type      string `json:"type"`
@@ -174,14 +134,9 @@ func (r *Runtime) HandleLine(line string) {
 			r.callbacks.Error(errors.New("claude stream-json initialization failed"))
 			return
 		}
-		r.mu.Lock()
-		r.ready = true
-		r.mu.Unlock()
-		if r.config.Prompt != "" {
-			if err := r.Send(context.Background(), r.config.Prompt); err != nil {
-				r.callbacks.Error(fmt.Errorf("send initial Claude prompt: %w", err))
-				return
-			}
+		if err := r.initialize(); err != nil {
+			r.callbacks.Error(fmt.Errorf("initialize Claude input: %w", err))
+			return
 		}
 		if err := r.closeIfIdle(); err != nil {
 			r.callbacks.Error(fmt.Errorf("close Claude input: %w", err))
@@ -193,7 +148,11 @@ func (r *Runtime) HandleLine(line string) {
 		r.handlePermission(envelope.RequestID, envelope.Request.ToolName, envelope.Request.Input, envelope.Request.AgentID, envelope.Request.Title, envelope.Request.DisplayName, envelope.Request.Description, envelope.Request.DecisionReason)
 	case "control_cancel_request":
 		r.mu.Lock()
-		delete(r.pending, envelope.RequestID)
+		pending, ok := r.pending[envelope.RequestID]
+		if ok && !pending.responding {
+			delete(r.pending, envelope.RequestID)
+			close(pending.canceled)
+		}
 		r.mu.Unlock()
 	case "result":
 		r.mu.Lock()
@@ -224,7 +183,8 @@ func (r *Runtime) handlePermission(id, toolName string, input map[string]any, th
 		r.mu.Unlock()
 		return
 	}
-	r.pending[id] = &permissionRequest{input: input}
+	pending := &permissionRequest{input: input, canceled: make(chan struct{})}
+	r.pending[id] = pending
 	r.mu.Unlock()
 
 	r.callbacks.Interaction(Interaction{
@@ -233,6 +193,7 @@ func (r *Runtime) handlePermission(id, toolName string, input map[string]any, th
 		Respond: func(ctx context.Context, response Response) error {
 			return r.respondPermission(ctx, id, response)
 		},
+		Canceled: pending.canceled,
 	})
 }
 
@@ -283,7 +244,6 @@ func (r *Runtime) respondPermission(ctx context.Context, id string, response Res
 	return err
 }
 
-// Send delivers one user message over Claude's stream-json input.
 func (r *Runtime) Send(ctx context.Context, text string) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -292,24 +252,21 @@ func (r *Runtime) Send(ctx context.Context, text string) error {
 		return err
 	}
 	r.mu.Lock()
-	if !r.ready {
-		r.mu.Unlock()
-		return errors.New("claude stream-json is not initialized")
-	}
 	if r.closing || r.closed {
 		r.mu.Unlock()
 		return errors.New("claude stream-json input is closed")
+	}
+	if !r.ready {
+		r.queued = append(r.queued, text)
+		r.settled = false
+		r.mu.Unlock()
+		return nil
 	}
 	r.active++
 	r.settled = false
 	r.mu.Unlock()
 
-	err := r.writeJSON(map[string]any{
-		"type":               "user",
-		"session_id":         "",
-		"message":            map[string]any{"role": "user", "content": text},
-		"parent_tool_use_id": nil,
-	})
+	err := r.writeJSON(userMessage(text))
 	if err != nil {
 		r.mu.Lock()
 		r.active--
@@ -318,7 +275,43 @@ func (r *Runtime) Send(ctx context.Context, text string) error {
 	return err
 }
 
-// FinishInput closes Claude stdin after the active turn settles.
+func (r *Runtime) initialize() error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+
+	r.mu.Lock()
+	if r.ready {
+		r.mu.Unlock()
+		return nil
+	}
+	if r.closed {
+		r.mu.Unlock()
+		return io.ErrClosedPipe
+	}
+	messages := make([]string, 0, len(r.queued)+1)
+	if r.config.Prompt != "" {
+		messages = append(messages, r.config.Prompt)
+	}
+	messages = append(messages, r.queued...)
+	r.queued = nil
+	r.ready = true
+	r.active += len(messages)
+	if len(messages) > 0 {
+		r.settled = false
+	}
+	r.mu.Unlock()
+
+	for index, message := range messages {
+		if err := r.writeJSONLocked(userMessage(message)); err != nil {
+			r.mu.Lock()
+			r.active -= len(messages) - index
+			r.mu.Unlock()
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *Runtime) FinishInput() error {
 	r.mu.Lock()
 	r.closing = true
@@ -326,7 +319,6 @@ func (r *Runtime) FinishInput() error {
 	return r.closeIfIdle()
 }
 
-// Stop closes Claude protocol input.
 func (r *Runtime) Stop() error {
 	r.mu.Lock()
 	r.closing = true
@@ -335,11 +327,10 @@ func (r *Runtime) Stop() error {
 	return r.closeIfIdle()
 }
 
-// Completed reports whether Claude emitted a result for the latest turn.
 func (r *Runtime) Completed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.settled
+	return r.settled && r.active == 0 && len(r.queued) == 0
 }
 
 func (r *Runtime) closeIfIdle() error {
@@ -363,14 +354,18 @@ func (r *Runtime) closeIfIdle() error {
 }
 
 func (r *Runtime) writeJSON(value any) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+	return r.writeJSONLocked(value)
+}
+
+func (r *Runtime) writeJSONLocked(value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
 
-	r.writeMu.Lock()
-	defer r.writeMu.Unlock()
 	r.mu.Lock()
 	closed := r.closed
 	r.mu.Unlock()
@@ -379,4 +374,13 @@ func (r *Runtime) writeJSON(value any) error {
 	}
 	_, err = r.stdin.Write(data)
 	return err
+}
+
+func userMessage(text string) map[string]any {
+	return map[string]any{
+		"type":               "user",
+		"session_id":         "",
+		"message":            map[string]any{"role": "user", "content": text},
+		"parent_tool_use_id": nil,
+	}
 }

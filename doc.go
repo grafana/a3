@@ -22,6 +22,47 @@
 // github.com/grafana/a3/pkg/instrumentation.Instrumenter when a command should
 // be wrapped or have environment added before launch.
 //
+// Basic use starts an agent, waits for its answer, and then closes the client:
+//
+//	client := a3.New()
+//	defer client.Close()
+//
+//	result, err := client.Ask(ctx, a3.Request{
+//		Provider: a3.Codex,
+//		Prompt:   "Summarize this repository.",
+//	})
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Println(result.Message)
+//
+// Advanced use starts a live conversation. Stream returns lifecycle, text, and
+// activity events in order. Calling Input transfers input-closure responsibility
+// to the caller, so close it after the final caller message:
+//
+//	conversation, err := client.Start(ctx, a3.Request{
+//		Provider: a3.Claude,
+//	})
+//	if err != nil {
+//		return err
+//	}
+//	input := conversation.Input()
+//	if _, err := io.WriteString(input, "Review the open changes."); err != nil {
+//		return err
+//	}
+//	if err := input.Close(); err != nil {
+//		return err
+//	}
+//	for event := range conversation.Stream(ctx) {
+//		switch event := event.(type) {
+//		case a3.TextEvent:
+//			fmt.Print(event.Delta)
+//		case a3.ActivityEvent:
+//			// Update an activity view.
+//		}
+//	}
+//	result, err := conversation.Wait(ctx)
+//
 // See the package README for a concise walkthrough and links to the complete
 // API, CLI, and GitHub Action guides.
 package a3

@@ -75,7 +75,7 @@ The primary package is `github.com/grafana/a3`. Its main types are `Client`,
 `client.Ask` for one-shot prompts, use `Client.Start`
 when you need `Stream(ctx)`, `Input()` writes, or `Stop(ctx, force)`, and use
 `Client.StartCommand` when another integration supplies the exact command but
-still needs A3 lifecycle ownership. Attach `ConversationHooks` callbacks for
+still needs A3 lifecycle ownership. Attach `Hooks` callbacks for
 logging, metrics, or telemetry.
 
 Put a worker or semaphore limit around `Start` for bounded batches, and use
@@ -101,13 +101,10 @@ go install ./cmd/a3-testecho
 ```sh
 a3 ask --provider codex "Summarize this repository."
 a3 run --provider claude "Help me refactor this package."
-a3 conversations
-a3 stop <conversation-id> --force
 ```
 
 `ask` runs non-interactive and streams provider output; `run` starts an
-interactive session; `conversations` lists recorded conversations and `stop`
-stops one. Pi uses one JSONL RPC subprocess for the initial prompt and later input writes, and a3 captures
+interactive session. Pi uses one JSONL RPC subprocess for the initial prompt and later input writes, and a3 captures
 the Pi session ID after input is closed so a later request can resume it.
 `a3-testecho` is a deterministic test helper for local lifecycle checks without
 a real agent CLI. The [Local CLI guide](cli-usage.md) covers installation, task
@@ -130,7 +127,6 @@ auth docs to sign in or supply an API key before a run:
 - Pi: [Pi provider auth](https://pi.dev/docs/latest/providers); credentials come
   from the backing model provider selected through Pi.
 
-Set `A3_STATE_DIR` to share run metadata across shells or test conversations. Set
 `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_CURSOR_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
 not on the default path.

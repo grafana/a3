@@ -17,13 +17,11 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 
 	"github.com/grafana/a3"
+	"github.com/grafana/a3/codex"
 	"github.com/grafana/a3/pkg/a3log"
-	"github.com/grafana/a3/pkg/instrumentation"
 	grafanainstrumentation "github.com/grafana/a3/pkg/instrumentation/grafana"
-	"gopkg.in/yaml.v3"
 )
 
 // version may be set at link time with -ldflags "-X main.version=...".
@@ -46,7 +44,6 @@ func run(args []string, stdout, stderr io.Writer, stdin io.Reader) int {
 }
 
 type runConfig struct {
-	stateDir    string
 	testEchoBin string
 	color       bool
 	newClient   func(...a3.Option) (*a3.Client, func() error)
@@ -54,7 +51,6 @@ type runConfig struct {
 
 func runConfigFromEnv() (runConfig, error) {
 	return runConfig{
-		stateDir:    os.Getenv("A3_STATE_DIR"),
 		testEchoBin: os.Getenv("A3_TESTECHO_BIN"),
 		color:       colorEnabled(),
 	}, nil
@@ -78,7 +74,6 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 		return runVersion(args[1:], stdout, stderr)
 	}
 
-	stateDir := cfg.stateDir
 	eventTap := newCLIConversationEventTap()
 	newClient := cfg.newClient
 	if newClient == nil {
@@ -88,9 +83,8 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 		}
 	}
 	client, cleanup := newClient(
-		a3.WithStateDir(stateDir),
-		a3.WithConversationHooks(eventTap.Hooks),
-		a3.WithConversationHooks(newCLIConversationLifecycleLogHooks(stderr)),
+		a3.WithHooks(eventTap.Hooks),
+		a3.WithHooks(newCLIConversationLifecycleLogHooks(stderr)),
 	)
 	defer func() {
 		if err := cleanup(); err != nil {
@@ -107,14 +101,8 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 		return runAsk(ctx, client, eventTap, args[1:], stdout, stderr, stdin, cfg)
 	case "run":
 		return runInteractive(ctx, client, eventTap, args[1:], stdout, stderr, stdin, cfg)
-	case "task":
-		return runTask(ctx, client, eventTap, args[1:], stdout, stderr, cfg)
 	case "providers":
 		return runProviders(ctx, args[1:], stdout, stderr)
-	case "conversations":
-		return runConversations(stateDir, stdout, stderr)
-	case "stop":
-		return runStop(stateDir, args[1:], stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n", args[0])
 		usage(stderr)
@@ -296,66 +284,6 @@ func waitStartedPromptConversation(ctx context.Context, process startedPromptCon
 	}
 }
 
-func runTask(ctx context.Context, client *a3.Client, eventTap *cliConversationEventTap, args []string, stdout, stderr io.Writer, cfg runConfig) int {
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, "task requires subcommand run")
-		return 2
-	}
-	switch args[0] {
-	case "run":
-		return runTaskRun(ctx, client, eventTap, args[1:], stdout, stderr, cfg)
-	default:
-		fmt.Fprintf(stderr, "unknown task command %q\n", args[0])
-		return 2
-	}
-}
-
-func runTaskRun(ctx context.Context, client *a3.Client, eventTap *cliConversationEventTap, args []string, stdout, stderr io.Writer, cfg runConfig) int {
-	fs := flag.NewFlagSet("task run", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	var outputLogDir string
-	var streamOutput bool
-	var rawOutput bool
-	fs.StringVar(&outputLogDir, "output-log-dir", "", "fallback output log directory when the task file omits output_log_dir")
-	registerStreamOutputFlags(fs, &streamOutput, &rawOutput)
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "task run requires exactly one task file")
-		return 2
-	}
-
-	req, err := loadTaskFileRequest(fs.Arg(0), a3.TaskFileDefaults{
-		OutputLogDir: outputLogDir,
-	})
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	if req.Provider == a3.TestEcho {
-		req.CommandPath = cfg.testEchoBin
-	}
-
-	result, err := clientAsk(ctx, client, eventTap, req, stdout, stderr, streamOutput, rawOutput, cfg.color)
-	if err != nil {
-		if !streamOutput {
-			fmt.Fprint(stderr, result.Stderr)
-		}
-		fmt.Fprintln(stderr, err)
-		printOutputLogPaths(stderr, result)
-		if result.ExitCode > 0 {
-			return result.ExitCode
-		}
-		return 1
-	}
-	if !streamOutput {
-		fmt.Fprint(stdout, resultDisplay(result, rawOutput))
-	}
-	printOutputLogPaths(stderr, result)
-	return result.ExitCode
-}
-
 func resultDisplay(result a3.Result, raw bool) string {
 	if raw || result.Message == "" {
 		return result.Output
@@ -469,28 +397,28 @@ type cliConversationLifecycleLogHooks struct {
 type cliConversationLifecycleLogKey struct{}
 
 type cliConversationLifecycleLog struct {
-	hooks a3.ConversationHooks
+	hooks a3.Hooks
 	file  *os.File
 }
 
-func newCLIConversationLifecycleLogHooks(stderr io.Writer) a3.ConversationHooks {
+func newCLIConversationLifecycleLogHooks(stderr io.Writer) a3.Hooks {
 	hooks := cliConversationLifecycleLogHooks{stderr: stderr}
 	return hooks.call
 }
 
-func (h cliConversationLifecycleLogHooks) call(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
+func (h cliConversationLifecycleLogHooks) call(ctx context.Context, event a3.LifecycleEvent) context.Context {
 	switch event.Kind {
-	case a3.ConversationLifecycleStarted:
+	case a3.LifecycleStarted:
 		return h.started(ctx, event)
-	case a3.ConversationLifecycleActivity:
+	case a3.LifecycleActivity:
 		return h.activity(ctx, event)
-	case a3.ConversationLifecycleFinished:
+	case a3.LifecycleFinished:
 		return h.finished(ctx, event)
 	}
 	return ctx
 }
 
-func (h cliConversationLifecycleLogHooks) started(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
+func (h cliConversationLifecycleLogHooks) started(ctx context.Context, event a3.LifecycleEvent) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -516,7 +444,7 @@ func (h cliConversationLifecycleLogHooks) started(ctx context.Context, event a3.
 	return context.WithValue(hooksCtx, cliConversationLifecycleLogKey{}, log)
 }
 
-func (h cliConversationLifecycleLogHooks) activity(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
+func (h cliConversationLifecycleLogHooks) activity(ctx context.Context, event a3.LifecycleEvent) context.Context {
 	log, ok := cliConversationLifecycleLogFromContext(ctx)
 	if !ok {
 		return ctx
@@ -524,7 +452,7 @@ func (h cliConversationLifecycleLogHooks) activity(ctx context.Context, event a3
 	return log.hooks(ctx, event)
 }
 
-func (h cliConversationLifecycleLogHooks) finished(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
+func (h cliConversationLifecycleLogHooks) finished(ctx context.Context, event a3.LifecycleEvent) context.Context {
 	log, ok := cliConversationLifecycleLogFromContext(ctx)
 	if !ok {
 		return ctx
@@ -760,45 +688,11 @@ func runProviders(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	return 0
 }
 
-func runConversations(stateDir string, stdout, stderr io.Writer) int {
-	runs, err := a3.ListConversations(stateDir)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	fmt.Fprintln(stdout, "CONVERSATION ID\tPROVIDER\tWORKDIR\tSTARTED\tUPDATED\tPID\tPGID\tSTATUS\tREFS")
-	for _, run := range runs {
-		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
-			run.ID, run.Provider, run.Workdir,
-			run.StartedAt.Format(time.RFC3339), run.UpdatedAt.Format(time.RFC3339),
-			run.PID, run.PGID, run.Status, run.Refs)
-	}
-	return 0
-}
-
-func runStop(stateDir string, args []string, stderr io.Writer) int {
-	fs := flag.NewFlagSet("stop", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	force := fs.Bool("force", false, "force the provider process to stop")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "stop requires a conversation id")
-		return 2
-	}
-	if err := a3.StopConversation(stateDir, fs.Arg(0), *force); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	return 0
-}
-
 type requestFlagValues struct {
 	provider     string
 	model        string
 	sandbox      string
-	refs         string
+	continuation string
 	workdir      string
 	mode         string
 	logOutput    bool
@@ -820,7 +714,7 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	}
 	values := &requestFlagValues{workdir: workdir, testEchoBin: cfg.testEchoBin}
 	fs.StringVar(&values.provider, "provider", "", "provider")
-	fs.StringVar(&values.refs, "refs", "", "encoded provider continuation references")
+	fs.StringVar(&values.continuation, "continuation", "", "encoded provider continuation references")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
 	fs.BoolVar(&values.o11y, "o11y", false, "wrap the provider CLI with an agent o11y launcher")
@@ -867,8 +761,8 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 	req := a3.Request{
 		Provider:     a3.Provider(v.provider),
 		Model:        v.model,
-		Sandbox:      a3.Sandbox(v.sandbox),
-		Refs:         a3.Refs(v.refs),
+		Codex:        codex.Options{Sandbox: codex.Sandbox(v.sandbox)},
+		Continuation: a3.Continuation(v.continuation),
 		Workdir:      v.workdir,
 		ExtraArgs:    extraArgs,
 		Instrumenter: instrumenter,
@@ -884,7 +778,7 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 	return req, nil
 }
 
-func o11yInstrumenter(enabled bool, provider a3.Provider, backend string, tags []string) (instrumentation.Instrumenter, error) {
+func o11yInstrumenter(enabled bool, provider a3.Provider, backend string, tags []string) (a3.Instrumenter, error) {
 	if !enabled {
 		if len(tags) > 0 {
 			return nil, fmt.Errorf("o11y tags require o11y wrapping")
@@ -899,32 +793,6 @@ func o11yInstrumenter(enabled bool, provider a3.Provider, backend string, tags [
 		Agent: string(provider),
 		Tags:  tags,
 	}), nil
-}
-
-type taskFileO11y struct {
-	Enabled bool     `yaml:"o11y"`
-	Backend string   `yaml:"o11y_backend"`
-	Tags    []string `yaml:"o11y_tags"`
-}
-
-func loadTaskFileRequest(path string, defaults a3.TaskFileDefaults) (a3.Request, error) {
-	req, err := a3.LoadTaskFileWithDefaults(path, defaults)
-	if err != nil {
-		return a3.Request{}, err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return a3.Request{}, fmt.Errorf("read task file %s instrumentation: %w", path, err)
-	}
-	var config taskFileO11y
-	if err := yaml.Unmarshal(data, &config); err != nil {
-		return a3.Request{}, fmt.Errorf("parse task file %s instrumentation: %w", path, err)
-	}
-	req.Instrumenter, err = o11yInstrumenter(config.Enabled, req.Provider, config.Backend, config.Tags)
-	if err != nil {
-		return a3.Request{}, fmt.Errorf("task file %s: %w", path, err)
-	}
-	return req, nil
 }
 
 func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, string, string, error) {
@@ -1211,9 +1079,8 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Conversation) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--refs refs] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--refs refs] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
-  a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
+  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
   a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
@@ -1222,8 +1089,6 @@ func usage(w io.Writer) {
   a3 ask --provider pi --pi-<native-flag> [value] "prompt"
   a3 ask --provider claude --o11y [--o11y-tag key=value] "prompt"
   a3 providers
-  a3 conversations
-  a3 stop <conversation-id> [--force]
   a3 version
   a3 --version`))
 }

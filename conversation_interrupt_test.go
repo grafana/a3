@@ -36,7 +36,7 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 			t.Parallel()
 
 			fake := newFakeRunner()
-			client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+			client, cleanup := newTestClient(withProcessRunner(fake))
 			defer cleanup()
 			process, err := client.Start(context.Background(), Request{Provider: tt.provider})
 			if err != nil {
@@ -72,7 +72,7 @@ func TestStartCommandDoesNotClaimAgentInterruptSupport(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	process, err := client.StartCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "custom-agent"})
 	if err != nil {
@@ -105,7 +105,7 @@ func TestCodexInterruptAgentQueuesUntilTurnStarts(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	process, err := client.Start(context.Background(), Request{Provider: Codex, Prompt: "hello"})
 	if err != nil {
@@ -147,7 +147,7 @@ func TestPiInterruptAgentAbortsCurrentGenerationWithoutStoppingProcess(t *testin
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	process, err := client.Start(context.Background(), Request{Provider: Pi, Prompt: "hello"})
 	if err != nil {
@@ -189,7 +189,7 @@ func TestInterruptAgentAfterProcessFinishesIsIdempotent(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	process, err := client.Start(context.Background(), Request{Provider: Codex})
 	if err != nil {

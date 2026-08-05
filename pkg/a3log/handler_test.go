@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: a3log ConversationHooks that emit structured logs for conversation lifecycle events.
+// System under test: a3log Hooks that emit structured logs for conversation lifecycle events.
 // These tests exercise lifecycle logging, provider metadata, output-log paths, elapsed timing, and default redaction of prompts and streams.
 // The suite protects useful operational logs without leaking sensitive request or response content.
 
@@ -32,12 +32,11 @@ func TestConversationHooksLogLifecycle(t *testing.T) {
 	}))
 	hooks := a3log.NewConversationHooks(logger)
 
-	var _ a3.ConversationHooks = hooks
+	var _ a3.Hooks = hooks
 
 	bin := buildTestEcho(t)
 	c := a3.New(
-		a3.WithStateDir(t.TempDir()),
-		a3.WithConversationHooks(hooks),
+		a3.WithHooks(hooks),
 	)
 	defer c.Close()
 
@@ -87,8 +86,7 @@ func TestConversationHooksDoNotLogPromptOrStreamContentByDefault(t *testing.T) {
 
 	bin := buildTestEcho(t)
 	c := a3.New(
-		a3.WithStateDir(t.TempDir()),
-		a3.WithConversationHooks(a3log.NewConversationHooks(logger)),
+		a3.WithHooks(a3log.NewConversationHooks(logger)),
 	)
 	defer c.Close()
 
@@ -117,8 +115,8 @@ func TestConversationHooksLogFinishedTiming(t *testing.T) {
 
 	started := time.Date(2026, 2, 3, 4, 5, 6, 789123456, time.UTC)
 	finished := started.Add(2*time.Second + 345*time.Millisecond)
-	hooks(context.Background(), a3.ConversationLifecycleEvent{
-		Kind: a3.ConversationLifecycleFinished,
+	hooks(context.Background(), a3.LifecycleEvent{
+		Kind: a3.LifecycleFinished,
 		Finished: a3.Result{
 			ID:         "conversation_timing",
 			Provider:   a3.Claude,

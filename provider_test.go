@@ -16,17 +16,17 @@ import (
 func TestRequestUsesRefsField(t *testing.T) {
 	t.Parallel()
 
-	want := Refs("provider=session")
-	req := Request{Refs: want}
-	if req.Refs != want {
-		t.Fatalf("Refs = %q, want %q", req.Refs, want)
+	want := Continuation("provider=session")
+	req := Request{Continuation: want}
+	if req.Continuation != want {
+		t.Fatalf("Continuation = %q, want %q", req.Continuation, want)
 	}
 }
 
 func TestBuildClaudeCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeRefs(map[string]string{"claude": "abc", "codex": "keep"})
-	spec, err := buildCommand(Request{Provider: Claude, CommandPath: "claude", Prompt: "hello", Refs: conv, Model: "sonnet"})
+	conv := EncodeContinuation(map[string]string{"claude": "abc", "codex": "keep"})
+	spec, err := buildCommand(Request{Provider: Claude, CommandPath: "claude", Prompt: "hello", Continuation: conv, Model: "sonnet"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,8 +38,8 @@ func TestBuildClaudeCommand(t *testing.T) {
 
 func TestBuildCursorCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeRefs(map[string]string{"cursor": "cursor-session"})
-	spec, err := buildCommand(Request{Provider: Cursor, CommandPath: "cursor-agent", Prompt: "hello", Refs: conv, Model: "gpt-5", ExtraArgs: []string{"--fullscreen"}})
+	conv := EncodeContinuation(map[string]string{"cursor": "cursor-session"})
+	spec, err := buildCommand(Request{Provider: Cursor, CommandPath: "cursor-agent", Prompt: "hello", Continuation: conv, Model: "gpt-5", ExtraArgs: []string{"--fullscreen"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +63,8 @@ func TestBuildCursorCommandUsesEnvOverride(t *testing.T) {
 
 func TestBuildCodexCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeRefs(map[string]string{"codex": "def"})
-	spec, err := buildCommand(Request{Provider: Codex, CommandPath: "codex", Prompt: "hello", Refs: conv, ExtraArgs: []string{"-c", `model="gpt-5.5"`, "--enable", "feature"}})
+	conv := EncodeContinuation(map[string]string{"codex": "def"})
+	spec, err := buildCommand(Request{Provider: Codex, CommandPath: "codex", Prompt: "hello", Continuation: conv, ExtraArgs: []string{"-c", `model="gpt-5.5"`, "--enable", "feature"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,8 +76,8 @@ func TestBuildCodexCommand(t *testing.T) {
 
 func TestBuildOpencodeCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeRefs(map[string]string{"opencode": "ghi"})
-	spec, err := buildCommand(Request{Provider: Opencode, CommandPath: "opencode", Prompt: "hello", Refs: conv})
+	conv := EncodeContinuation(map[string]string{"opencode": "ghi"})
+	spec, err := buildCommand(Request{Provider: Opencode, CommandPath: "opencode", Prompt: "hello", Continuation: conv})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +101,8 @@ func TestBuildGeminiCommand(t *testing.T) {
 
 func TestBuildQwenCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeRefs(map[string]string{"qwen": "jkl"})
-	spec, err := buildCommand(Request{Provider: Qwen, CommandPath: "qwen", Prompt: "hello", Refs: conv, Model: "qwen3-coder-plus"})
+	conv := EncodeContinuation(map[string]string{"qwen": "jkl"})
+	spec, err := buildCommand(Request{Provider: Qwen, CommandPath: "qwen", Prompt: "hello", Continuation: conv, Model: "qwen3-coder-plus"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,15 +114,15 @@ func TestBuildQwenCommand(t *testing.T) {
 
 func TestBuildPiCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeRefs(map[string]string{"pi": "session-123", "codex": "keep"})
+	conv := EncodeContinuation(map[string]string{"pi": "session-123", "codex": "keep"})
 	spec, err := buildCommand(Request{
-		Provider:    Pi,
-		CommandPath: "pi",
-		Prompt:      "hello",
-		Refs:        conv,
-		ExtraArgs:   []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
-		Env:         []string{"ANTHROPIC_API_KEY=test"},
-		Workdir:     "/tmp/project",
+		Provider:     Pi,
+		CommandPath:  "pi",
+		Prompt:       "hello",
+		Continuation: conv,
+		ExtraArgs:    []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
+		Env:          []string{"ANTHROPIC_API_KEY=test"},
+		Workdir:      "/tmp/project",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -153,9 +153,9 @@ func TestBuildPiCommandRejectsTransportOverrides(t *testing.T) {
 func TestBuildPiCommandRejectsInvalidRefs(t *testing.T) {
 	t.Parallel()
 
-	_, err := buildCommand(Request{Provider: Pi, Refs: "%not-base64"})
-	if !errors.Is(err, ErrInvalidRefs) {
-		t.Fatalf("err = %v, want ErrInvalidRefs", err)
+	_, err := buildCommand(Request{Provider: Pi, Continuation: "%not-base64"})
+	if !errors.Is(err, ErrInvalidContinuation) {
+		t.Fatalf("err = %v, want ErrInvalidContinuation", err)
 	}
 }
 

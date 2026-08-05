@@ -37,7 +37,8 @@ fmt.Print(result.Message)
 ## Start and wait
 
 `Start` launches the provider immediately and returns a live conversation.
-`Wait` blocks until that conversation settles and returns its final result.
+`Wait` blocks until that conversation settles and returns its final result. When
+you do not call `Input`, it closes provider input automatically before waiting.
 
 ```go
 conversation, err := client.Start(ctx, a3.Request{

@@ -9,8 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/grafana/a3/pkg/instrumentation"
-	"github.com/grafana/a3/pkg/proc"
+	"github.com/grafana/a3"
 )
 
 var (
@@ -62,21 +61,21 @@ func New(config Config) *Instrumenter {
 
 // Instrument wraps command with agento11y while preserving the underlying
 // arguments, environment, and working directory.
-func (i *Instrumenter) Instrument(_ context.Context, command proc.Command) (proc.Command, error) {
+func (i *Instrumenter) Instrument(_ context.Context, command a3.Command) (a3.Command, error) {
 	if !supportedAgent(i.agent) {
-		return proc.Command{}, fmt.Errorf("%w: %s", ErrUnsupportedAgent, i.agent)
+		return a3.Command{}, fmt.Errorf("%w: %s", ErrUnsupportedAgent, i.agent)
 	}
 
 	args := []string{i.agent}
 	for _, tag := range i.tags {
 		if !validTag(tag) {
-			return proc.Command{}, fmt.Errorf("%w: %q (want key=value)", ErrInvalidTag, tag)
+			return a3.Command{}, fmt.Errorf("%w: %q (want key=value)", ErrInvalidTag, tag)
 		}
 		args = append(args, "--tag", tag)
 	}
 	args = append(args, "--")
 	args = append(args, command.Args...)
-	return proc.Command{
+	return a3.Command{
 		Path:    i.launcher,
 		Args:    args,
 		Env:     command.Env,
@@ -98,4 +97,4 @@ func validTag(tag string) bool {
 	return ok && strings.TrimSpace(key) != ""
 }
 
-var _ instrumentation.Instrumenter = (*Instrumenter)(nil)
+var _ a3.Instrumenter = (*Instrumenter)(nil)

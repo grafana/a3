@@ -54,6 +54,11 @@ result, err := conversation.Wait(ctx)
 <-streamDone
 ```
 
+If a conversation needs no additional input, call `Wait` directly. It closes
+provider input automatically before waiting. Once `Input()` has been called,
+close that writer after the final message; call `Input()` before `Wait`, because
+`Wait` may otherwise close input before a later write.
+
 Optional controls are advertised on the conversation. For example, a frontend can
 combine the running lifecycle state with `conversation.Supports.Interrupt` before
 calling the provider-aware operation:
@@ -80,7 +85,7 @@ contract.
 Use `client.Ask` for one-shot prompts, `client.Start` when you need the assistant
 stream and lifecycle control, `client.StartCommand` when an integration supplies
 the exact command but still needs A3 lifecycle ownership, and `Request.Name`
-to label persisted work. Use `a3.DiscoverProviders(ctx)` to
+to label application-level work. Use `a3.DiscoverProviders(ctx)` to
 check which production provider CLIs are available before choosing one. See
 [API and lifecycle](api-lifecycle.md) for the full `Client`,
 `Request`, `Conversation`, and `Result` reference.
@@ -126,7 +131,7 @@ no process is launched.
 
 Instrumentation is intentionally not an event hook. Consume `Conversation.Stream`
 for provider-neutral text, activity, and lifecycle events, or use the separate
-`ConversationHooks` API when raw lifecycle callbacks are needed.
+`Hooks` API when raw lifecycle callbacks are needed.
 
 ## Run Batches
 
@@ -180,7 +185,7 @@ a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.m
 ```
 
 Repeated prompt files are independent agent calls. The CLI prints each result
-when it finishes, so output order is not guaranteed. `Request.Refs` is
+when it finishes, so output order is not guaranteed. `Request.Continuation` is
 preserved; leave it empty for independent batch sessions.
 
 ## Related Documentation

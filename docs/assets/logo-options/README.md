@@ -1,8 +1,9 @@
 # a3 Logo Options
 
 These are the proposal assets used to choose the project mark. Option 05
-Arrowhead Ribbon is now the selected production logo; the generated PNG logo and
-icon assets in `docs/assets/` are rendered from the same geometry in
+Arrowhead Ribbon evolved into the selected production logo: three fading
+A-shaped arrowheads followed by a visible 3. The generated PNG logo and icon
+assets in `docs/assets/` are rendered from the same geometry in
 `internal/a3logo`.
 
 | Option | Preview | Rationale |

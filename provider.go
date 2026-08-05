@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	codexoptions "github.com/grafana/a3/codex"
 	providercmd "github.com/grafana/a3/internal/providers"
 	"github.com/grafana/a3/internal/providers/claude"
 	"github.com/grafana/a3/internal/providers/codex"
@@ -92,7 +93,7 @@ func internalProviderRequest(req Request) providercmd.Request {
 		CommandPath:  req.CommandPath,
 		Prompt:       req.Prompt,
 		Workdir:      req.Workdir,
-		Conversation: func(provider string) (string, error) { return req.Refs.Get(Provider(provider)) },
+		Conversation: func(provider string) (string, error) { return req.Continuation.Get(Provider(provider)) },
 		ExtraArgs:    extraArgs,
 		Env:          req.Env,
 	}
@@ -108,17 +109,17 @@ func validateRequestRuntimeOptions(req Request) error {
 			return fmt.Errorf("Pi model set by both Request.Model and ExtraArgs: %w", err)
 		}
 	}
-	if req.Sandbox == "" {
+	if req.Codex.Sandbox == "" {
 		return nil
 	}
 	if req.Provider != Codex {
 		return fmt.Errorf("sandbox is only supported by the Codex runtime")
 	}
-	switch req.Sandbox {
-	case SandboxReadOnly, SandboxWorkspaceWrite, SandboxDangerFullAccess:
+	switch req.Codex.Sandbox {
+	case codexoptions.SandboxReadOnly, codexoptions.SandboxWorkspaceWrite, codexoptions.SandboxDangerFullAccess:
 		return nil
 	default:
-		return fmt.Errorf("unsupported codex sandbox %q", req.Sandbox)
+		return fmt.Errorf("unsupported codex sandbox %q", req.Codex.Sandbox)
 	}
 }
 

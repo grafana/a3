@@ -2,7 +2,7 @@ package a3
 
 import "context"
 
-func safeConversationHooks(hooks ConversationHooks, ctx context.Context, event ConversationLifecycleEvent) (nextCtx context.Context) {
+func safeHooks(hooks Hooks, ctx context.Context, event LifecycleEvent) (nextCtx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
 	}

@@ -52,17 +52,14 @@ for package in "${packages[@]}"; do
   relative="${package#github.com/grafana/a3/pkg/}"
   slug="${relative//\//-}"
   find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
-    sed -i \
-      -e "s|href=\"${relative}/\"|href=\"${slug}.html\"|g" \
-      -e "s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g" \
-      -e "s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
+    perl -pi \
+      -e "s|href=\"${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
 done
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
-  sed -i \
-    -e 's|href="https://pkg.go.dev/github.com/grafana/a3#|href="index.html#|g' \
-    -e 's|href="https://pkg.go.dev/github.com/grafana/a3"|href="index.html"|g' {} +
+  perl -pi \
+    -e 's|href="https://pkg.go.dev/github.com/grafana/a3#|href="index.html#|g; s|href="https://pkg.go.dev/github.com/grafana/a3"|href="index.html"|g' {} +
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
-  sed -i 's|href="/LICENSE"|href="https://github.com/grafana/a3/blob/main/LICENSE"|g' {} +
+  perl -pi -e 's|href="/LICENSE"|href="https://github.com/grafana/a3/blob/main/LICENSE"|g' {} +
 
 if [[ "${1:-}" == "--check" ]]; then
   if ! diff -ru "${output_dir}" "${generated_dir}"; then

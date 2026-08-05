@@ -31,7 +31,6 @@ func TestProcessCaptureAcceptsSixteenMiBJSONLine(t *testing.T) {
 
 	client, cleanup := newTestClient(
 		withProcessRunner(&captureRunner{stdout: strings.NewReader(line + "\n")}),
-		WithStateDir(t.TempDir()),
 	)
 	defer cleanup()
 
@@ -55,7 +54,6 @@ func TestProcessWaitReturnsScannerOverflow(t *testing.T) {
 	stdout := strings.NewReader(strings.Repeat("x", requiredJSONLineBytes+1) + "\n")
 	client, cleanup := newTestClient(
 		withProcessRunner(&captureRunner{stdout: stdout}),
-		WithStateDir(t.TempDir()),
 	)
 	defer cleanup()
 
@@ -74,7 +72,6 @@ func TestProcessWaitReturnsStdoutReadError(t *testing.T) {
 	stdout := io.MultiReader(strings.NewReader("partial output\n"), failingReader{err: wantErr})
 	client, cleanup := newTestClient(
 		withProcessRunner(&captureRunner{stdout: stdout}),
-		WithStateDir(t.TempDir()),
 	)
 	defer cleanup()
 

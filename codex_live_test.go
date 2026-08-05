@@ -20,7 +20,7 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	process, err := client.Start(context.Background(), Request{Provider: Codex, Prompt: "hello", Workdir: "/workspace"})
 	if err != nil {
@@ -60,7 +60,7 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	if !strings.Contains(result.Output, `"method":"item/agentMessage/delta"`) {
 		t.Fatalf("raw Output did not retain app-server JSONL: %q", result.Output)
 	}
-	threadID, err := result.Refs.Get(Codex)
+	threadID, err := result.Continuation.Get(Codex)
 	if err != nil || threadID != "thread-1" {
 		t.Fatalf("Conversation = %q, %v", threadID, err)
 	}
@@ -104,7 +104,7 @@ func TestClientAskKeepsCodexAppServerInputOpenThroughTurn(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	type askResult struct {
 		result Result
@@ -144,7 +144,7 @@ func TestCodexShutdownInterruptsTurnAndStopsActivities(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	process, err := client.Start(context.Background(), Request{Provider: Codex, Prompt: "hello"})
 	if err != nil {
@@ -195,7 +195,7 @@ func TestCodexShutdownSignalsProcessWhenInterruptWriteFails(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	process, err := client.Start(context.Background(), Request{Provider: Codex, Prompt: "hello"})
 	if err != nil {

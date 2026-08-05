@@ -18,7 +18,7 @@ import (
 
 func TestNewReturnsClient(t *testing.T) {
 	t.Parallel()
-	c := New(withProcessRunner(newFakeRunner()), WithStateDir(t.TempDir()))
+	c := New(withProcessRunner(newFakeRunner()))
 	if c == nil {
 		t.Fatal("nil client")
 	}
@@ -30,7 +30,7 @@ func TestNewReturnsClient(t *testing.T) {
 func TestCleanupTearsDownTrackedRuns(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := newTestClient(withProcessRunner(fake))
 
 	const n = 3
 	procs := make([]*fakeProcess, 0, n)
@@ -74,8 +74,7 @@ func TestCleanupSkipsFinishedRuns(t *testing.T) {
 	}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithConversationHooks(handler.Hooks),
+		WithHooks(handler.Hooks),
 	)
 
 	run, err := c.Start(context.Background(), Request{Provider: TestEcho})
@@ -132,8 +131,8 @@ type finishedBarrierHooks struct {
 	release chan struct{}
 }
 
-func (h *finishedBarrierHooks) Hooks(ctx context.Context, event ConversationLifecycleEvent) context.Context {
-	if event.Kind == ConversationLifecycleFinished {
+func (h *finishedBarrierHooks) Hooks(ctx context.Context, event LifecycleEvent) context.Context {
+	if event.Kind == LifecycleFinished {
 		close(h.entered)
 		<-h.release
 	}
@@ -143,7 +142,7 @@ func (h *finishedBarrierHooks) Hooks(ctx context.Context, event ConversationLife
 func TestCleanupIsIdempotent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
-	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	c, cleanup := newTestClient(withProcessRunner(fake))
 
 	if _, err := c.Start(context.Background(), Request{Provider: TestEcho}); err != nil {
 		t.Fatal(err)
@@ -167,7 +166,7 @@ func TestClientStartsFailClosedAfterCleanup(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	if err := cleanup(); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +228,7 @@ func TestCleanupCancelsInFlightProcessStart(t *testing.T) {
 		entered:  make(chan struct{}),
 		proceed:  make(chan struct{}),
 	}
-	client, cleanup := newTestClient(withProcessRunner(runner), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(runner))
 
 	startErr := make(chan error, 1)
 	go func() {

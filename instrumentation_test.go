@@ -27,7 +27,7 @@ func TestStartInstrumentsProviderCommandBeforeLaunch(t *testing.T) {
 			Workdir: "/instrumented/workdir",
 		},
 	}
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	process, err := client.Start(context.Background(), Request{
@@ -75,7 +75,7 @@ func TestStartCommandAppliesInstrumentationToExactCommand(t *testing.T) {
 	instrumenter := &recordingInstrumenter{
 		command: proc.Command{Path: "launcher", Args: []string{"--", "exact"}},
 	}
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	process, err := client.StartCommand(context.Background(), Request{
@@ -101,7 +101,7 @@ func TestStartReturnsInstrumentationFailureWithoutLaunching(t *testing.T) {
 
 	wantErr := errors.New("instrumentation failed")
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	_, err := client.Start(context.Background(), Request{

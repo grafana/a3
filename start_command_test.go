@@ -24,20 +24,19 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	handler := &recordingConversationHooks{name: "exact-command"}
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithConversationHooks(handler.Hooks),
+		WithHooks(handler.Hooks),
 	)
 	defer cleanup()
 
-	conversation := EncodeRefs(map[string]string{"codex": "thread-123"})
+	conversation := EncodeContinuation(map[string]string{"codex": "thread-123"})
 	req := Request{
-		Provider:    Codex,
-		Prompt:      "request prompt metadata",
-		Workdir:     "/request/workdir",
-		CommandPath: "/request/provider-command",
-		Refs:        conversation,
-		ExtraArgs:   []string{"--model", "request-model"},
-		Env:         []string{"REQUEST_ENV=ignored"},
+		Provider:     Codex,
+		Prompt:       "request prompt metadata",
+		Workdir:      "/request/workdir",
+		CommandPath:  "/request/provider-command",
+		Continuation: conversation,
+		ExtraArgs:    []string{"--model", "request-model"},
+		Env:          []string{"REQUEST_ENV=ignored"},
 	}
 	spec := CommandSpec{
 		Path:    "/opt/codex-app-server",
@@ -95,8 +94,8 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Provider != Codex || result.Refs != conversation {
-		t.Fatalf("result request metadata = provider %q conversation %q", result.Provider, result.Refs)
+	if result.Provider != Codex || result.Continuation != conversation {
+		t.Fatalf("result request metadata = provider %q conversation %q", result.Provider, result.Continuation)
 	}
 	if result.Message != "hello" {
 		t.Fatalf("result Message = %q, want provider-aware stream parsing", result.Message)
@@ -107,7 +106,7 @@ func TestStartCommandSupportsStopAndWait(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	process, err := client.StartCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
@@ -135,7 +134,7 @@ func TestStartCommandLaunchesEveryCommandImmediately(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	first, err := client.StartCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "first"})

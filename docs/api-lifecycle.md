@@ -20,33 +20,26 @@ client := a3.New()
 defer client.Close()
 ```
 
-Set an explicit state directory:
+Attach lifecycle consumers with `a3.WithHooks`:
 
 ```go
-client := a3.New(a3.WithStateDir("/tmp/a3-state"))
-defer client.Close()
-```
-
-Attach lifecycle consumers with `a3.WithConversationHooks`:
-
-```go
-hooks := func(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
+hooks := func(ctx context.Context, event a3.LifecycleEvent) context.Context {
 	switch event.Kind {
-	case a3.ConversationLifecycleStarted:
+	case a3.LifecycleStarted:
 		return context.WithValue(ctx, startedKey{}, event.Started.ID)
-	case a3.ConversationLifecycleActivity:
+	case a3.LifecycleActivity:
 		metrics.Record(event.Activity.Type)
-	case a3.ConversationLifecycleFinished:
+	case a3.LifecycleFinished:
 		logger.InfoContext(ctx, "conversation finished", "id", event.Finished.ID)
 	}
 	return ctx
 }
 
-client := a3.New(a3.WithConversationHooks(hooks))
+client := a3.New(a3.WithHooks(hooks))
 defer client.Close()
 ```
 
-`ConversationHooks` is one provider-neutral function type for best-effort
+`Hooks` is one provider-neutral function type for best-effort
 consumers such as logging, metrics, or telemetry. Its event kind is `started`,
 `activity`, or `finished`; the matching `Started`, `Activity`, or `Finished`
 payload is populated. A startup failure returns directly from `Start` and does
@@ -55,7 +48,7 @@ same callback for its next event, allowing optional per-conversation state.
 Returning nil preserves the incoming context. Callbacks are isolated from
 panics and from other registered callbacks.
 
-`WithConversationHooks` is additive, so callers can pass it more than once.
+`WithHooks` is additive, so callers can pass it more than once.
 Each registration receives and advances its own context. Activity payloads
 include raw stdout and stderr records; the normalized conversation lifecycle is
 also available through `Conversation.Stream` as described below.
@@ -68,9 +61,9 @@ also available through `Conversation.Stream` as described below.
 req := a3.Request{
 	Provider:     a3.Codex,
 	Model:        "gpt-5.5",
-	Sandbox:      a3.SandboxWorkspaceWrite,
+	Codex:        codex.WithSandbox(codex.SandboxWorkspaceWrite),
 	Prompt:       "Summarize this repository.",
-	Refs: refs,
+	Continuation: continuation,
 	Env:          []string{"EXAMPLE=1"},
 	OutputLogDir: "/tmp/a3-agent-logs",
 }
@@ -80,14 +73,14 @@ Key fields:
 
 | Field | Purpose |
 | --- | --- |
-| `Name` | Optional human-readable name persisted with conversation state. |
+| `Name` | Optional human-readable conversation name. |
 | `Provider` | One of `claude`, `codex`, `gemini`, `cursor`, `qwen`, `opencode`, `pi`, or `testecho`. |
 | `Model` | Provider model name. Empty uses the provider default. |
-| `Sandbox` | Typed Codex sandbox policy: `SandboxReadOnly`, `SandboxWorkspaceWrite`, or `SandboxDangerFullAccess`. Empty uses the Codex default. |
+| `Codex` | Codex-specific options, such as `codex.WithSandbox(codex.SandboxWorkspaceWrite)`. |
 | `Prompt` | Initial prompt or one-shot input. |
 | `Workdir` | Provider subprocess working directory. |
 | `CommandPath` | Optional provider executable override. |
-| `Refs` | Encoded per-provider continuation references used to resume a request. |
+| `Continuation` | Encoded per-provider continuation references used to resume a request. |
 | `ExtraArgs` | Native provider arguments not represented by a managed `Request` field. |
 | `Env` | Extra environment entries appended to the subprocess environment. |
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
@@ -193,6 +186,11 @@ if err := input.Close(); err != nil {
 result, err := conversation.Wait(ctx)
 <-streamDone
 ```
+
+If the caller does not request `Input()`, `Wait` closes provider input
+automatically before it waits. Requesting `Input()` transfers responsibility for
+closing it to the caller after the final message. Call `Input()` before `Wait`:
+if `Wait` wins that race, later input writes fail because input is closed.
 
 ### Capabilities and agent interruption
 
@@ -338,7 +336,7 @@ fmt.Print(result.Message)
 prompt through stdin, since that helper is designed to exercise stdin/stdout
 behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, later input
 writes submit steering prompts, input `Close` marks input complete, and `Wait`
-returns the session ID in `Result.Refs`.
+returns the session ID in `Result.Continuation`.
 Select Pi's backing provider with `ExtraArgs: []string{"--provider",
 "anthropic"}` and its backing model with `Model: "claude-sonnet-4-5"`;
 authentication comes from that backing provider.
@@ -352,7 +350,7 @@ choices and can place a semaphore or worker pool around `Start`. The
 
 Startup failures return directly from `Start`. Canceling the context passed to
 `Start` stops the running conversation, while canceling a `Wait` or `Stream` context
-only detaches that waiter or subscriber. `Request.Refs` and optional
+only detaches that waiter or subscriber. `Request.Continuation` and optional
 `Request.Name` remain attached to each independently started conversation. The CLI
 owns a three-conversation limit when `a3 ask` receives multiple prompt files.
 
@@ -368,7 +366,7 @@ owns a three-conversation limit when `a3 ask` receives multiple prompt files.
 | `Output` | Captured stdout with line endings. |
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
-| `Refs` | Provider continuation references after the conversation. |
+| `Continuation` | Provider continuation references after the conversation. |
 | `StartedAt` | Time the provider subprocess started. |
 | `FinishedAt` | Time the conversation finished. |
 | `Duration` | Elapsed time from `StartedAt` to `FinishedAt`. |
@@ -385,7 +383,7 @@ text.
 ## Conversation Lifecycle Metadata
 
 `ConversationInfo` is the `Started` payload in a
-`ConversationLifecycleEvent` and the shape persisted for `a3 conversations`.
+`LifecycleEvent`.
 It includes the conversation identifier, task name, provider, workdir,
 subprocess IDs, status, continuation references, and start/update timestamps.
 
@@ -396,12 +394,11 @@ Safe capture fields include:
 | `ModelName` | Explicit model name selected by `Request.Model` (or identifiable exact-command arguments). |
 | `CommandPath` | Provider executable path used for the underlying subprocess. |
 | `CommandArgCount` | Count of provider command arguments, without storing the full argument list. |
-| `OutputLogDir` | Directory requested for stdout/stderr log files, delivered to callbacks but not persisted in conversation state. |
+| `OutputLogDir` | Directory requested for stdout/stderr log files. |
 
-The prompt is available to local callbacks for explicit opt-in uses, but it is
-not persisted in conversation state. Full provider arguments and environment
-values are not stored in `ConversationInfo`; a3 records the command path and argument
-count instead.
+The prompt is available to local callbacks for explicit opt-in uses. Full
+provider arguments and environment values are not included in
+`ConversationInfo`; it includes the command path and argument count instead.
 
 ## Stop
 
@@ -429,11 +426,11 @@ Ctrl+C forces the conversation to quit.
 
 ## Conversation References
 
-`Refs` bundles provider-specific session references as a base64url
+`Continuation` bundles provider-specific session references as a base64url
 query string:
 
 ```go
-id := a3.EncodeRefs(map[string]string{
+id := a3.EncodeContinuation(map[string]string{
 	"codex": "codex-session-id",
 })
 

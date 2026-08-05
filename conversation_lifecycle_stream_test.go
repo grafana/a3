@@ -9,11 +9,8 @@ package a3
 import (
 	"context"
 	"errors"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +21,7 @@ func TestProcessLifecycleStreamSuccessAndReplay(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
@@ -73,7 +70,7 @@ func TestProcessLifecycleStreamSuccessAndReplay(t *testing.T) {
 func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 	t.Run("running process failure", func(t *testing.T) {
 		fake := newFakeRunner()
-		client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+		client, cleanup := newTestClient(withProcessRunner(fake))
 		defer cleanup()
 
 		process, err := client.Start(context.Background(), Request{Provider: Claude})
@@ -96,13 +93,9 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		assertLifecycle(t, process, []ConversationState{ConversationStateRunning, ConversationStateFailed}, subprocess.pid, subprocess.pgid, 23)
 	})
 
-	t.Run("non-process failure with zero exit", func(t *testing.T) {
-		statePath := filepath.Join(t.TempDir(), "not-a-directory")
-		if err := os.WriteFile(statePath, []byte("file"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	t.Run("successful process", func(t *testing.T) {
 		fake := newFakeRunner()
-		client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(statePath))
+		client, cleanup := newTestClient(withProcessRunner(fake))
 		defer cleanup()
 
 		process, err := client.Start(context.Background(), Request{Provider: Cursor})
@@ -112,18 +105,18 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		subprocess := fake.waitForProcess(t)
 		subprocess.finish(nil)
 		result, err := process.Wait(context.Background())
-		if err == nil || !strings.Contains(err.Error(), "persist exited process state") {
-			t.Fatalf("Wait error = %v, want persistence failure", err)
+		if err != nil {
+			t.Fatalf("Wait error = %v", err)
 		}
 		if result.ExitCode != 0 {
 			t.Fatalf("ExitCode = %d, want 0", result.ExitCode)
 		}
-		assertLifecycle(t, process, []ConversationState{ConversationStateRunning, ConversationStateFailed}, subprocess.pid, subprocess.pgid, 0)
+		assertLifecycle(t, process, []ConversationState{ConversationStateRunning, ConversationStateCompleted}, subprocess.pid, subprocess.pgid, 0)
 	})
 
 	t.Run("running stop", func(t *testing.T) {
 		fake := newFakeRunner()
-		client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+		client, cleanup := newTestClient(withProcessRunner(fake))
 		defer cleanup()
 
 		process, err := client.Start(context.Background(), Request{Provider: Qwen})
@@ -161,7 +154,7 @@ func TestProcessLifecycleIsSharedByEveryProvider(t *testing.T) {
 			t.Parallel()
 
 			fake := newFakeRunner()
-			client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+			client, cleanup := newTestClient(withProcessRunner(fake))
 			defer cleanup()
 			process, err := client.StartCommand(context.Background(), Request{Provider: provider}, CommandSpec{Path: "agent"})
 			if err != nil {
@@ -181,7 +174,7 @@ func TestAskUsesSharedProcessLifecycle(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	type askResult struct {
 		result Result
@@ -220,7 +213,7 @@ func TestProcessStreamRejectsLateMutationsAfterTerminal(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
 	if err != nil {
@@ -259,8 +252,7 @@ func TestStopAfterTerminalProcessEventDoesNotSignalProcess(t *testing.T) {
 	}
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithConversationHooks(handler.Hooks),
+		WithHooks(handler.Hooks),
 	)
 	defer cleanup()
 	defer func() {

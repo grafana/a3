@@ -64,12 +64,12 @@ func TestPrimaryAPIUsesVendorNeutralInstrumentation(t *testing.T) {
 func TestPrimaryAPIUsesRefsType(t *testing.T) {
 	t.Parallel()
 
-	refs := a3.EncodeRefs(map[string]string{"codex": "thread-1"})
-	var typed a3.Refs = refs
+	continuation := a3.EncodeContinuation(map[string]string{"codex": "thread-1"})
+	var typed a3.Continuation = continuation
 
-	request := a3.Request{Refs: typed}
-	if request.Refs != refs {
-		t.Fatalf("Refs = %q, want %q", request.Refs, refs)
+	request := a3.Request{Continuation: typed}
+	if request.Continuation != continuation {
+		t.Fatalf("Continuation = %q, want %q", request.Continuation, continuation)
 	}
 }
 

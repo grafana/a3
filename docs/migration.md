@@ -14,15 +14,15 @@ is an intentional breaking rename with no compatibility aliases:
 | --- | --- |
 | `Process` | `Conversation` |
 | `ProcessEvent`, `ProcessState`, `ProcessSupport` | `ConversationEvent`, `ConversationState`, `Support` |
-| `ProcessInfo`, `ListProcesses`, `SignalProcess` | `ConversationInfo`, `ListConversations`, `StopConversation` |
-| continuation type `Conversation` | `Refs` |
-| `EncodeConversation` | `EncodeRefs` |
-| `Request.Conversation`, `Result.Conversation` | `Request.Refs`, `Result.Refs` |
-| `ProcessHandler`, `WithHandler` | `ConversationHooks`, `WithConversationHooks` |
+| `ProcessInfo` | `ConversationInfo` |
+| continuation type `Conversation` | `Continuation` |
+| `EncodeConversation` | `EncodeContinuation` |
+| `Request.Conversation`, `Result.Conversation` | `Request.Continuation`, `Result.Continuation` |
+| `ProcessHandler`, `WithHandler` | `Hooks`, `WithHooks` |
 | `a3log.NewHandler` | `a3log.NewConversationHooks` |
 
-`ConversationHooks` is a single callback function rather than a three-method
-interface. Switch on `ConversationLifecycleEvent.Kind` and use the matching
+`Hooks` is a single callback function rather than a three-method
+interface. Switch on `LifecycleEvent.Kind` and use the matching
 `Started`, `Activity`, or `Finished` payload. A3 passes the callback's returned
 `context.Context` to its next lifecycle event, preserving optional
 per-conversation state without forcing callers to implement no-op methods.
@@ -31,9 +31,8 @@ panic-isolated, and given its own context chain.
 
 Durable IDs now use the `a3-conversation-` prefix. The AI UI adapter emits
 `data-conversation` parts and uses `ContinueConversation` /
-`CancelConversation`. CLI equivalents are now `a3 conversations`,
-`a3 stop <conversation-id> [--force]`, and `--refs`; task YAML uses
-`refs`.
+`CancelConversation`. Provider continuation state is now carried by
+`--continuation`; task YAML uses `continuation`.
 
 ## Primary import and client lifecycle
 
@@ -88,8 +87,8 @@ fmt.Print(result.Message)
 
 For a batch, put the desired worker or semaphore limit around `Start` in the
 application. The A3 CLI owns a three-conversation concurrency limit for repeated prompt files.
-`Request.Name` still labels persisted work when an application needs a
-human-readable name, and `a3 task run` remains supported.
+`Request.Name` labels a conversation for application-level use, and `a3 task
+run` remains supported.
 
 Canceling the context passed to `Start` stops that running conversation. Canceling a
 context passed to `Wait` or `Stream` detaches only that waiter or subscriber.
@@ -133,16 +132,16 @@ raw captured subprocess streams.
 
 ## Conversation references
 
-The encoded continuation type is now `Refs`; the former
+The encoded continuation type is now `Continuation`; the former
 `Conversation` and `ConversationID` names were removed.
-`Request.Refs` accepts it and
-`Result.Refs` returns the updated value:
+`Request.Continuation` accepts it and
+`Result.Continuation` returns the updated value:
 
 ```go
 result, err := client.Ask(ctx, a3.Request{
 	Provider:     a3.Pi,
 	Prompt:       "Continue the review.",
-	Refs: previous.Refs,
+	Continuation: previous.Continuation,
 })
 ```
 

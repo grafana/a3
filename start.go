@@ -59,7 +59,7 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 	}
 
 	if req.Instrumenter != nil {
-		command, err := req.Instrumenter.Instrument(ctx, proc.Command{
+		command, err := req.Instrumenter.Instrument(ctx, Command{
 			Path:    spec.Path,
 			Args:    append([]string(nil), spec.Args...),
 			Env:     append([]string(nil), spec.Env...),
@@ -87,9 +87,8 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		spec:         spec,
 		native:       native,
 		supports:     supports,
-		stateDir:     c.stateDir,
 		client:       c,
-		hooks:        append([]ConversationHooks(nil), c.hooks...),
+		hooks:        append([]Hooks(nil), c.hooks...),
 		ownerCtx:     ctx,
 		runCtx:       runCtx,
 		runCancel:    runCancel,
@@ -99,10 +98,10 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		streamNotify: make(chan struct{}),
 		streamActive: make(map[string]ActivityEvent),
 		result: Result{
-			ID:       "",
-			Provider: req.Provider,
-			Refs:     req.Refs,
-			ExitCode: -1,
+			ID:           "",
+			Provider:     req.Provider,
+			Continuation: req.Continuation,
+			ExitCode:     -1,
 		},
 	}
 	process.result.ID = process.id
@@ -233,9 +232,6 @@ func (r *Conversation) launch() error {
 
 	r.startHooks(r.ownerCtx, startedAt)
 	r.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
-	if err := writeConversationState(r.stateDir, r, "running"); err != nil {
-		r.addStateError(fmt.Errorf("persist running process state: %w", err))
-	}
 	r.capWG.Add(2)
 	if r.piRPC != nil {
 		go r.capturePiRPC(subprocess.Stdout())
@@ -277,7 +273,7 @@ func (r *Conversation) launch() error {
 }
 
 func (r *Conversation) configureCodex(subprocess proc.Process) {
-	conversation, err := r.req.Refs.Get(Codex)
+	conversation, err := r.req.Continuation.Get(Codex)
 	if err != nil {
 		r.setProtocolError(err)
 		return
@@ -287,7 +283,7 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 		Workdir:      r.spec.Workdir,
 		Conversation: conversation,
 		Model:        r.req.Model,
-		Sandbox:      string(r.req.Sandbox),
+		Sandbox:      string(r.req.Codex.Sandbox),
 	}, codexapp.Callbacks{
 		Text: func(event codexapp.Text) {
 			r.appendStreamDelta(event.ID, event.Delta)

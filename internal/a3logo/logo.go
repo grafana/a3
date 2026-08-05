@@ -1,5 +1,6 @@
 // Package a3logo draws the internal a3 mark assets: three overlapping A-shaped
-// arrowheads, one A for each of the three ways to run a3.
+// arrowheads followed by a 3. The fading As make the name readable while
+// retaining the original three-A motif.
 //
 // The mark is generated rather than hand-drawn so the README logo, the docs
 // site logo, and every icon size stay in step. Regenerate the PNGs in
@@ -54,6 +55,11 @@ const (
 	arrowheadStrokeWidth = 19.0 / 162.0
 	separatorStrokeWidth = 31.0 / 162.0
 
+	// threeGap separates the A motif from the trailing numeral. threeWidth
+	// deliberately keeps the numeral narrow enough to read as one compact mark.
+	threeGap   = 0.16
+	threeWidth = 0.31
+
 	// canvasMargin is the share of the canvas kept clear around the mark.
 	canvasMargin = 0.08
 
@@ -66,13 +72,15 @@ var (
 	lightSeparator = color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 )
 
-// Letters returns the three As from left to right. Later letters are painted on
-// top so their background-coloured separators keep the overlaps readable.
+// Letters returns the three As from left to right. The first two use lighter,
+// warmer orange tones so they recede behind the strongest final A. Later
+// letters are painted on top so their background-coloured separators keep the
+// overlaps readable.
 func Letters() []Letter {
 	colors := []color.RGBA{
-		{R: 0xEA, G: 0x58, B: 0x0C, A: 0xFF},
-		{R: 0xF5, G: 0x9E, B: 0x0B, A: 0xFF},
-		{R: 0xFB, G: 0xBF, B: 0x24, A: 0xFF},
+		{R: 0xFF, G: 0xD3, B: 0xAC, A: 0xFF},
+		{R: 0xFB, G: 0xA9, B: 0x5C, A: 0xFF},
+		{R: 0xF4, G: 0x77, B: 0x21, A: 0xFF},
 	}
 
 	letters := make([]Letter, 0, len(colors))
@@ -89,6 +97,18 @@ func Letters() []Letter {
 	return letters
 }
 
+// Three returns the trailing numeral in the same coordinate system as Letters.
+func Three() Letter {
+	return Letter{
+		Left:   arrowheadWidth + 2*arrowheadStep + threeGap,
+		Top:    0,
+		Width:  threeWidth,
+		Height: arrowheadHeight,
+		Start:  color.RGBA{R: 0xD3, G: 0x4B, B: 0x11, A: 0xFF},
+		End:    color.RGBA{R: 0xD3, G: 0x4B, B: 0x11, A: 0xFF},
+	}
+}
+
 // Render draws the mark centred on a transparent square canvas of size pixels.
 func Render(size int, theme Theme) (*image.RGBA, error) {
 	if size < 1 {
@@ -100,6 +120,7 @@ func Render(size int, theme Theme) (*image.RGBA, error) {
 	for _, letter := range Letters() {
 		drawLetter(canvas, letter, theme, view)
 	}
+	drawThree(canvas, Three(), theme, view)
 	return canvas, nil
 }
 
@@ -112,7 +133,7 @@ type viewport struct {
 }
 
 func newViewport(size int) viewport {
-	markWidth := arrowheadWidth + 2*arrowheadStep
+	markWidth := Three().Left + threeWidth
 	markHeight := arrowheadHeight
 	scale := float64(size) * (1 - 2*canvasMargin) / math.Max(markWidth, markHeight)
 	return viewport{
@@ -128,7 +149,25 @@ func (v viewport) pixel(p point) point {
 }
 
 func drawLetter(canvas *image.RGBA, letter Letter, theme Theme, view viewport) {
-	path := arrowheadPath(letter)
+	drawStroke(canvas, arrowheadPath(letter), letter.Start, theme, view)
+}
+
+func drawThree(canvas *image.RGBA, three Letter, theme Theme, view viewport) {
+	// A continuous path gives the 3 the same rounded, folded-ribbon character
+	// as the A strokes while leaving its left side open and unmistakable.
+	path := []point{
+		{x: three.Left, y: three.Top},
+		{x: three.Left + three.Width, y: three.Top},
+		{x: three.Left + three.Width, y: three.Top + three.Height/2},
+		{x: three.Left, y: three.Top + three.Height/2},
+		{x: three.Left + three.Width, y: three.Top + three.Height/2},
+		{x: three.Left + three.Width, y: three.Top + three.Height},
+		{x: three.Left, y: three.Top + three.Height},
+	}
+	drawStroke(canvas, path, three.Start, theme, view)
+}
+
+func drawStroke(canvas *image.RGBA, path []point, stroke color.RGBA, theme Theme, view viewport) {
 	pixels := make([]point, 0, len(path))
 	for _, p := range path {
 		pixels = append(pixels, view.pixel(p))
@@ -144,7 +183,7 @@ func drawLetter(canvas *image.RGBA, letter Letter, theme Theme, view viewport) {
 		contours: strokeOpenPolyline(pixels, math.Max(arrowheadStrokeWidth*view.scale, 1)),
 		rule:     fillNonZero,
 	}
-	paint(canvas, rasterize(fold, view.size, view.size), solidPaint(letter.Start))
+	paint(canvas, rasterize(fold, view.size, view.size), solidPaint(stroke))
 }
 
 func arrowheadPath(letter Letter) []point {

@@ -32,7 +32,7 @@ func main() {
 	server := &chatServer{
 		provider:      a3.Provider(*provider),
 		workdir:       *workdir,
-		conversations: make(map[string]a3.Refs),
+		conversations: make(map[string]a3.Continuation),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", serveIndex)
@@ -47,7 +47,7 @@ type chatServer struct {
 	workdir  string
 
 	mu            sync.Mutex
-	conversations map[string]a3.Refs
+	conversations map[string]a3.Continuation
 }
 
 func serveIndex(w http.ResponseWriter, _ *http.Request) {
@@ -61,9 +61,9 @@ func (s *chatServer) prepareChat(_ *http.Request, message aiui.Message) (aiui.Ch
 	chatID := message.ChatID()
 	return aiui.Chat{
 		Request: a3.Request{
-			Provider: s.provider,
-			Workdir:  s.workdir,
-			Refs:     s.conversation(chatID),
+			Provider:     s.provider,
+			Workdir:      s.workdir,
+			Continuation: s.conversation(chatID),
 		},
 		Options: aiui.ChatOptions{
 			DisconnectPolicy: aiui.CancelConversation,
@@ -74,8 +74,8 @@ func (s *chatServer) prepareChat(_ *http.Request, message aiui.Message) (aiui.Ch
 			}},
 		},
 		Finished: func(result a3.Result, err error) {
-			if result.Refs != "" {
-				s.setConversation(chatID, result.Refs)
+			if result.Continuation != "" {
+				s.setConversation(chatID, result.Continuation)
 			}
 			if err != nil {
 				log.Printf("chat %q: %v", chatID, err)
@@ -84,13 +84,13 @@ func (s *chatServer) prepareChat(_ *http.Request, message aiui.Message) (aiui.Ch
 	}, nil
 }
 
-func (s *chatServer) conversation(id string) a3.Refs {
+func (s *chatServer) conversation(id string) a3.Continuation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.conversations[id]
 }
 
-func (s *chatServer) setConversation(id string, conversation a3.Refs) {
+func (s *chatServer) setConversation(id string, conversation a3.Continuation) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.conversations[id] = conversation

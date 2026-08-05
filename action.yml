@@ -1,10 +1,6 @@
 name: grafana/a3 agent
-description: Run a grafana/a3 agentic prompt or YAML task with a configured provider CLI.
+description: Run a grafana/a3 agentic prompt with a configured provider CLI.
 inputs:
-  task-file:
-    description: Optional path to a structured task YAML file in the checked-out repository.
-    required: false
-    default: ""
   provider:
     description: Provider to use when running a prompt directly, such as codex.
     required: false
@@ -34,7 +30,7 @@ inputs:
     required: false
     default: stable
   output-log-dir:
-    description: Fallback directory for provider stdout and stderr logs when the task omits output_log_dir.
+    description: Directory for provider stdout and stderr logs.
     required: false
     default: ""
   o11y:
@@ -59,10 +55,10 @@ inputs:
     default: ""
 outputs:
   mode:
-    description: Execution mode used by the action, either prompt or task.
+    description: Execution mode used by the action.
     value: ${{ steps.run-a3.outputs.mode }}
   provider:
-    description: Provider selected for the run, or task-file when the action runs a task file.
+    description: Provider selected for the run.
     value: ${{ steps.run-a3.outputs.provider }}
   output-log-dir:
     description: Directory used for provider stdout and stderr logs.
@@ -241,11 +237,10 @@ runs:
           sudo chmod +x /usr/local/bin/a3-screenshot
         fi
 
-    - name: Run grafana/a3 prompt or task
+    - name: Run grafana/a3 prompt
       id: run-a3
       shell: bash
       env:
-        A3_TASK_FILE: ${{ inputs.task-file }}
         A3_PROVIDER: ${{ inputs.provider }}
         A3_PROMPT: ${{ inputs.prompt }}
         A3_PROMPT_FILE: ${{ inputs.prompt-file }}
@@ -272,7 +267,6 @@ runs:
         fi
         mkdir -p "$output_log_dir"
 
-        task_file="$A3_TASK_FILE"
         provider="$A3_PROVIDER"
         prompt="$A3_PROMPT"
         prompt_file="$A3_PROMPT_FILE"
@@ -292,7 +286,6 @@ runs:
           echo "::stop-commands::$stop_token"
           printf 'mode: %s\n' "$mode"
           printf 'provider: %s\n' "${provider:-}"
-          printf 'task_file: %s\n' "${task_file:-}"
           printf 'prompt_file: %s\n' "${prompt_file:-}"
           printf 'provider_args_count: %s\n' "${#provider_args[@]}"
           if [ "${#provider_args[@]}" -gt 0 ]; then
@@ -302,15 +295,7 @@ runs:
           printf 'output_log_dir: %s\n' "$output_log_dir"
           printf '\n'
 
-          if [ -n "$task_file" ]; then
-            printf 'task file input (%s):\n' "$task_file"
-            if [ -r "$task_file" ]; then
-              cat -- "$task_file"
-              printf '\n'
-            else
-              printf 'task file is not readable before running a3\n'
-            fi
-          elif [ -n "$prompt_file" ]; then
+          if [ -n "$prompt_file" ]; then
             printf 'prompt file input (%s):\n' "$prompt_file"
             if [ -r "$prompt_file" ]; then
               cat -- "$prompt_file"
@@ -334,7 +319,7 @@ runs:
 
           {
             printf 'mode=%s\n' "$mode"
-            printf 'provider=%s\n' "${provider:-task-file}"
+            printf 'provider=%s\n' "$provider"
             printf 'output-log-dir=%s\n' "$output_log_dir"
             printf 'execution-label=%s\n' "$execution_label"
           } >> "$GITHUB_OUTPUT"
@@ -342,7 +327,7 @@ runs:
 
         run_a3() {
           echo "::group::$execution_label"
-          printf 'provider: %s\n' "${provider:-task-file}"
+          printf 'provider: %s\n' "$provider"
           printf 'output_log_dir: %s\n' "$output_log_dir"
           printf 'heartbeat_interval: 60s\n'
           printf 'started_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -373,18 +358,6 @@ runs:
           echo "::endgroup::"
           return "$status"
         }
-
-        if [ -n "$task_file" ]; then
-          if [ -n "$provider" ] || [ -n "$prompt" ] || [ -n "$prompt_file" ] || [ "${#provider_args[@]}" -gt 0 ]; then
-            echo "task-file cannot be combined with provider, prompt, prompt-file, or provider-args" >&2
-            exit 2
-          fi
-          execution_label="a3: task run"
-          write_action_outputs "task"
-          log_request "task"
-          run_a3 a3 task run --stream-output --output-log-dir "$output_log_dir" "$task_file"
-          exit 0
-        fi
 
         if [ -n "$prompt" ] && [ -n "$prompt_file" ]; then
           echo "prompt and prompt-file inputs are mutually exclusive" >&2

@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: ConversationHooks callbacks and composition during a3 conversation lifecycles.
+// System under test: Hooks callbacks and composition during a3 conversation lifecycles.
 // These tests exercise lifecycle event ordering, additive context propagation, fan-out, per-callback context threading, and panic isolation.
 // The suite protects hooks from changing conversation behavior or breaking peer hooks.
 
@@ -9,8 +9,6 @@ package a3
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -26,17 +24,16 @@ func TestConversationHooksReceivesLifecycle(t *testing.T) {
 	handler := &recordingConversationHooks{name: "primary"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithConversationHooks(handler.Hooks),
+		WithHooks(handler.Hooks),
 	)
 	defer cleanup()
 
 	workdir := t.TempDir()
-	conversation := EncodeRefs(map[string]string{"claude": "session-123"})
+	conversation := EncodeContinuation(map[string]string{"claude": "session-123"})
 	process, err := c.Start(context.Background(), Request{
-		Provider: TestEcho,
-		Workdir:  workdir,
-		Refs:     conversation,
+		Provider:     TestEcho,
+		Workdir:      workdir,
+		Continuation: conversation,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -64,8 +61,8 @@ func TestConversationHooksReceivesLifecycle(t *testing.T) {
 	if start.Status != "running" {
 		t.Fatalf("start Status = %q, want running", start.Status)
 	}
-	if start.Refs != conversation {
-		t.Fatalf("start Conversation = %q, want %q", start.Refs, conversation)
+	if start.Continuation != conversation {
+		t.Fatalf("start Conversation = %q, want %q", start.Continuation, conversation)
 	}
 	if start.StartedAt.IsZero() || start.UpdatedAt.IsZero() {
 		t.Fatalf("start times were not populated: %#v", start)
@@ -121,9 +118,8 @@ func TestWithConversationHooksIsAdditive(t *testing.T) {
 	second := &recordingConversationHooks{name: "second"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithConversationHooks(first.Hooks),
-		WithConversationHooks(second.Hooks),
+		WithHooks(first.Hooks),
+		WithHooks(second.Hooks),
 	)
 	defer cleanup()
 
@@ -143,16 +139,14 @@ func TestWithConversationHooksIsAdditive(t *testing.T) {
 	assertObservedConversation(t, second, "second")
 }
 
-func TestConversationHooksReceivesSafeCapturePayloadWithoutPersistingSecrets(t *testing.T) {
+func TestConversationHooksReceivesSafeCapturePayload(t *testing.T) {
 	t.Parallel()
 
-	stateDir := t.TempDir()
 	fake := newFakeRunner()
 	handler := &recordingConversationHooks{name: "capture"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(stateDir),
-		WithConversationHooks(handler.Hooks),
+		WithHooks(handler.Hooks),
 	)
 	defer cleanup()
 
@@ -188,27 +182,6 @@ func TestConversationHooksReceivesSafeCapturePayloadWithoutPersistingSecrets(t *
 		t.Fatalf("start ModelName = %q, want claude-sonnet", start.ModelName)
 	}
 
-	statePath := filepath.Join(stateDir, process.ID()+".json")
-	stateBytes, err := os.ReadFile(statePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	state := string(stateBytes)
-	for _, secret := range []string{"summarize secret-token", "arg-secret-token", "env-secret-token", "--model", "--flag"} {
-		if strings.Contains(state, secret) {
-			t.Fatalf("process state leaked %q: %s", secret, state)
-		}
-	}
-	if !strings.Contains(state, `"command_path": "/opt/a3/bin/claude"`) {
-		t.Fatalf("process state did not include command_path: %s", state)
-	}
-	if !strings.Contains(state, `"command_arg_count": 10`) {
-		t.Fatalf("process state did not include command_arg_count: %s", state)
-	}
-	if !strings.Contains(state, `"model_name": "claude-sonnet"`) {
-		t.Fatalf("process state did not include model_name: %s", state)
-	}
-
 	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)
@@ -223,9 +196,8 @@ func TestWithConversationHooksFansOutAndThreadsEachContext(t *testing.T) {
 	second := &recordingConversationHooks{name: "second"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithConversationHooks(first.Hooks),
-		WithConversationHooks(second.Hooks),
+		WithHooks(first.Hooks),
+		WithHooks(second.Hooks),
 	)
 	defer cleanup()
 
@@ -252,9 +224,8 @@ func TestConversationHooksPanicDoesNotAffectRunOrOtherHandlers(t *testing.T) {
 	healthy := &recordingConversationHooks{name: "healthy"}
 	c, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithConversationHooks(panickingConversationHooks),
-		WithConversationHooks(healthy.Hooks),
+		WithHooks(panickingConversationHooks),
+		WithHooks(healthy.Hooks),
 	)
 	defer cleanup()
 
@@ -284,9 +255,8 @@ func TestConversationHooksIgnoresProcessThatFailsToStart(t *testing.T) {
 	healthy := &recordingConversationHooks{name: "healthy"}
 	client, cleanup := newTestClient(
 		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithConversationHooks(panickingConversationHooks),
-		WithConversationHooks(healthy.Hooks),
+		WithHooks(panickingConversationHooks),
+		WithHooks(healthy.Hooks),
 	)
 	defer cleanup()
 
@@ -363,17 +333,17 @@ type recordingConversationHooks struct {
 	contextValues []string
 }
 
-func (h *recordingConversationHooks) Hooks(ctx context.Context, event ConversationLifecycleEvent) context.Context {
+func (h *recordingConversationHooks) Hooks(ctx context.Context, event LifecycleEvent) context.Context {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	switch event.Kind {
-	case ConversationLifecycleStarted:
+	case LifecycleStarted:
 		h.starts = append(h.starts, event.Started)
 		return context.WithValue(ctx, conversationHooksContextKey{}, h.name)
-	case ConversationLifecycleActivity:
+	case LifecycleActivity:
 		h.events = append(h.events, event.Activity)
 		h.contextValues = append(h.contextValues, conversationHooksContextValue(ctx))
-	case ConversationLifecycleFinished:
+	case LifecycleFinished:
 		h.finishes = append(h.finishes, event.Finished)
 		h.contextValues = append(h.contextValues, conversationHooksContextValue(ctx))
 	}
@@ -404,7 +374,7 @@ func (h *recordingConversationHooks) contextValuesSnapshot() []string {
 	return append([]string(nil), h.contextValues...)
 }
 
-func panickingConversationHooks(context.Context, ConversationLifecycleEvent) context.Context {
+func panickingConversationHooks(context.Context, LifecycleEvent) context.Context {
 	panic("lifecycle")
 }
 

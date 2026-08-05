@@ -15,20 +15,20 @@ type conversationLogger struct {
 // NewConversationHooks returns dependency-light A3 conversation lifecycle
 // callbacks that write structured logs. Prompt, stdout, and stderr content are
 // not logged by default.
-func NewConversationHooks(logger *slog.Logger) a3.ConversationHooks {
+func NewConversationHooks(logger *slog.Logger) a3.Hooks {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return (&conversationLogger{logger: logger}).hooks
 }
 
-func (h *conversationLogger) hooks(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
+func (h *conversationLogger) hooks(ctx context.Context, event a3.LifecycleEvent) context.Context {
 	switch event.Kind {
-	case a3.ConversationLifecycleStarted:
+	case a3.LifecycleStarted:
 		return h.started(ctx, event.Started)
-	case a3.ConversationLifecycleActivity:
+	case a3.LifecycleActivity:
 		h.activity(ctx, event.Activity)
-	case a3.ConversationLifecycleFinished:
+	case a3.LifecycleFinished:
 		h.finished(ctx, event.Finished)
 	}
 	return ctx
@@ -112,8 +112,8 @@ func startAttrs(info a3.ConversationInfo) []slog.Attr {
 	if info.Name != "" {
 		attrs = append(attrs, slog.String("name", info.Name))
 	}
-	if info.Refs != "" {
-		attrs = append(attrs, slog.String("refs", info.Refs.String()))
+	if info.Continuation != "" {
+		attrs = append(attrs, slog.String("continuation", info.Continuation.String()))
 	}
 	return attrs
 }

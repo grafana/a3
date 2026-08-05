@@ -19,7 +19,7 @@ func TestProcessStreamFallsBackToPlainStdout(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
@@ -57,7 +57,7 @@ func TestProcessStreamParsesClaudeDeltasWithoutDuplicatingFinalMessage(t *testin
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	process, err := client.Start(context.Background(), Request{Provider: Claude})
@@ -197,7 +197,7 @@ func TestProcessStreamReplaysEventsToLateSubscribers(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
@@ -222,7 +222,7 @@ func TestClientAskReturnsResponseMessage(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 
 	started := make(chan *fakeProcess, 1)
@@ -268,7 +268,7 @@ func TestProcessStopSignalsOrKills(t *testing.T) {
 			t.Parallel()
 
 			fake := newFakeRunner()
-			client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+			client, cleanup := newTestClient(withProcessRunner(fake))
 			defer cleanup()
 			process, err := client.Start(context.Background(), Request{Provider: TestEcho})
 			if err != nil {
@@ -319,7 +319,7 @@ func TestProcessStopContextControlsWait(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fake := newFakeRunner()
-			client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+			client, cleanup := newTestClient(withProcessRunner(fake))
 			defer cleanup()
 			process, err := client.Start(context.Background(), Request{Provider: TestEcho})
 			if err != nil {
@@ -359,7 +359,7 @@ func TestProcessStopReturnsWhenContextIsCanceled(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
 	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
 	if err != nil {

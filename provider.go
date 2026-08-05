@@ -6,16 +6,16 @@ import (
 	"os"
 	"strings"
 
+	providercmd "github.com/grafana/a3/internal/providers"
+	"github.com/grafana/a3/internal/providers/claude"
+	"github.com/grafana/a3/internal/providers/codex"
+	"github.com/grafana/a3/internal/providers/cursor"
+	"github.com/grafana/a3/internal/providers/gemini"
+	"github.com/grafana/a3/internal/providers/opencode"
+	"github.com/grafana/a3/internal/providers/pi"
+	"github.com/grafana/a3/internal/providers/qwen"
+	"github.com/grafana/a3/internal/providers/testecho"
 	codexoptions "github.com/grafana/a3/pkg/codex"
-	providercmd "github.com/grafana/a3/providers"
-	"github.com/grafana/a3/providers/claude"
-	"github.com/grafana/a3/providers/codex"
-	"github.com/grafana/a3/providers/cursor"
-	"github.com/grafana/a3/providers/gemini"
-	"github.com/grafana/a3/providers/opencode"
-	"github.com/grafana/a3/providers/pi"
-	"github.com/grafana/a3/providers/qwen"
-	"github.com/grafana/a3/providers/testecho"
 )
 
 // CommandSpec is an exact process command supplied to StartCommand.

@@ -8,23 +8,23 @@ string type. Select one with `a3.Claude`, `a3.Codex`, `a3.Gemini`,
 `a3.Cursor`, `a3.Qwen`, `a3.Opencode`, or `a3.Pi`.
 
 Provider-specific command construction, resume behavior, structured event
-parsing, continuation capture, and error interpretation live in the public
-`github.com/grafana/a3/providers/<name>` packages. Most callers can use the
-root `a3.Client` API without importing those implementation packages. The
+parsing, continuation capture, and error interpretation live in A3's internal
+provider integrations. Callers use the root `a3.Client` API; no provider
+implementation package import is needed to start or continue a session. The
 separate `github.com/grafana/a3/pkg/codex` package contains the public Codex options
 used by `Request.Codex`.
 
 ## Supported providers
 
-| Provider | Public integration package | Default binary | Environment override | Native resume input |
-| --- | --- | --- | --- | --- |
-| Claude | `providers/claude` | `claude` | `A3_CLAUDE_BIN` | `--resume <session-id>` |
-| Codex | `providers/codex` | `codex` | `A3_CODEX_BIN` | app-server thread resume |
-| Gemini | `providers/gemini` | `gemini` | `A3_GEMINI_BIN` | `--resume <session-id>` |
-| Cursor | `providers/cursor` | `cursor-agent` | `A3_CURSOR_BIN` | `--resume <session-id>` |
-| Qwen | `providers/qwen` | `qwen` | `A3_QWEN_BIN` | `--resume <session-id>` |
-| OpenCode | `providers/opencode` | `opencode` | `A3_OPENCODE_BIN` | `--session <session-id>` |
-| Pi | `providers/pi` | `pi` | `A3_PI_BIN` | `--session <session-id>` |
+| Provider | Default binary | Environment override | Native resume input |
+| --- | --- | --- | --- |
+| Claude | `claude` | `A3_CLAUDE_BIN` | `--resume <session-id>` |
+| Codex | `codex` | `A3_CODEX_BIN` | app-server thread resume |
+| Gemini | `gemini` | `A3_GEMINI_BIN` | `--resume <session-id>` |
+| Cursor | `cursor-agent` | `A3_CURSOR_BIN` | `--resume <session-id>` |
+| Qwen | `qwen` | `A3_QWEN_BIN` | `--resume <session-id>` |
+| OpenCode | `opencode` | `A3_OPENCODE_BIN` | `--session <session-id>` |
+| Pi | `pi` | `A3_PI_BIN` | `--session <session-id>` |
 
 `Request.CommandPath` overrides both the environment setting and the default
 binary. `Request.ExtraArgs` remains the escape hatch for provider-native

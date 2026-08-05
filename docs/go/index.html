@@ -652,7 +652,7 @@ client. It is safe to call more than once.
 				
 			
 				
-				<h3 id="Client.Start">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=446:525#L15">Start</a>
+				<h3 id="Client.Start">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=464:543#L15">Start</a>
 					<a class="permalink" href="#Client.Start">&#xb6;</a>
 					
 					
@@ -666,7 +666,7 @@ conversation. Startup failures are returned directly.
 				
 			
 				
-				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=942:1046#L33">StartCommand</a>
+				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=960:1064#L33">StartCommand</a>
 					<a class="permalink" href="#Client.StartCommand">&#xb6;</a>
 					
 					
@@ -683,7 +683,7 @@ into spec.
 		
 			
 			
-			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/provider.go?s=741:1035#L16">CommandSpec</a>
+			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/provider.go?s=822:1116#L16">CommandSpec</a>
 				<a class="permalink" href="#CommandSpec">&#xb6;</a>
 				
 				
@@ -810,7 +810,7 @@ determines where this event appears relative to text and activities.
 		
 			
 			
-			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=643:2121#L17">Conversation</a>
+			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=661:2139#L17">Conversation</a>
 				<a class="permalink" href="#Conversation">&#xb6;</a>
 				
 				
@@ -842,7 +842,7 @@ transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=2902:2936#L102">ID</a>
+				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=2920:2954#L102">ID</a>
 					<a class="permalink" href="#Conversation.ID">&#xb6;</a>
 					
 					
@@ -857,7 +857,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3998:4043#L139">Input</a>
+				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4016:4061#L139">Input</a>
 					<a class="permalink" href="#Conversation.Input">&#xb6;</a>
 					
 					
@@ -879,7 +879,7 @@ and protocol input are owned by A3.
 				
 			
 				
-				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4620:4684#L154">InterruptAgent</a>
+				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4638:4702#L154">InterruptAgent</a>
 					<a class="permalink" href="#Conversation.InterruptAgent">&#xb6;</a>
 					
 					
@@ -898,7 +898,7 @@ Exact commands and other providers return ErrInterruptUnsupported.
 				
 			
 				
-				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9471:9537#L373">Stop</a>
+				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9489:9555#L373">Stop</a>
 					<a class="permalink" href="#Conversation.Stop">&#xb6;</a>
 					
 					
@@ -929,7 +929,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=8686:8750#L355">Wait</a>
+				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=8704:8768#L355">Wait</a>
 					<a class="permalink" href="#Conversation.Wait">&#xb6;</a>
 					
 					
@@ -1764,105 +1764,6 @@ message, so callers can use the same API either way.
 				
 					<td class="pkg-synopsis">
 						Package mockproc creates temporary subprocess test doubles.
-					</td>
-				</tr>
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 0px;">
-						<a href="providers.html">providers</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package providers contains the shared value contracts used by A3&#39;s public provider integrations.
-					</td>
-				</tr>
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 20px;">
-						<a href="providers-claude.html">claude</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package claude implements Claude CLI command construction and stream parsing.
-					</td>
-				</tr>
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 20px;">
-						<a href="providers-codex.html">codex</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package codex implements Codex CLI command construction, event parsing, and the managed app-server runtime.
-					</td>
-				</tr>
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 20px;">
-						<a href="providers-cursor.html">cursor</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package cursor implements Cursor Agent command construction and stream parsing.
-					</td>
-				</tr>
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 20px;">
-						<a href="providers-gemini.html">gemini</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package gemini implements Gemini CLI command construction and stream parsing.
-					</td>
-				</tr>
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 20px;">
-						<a href="providers-opencode.html">opencode</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package opencode implements OpenCode command construction and JSON parsing.
-					</td>
-				</tr>
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 20px;">
-						<a href="providers-pi.html">pi</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package pi implements Pi command construction, JSONL parsing, and RPC runtime.
-					</td>
-				</tr>
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 20px;">
-						<a href="providers-qwen.html">qwen</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package qwen implements Qwen CLI command construction and stream parsing.
-					</td>
-				</tr>
-			
-				<tr>
-				
-					<td class="pkg-name" style="padding-left: 20px;">
-						<a href="providers-testecho.html">testecho</a>
-					</td>
-				
-					<td class="pkg-synopsis">
-						Package testecho implements A3&#39;s deterministic local test provider.
 					</td>
 				</tr>
 			

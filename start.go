@@ -7,9 +7,9 @@ import (
 	"syscall"
 	"time"
 
+	providercodex "github.com/grafana/a3/internal/providers/codex"
+	providerpi "github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/pkg/proc"
-	providercodex "github.com/grafana/a3/providers/codex"
-	providerpi "github.com/grafana/a3/providers/pi"
 )
 
 type processPhase uint8

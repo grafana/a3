@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	providercodex "github.com/grafana/a3/providers/codex"
+	providercodex "github.com/grafana/a3/internal/providers/codex"
 )
 
 func TestProcessLifecycleStreamSuccessAndReplay(t *testing.T) {

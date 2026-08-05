@@ -9,7 +9,7 @@ trap 'rm -rf "${generated_dir}"' EXIT
 
 mapfile -t packages < <(
   cd "${repo_root}"
-  go list ./pkg/... ./providers/... | grep -v '/internal/'
+  go list ./pkg/... | grep -v '/internal/'
 )
 
 render_url() {
@@ -71,7 +71,7 @@ done
 
 # godoc renders direct child packages with parent-relative links. Rewrite them
 # on the parent page after the global package links, including basename
-# collisions such as pkg/codex and providers/codex.
+# basename collisions between nested packages.
 for package in "${packages[@]}"; do
 	relative="${package#github.com/grafana/a3/}"
 	relative="${relative#pkg/}"

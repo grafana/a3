@@ -16,7 +16,7 @@ import (
 var ErrInputClosed = errors.New("pi rpc input is closed")
 
 var (
-	ErrInteractionResponded = errors.New("interaction already responded")
+	ErrInteractionResponded       = errors.New("interaction already responded")
 	ErrInvalidInteractionResponse = errors.New("invalid interaction response")
 )
 
@@ -42,7 +42,8 @@ type Interaction struct {
 	AllowText bool
 	Multiple  bool
 	Secret    bool
-	Respond func(context.Context, Response) error
+	Canceled  <-chan struct{}
+	Respond   func(context.Context, Response) error
 }
 
 // RuntimeCallbacks project Pi RPC state into root orchestration.

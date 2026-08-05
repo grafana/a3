@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 )
 
 type uiRequest struct {
@@ -15,6 +16,7 @@ type uiRequest struct {
 	Options     []string `json:"options"`
 	Placeholder string   `json:"placeholder"`
 	Prefill     string   `json:"prefill"`
+	Timeout     *uint64  `json:"timeout"`
 }
 
 func (p *Runtime) handleUIRequest(raw []byte) {
@@ -32,6 +34,7 @@ func (p *Runtime) handleUIRequest(raw []byte) {
 	}
 
 	interaction := Interaction{ID: request.ID}
+	var respond func(Response) error
 	switch request.Method {
 	case "select":
 		interaction.Kind = "selection"
@@ -42,7 +45,7 @@ func (p *Runtime) handleUIRequest(raw []byte) {
 			interaction.Choices = append(interaction.Choices, Choice{ID: option, Label: option})
 			allowed[option] = struct{}{}
 		}
-		interaction.Respond = guardedInteractionResponse(func(response Response) error {
+		respond = func(response Response) error {
 			if response.Cancel {
 				if err := cancellationOnly(response); err != nil {
 					return err
@@ -57,13 +60,13 @@ func (p *Runtime) handleUIRequest(raw []byte) {
 				return fmt.Errorf("%w: unknown choice", ErrInvalidInteractionResponse)
 			}
 			return p.writeDialogResponse(request.ID, map[string]any{"value": selected})
-		})
+		}
 	case "confirm":
 		interaction.Kind = "permission"
 		interaction.Title = request.Title
 		interaction.Prompt = request.Message
 		interaction.Choices = []Choice{{ID: "yes", Label: "Yes"}, {ID: "no", Label: "No"}}
-		interaction.Respond = guardedInteractionResponse(func(response Response) error {
+		respond = func(response Response) error {
 			if response.Cancel {
 				if err := cancellationOnly(response); err != nil {
 					return err
@@ -82,25 +85,28 @@ func (p *Runtime) handleUIRequest(raw []byte) {
 				return fmt.Errorf("%w: unknown choice", ErrInvalidInteractionResponse)
 			}
 			return p.writeDialogResponse(request.ID, map[string]any{"confirmed": confirmed})
-		})
+		}
 	case "input":
 		interaction.Kind = "text"
 		interaction.Title = request.Title
 		interaction.Prompt = request.Placeholder
 		interaction.AllowText = true
-		interaction.Respond = p.textInteractionResponder(request.ID)
+		respond = p.textInteractionResponder(request.ID)
 	case "editor":
 		interaction.Kind = "editor"
 		interaction.Title = request.Title
 		interaction.Prompt = request.Prefill
 		interaction.AllowText = true
-		interaction.Respond = p.textInteractionResponder(request.ID)
+		respond = p.textInteractionResponder(request.ID)
 	}
+	interaction.Respond, interaction.Canceled = guardedInteractionResponse(
+		piInteractionTimeout(request.Timeout), respond,
+	)
 	p.publishInteraction(interaction)
 }
 
-func (p *Runtime) textInteractionResponder(id string) func(context.Context, Response) error {
-	return guardedInteractionResponse(func(response Response) error {
+func (p *Runtime) textInteractionResponder(id string) func(Response) error {
+	return func(response Response) error {
 		if response.Cancel {
 			if err := cancellationOnly(response); err != nil {
 				return err
@@ -111,7 +117,7 @@ func (p *Runtime) textInteractionResponder(id string) func(context.Context, Resp
 			return fmt.Errorf("%w: choices are not accepted", ErrInvalidInteractionResponse)
 		}
 		return p.writeDialogResponse(id, map[string]any{"value": response.Text})
-	})
+	}
 }
 
 // publishInteraction forwards a dialog or cancels it when no root callback is installed.
@@ -133,11 +139,25 @@ func (p *Runtime) writeDialogResponse(id string, fields map[string]any) error {
 	return p.writeJSON(response)
 }
 
-// guardedInteractionResponse ensures one successfully written native response per dialog.
-func guardedInteractionResponse(respond func(Response) error) func(context.Context, Response) error {
+// guardedInteractionResponse makes timeout and reply settlement atomic so a
+// late response cannot write to the native transport.
+func guardedInteractionResponse(timeout time.Duration, respond func(Response) error) (func(context.Context, Response) error, <-chan struct{}) {
 	var mu sync.Mutex
 	resolved := false
-	return func(ctx context.Context, response Response) error {
+	canceled := make(chan struct{})
+	var timer *time.Timer
+	if timeout >= 0 {
+		timer = time.AfterFunc(timeout, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if resolved {
+				return
+			}
+			resolved = true
+			close(canceled)
+		})
+	}
+	reply := func(ctx context.Context, response Response) error {
 		if err := piInteractionContextError(ctx); err != nil {
 			return err
 		}
@@ -150,8 +170,23 @@ func guardedInteractionResponse(respond func(Response) error) func(context.Conte
 			return err
 		}
 		resolved = true
+		if timer != nil {
+			timer.Stop()
+		}
 		return nil
 	}
+	return reply, canceled
+}
+
+func piInteractionTimeout(milliseconds *uint64) time.Duration {
+	if milliseconds == nil {
+		return -1
+	}
+	const maxMilliseconds = uint64((1<<63 - 1) / int64(time.Millisecond))
+	if *milliseconds > maxMilliseconds {
+		return time.Duration(1<<63 - 1)
+	}
+	return time.Duration(*milliseconds) * time.Millisecond
 }
 
 func cancellationOnly(response Response) error {

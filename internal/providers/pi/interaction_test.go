@@ -2,8 +2,11 @@ package pi
 
 import (
 	"context"
+	"errors"
 	"reflect"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestRuntimePublishesSelectInteraction(t *testing.T) {
@@ -133,6 +136,90 @@ func TestRuntimeRejectsInvalidDialogResponse(t *testing.T) {
 	}
 	if stdin.String() != "" {
 		t.Fatalf("stdin = %q, want no response", stdin.String())
+	}
+}
+
+func TestRuntimeExpiresInteractionAtNativeTimeout(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	var interaction Interaction
+	runtime := NewRuntime(stdin, RuntimeCallbacks{Interaction: func(event Interaction) { interaction = event }})
+	runtime.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"input","title":"Token","timeout":10}`)
+
+	if interaction.Canceled == nil {
+		t.Fatal("interaction has nil cancellation channel")
+	}
+	select {
+	case <-interaction.Canceled:
+	case <-time.After(time.Second):
+		t.Fatal("interaction did not expire")
+	}
+	if err := interaction.Respond(context.Background(), Response{Text: "late"}); !errors.Is(err, ErrInteractionResponded) {
+		t.Fatalf("late response error = %v, want ErrInteractionResponded", err)
+	}
+	if stdin.String() != "" {
+		t.Fatalf("late response wrote stdin: %q", stdin.String())
+	}
+}
+
+func TestRuntimeInteractionWithoutTimeoutDoesNotExpire(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	var interaction Interaction
+	runtime := NewRuntime(stdin, RuntimeCallbacks{Interaction: func(event Interaction) { interaction = event }})
+	runtime.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"input","title":"Name"}`)
+
+	if interaction.Canceled == nil {
+		t.Fatal("interaction has nil cancellation channel")
+	}
+	select {
+	case <-interaction.Canceled:
+		t.Fatal("interaction without timeout expired")
+	case <-time.After(20 * time.Millisecond):
+	}
+	if err := interaction.Respond(context.Background(), Response{Text: "on time"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInteractionTimeoutAndResponseAreAtomic(t *testing.T) {
+	t.Parallel()
+
+	for range 100 {
+		var writes atomic.Int32
+		respond, canceled := guardedInteractionResponse(time.Nanosecond, func(Response) error {
+			writes.Add(1)
+			return nil
+		})
+		result := make(chan error, 1)
+		go func() {
+			result <- respond(context.Background(), Response{Text: "answer"})
+		}()
+		err := <-result
+		if err == nil {
+			if got := writes.Load(); got != 1 {
+				t.Fatalf("successful response writes = %d, want 1", got)
+			}
+			select {
+			case <-canceled:
+				t.Fatal("successful response was also canceled")
+			default:
+			}
+			continue
+		}
+		if !errors.Is(err, ErrInteractionResponded) {
+			t.Fatalf("response error = %v, want nil or ErrInteractionResponded", err)
+		}
+		select {
+		case <-canceled:
+		case <-time.After(time.Second):
+			t.Fatal("expired response did not close cancellation channel")
+		}
+		if got := writes.Load(); got != 0 {
+			t.Fatalf("expired response writes = %d, want 0", got)
+		}
 	}
 }
 

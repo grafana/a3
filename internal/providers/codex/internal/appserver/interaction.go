@@ -8,10 +8,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 var (
-	ErrInteractionResponded = errors.New("interaction already responded")
+	ErrInteractionResponded       = errors.New("interaction already responded")
 	ErrInvalidInteractionResponse = errors.New("invalid interaction response")
 )
 
@@ -37,7 +38,8 @@ type Interaction struct {
 	AllowText bool
 	Multiple  bool
 	Secret    bool
-	Respond func(context.Context, Response) error
+	Canceled  <-chan struct{}
+	Respond   func(context.Context, Response) error
 }
 
 func (r *Runtime) handleInteractionRequest(id json.RawMessage, method string, params json.RawMessage) bool {
@@ -86,6 +88,7 @@ func (r *Runtime) handleCommandApproval(id, raw json.RawMessage) {
 		Title:    "Approve command",
 		Prompt:   firstInteractionText(request.Reason, request.Command),
 		Choices:  choices,
+		Canceled: make(chan struct{}),
 	}
 	interaction.Respond = guardedResponse(func(response Response) error {
 		decision, err := approvalDecision(response, decisions)
@@ -111,6 +114,7 @@ func (r *Runtime) handleFileChangeApproval(id, raw json.RawMessage) {
 		Title:    "Approve file changes",
 		Prompt:   firstInteractionText(request.Reason, request.GrantRoot),
 		Choices:  choices,
+		Canceled: make(chan struct{}),
 	}
 	interaction.Respond = guardedResponse(func(response Response) error {
 		decision, err := approvalDecision(response, decisions)
@@ -140,6 +144,7 @@ func (r *Runtime) handlePermissionsApproval(id, raw json.RawMessage) {
 		Title:    "Grant permissions",
 		Prompt:   firstInteractionText(request.Reason, request.Cwd),
 		Choices:  defaultApprovalChoices(),
+		Canceled: make(chan struct{}),
 	}
 	interaction.Respond = guardedResponse(func(response Response) error {
 		decision, err := simpleApprovalDecision(response)
@@ -166,9 +171,10 @@ func (r *Runtime) handlePermissionsApproval(id, raw json.RawMessage) {
 }
 
 type userInputRequest struct {
-	ThreadID  string                     `json:"threadId"`
-	ItemID    string                     `json:"itemId"`
-	Questions []userInputQuestionRequest `json:"questions"`
+	ThreadID         string                     `json:"threadId"`
+	ItemID           string                     `json:"itemId"`
+	AutoResolutionMS *uint64                    `json:"autoResolutionMs"`
+	Questions        []userInputQuestionRequest `json:"questions"`
 }
 
 type userInputQuestionRequest struct {
@@ -185,7 +191,8 @@ type userInputOptionRequest struct {
 	Description string `json:"description"`
 }
 
-// userInputGroup aggregates separate normalized answers into one native JSON-RPC result.
+// userInputGroup serializes grouped answers, cancellation, and auto-resolution
+// around one native JSON-RPC result.
 type userInputGroup struct {
 	runtime   *Runtime
 	requestID json.RawMessage
@@ -195,11 +202,13 @@ type userInputGroup struct {
 	answers   map[string][]string
 	answered  map[string]bool
 	done      bool
+	timer     *time.Timer
 }
 
 type userInputQuestion struct {
 	choices   map[string]struct{}
 	allowText bool
+	canceled  chan struct{}
 }
 
 func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
@@ -234,7 +243,10 @@ func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
 		if len(choices) > 0 {
 			kind = "selection"
 		}
-		group.questions[question.ID] = userInputQuestion{choices: choiceSet, allowText: question.IsOther}
+		canceled := make(chan struct{})
+		group.questions[question.ID] = userInputQuestion{
+			choices: choiceSet, allowText: question.IsOther, canceled: canceled,
+		}
 		questionID := question.ID
 		interactions = append(interactions, Interaction{
 			ID:        request.ItemID + ":" + question.ID,
@@ -245,6 +257,7 @@ func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
 			Choices:   choices,
 			AllowText: question.IsOther,
 			Secret:    question.IsSecret,
+			Canceled:  canceled,
 			Respond: func(ctx context.Context, response Response) error {
 				return group.respond(ctx, questionID, response)
 			},
@@ -253,6 +266,7 @@ func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
 	for _, interaction := range interactions {
 		r.publishInteraction(interaction)
 	}
+	group.startAutoResolution(request.AutoResolutionMS)
 }
 
 func (g *userInputGroup) respond(ctx context.Context, questionID string, response Response) error {
@@ -269,6 +283,8 @@ func (g *userInputGroup) respond(ctx context.Context, questionID string, respons
 			return fmt.Errorf("%w: cancellation must not include an answer", ErrInvalidInteractionResponse)
 		}
 		g.done = true
+		g.stopTimerLocked()
+		g.cancelUnansweredLocked(questionID)
 		return g.runtime.writeRPCError(g.requestID, "interaction cancelled")
 	}
 	question, ok := g.questions[questionID]
@@ -285,11 +301,57 @@ func (g *userInputGroup) respond(ctx context.Context, questionID string, respons
 		return nil
 	}
 	g.done = true
+	g.stopTimerLocked()
 	answers := make(map[string]any, len(g.answers))
 	for id, values := range g.answers {
 		answers[id] = map[string]any{"answers": values}
 	}
 	return g.runtime.writeResponse(g.requestID, map[string]any{"answers": answers})
+}
+
+func (g *userInputGroup) startAutoResolution(milliseconds *uint64) {
+	if milliseconds == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.done {
+		return
+	}
+	g.timer = time.AfterFunc(durationMilliseconds(*milliseconds), g.expire)
+}
+
+func (g *userInputGroup) expire() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.done {
+		return
+	}
+	g.done = true
+	g.cancelUnansweredLocked("")
+}
+
+func (g *userInputGroup) cancelUnansweredLocked(except string) {
+	for id, question := range g.questions {
+		if id == except || g.answered[id] {
+			continue
+		}
+		close(question.canceled)
+	}
+}
+
+func (g *userInputGroup) stopTimerLocked() {
+	if g.timer != nil {
+		g.timer.Stop()
+	}
+}
+
+func durationMilliseconds(milliseconds uint64) time.Duration {
+	const maxMilliseconds = uint64((1<<63 - 1) / int64(time.Millisecond))
+	if milliseconds > maxMilliseconds {
+		return time.Duration(1<<63 - 1)
+	}
+	return time.Duration(milliseconds) * time.Millisecond
 }
 
 func userInputAnswer(question userInputQuestion, response Response) ([]string, error) {

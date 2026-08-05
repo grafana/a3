@@ -1,5 +1,3 @@
-# a3
-
 <p align="left">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/a3-logo-dark.png">

@@ -286,7 +286,7 @@ type Result struct {
 type ConversationInfo struct {
 	// ID identifies the live conversation.
 	ID string
-	// Name is the optional task name supplied in Request.
+	// Name is the optional human-readable conversation name supplied in Request.
 	Name string
 	// Provider is the provider used by the conversation.
 	Provider Provider

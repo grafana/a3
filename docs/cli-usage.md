@@ -22,7 +22,7 @@ a3 ask --provider pi --pi-provider anthropic \
   --pi-model claude-sonnet-4-5 "Summarize this repository."
 a3 ask --provider codex --log-output "Summarize this repository."
 a3 ask --provider codex --output-log-dir /tmp/a3-logs "Capture provider logs."
-a3 task run .a3/tasks/autodev.yaml
+a3 ask --provider codex --prompt-file .a3/prompts/autodev.md
 a3 providers
 ```
 

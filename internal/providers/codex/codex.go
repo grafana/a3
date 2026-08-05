@@ -139,17 +139,26 @@ type RuntimeConfig struct {
 
 // Text is one Codex assistant text delta.
 type Text struct {
-	ID    string
-	Delta string
+	ID       string
+	ThreadID string
+	Delta    string
 }
 
 // Activity is one Codex activity normalized by the provider runtime.
 type Activity struct {
-	ID     string
-	Kind   string
-	Status string
-	Label  string
-	Detail string
+	ID       string
+	ThreadID string
+	Kind     string
+	Status   string
+	Label    string
+	Detail   string
+}
+
+// Thread is one child-thread lifecycle snapshot.
+type Thread struct {
+	ID       string
+	ParentID string
+	Status   string
 }
 
 // Completion describes the terminal state of one Codex turn.
@@ -160,6 +169,7 @@ type Completion struct {
 
 // RuntimeCallbacks project Codex protocol events into root orchestration.
 type RuntimeCallbacks struct {
+	Thread       func(Thread)
 	Text         func(Text)
 	Activity     func(Activity)
 	Continuation func(string) error
@@ -178,15 +188,20 @@ func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallback
 		Prompt: config.Prompt, Workdir: config.Workdir, Conversation: config.Continuation,
 		Model: config.Model, Sandbox: config.Sandbox,
 	}, appserver.Callbacks{
+		Thread: func(event appserver.Thread) {
+			if callbacks.Thread != nil {
+				callbacks.Thread(Thread{ID: event.ID, ParentID: event.ParentID, Status: event.Status})
+			}
+		},
 		Text: func(event appserver.Text) {
 			if callbacks.Text != nil {
-				callbacks.Text(Text{ID: event.ID, Delta: event.Delta})
+				callbacks.Text(Text{ID: event.ID, ThreadID: event.ThreadID, Delta: event.Delta})
 			}
 		},
 		Activity: func(event appserver.Activity) {
 			if callbacks.Activity != nil {
 				callbacks.Activity(Activity{
-					ID: event.ID, Kind: event.Kind, Status: event.Status,
+					ID: event.ID, ThreadID: event.ThreadID, Kind: event.Kind, Status: event.Status,
 					Label: event.Label, Detail: event.Detail,
 				})
 			}

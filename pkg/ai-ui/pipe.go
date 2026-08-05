@@ -214,6 +214,19 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			return err
 		}
 		return p.write(continuation)
+	case a3.ThreadEvent:
+		thread, err := newDataChunk(Data{
+			Name: "thread",
+			ID:   string(event.ID),
+			Value: threadData{
+				ParentID: event.ParentID,
+				Status:   event.Status,
+			},
+		})
+		if err != nil {
+			return err
+		}
+		return p.write(thread)
 	case a3.ActivityEvent:
 		if event.ID == "" {
 			return errors.New("ai-ui: activity event has no ID")
@@ -222,6 +235,7 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			Name: "activity",
 			ID:   event.ID,
 			Value: activityData{
+				ThreadID:   event.ThreadID,
 				Kind:       event.Kind,
 				Status:     event.Status,
 				Label:      event.Label,
@@ -258,7 +272,13 @@ type continuationData struct {
 	Continuation a3.Continuation `json:"continuation"`
 }
 
+type threadData struct {
+	ParentID a3.ThreadID     `json:"parentId"`
+	Status   a3.ThreadStatus `json:"status"`
+}
+
 type activityData struct {
+	ThreadID   a3.ThreadID       `json:"threadId,omitempty"`
 	Kind       a3.ActivityKind   `json:"kind"`
 	Status     a3.ActivityStatus `json:"status"`
 	Label      string            `json:"label"`

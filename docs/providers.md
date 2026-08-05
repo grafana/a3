@@ -30,6 +30,34 @@ used by `Request.Codex`.
 binary. `Request.ExtraArgs` remains the escape hatch for provider-native
 arguments that A3 does not manage itself.
 
+## Child thread compatibility
+
+A3 represents provider-created child work as threads on the same ordered
+conversation stream. The root `Conversation` is implicit: an empty `ThreadID`
+on `TextEvent` or `ActivityEvent` means the root conversation. A non-empty ID
+attributes the event to a child announced by `ThreadEvent`. A `ThreadEvent`
+contains only structural lifecycle data (`ID`, `ParentID`, and `Status`);
+conversation content remains in ordinary text and activity events.
+
+`ThreadID` and `Continuation` serve different scopes. A continuation is the
+provider-native ID used to resume the root conversation later. A thread ID
+identifies child work inside the current conversation and is not a resume token.
+
+| Provider | `ThreadEvent` | Child text/activity attribution | Current behavior |
+| --- | --- | --- | --- |
+| Claude | No | No | Sub-agent details are not mapped from Claude's current A3 process stream. |
+| Codex | Yes | Yes | App-server collaboration records provide parent/child lifecycle, and notification thread IDs attribute interleaved output. |
+| Gemini | No | No | Child identity is not exposed through A3's current stream mapping. |
+| Cursor | No | No | Child identity is not exposed through A3's current stream mapping. |
+| Qwen | No | No | Qwen has sub-agent hooks, but A3 does not consume a separate hook transport. |
+| OpenCode | No | No | Child sessions are not mapped from A3's current JSON process stream. |
+| Pi | No | No | Sub-agent behavior is extension-dependent and has no stable core RPC mapping in A3. |
+
+Providers without structured child identity keep their existing output. A3
+does not infer or fabricate thread IDs. Consumers should therefore treat child
+thread events as optional provider fidelity, while continuing to handle the
+root stream for every provider.
+
 ## Continuation compatibility
 
 `a3.Continuation` is one opaque, provider-native session or thread ID. It is

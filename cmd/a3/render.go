@@ -28,6 +28,7 @@ type streamRenderer struct {
 
 	lineOpen bool
 	lastErr  error
+	threadID a3.ThreadID
 }
 
 func newStreamRenderer(w io.Writer, raw, color bool) *streamRenderer {
@@ -53,10 +54,18 @@ func (r *streamRenderer) Stream(event a3.StreamEvent) {
 		return
 	}
 	switch event := event.(type) {
+	case a3.ThreadEvent:
+		r.endOpenLine()
+		label := string(event.ID)
+		if event.ParentID != "" {
+			label += " (parent " + string(event.ParentID) + ")"
+		}
+		r.write(r.paint(activityStyle(a3.ActivityStatus(event.Status)), fmt.Sprintf("[thread %s] %s", event.Status, label)))
 	case a3.TextEvent:
 		if event.Delta == "" {
 			return
 		}
+		r.showThread(event.ThreadID)
 		if _, err := io.WriteString(r.w, event.Delta); err != nil {
 			r.lastErr = err
 			return
@@ -71,8 +80,26 @@ func (r *streamRenderer) Stream(event a3.StreamEvent) {
 		if detail := collapse(event.Detail); detail != "" {
 			label += " (" + truncate(detail, maxResultLen) + ")"
 		}
+		if event.ThreadID != "" {
+			label += " [thread " + string(event.ThreadID) + "]"
+		}
 		r.write(r.paint(activityStyle(event.Status), fmt.Sprintf("[%s %s] %s", event.Kind, event.Status, label)))
 	}
+}
+
+func (r *streamRenderer) showThread(id a3.ThreadID) {
+	if id == r.threadID {
+		return
+	}
+	r.endOpenLine()
+	if id == "" {
+		if r.threadID != "" {
+			r.write(r.paint(ansiDim, "[thread root]"))
+		}
+	} else {
+		r.write(r.paint(ansiDim, "[thread "+string(id)+"]"))
+	}
+	r.threadID = id
 }
 
 func (r *streamRenderer) Close() error {

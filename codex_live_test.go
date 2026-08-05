@@ -107,6 +107,67 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	}
 }
 
+func TestCodexAppServerProjectsChildThreadsEndToEnd(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: Codex, Prompt: "delegate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	waitForRPCCommands(t, subprocess.stdin, 1)
+	subprocess.stdout.WriteString(`{"id":1,"result":{}}` + "\n")
+	waitForRPCCommands(t, subprocess.stdin, 3)
+	subprocess.stdout.WriteString(`{"id":2,"result":{"thread":{"id":"root-thread"}}}` + "\n")
+	waitForRPCCommands(t, subprocess.stdin, 4)
+	subprocess.stdout.WriteString(`{"id":3,"result":{"turn":{"id":"root-turn"}}}` + "\n")
+
+	subprocess.stdout.WriteString(`{"method":"item/started","params":{"threadId":"root-thread","turnId":"root-turn","item":{"id":"spawn-1","type":"collabAgentToolCall","tool":"spawnAgent","senderThreadId":"root-thread","receiverThreadIds":["child-thread"],"agentsStates":{"child-thread":{"status":"running"}},"status":"inProgress"}}}` + "\n")
+	subprocess.stdout.WriteString(`{"method":"item/agentMessage/delta","params":{"threadId":"child-thread","turnId":"child-turn","itemId":"child-message","delta":"child answer"}}` + "\n")
+	subprocess.stdout.WriteString(`{"method":"item/started","params":{"threadId":"child-thread","turnId":"child-turn","item":{"id":"child-command","type":"commandExecution","command":"go test ./...","cwd":"/workspace","status":"inProgress"}}}` + "\n")
+	subprocess.stdout.WriteString(`{"method":"turn/completed","params":{"threadId":"child-thread","turn":{"id":"child-turn","status":"completed","items":[]}}}` + "\n")
+	subprocess.stdout.WriteString(`{"method":"turn/completed","params":{"threadId":"root-thread","turn":{"id":"root-turn","status":"completed","items":[]}}}` + "\n")
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+	subprocess.finish(errors.New("signal: terminated"))
+
+	if _, err := conversation.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var threads []ThreadEvent
+	var childText TextEvent
+	var childActivity ActivityEvent
+	for raw := range conversation.Stream(context.Background()) {
+		switch event := raw.(type) {
+		case ThreadEvent:
+			threads = append(threads, event)
+		case TextEvent:
+			if event.ThreadID != "" && event.Delta != "\n" {
+				childText = event
+			}
+		case ActivityEvent:
+			if event.ThreadID != "" {
+				childActivity = event
+			}
+		}
+	}
+	wantThreads := []ThreadEvent{
+		{ID: "child-thread", Status: ThreadStatusRunning},
+		{ID: "child-thread", Status: ThreadStatusCompleted},
+	}
+	if !reflect.DeepEqual(threads, wantThreads) {
+		t.Fatalf("threads = %#v, want %#v", threads, wantThreads)
+	}
+	if childText.ThreadID != "child-thread" || childText.Delta != "child answer" {
+		t.Fatalf("child text = %#v", childText)
+	}
+	if childActivity.ThreadID != "child-thread" || childActivity.ID != "codex:child-command" {
+		t.Fatalf("child activity = %#v", childActivity)
+	}
+}
+
 func TestClientAskKeepsCodexAppServerInputOpenThroughTurn(t *testing.T) {
 	t.Parallel()
 

@@ -146,8 +146,12 @@ fmt.Println(result.Message)
 <p>Because the continuation is known at startup, the conversation emits a
 replayable <a href="#ContinuationEvent">ContinuationEvent</a> promptly. Result.Continuation retains the
 provider&apos;s latest/final native ID after completion.
-<p>Advanced use starts a live conversation. Stream returns lifecycle, text, and
-activity events in order, allowing a UI to render a response as it arrives.
+<p>Advanced use starts a live conversation. Stream returns lifecycle, child
+thread, text, and activity events in order, allowing a UI to render a response
+as it arrives. The root conversation has an empty ThreadID. Providers that
+expose child identity emit ThreadEvent snapshots and attribute their ordinary
+text and activity events with the matching ThreadID. ThreadID is local to
+streamed child work; it is not a Continuation and cannot resume a session.
 Calling Input transfers input-closure responsibility to the caller, so close
 it after the final caller message. If Input is never called, Wait closes it
 automatically before waiting for the provider to finish:
@@ -168,10 +172,13 @@ for event := range conversation.Stream(ctx) {
 	switch event := event.(type) {
 	case a3.ContinuationEvent:
 		// Persist event.Continuation for early recovery or resumption.
+	case a3.ThreadEvent:
+		// Update the child thread identified by event.ID.
 	case a3.TextEvent:
+		// event.ThreadID is empty for the root conversation.
 		fmt.Print(event.Delta)
 	case a3.ActivityEvent:
-		// Update an activity view.
+		// Attribute activity with event.ThreadID when non-empty.
 	}
 }
 // Wait returns the final summary after the stream has closed.
@@ -366,6 +373,21 @@ package reference for every exported type and method.
 				
 				
 			
+				
+				<dd><a href="#ThreadEvent">type ThreadEvent</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ThreadID">type ThreadID</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ThreadStatus">type ThreadStatus</a></dd>
+				
+				
+			
 			
 			</dl>
 			</div><!-- #manual-nav -->
@@ -443,7 +465,7 @@ package reference for every exported type and method.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8865:9041#L229">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10625:10926#L272">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -454,7 +476,10 @@ TextOffset is the Unicode rune offset after assistant text emitted before the
 update, allowing a UI to position activity among streamed text.
 
 			<pre>type ActivityEvent struct {
-<span id="ActivityEvent.ID"></span>    ID         <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="ActivityEvent.ID"></span>    ID <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="ActivityEvent.ThreadID"></span>    <span class="comment">// ThreadID identifies the child thread that produced the activity. It is</span>
+    <span class="comment">// empty for the root conversation.</span>
+    ThreadID   <a href="#ThreadID">ThreadID</a>
 <span id="ActivityEvent.Kind"></span>    Kind       <a href="#ActivityKind">ActivityKind</a>
 <span id="ActivityEvent.Status"></span>    Status     <a href="#ActivityStatus">ActivityStatus</a>
 <span id="ActivityEvent.Label"></span>    Label      <a href="https://pkg.go.dev/builtin#string">string</a>
@@ -478,7 +503,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7677:7701#L199">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9437:9461#L242">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -515,7 +540,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8317:8343#L215">ActivityStatus</a>
+			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10077:10103#L258">ActivityStatus</a>
 				<a class="permalink" href="#ActivityStatus">&#xb6;</a>
 				
 				
@@ -546,7 +571,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4911:5249#L131">Capabilities</a>
+			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4997:5335#L133">Capabilities</a>
 				<a class="permalink" href="#Capabilities">&#xb6;</a>
 				
 				
@@ -580,7 +605,7 @@ authoritative because conversation state can change after a capability check.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13691:13821#L359">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15576:15706#L405">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -604,7 +629,7 @@ until the conversation finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=14084:14116#L374">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=15969:16001#L420">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -623,7 +648,7 @@ client when it is no longer needed to stop and release owned conversations.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=15949:16019#L446">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=17834:17904#L492">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -638,7 +663,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=14420:14450#L389">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=16305:16335#L435">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -778,7 +803,7 @@ opaque string is a legacy bundle or a valid native ID.
 		
 			
 			
-			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7436:7569#L191">ContinuationEvent</a>
+			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7649:7782#L196">ContinuationEvent</a>
 				<a class="permalink" href="#ContinuationEvent">&#xb6;</a>
 				
 				
@@ -810,7 +835,7 @@ determines where this event appears relative to text and activities.
 		
 			
 			
-			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=661:2139#L17">Conversation</a>
+			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=661:2222#L17">Conversation</a>
 				<a class="permalink" href="#Conversation">&#xb6;</a>
 				
 				
@@ -842,7 +867,7 @@ transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=2920:2954#L102">ID</a>
+				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3003:3037#L104">ID</a>
 					<a class="permalink" href="#Conversation.ID">&#xb6;</a>
 					
 					
@@ -857,7 +882,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4016:4061#L139">Input</a>
+				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4099:4144#L141">Input</a>
 					<a class="permalink" href="#Conversation.Input">&#xb6;</a>
 					
 					
@@ -879,7 +904,7 @@ and protocol input are owned by A3.
 				
 			
 				
-				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4638:4702#L154">InterruptAgent</a>
+				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4721:4785#L156">InterruptAgent</a>
 					<a class="permalink" href="#Conversation.InterruptAgent">&#xb6;</a>
 					
 					
@@ -898,7 +923,7 @@ Exact commands and other providers return ErrInterruptUnsupported.
 				
 			
 				
-				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9489:9555#L373">Stop</a>
+				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9572:9638#L375">Stop</a>
 					<a class="permalink" href="#Conversation.Stop">&#xb6;</a>
 					
 					
@@ -929,7 +954,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=8704:8768#L355">Wait</a>
+				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=8787:8851#L357">Wait</a>
 					<a class="permalink" href="#Conversation.Wait">&#xb6;</a>
 					
 					
@@ -948,7 +973,7 @@ and the assembled assistant message when the process completes.
 		
 			
 			
-			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5614:6253#L146">ConversationEvent</a>
+			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5700:6339#L148">ConversationEvent</a>
 				<a class="permalink" href="#ConversationEvent">&#xb6;</a>
 				
 				
@@ -993,7 +1018,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10510:11690#L275">ConversationInfo</a>
+			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12395:13575#L321">ConversationInfo</a>
 				<a class="permalink" href="#ConversationInfo">&#xb6;</a>
 				
 				
@@ -1050,7 +1075,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4025:4054#L113">ConversationState</a>
+			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4111:4140#L115">ConversationState</a>
 				<a class="permalink" href="#ConversationState">&#xb6;</a>
 				
 				
@@ -1155,7 +1180,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12742:12805#L338">Hook</a>
+			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14627:14690#L384">Hook</a>
 				<a class="permalink" href="#Hook">&#xb6;</a>
 				
 				
@@ -1182,7 +1207,7 @@ the next event in the conversation. Returning nil keeps the incoming context.
 		
 			
 			
-			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11775:11796#L311">Lifecycle</a>
+			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13660:13681#L357">Lifecycle</a>
 				<a class="permalink" href="#Lifecycle">&#xb6;</a>
 				
 				
@@ -1216,7 +1241,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12281:12391#L325">LifecycleEvent</a>
+			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14166:14276#L371">LifecycleEvent</a>
 				<a class="permalink" href="#LifecycleEvent">&#xb6;</a>
 				
 				
@@ -1246,7 +1271,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15303:15328#L425">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17188:17213#L471">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -1265,7 +1290,7 @@ lifecycle callback.
 
 			
 				
-				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=15601:15632#L434">WithHook</a>
+				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=17486:17517#L480">WithHook</a>
 					<a class="permalink" href="#WithHook">&#xb6;</a>
 					
 					
@@ -1429,7 +1454,7 @@ are native provider arguments and are passed after the arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9373:10388#L246">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11258:12273#L292">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
@@ -1480,14 +1505,14 @@ always populated once Wait returns, even when the returned error is non-nil.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3891:3936#L108">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3977:4022#L110">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
 			</h2>
 			<p>StreamEvent is one ordered provider-neutral conversation stream event.
 <p>Implementations are closed to this package. Callers consume concrete
-ConversationEvent, ContinuationEvent, TextEvent, and ActivityEvent values
+ConversationEvent, ContinuationEvent, ThreadEvent, TextEvent, and ActivityEvent values
 with a type switch:
 <pre>for event := range conversation.Stream(ctx) {
 	switch event := event.(type) {
@@ -1495,6 +1520,8 @@ with a type switch:
 		// Observe the conversation lifecycle.
 	case ContinuationEvent:
 		// Persist the provider-native session or thread ID.
+	case ThreadEvent:
+		// Update a child thread in the conversation.
 	case TextEvent:
 		// Render event.Delta.
 	case ActivityEvent:
@@ -1521,7 +1548,7 @@ with a type switch:
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6670:6927#L173">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6756:7140#L175">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				
@@ -1535,6 +1562,9 @@ message, so callers can use the same API either way.
 			<pre>type TextEvent struct {
 <span id="TextEvent.ID"></span>    <span class="comment">// ID identifies the logical assistant stream that produced the text.</span>
     ID <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="TextEvent.ThreadID"></span>    <span class="comment">// ThreadID identifies the child thread that produced the text. It is empty</span>
+    <span class="comment">// for the root conversation.</span>
+    ThreadID <a href="#ThreadID">ThreadID</a>
 <span id="TextEvent.Text"></span>    <span class="comment">// Text is the full assistant message accumulated so far.</span>
     Text <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="TextEvent.Delta"></span>    <span class="comment">// Delta is the newly available assistant text for this event.</span>
@@ -1542,6 +1572,102 @@ message, so callers can use the same API either way.
 }
 </pre>
 
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9010:9335#L229">ThreadEvent</a>
+				<a class="permalink" href="#ThreadEvent">&#xb6;</a>
+				
+				
+			</h2>
+			<p>ThreadEvent is one provider-neutral child-thread lifecycle snapshot.
+<p>Providers reuse ID as a child thread moves through its lifecycle. ParentID
+is empty for a direct child of the root conversation. Conversation content is
+not duplicated here; TextEvent and ActivityEvent use ThreadID to attribute it.
+
+			<pre>type ThreadEvent struct {
+<span id="ThreadEvent.ID"></span>    <span class="comment">// ID identifies the child thread within this conversation.</span>
+    ID <a href="#ThreadID">ThreadID</a>
+<span id="ThreadEvent.ParentID"></span>    <span class="comment">// ParentID identifies the parent child thread. It is empty when the parent is</span>
+    <span class="comment">// the root conversation.</span>
+    ParentID <a href="#ThreadID">ThreadID</a>
+<span id="ThreadEvent.Status"></span>    <span class="comment">// Status is the child thread lifecycle state represented by this snapshot.</span>
+    Status <a href="#ThreadStatus">ThreadStatus</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8113:8133#L208">ThreadID</a>
+				<a class="permalink" href="#ThreadID">&#xb6;</a>
+				
+				
+			</h2>
+			<p>ThreadID identifies a provider child thread within one conversation.
+<p>It is distinct from Continuation: a continuation resumes the root provider
+conversation, while a ThreadID attributes work within that conversation.
+An empty ThreadID always means the root conversation.
+
+			<pre>type ThreadID <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ThreadStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8200:8224#L211">ThreadStatus</a>
+				<a class="permalink" href="#ThreadStatus">&#xb6;</a>
+				
+				
+			</h2>
+			<p>ThreadStatus describes the lifecycle state of a child thread.
+
+			<pre>type ThreadStatus <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// ThreadStatusRunning means the child thread is active.</span>
+    <span id="ThreadStatusRunning">ThreadStatusRunning</span> <a href="#ThreadStatus">ThreadStatus</a> = &#34;running&#34;
+    <span class="comment">// ThreadStatusCompleted means the child thread settled successfully.</span>
+    <span id="ThreadStatusCompleted">ThreadStatusCompleted</span> <a href="#ThreadStatus">ThreadStatus</a> = &#34;completed&#34;
+    <span class="comment">// ThreadStatusFailed means the child thread settled with an error.</span>
+    <span id="ThreadStatusFailed">ThreadStatusFailed</span> <a href="#ThreadStatus">ThreadStatus</a> = &#34;failed&#34;
+    <span class="comment">// ThreadStatusStopped means the child thread was deliberately stopped.</span>
+    <span id="ThreadStatusStopped">ThreadStatusStopped</span> <a href="#ThreadStatus">ThreadStatus</a> = &#34;stopped&#34;
+)</pre>
 			
 
 			

@@ -34,9 +34,9 @@ func TestProcessHandlerReceivesLifecycle(t *testing.T) {
 	workdir := t.TempDir()
 	conversation := EncodeConversation(map[string]string{"claude": "session-123"})
 	process, err := c.Enqueue(context.Background(), Request{
-		Provider:       ProviderTestEcho,
-		Workdir:        workdir,
-		ConversationID: conversation,
+		Provider:     ProviderTestEcho,
+		Workdir:      workdir,
+		Conversation: conversation,
 	})
 	if err != nil {
 		t.Fatal(err)

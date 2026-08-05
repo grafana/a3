@@ -774,7 +774,7 @@ func TestClientQueueDocsCoverBatchUsage(t *testing.T) {
 		"a3.WithMaxConcurrent(4)",
 		"a3.ErrQueueFull",
 		"output order is not guaranteed",
-		"Request.ConversationID` is preserved",
+		"Request.Conversation` is preserved",
 	}
 	for _, want := range pageRequired {
 		if !strings.Contains(page, want) {
@@ -787,7 +787,7 @@ func TestClientQueueDocsCoverBatchUsage(t *testing.T) {
 		"Client queue",
 		"WithMaxConcurrent",
 		"durable `Process` immediately",
-		"preserves `Request.ConversationID`",
+		"preserves `Request.Conversation`",
 		"ErrQueueFull",
 		"1000 waiting processes",
 	}
@@ -816,6 +816,7 @@ func TestMigrationDocsCoverUnifiedClientAndStream(t *testing.T) {
 		"one ordered `Process.Stream`",
 		"`ProcessEvent`, `TextEvent`, and `ActivityEvent`",
 		"`Result.Message`",
+		"`Request.ConversationID` has been renamed back to `Request.Conversation`",
 		"`Stop(ctx, force)`",
 		"`a3 task run` remains supported",
 	} {

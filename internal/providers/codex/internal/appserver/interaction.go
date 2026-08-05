@@ -128,9 +128,6 @@ func (r *Runtime) handleCommandApproval(id, raw json.RawMessage) error {
 			Detail: commandApprovalSummary(params),
 		},
 		Respond: func(ctx context.Context, response providers.InteractionResponse) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			decision := decline
 			if !response.Cancel {
 				if response.Decision < 0 || response.Decision >= len(native) {
@@ -138,7 +135,7 @@ func (r *Runtime) handleCommandApproval(id, raw json.RawMessage) error {
 				}
 				decision = native[response.Decision]
 			}
-			return r.writeInteractionResult(id, map[string]any{"decision": decision})
+			return r.writeInteractionResult(ctx, id, map[string]any{"decision": decision})
 		},
 	}
 	r.relayServerRequest(id, request)
@@ -381,9 +378,6 @@ func (r *Runtime) handleFileChangeApproval(id, raw json.RawMessage) error {
 
 func decisionResponder(r *Runtime, id json.RawMessage, native []json.RawMessage, denied json.RawMessage) func(context.Context, providers.InteractionResponse) error {
 	return func(ctx context.Context, response providers.InteractionResponse) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		decision := denied
 		if !response.Cancel {
 			if response.Decision < 0 || response.Decision >= len(native) {
@@ -391,7 +385,7 @@ func decisionResponder(r *Runtime, id json.RawMessage, native []json.RawMessage,
 			}
 			decision = native[response.Decision]
 		}
-		return r.writeInteractionResult(id, map[string]any{"decision": decision})
+		return r.writeInteractionResult(ctx, id, map[string]any{"decision": decision})
 	}
 }
 
@@ -427,11 +421,8 @@ func (r *Runtime) handlePermissionsApproval(id, raw json.RawMessage) error {
 			Tool: "permissions", Workdir: params.Cwd, Reason: stringValue(params.Reason), Detail: permissionSummary(params.Permissions),
 		},
 		Respond: func(ctx context.Context, response providers.InteractionResponse) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			if response.Cancel || response.Decision == 2 {
-				return r.writeInteractionResult(id, denyResult)
+				return r.writeInteractionResult(ctx, id, denyResult)
 			}
 			scope := "turn"
 			if response.Decision == 1 {
@@ -439,7 +430,7 @@ func (r *Runtime) handlePermissionsApproval(id, raw json.RawMessage) error {
 			} else if response.Decision != 0 {
 				return errors.New("invalid normalized Codex permission response")
 			}
-			return r.writeInteractionResult(id, map[string]any{
+			return r.writeInteractionResult(ctx, id, map[string]any{
 				"permissions": append(json.RawMessage(nil), params.Permissions...),
 				"scope":       scope,
 			})
@@ -744,17 +735,14 @@ func (r *Runtime) handleToolUserInput(id, raw json.RawMessage) error {
 		Context:  providers.InteractionContext{Tool: "request-user-input"},
 		Deadline: deadline,
 		Respond: func(ctx context.Context, response providers.InteractionResponse) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			if response.Cancel {
-				return r.writeInteractionResult(id, denyResult)
+				return r.writeInteractionResult(ctx, id, denyResult)
 			}
 			answers, err := toolAnswers(params.Questions, response.Answers)
 			if err != nil {
 				return err
 			}
-			return r.writeInteractionResult(id, map[string]any{"answers": answers})
+			return r.writeInteractionResult(ctx, id, map[string]any{"answers": answers})
 		},
 	}
 	r.relayServerRequest(id, request)
@@ -876,16 +864,13 @@ func (r *Runtime) handleMCPElicitation(id, raw json.RawMessage) error {
 			},
 			Context: providers.InteractionContext{Tool: "mcp-elicitation", Detail: displayURL(*params.URL)},
 			Respond: func(ctx context.Context, response providers.InteractionResponse) error {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
 				action := "decline"
 				if !response.Cancel && response.Decision == 0 {
 					action = "accept"
 				} else if !response.Cancel && response.Decision != 1 {
 					return errors.New("invalid normalized Codex MCP URL response")
 				}
-				return r.writeInteractionResult(id, map[string]any{"action": action})
+				return r.writeInteractionResult(ctx, id, map[string]any{"action": action})
 			},
 		}
 		r.relayServerRequest(id, request)
@@ -910,17 +895,14 @@ func (r *Runtime) handleMCPElicitation(id, raw json.RawMessage) error {
 				return err
 			},
 			Respond: func(ctx context.Context, response providers.InteractionResponse) error {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
 				if response.Cancel {
-					return r.writeInteractionResult(id, declineResult)
+					return r.writeInteractionResult(ctx, id, declineResult)
 				}
 				content, err := mcpFormContent(fields, response.Answers)
 				if err != nil {
 					return err
 				}
-				return r.writeInteractionResult(id, map[string]any{"action": "accept", "content": content})
+				return r.writeInteractionResult(ctx, id, map[string]any{"action": "accept", "content": content})
 			},
 		}
 		r.relayServerRequest(id, request)
@@ -1582,9 +1564,11 @@ func (r *Runtime) writeRPCResult(id json.RawMessage, result any) error {
 	return r.write(map[string]any{"id": append(json.RawMessage(nil), id...), "result": result})
 }
 
-func (r *Runtime) writeInteractionResult(id json.RawMessage, result any) error {
-	err := r.writeRPCResult(id, result)
-	if err != nil {
+func (r *Runtime) writeInteractionResult(ctx context.Context, id json.RawMessage, result any) error {
+	err := r.writeContext(ctx, map[string]any{
+		"id": append(json.RawMessage(nil), id...), "result": result,
+	})
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		r.fail(fmt.Errorf("write Codex interaction response: %w", err))
 	}
 	return err

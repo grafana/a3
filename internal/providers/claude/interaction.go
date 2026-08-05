@@ -66,14 +66,11 @@ func (r *Runtime) handleCanUseTool(id string, raw json.RawMessage) error {
 		Decisions: decisions,
 		Context:   claudePermissionContext(native),
 		Respond: func(ctx context.Context, response providers.InteractionResponse) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			payload, err := claudePermissionResponse(input, suggestions, response)
 			if err != nil {
 				return err
 			}
-			return r.writeControlSuccess(id, payload)
+			return r.writeControlSuccessContext(ctx, id, payload)
 		},
 	}
 	return r.relayControlRequest(id, request)
@@ -321,11 +318,8 @@ func (r *Runtime) handleAskUserQuestion(id string, native claudeToolRequest) err
 		Questions: questions,
 		Context:   providers.InteractionContext{Tool: "AskUserQuestion"},
 		Respond: func(ctx context.Context, response providers.InteractionResponse) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			if response.Cancel {
-				return r.writeControlSuccess(id, map[string]any{
+				return r.writeControlSuccessContext(ctx, id, map[string]any{
 					"behavior": "deny", "message": "Canceled by user", "interrupt": true,
 				})
 			}
@@ -333,7 +327,7 @@ func (r *Runtime) handleAskUserQuestion(id string, native claudeToolRequest) err
 			if err != nil {
 				return err
 			}
-			return r.writeControlSuccess(id, map[string]any{
+			return r.writeControlSuccessContext(ctx, id, map[string]any{
 				"behavior": "allow",
 				"updatedInput": map[string]any{
 					"questions": originalQuestions,
@@ -422,17 +416,14 @@ func (r *Runtime) handleElicitation(id string, raw json.RawMessage) error {
 			return err
 		},
 		Respond: func(ctx context.Context, response providers.InteractionResponse) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			if response.Cancel {
-				return r.writeControlSuccess(id, map[string]any{"action": "cancel"})
+				return r.writeControlSuccessContext(ctx, id, map[string]any{"action": "cancel"})
 			}
 			content, err := claudeFormContent(fields, response.Answers)
 			if err != nil {
 				return err
 			}
-			return r.writeControlSuccess(id, map[string]any{"action": "accept", "content": content})
+			return r.writeControlSuccessContext(ctx, id, map[string]any{"action": "accept", "content": content})
 		},
 	}
 	return r.relayControlRequest(id, request)
@@ -447,11 +438,22 @@ func (r *Runtime) relayControlRequest(id string, interaction providers.Interacti
 		}
 		err := nativeRespond(ctx, response)
 		if err != nil {
-			request.failResponse(err)
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				if !request.cancelResponse() {
+					return providers.ErrInteractionClosed
+				}
+				r.forgetControlRequest(id, request)
+				return err
+			}
+			if !request.failResponse(err) {
+				return providers.ErrInteractionClosed
+			}
 			r.fail(fmt.Errorf("write Claude interaction response: %w", err))
 			return err
 		}
-		request.finishResponse()
+		if !request.finishResponse() {
+			return providers.ErrInteractionClosed
+		}
 		r.forgetControlRequest(id, request)
 		return nil
 	}
@@ -529,21 +531,35 @@ func (r *claudeControlRequest) claimResponse() bool {
 	return true
 }
 
-func (r *claudeControlRequest) finishResponse() {
+func (r *claudeControlRequest) finishResponse() bool {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.state == claudeRequestResponding {
 		r.state = claudeRequestResponded
+		return true
 	}
-	r.mu.Unlock()
+	return false
 }
 
-func (r *claudeControlRequest) failResponse(err error) {
+func (r *claudeControlRequest) failResponse(err error) bool {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.state == claudeRequestResponding {
 		r.state = claudeRequestFailed
 		r.err = err
+		return true
 	}
-	r.mu.Unlock()
+	return false
+}
+
+func (r *claudeControlRequest) cancelResponse() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.state != claudeRequestResponding {
+		return false
+	}
+	r.state = claudeRequestCanceled
+	return true
 }
 
 func (r *claudeControlRequest) cancel() {
@@ -556,7 +572,7 @@ func (r *claudeControlRequest) fail(err error) {
 
 func (r *claudeControlRequest) settle(state claudeControlRequestState, err error) {
 	r.mu.Lock()
-	if r.state != claudeRequestPending {
+	if r.state != claudeRequestPending && r.state != claudeRequestResponding {
 		r.mu.Unlock()
 		return
 	}

@@ -381,6 +381,41 @@ func TestProcessStopReturnsWhenContextIsCanceled(t *testing.T) {
 	subprocess.finish(errors.New("terminated"))
 }
 
+func TestProcessForceStopEscalatesAfterGracefulTimeout(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	process, err := client.Start(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	<-process.ready
+
+	gracefulCtx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := process.Stop(gracefulCtx, false); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("graceful Stop error = %v, want context.DeadlineExceeded", err)
+	}
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+
+	forceDone := make(chan error, 1)
+	go func() { forceDone <- process.Stop(context.Background(), true) }()
+	select {
+	case <-subprocess.killCh:
+	case <-time.After(time.Second):
+		subprocess.finish(errors.New("released after missing force escalation"))
+		<-forceDone
+		t.Fatal("force Stop did not kill after graceful timeout")
+	}
+	subprocess.finish(errors.New("killed"))
+	if err := <-forceDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func collectStream(t *testing.T, stream <-chan StreamEvent) []TextEvent {
 	t.Helper()
 	var events []TextEvent

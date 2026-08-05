@@ -63,6 +63,8 @@ const (
 	InteractionQuestionEditor      InteractionQuestionKind = "editor"
 )
 
+const providerCancellationTimeout = 250 * time.Millisecond
+
 // InteractionEvent is a provider-neutral request lifecycle event. IDs are
 // synthetic and opaque; terminal events repeat the request without answers.
 type InteractionEvent struct {
@@ -133,27 +135,33 @@ var (
 type interactionBroker struct {
 	conversation *Conversation
 
-	mu      sync.Mutex
-	entries map[string]*interactionEntry
-	order   []string
-	closed  bool
+	mu         sync.Mutex
+	registerWG sync.WaitGroup
+	deadlineWG sync.WaitGroup
+	publishWG  sync.WaitGroup
+	entries    map[string]*interactionEntry
+	order      []string
+	closed     bool
+	closeDone  chan struct{}
 }
 
 type interactionEntry struct {
-	event      InteractionEvent
-	request    providers.Interaction
-	decisions  map[string]int
-	questions  map[string]int
-	options    []map[string]int
-	responding bool
-	terminal   bool
-	deadline   *time.Timer
+	event         InteractionEvent
+	request       providers.Interaction
+	decisions     map[string]int
+	questions     map[string]int
+	options       []map[string]int
+	responding    bool
+	terminal      bool
+	deadline      *time.Timer
+	respondCancel context.CancelFunc
 }
 
 func newInteractionBroker(conversation *Conversation) *interactionBroker {
 	return &interactionBroker{
 		conversation: conversation,
 		entries:      make(map[string]*interactionEntry),
+		closeDone:    make(chan struct{}),
 	}
 }
 
@@ -230,9 +238,14 @@ func (b *interactionBroker) register(request providers.Interaction) providers.In
 		b.mu.Unlock()
 		return closedInteractionHandle{}
 	}
+	b.registerWG.Add(1)
 	b.entries[event.ID] = entry
 	b.order = append(b.order, event.ID)
+	if !request.Deadline.IsZero() {
+		b.deadlineWG.Add(1)
+	}
 	b.mu.Unlock()
+	defer b.registerWG.Done()
 
 	b.conversation.appendInteractionEvent(event)
 	b.armDeadline(event.ID, request.Deadline)
@@ -247,12 +260,17 @@ func (b *interactionBroker) armDeadline(id string, deadline time.Time) {
 	if duration < 0 {
 		duration = 0
 	}
-	timer := time.AfterFunc(duration, func() { b.timeout(id) })
+	timer := time.AfterFunc(duration, func() {
+		defer b.deadlineWG.Done()
+		b.timeout(id)
+	})
 	b.mu.Lock()
 	entry := b.entries[id]
 	if entry == nil || entry.terminal {
 		b.mu.Unlock()
-		timer.Stop()
+		if timer.Stop() {
+			b.deadlineWG.Done()
+		}
 		return
 	}
 	entry.deadline = timer
@@ -260,63 +278,103 @@ func (b *interactionBroker) armDeadline(id string, deadline time.Time) {
 }
 
 func (b *interactionBroker) timeout(id string) {
-	response, ok := b.claimCancellation(id)
-	if !ok {
+	b.mu.Lock()
+	entry := b.entries[id]
+	if entry == nil || entry.terminal {
+		b.mu.Unlock()
 		return
 	}
-	err := response(context.Background(), providers.InteractionResponse{Cancel: true})
-	if err != nil {
-		b.terminalize(id, InteractionStateFailed)
+	if entry.responding {
+		b.mu.Unlock()
+		b.terminalize(id, InteractionStateCanceled)
 		return
 	}
-	b.terminalize(id, InteractionStateCanceled)
+	entry.responding = true
+	respond := entry.request.Respond
+	b.mu.Unlock()
+
+	if !b.terminalize(id, InteractionStateCanceled) || respond == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), providerCancellationTimeout)
+	defer cancel()
+	_ = respond(ctx, providers.InteractionResponse{Decision: -1, Cancel: true})
 }
 
 func (b *interactionBroker) respond(ctx context.Context, response InteractionResponse) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	providerResponse, respond, err := b.validateAndClaim(response)
+	providerResponse, respond, providerCtx, cancel, err := b.validateAndClaim(ctx, response)
 	if err != nil {
 		return err
 	}
-	if err := respond(ctx, providerResponse); err != nil {
+	defer cancel()
+	if err := respond(providerCtx, providerResponse); err != nil {
 		if errors.Is(err, providers.ErrInteractionClosed) {
+			b.terminalize(response.ID, InteractionStateCanceled)
 			return ErrInteractionClosed
 		}
-		b.terminalize(response.ID, InteractionStateFailed)
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if !b.terminalize(response.ID, InteractionStateCanceled) {
+				return ErrInteractionClosed
+			}
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+			if errors.Is(providerCtx.Err(), context.DeadlineExceeded) {
+				return ErrInteractionClosed
+			}
+			if providerErr := providerCtx.Err(); providerErr != nil {
+				return providerErr
+			}
+			return err
+		}
+		if !b.terminalize(response.ID, InteractionStateFailed) {
+			return ErrInteractionClosed
+		}
 		return fmt.Errorf("respond to provider interaction: %w", err)
 	}
 	state := InteractionStateResolved
 	if response.Cancel {
 		state = InteractionStateCanceled
 	}
-	b.terminalize(response.ID, state)
+	if !b.terminalize(response.ID, state) {
+		return ErrInteractionClosed
+	}
 	return nil
 }
 
-func (b *interactionBroker) validateAndClaim(response InteractionResponse) (providers.InteractionResponse, func(context.Context, providers.InteractionResponse) error, error) {
+func (b *interactionBroker) validateAndClaim(ctx context.Context, response InteractionResponse) (providers.InteractionResponse, func(context.Context, providers.InteractionResponse) error, context.Context, context.CancelFunc, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	entry, ok := b.entries[response.ID]
 	if !ok {
-		return providers.InteractionResponse{}, nil, ErrInteractionUnknown
+		return providers.InteractionResponse{}, nil, nil, nil, ErrInteractionUnknown
 	}
 	if entry.terminal || entry.responding {
-		return providers.InteractionResponse{}, nil, ErrInteractionClosed
+		return providers.InteractionResponse{}, nil, nil, nil, ErrInteractionClosed
 	}
 	providerResponse, err := validateInteractionResponse(entry, response)
 	if err != nil {
-		return providers.InteractionResponse{}, nil, err
+		return providers.InteractionResponse{}, nil, nil, nil, err
 	}
 	if entry.request.Validate != nil {
 		if err := entry.request.Validate(providerResponse); err != nil {
-			return providers.InteractionResponse{}, nil, fmt.Errorf("%w: %v", ErrInteractionInvalidResponse, err)
+			return providers.InteractionResponse{}, nil, nil, nil, fmt.Errorf("%w: %v", ErrInteractionInvalidResponse, err)
 		}
 	}
+	var providerCtx context.Context
+	var cancel context.CancelFunc
+	if !entry.event.Deadline.IsZero() {
+		providerCtx, cancel = context.WithDeadline(ctx, entry.event.Deadline)
+	} else {
+		providerCtx, cancel = context.WithCancel(ctx)
+	}
 	entry.responding = true
-	return providerResponse, entry.request.Respond, nil
+	entry.respondCancel = cancel
+	return providerResponse, entry.request.Respond, providerCtx, cancel, nil
 }
 
 func validateInteractionResponse(entry *interactionEntry, response InteractionResponse) (providers.InteractionResponse, error) {
@@ -410,17 +468,6 @@ func normalizeInteractionAnswer(questionIndex int, question InteractionQuestion,
 	return result, nil
 }
 
-func (b *interactionBroker) claimCancellation(id string) (func(context.Context, providers.InteractionResponse) error, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	entry := b.entries[id]
-	if entry == nil || entry.terminal || entry.responding {
-		return nil, false
-	}
-	entry.responding = true
-	return entry.request.Respond, true
-}
-
 func (b *interactionBroker) terminalize(id string, state InteractionState) bool {
 	b.mu.Lock()
 	entry := b.entries[id]
@@ -428,15 +475,26 @@ func (b *interactionBroker) terminalize(id string, state InteractionState) bool 
 		b.mu.Unlock()
 		return false
 	}
+	b.publishWG.Add(1)
 	entry.terminal = true
 	entry.responding = false
+	respondCancel := entry.respondCancel
+	entry.respondCancel = nil
+	deadlineStopped := false
 	if entry.deadline != nil {
-		entry.deadline.Stop()
+		deadlineStopped = entry.deadline.Stop()
 	}
 	event := cloneInteractionEvent(entry.event)
 	event.State = state
 	event.Time = time.Now()
 	b.mu.Unlock()
+	defer b.publishWG.Done()
+	if respondCancel != nil {
+		respondCancel()
+	}
+	if deadlineStopped {
+		b.deadlineWG.Done()
+	}
 
 	b.conversation.appendInteractionEvent(event)
 	return true
@@ -445,15 +503,24 @@ func (b *interactionBroker) terminalize(id string, state InteractionState) bool 
 func (b *interactionBroker) close() {
 	b.mu.Lock()
 	if b.closed {
+		done := b.closeDone
 		b.mu.Unlock()
+		<-done
 		return
 	}
 	b.closed = true
+	b.mu.Unlock()
+
+	b.registerWG.Wait()
+	b.mu.Lock()
 	ids := append([]string(nil), b.order...)
 	b.mu.Unlock()
 	for _, id := range ids {
 		b.terminalize(id, InteractionStateCanceled)
 	}
+	b.deadlineWG.Wait()
+	b.publishWG.Wait()
+	close(b.closeDone)
 }
 
 func (r *Conversation) appendInteractionEvent(event InteractionEvent) {

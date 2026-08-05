@@ -3,6 +3,7 @@
 package codexapp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,11 +70,14 @@ type Callbacks struct {
 
 // Runtime manages one initialized app-server connection and one turn.
 type Runtime struct {
-	stdin     io.Writer
-	config    Config
-	callbacks Callbacks
+	stdin       io.Writer
+	stdinCloser io.Closer
+	config      Config
+	callbacks   Callbacks
 
 	writeMu          sync.Mutex
+	closeOnce        sync.Once
+	closeErr         error
 	mu               sync.Mutex
 	nextID           int64
 	threadID         string
@@ -87,7 +91,7 @@ type Runtime struct {
 
 // New creates a Codex app-server runtime over stdin.
 func New(stdin io.Writer, config Config, callbacks Callbacks) *Runtime {
-	return &Runtime{
+	runtime := &Runtime{
 		stdin:     stdin,
 		config:    config,
 		callbacks: callbacks,
@@ -96,6 +100,8 @@ func New(stdin io.Writer, config Config, callbacks Callbacks) *Runtime {
 		threads:   make(map[string]Thread),
 		requests:  make(map[string]*serverRequest),
 	}
+	runtime.stdinCloser, _ = stdin.(io.Closer)
+	return runtime
 }
 
 // Start begins the mandatory initialize handshake.
@@ -145,6 +151,15 @@ func hasRPCID(id json.RawMessage) bool {
 // Interrupt asks app-server to stop the active turn. If the handshake has not
 // produced a turn yet, one interrupt is queued until the turn starts.
 func (r *Runtime) Interrupt() error {
+	return r.InterruptContext(context.Background())
+}
+
+// InterruptContext asks app-server to stop the active turn and bounds a
+// potentially blocked protocol write by ctx.
+func (r *Runtime) InterruptContext(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.settled {
@@ -154,12 +169,12 @@ func (r *Runtime) Interrupt() error {
 		r.interruptPending = true
 		return nil
 	}
-	return r.writeInterruptLocked()
+	return r.writeInterruptLocked(ctx)
 }
 
-func (r *Runtime) writeInterruptLocked() error {
+func (r *Runtime) writeInterruptLocked(ctx context.Context) error {
 	r.nextID++
-	return r.writeRequest(r.nextID, "turn/interrupt", map[string]any{
+	return r.writeRequestContext(ctx, r.nextID, "turn/interrupt", map[string]any{
 		"threadId": r.threadID,
 		"turnId":   r.turnID,
 	})
@@ -168,7 +183,13 @@ func (r *Runtime) writeInterruptLocked() error {
 // Stop interrupts the active turn when possible and terminalizes every open
 // activity as stopped in deterministic ID order.
 func (r *Runtime) Stop() error {
-	err := r.Interrupt()
+	return r.StopContext(context.Background())
+}
+
+// StopContext interrupts and settles the active turn, bounding the interrupt
+// write by ctx.
+func (r *Runtime) StopContext(ctx context.Context) error {
+	err := r.InterruptContext(ctx)
 	r.complete("stopped", nil)
 	return err
 }
@@ -254,7 +275,7 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 		r.interruptPending = false
 		var interruptErr error
 		if interrupt {
-			interruptErr = r.writeInterruptLocked()
+			interruptErr = r.writeInterruptLocked(context.Background())
 		}
 		r.mu.Unlock()
 		if interruptErr != nil {
@@ -616,6 +637,10 @@ func (r *Runtime) writeRequest(id int64, method string, params any) error {
 	return r.write(map[string]any{"id": id, "method": method, "params": params})
 }
 
+func (r *Runtime) writeRequestContext(ctx context.Context, id int64, method string, params any) error {
+	return r.writeContext(ctx, map[string]any{"id": id, "method": method, "params": params})
+}
+
 func (r *Runtime) writeNotification(method string, params any) error {
 	message := map[string]any{"method": method}
 	if params != nil {
@@ -642,6 +667,22 @@ func (r *Runtime) write(message any) error {
 	encoded = append(encoded, '\n')
 	_, err = r.stdin.Write(encoded)
 	return err
+}
+
+func (r *Runtime) writeContext(ctx context.Context, message any) error {
+	if r.stdinCloser == nil {
+		return r.write(message)
+	}
+	return providers.RunCancellableWrite(ctx, r.closeStdin, func() error {
+		return r.write(message)
+	})
+}
+
+func (r *Runtime) closeStdin() error {
+	r.closeOnce.Do(func() {
+		r.closeErr = r.stdinCloser.Close()
+	})
+	return r.closeErr
 }
 
 func requestName(id json.RawMessage) string {

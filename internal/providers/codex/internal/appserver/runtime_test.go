@@ -8,7 +8,9 @@ package codexapp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -244,6 +246,38 @@ func TestRuntimeInterruptsKnownTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRPC(t, rpcLines(t, stdin.String())[0], "turn/interrupt", map[string]any{"threadId": "thread-1", "turnId": "turn-1"})
+}
+
+func TestRuntimeStopContextUnblocksInterruptWrite(t *testing.T) {
+	t.Parallel()
+
+	stdin := newContextBlockingServerWriter()
+	runtime := New(stdin, Config{}, Callbacks{})
+	runtime.threadID = "thread-1"
+	runtime.turnID = "turn-1"
+	ctx, cancel := context.WithCancel(context.Background())
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- runtime.StopContext(ctx) }()
+	select {
+	case <-stdin.blocked:
+	case <-time.After(time.Second):
+		t.Fatal("interrupt write did not block")
+	}
+	cancel()
+	select {
+	case err := <-stopDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("StopContext error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("StopContext remained blocked after context cancellation")
+	}
+	if !runtime.Completed() {
+		t.Fatal("StopContext did not settle the runtime")
+	}
+	if !stdin.Closed() {
+		t.Fatal("StopContext did not close stdin")
+	}
 }
 
 func TestRuntimeQueuesOneInterruptUntilTurnStarts(t *testing.T) {

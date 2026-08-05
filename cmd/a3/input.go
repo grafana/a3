@@ -57,6 +57,7 @@ type cliInputArbiter struct {
 	input  io.WriteCloser
 
 	closeInputOnce sync.Once
+	closeInputErr  error
 
 	mu           sync.Mutex
 	pending      []a3.InteractionEvent
@@ -75,15 +76,23 @@ func newCLIInputArbiter(run cliInputConversation, reader cliTerminalReader, stde
 	}
 }
 
-func (a *cliInputArbiter) Run(ctx context.Context) error {
+func (a *cliInputArbiter) Run(ctx context.Context) (runErr error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	defer a.closeInput()
+	defer func() {
+		if err := a.closeInput(); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("close conversation input: %w", err))
+		}
+	}()
 	if closer, ok := a.reader.(io.Closer); ok {
-		defer func() { _ = closer.Close() }()
+		defer func() {
+			if err := closer.Close(); err != nil {
+				runErr = errors.Join(runErr, fmt.Errorf("close terminal input: %w", err))
+			}
+		}()
 	}
 
 	if !a.relay {
@@ -580,15 +589,18 @@ func (a *cliInputArbiter) respondSafeDenial(ctx context.Context, event a3.Intera
 	return fmt.Errorf("deny interaction after input closed: %w", err)
 }
 
-func (a *cliInputArbiter) closeInput() {
-	a.closeInputOnce.Do(func() { _ = a.input.Close() })
+func (a *cliInputArbiter) closeInput() error {
+	a.closeInputOnce.Do(func() { a.closeInputErr = a.input.Close() })
+	return a.closeInputErr
 }
 
 type bufferedCLITerminalReader struct {
-	lines     chan cliTerminalLine
-	done      chan struct{}
-	closeOnce sync.Once
-	closer    io.Closer
+	lines      chan cliTerminalLine
+	done       chan struct{}
+	workerDone chan struct{}
+	closeOnce  sync.Once
+	closer     io.Closer
+	closeErr   error
 }
 
 type cliTerminalLine struct {
@@ -597,9 +609,12 @@ type cliTerminalLine struct {
 }
 
 func newBufferedCLITerminalReader(reader io.Reader) *bufferedCLITerminalReader {
-	result := &bufferedCLITerminalReader{lines: make(chan cliTerminalLine, 1), done: make(chan struct{})}
+	result := &bufferedCLITerminalReader{
+		lines: make(chan cliTerminalLine, 1), done: make(chan struct{}), workerDone: make(chan struct{}),
+	}
 	result.closer, _ = reader.(io.Closer)
 	go func() {
+		defer close(result.workerDone)
 		defer close(result.lines)
 		scanner := bufio.NewScanner(reader)
 		for scanner.Scan() {
@@ -632,12 +647,12 @@ func (r *bufferedCLITerminalReader) ReadLine(ctx context.Context, _ bool) (strin
 }
 
 func (r *bufferedCLITerminalReader) Close() error {
-	var err error
 	r.closeOnce.Do(func() {
 		close(r.done)
 		if r.closer != nil {
-			err = r.closer.Close()
+			r.closeErr = r.closer.Close()
 		}
 	})
-	return err
+	<-r.workerDone
+	return r.closeErr
 }

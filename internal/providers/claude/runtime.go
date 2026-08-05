@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"unicode"
@@ -178,7 +179,14 @@ func (r *Runtime) Completed() bool {
 // Close settles provider-owned requests and closes the physical transport.
 // It is safe to call after process EOF or during shutdown.
 func (r *Runtime) Close() error {
-	requests := r.detachRequests()
+	r.mu.Lock()
+	r.closed = true
+	requests := make([]*claudeControlRequest, 0, len(r.requests))
+	for _, request := range r.requests {
+		requests = append(requests, request)
+	}
+	r.requests = make(map[string]*claudeControlRequest)
+	r.mu.Unlock()
 	for _, request := range requests {
 		request.cancel()
 	}
@@ -219,7 +227,7 @@ func (r *Runtime) HandleLine(line string) {
 		r.completeTurn()
 	}
 	if event.Err != nil {
-		r.fail(event.Err)
+		r.failTerminalResult(event.Err)
 		return
 	}
 }
@@ -387,7 +395,7 @@ func (r *Runtime) completeTurn() {
 		request.cancel()
 	}
 	if closeNow {
-		if err := r.closeStdin(); err != nil {
+		if err := r.closeStdin(); err != nil && !errors.Is(err, os.ErrClosed) && !errors.Is(err, io.ErrClosedPipe) {
 			r.fail(fmt.Errorf("close Claude input after result: %w", err))
 		}
 	}
@@ -425,7 +433,11 @@ func (r *Runtime) writeUserLocked(text string) error {
 }
 
 func (r *Runtime) writeControlSuccess(id string, response any) error {
-	return r.write(map[string]any{
+	return r.writeControlSuccessContext(context.Background(), id, response)
+}
+
+func (r *Runtime) writeControlSuccessContext(ctx context.Context, id string, response any) error {
+	return r.writeContext(ctx, map[string]any{
 		"type": "control_response",
 		"response": map[string]any{
 			"subtype": "success", "request_id": id, "response": response,
@@ -460,22 +472,39 @@ func (r *Runtime) write(value any) error {
 	return err
 }
 
+func (r *Runtime) writeContext(ctx context.Context, value any) error {
+	return providers.RunCancellableWrite(ctx, r.closeStdin, func() error {
+		return r.write(value)
+	})
+}
+
 func (r *Runtime) closeStdin() error {
 	r.closeOnce.Do(func() {
 		r.mu.Lock()
 		r.closed = true
 		r.mu.Unlock()
 		r.closeErr = r.stdin.Close()
+		if errors.Is(r.closeErr, os.ErrClosed) || errors.Is(r.closeErr, io.ErrClosedPipe) {
+			r.closeErr = nil
+		}
 	})
 	return r.closeErr
 }
 
 func (r *Runtime) fail(err error) {
+	r.recordFailure(err, false)
+}
+
+func (r *Runtime) failTerminalResult(err error) {
+	r.recordFailure(err, true)
+}
+
+func (r *Runtime) recordFailure(err error, allowClosed bool) {
 	if err == nil {
 		return
 	}
 	r.mu.Lock()
-	if r.failed {
+	if r.failed || (r.closed && !allowClosed) {
 		r.mu.Unlock()
 		return
 	}
@@ -526,9 +555,10 @@ func safeClaudeDisplay(value string) string {
 	if len(value) <= maxActivityDetailBytes {
 		return value
 	}
-	end := maxActivityDetailBytes
+	const ellipsis = "…"
+	end := maxActivityDetailBytes - len(ellipsis)
 	for end > 0 && !utf8.ValidString(value[:end]) {
 		end--
 	}
-	return value[:end] + "…"
+	return value[:end] + ellipsis
 }

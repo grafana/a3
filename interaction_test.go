@@ -11,13 +11,17 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/grafana/a3/internal/providers"
+	providercodex "github.com/grafana/a3/internal/providers/codex"
 )
 
 func TestPiInteractionRelayContinuesConversation(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake))
+	hooks := &recordingConversationHooks{name: "privacy"}
+	client, cleanup := newTestClient(withProcessRunner(fake), WithHook(hooks.Hook))
 	defer cleanup()
 
 	conversation, err := client.Start(context.Background(), Request{
@@ -77,19 +81,27 @@ func TestPiInteractionRelayContinuesConversation(t *testing.T) {
 	process.stdout.WriteString(`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}` + "\n")
 	process.stdout.WriteString(`{"type":"agent_settled"}` + "\n")
 
-	waitDone := make(chan error, 1)
+	waitDone := make(chan struct {
+		result Result
+		err    error
+	}, 1)
 	go func() {
-		_, waitErr := conversation.Wait(context.Background())
-		waitDone <- waitErr
+		result, waitErr := conversation.Wait(context.Background())
+		waitDone <- struct {
+			result Result
+			err    error
+		}{result: result, err: waitErr}
 	}()
 	commands = waitForRPCCommands(t, process.stdin, 3)
 	stateID, _ := commands[2]["id"].(string)
 	process.stdout.WriteString(`{"id":"` + stateID + `","type":"response","command":"get_state","success":true,"data":{"sessionId":"pi-session-1"}}` + "\n")
 	waitForClosedStdin(t, process.stdin)
 	process.finish(nil)
-	if err := <-waitDone; err != nil {
-		t.Fatal(err)
+	finished := <-waitDone
+	if finished.err != nil {
+		t.Fatal(finished.err)
 	}
+	assertManagedProtocolPrivate(t, finished.result, hooks, "dialog-1", `"extension_ui_request"`, promptID, stateID)
 
 	for event := range stream {
 		if final, ok := event.(ConversationEvent); ok && final.State != ConversationStateRunning {
@@ -237,6 +249,365 @@ func TestPiInteractionTimeoutCancelsProvider(t *testing.T) {
 	_, _ = conversation.Wait(context.Background())
 }
 
+func TestInteractionDeadlineBoundsBlockedProviderCancellation(t *testing.T) {
+	t.Parallel()
+
+	conversation := newActivityTestProcess()
+	conversation.req.Provider = Pi
+	conversation.capabilities.Interactions = true
+	conversation.interactions = newInteractionBroker(conversation)
+	stream := conversation.Stream(context.Background())
+	respondStarted := make(chan struct{})
+	respondCanceled := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+
+	conversation.registerProviderInteraction(providers.Interaction{
+		Kind:     providers.InteractionKindQuestion,
+		Title:    "Name",
+		Deadline: time.Now().Add(25 * time.Millisecond),
+		Questions: []providers.InteractionQuestion{{
+			Prompt: "Name", Kind: providers.InteractionQuestionText, Required: true,
+		}},
+		Respond: func(ctx context.Context, _ providers.InteractionResponse) error {
+			close(respondStarted)
+			select {
+			case <-ctx.Done():
+				close(respondCanceled)
+				return ctx.Err()
+			case <-release:
+				return nil
+			}
+		},
+	})
+	pending := waitForInteractionState(t, stream, InteractionStatePending)
+	terminal := waitForInteractionState(t, stream, InteractionStateCanceled)
+	if terminal.ID != pending.ID {
+		t.Fatalf("terminal ID = %q, want %q", terminal.ID, pending.ID)
+	}
+	select {
+	case <-respondStarted:
+	case <-time.After(time.Second):
+		t.Fatal("provider cancellation did not start")
+	}
+	select {
+	case <-respondCanceled:
+	case <-time.After(time.Second):
+		t.Fatal("blocked provider cancellation did not observe a bounded context")
+	}
+}
+
+func TestInteractionDeadlineCancelsBlockedClaimedResponse(t *testing.T) {
+	t.Parallel()
+
+	conversation := newActivityTestProcess()
+	conversation.req.Provider = Pi
+	conversation.capabilities.Interactions = true
+	conversation.interactions = newInteractionBroker(conversation)
+	stream := conversation.Stream(context.Background())
+	respondStarted := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+
+	conversation.registerProviderInteraction(providers.Interaction{
+		Kind:     providers.InteractionKindQuestion,
+		Title:    "Name",
+		Deadline: time.Now().Add(100 * time.Millisecond),
+		Questions: []providers.InteractionQuestion{{
+			Prompt: "Name", Kind: providers.InteractionQuestionText, Required: true,
+		}},
+		Respond: func(ctx context.Context, _ providers.InteractionResponse) error {
+			close(respondStarted)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-release:
+				return nil
+			}
+		},
+	})
+	pending := waitForInteractionState(t, stream, InteractionStatePending)
+	responseDone := make(chan error, 1)
+	go func() {
+		responseDone <- conversation.RespondInteraction(context.Background(), InteractionResponse{
+			ID: pending.ID,
+			Answers: []InteractionAnswer{{
+				QuestionID: pending.Questions[0].ID, Values: []string{"Ada"},
+			}},
+		})
+	}()
+	select {
+	case <-respondStarted:
+	case <-time.After(time.Second):
+		t.Fatal("provider response did not start")
+	}
+	terminal := waitForInteractionState(t, stream, InteractionStateCanceled)
+	if terminal.ID != pending.ID {
+		t.Fatalf("terminal ID = %q, want %q", terminal.ID, pending.ID)
+	}
+	select {
+	case err := <-responseDone:
+		if !errors.Is(err, ErrInteractionClosed) {
+			t.Fatalf("response error = %v, want ErrInteractionClosed", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("blocked claimed response did not return after its deadline")
+	}
+}
+
+func TestInteractionCallerCancellationPublishesCanceled(t *testing.T) {
+	t.Parallel()
+
+	conversation := newActivityTestProcess()
+	conversation.req.Provider = Pi
+	conversation.capabilities.Interactions = true
+	conversation.interactions = newInteractionBroker(conversation)
+	stream := conversation.Stream(context.Background())
+	respondStarted := make(chan struct{})
+
+	conversation.registerProviderInteraction(providers.Interaction{
+		Kind:  providers.InteractionKindQuestion,
+		Title: "Name",
+		Questions: []providers.InteractionQuestion{{
+			Prompt: "Name", Kind: providers.InteractionQuestionText, Required: true,
+		}},
+		Respond: func(ctx context.Context, _ providers.InteractionResponse) error {
+			close(respondStarted)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	})
+	pending := waitForInteractionState(t, stream, InteractionStatePending)
+	ctx, cancel := context.WithCancel(context.Background())
+	responseDone := make(chan error, 1)
+	go func() {
+		responseDone <- conversation.RespondInteraction(ctx, InteractionResponse{
+			ID: pending.ID,
+			Answers: []InteractionAnswer{{
+				QuestionID: pending.Questions[0].ID, Values: []string{"Ada"},
+			}},
+		})
+	}()
+	<-respondStarted
+	cancel()
+	if err := <-responseDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("response error = %v, want context.Canceled", err)
+	}
+	terminal := waitForInteractionState(t, stream, InteractionStateCanceled)
+	if terminal.ID != pending.ID {
+		t.Fatalf("terminal ID = %q, want %q", terminal.ID, pending.ID)
+	}
+}
+
+func TestInteractionBrokerCloseWaitsForDeadlineWork(t *testing.T) {
+	t.Parallel()
+
+	conversation := newActivityTestProcess()
+	conversation.req.Provider = Pi
+	broker := newInteractionBroker(conversation)
+	conversation.interactions = broker
+	respondStarted := make(chan struct{})
+	release := make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+
+	broker.register(providers.Interaction{
+		Kind:     providers.InteractionKindQuestion,
+		Title:    "Name",
+		Deadline: time.Now().Add(25 * time.Millisecond),
+		Respond: func(context.Context, providers.InteractionResponse) error {
+			close(respondStarted)
+			<-release
+			return nil
+		},
+	})
+	select {
+	case <-respondStarted:
+	case <-time.After(time.Second):
+		t.Fatal("deadline work did not start")
+	}
+
+	closeDone := make(chan struct{})
+	go func() {
+		broker.close()
+		close(closeDone)
+	}()
+	select {
+	case <-closeDone:
+		t.Fatal("broker close returned before deadline work exited")
+	case <-time.After(25 * time.Millisecond):
+	}
+	close(release)
+	released = true
+	select {
+	case <-closeDone:
+	case <-time.After(time.Second):
+		t.Fatal("broker close did not return after deadline work exited")
+	}
+}
+
+func TestInteractionBrokerCloseWaitsForTerminalPublication(t *testing.T) {
+	t.Parallel()
+
+	conversation := newActivityTestProcess()
+	conversation.req.Provider = Pi
+	broker := newInteractionBroker(conversation)
+	conversation.interactions = broker
+	broker.register(providers.Interaction{
+		Kind:  providers.InteractionKindQuestion,
+		Title: "Name",
+		Questions: []providers.InteractionQuestion{{
+			Prompt: "Name", Kind: providers.InteractionQuestionText, Required: true,
+		}},
+		Respond: func(context.Context, providers.InteractionResponse) error { return nil },
+	})
+	broker.mu.Lock()
+	event := cloneInteractionEvent(broker.entries[broker.order[0]].event)
+	broker.mu.Unlock()
+
+	conversation.streamMu.Lock()
+	streamLocked := true
+	defer func() {
+		if streamLocked {
+			conversation.streamMu.Unlock()
+		}
+	}()
+	responseDone := make(chan error, 1)
+	go func() {
+		responseDone <- broker.respond(context.Background(), InteractionResponse{
+			ID: event.ID,
+			Answers: []InteractionAnswer{{
+				QuestionID: event.Questions[0].ID, Values: []string{"Ada"},
+			}},
+		})
+	}()
+	deadline := time.Now().Add(time.Second)
+	for {
+		broker.mu.Lock()
+		terminal := broker.entries[event.ID].terminal
+		broker.mu.Unlock()
+		if terminal {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("response did not reach terminal publication")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	closeDone := make(chan struct{})
+	go func() {
+		broker.close()
+		close(closeDone)
+	}()
+	select {
+	case <-closeDone:
+		t.Fatal("broker close returned before terminal event publication")
+	case <-time.After(25 * time.Millisecond):
+	}
+	conversation.streamMu.Unlock()
+	streamLocked = false
+	if err := <-responseDone; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-closeDone:
+	case <-time.After(time.Second):
+		t.Fatal("broker close did not return after terminal event publication")
+	}
+}
+
+func TestInteractionBrokerCloseWaitsForPendingPublication(t *testing.T) {
+	t.Parallel()
+
+	conversation := newActivityTestProcess()
+	conversation.req.Provider = Pi
+	broker := newInteractionBroker(conversation)
+	conversation.interactions = broker
+	conversation.streamMu.Lock()
+	streamLocked := true
+	defer func() {
+		if streamLocked {
+			conversation.streamMu.Unlock()
+		}
+	}()
+	registerDone := make(chan struct{})
+	go func() {
+		broker.register(providers.Interaction{
+			Kind:  providers.InteractionKindQuestion,
+			Title: "Name",
+		})
+		close(registerDone)
+	}()
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		broker.mu.Lock()
+		inserted := len(broker.order) == 1
+		broker.mu.Unlock()
+		if inserted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("registration did not insert the interaction")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	closeDone := make(chan struct{}, 2)
+	for range 2 {
+		go func() {
+			broker.close()
+			closeDone <- struct{}{}
+		}()
+	}
+	for {
+		broker.mu.Lock()
+		closed := broker.closed
+		terminal := broker.entries[broker.order[0]].terminal
+		broker.mu.Unlock()
+		if closed {
+			if terminal {
+				t.Fatal("close terminalized an interaction before its pending event was published")
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("broker close did not begin")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	conversation.streamMu.Unlock()
+	streamLocked = false
+	select {
+	case <-registerDone:
+	case <-time.After(time.Second):
+		t.Fatal("registration did not finish")
+	}
+	for range 2 {
+		select {
+		case <-closeDone:
+		case <-time.After(time.Second):
+			t.Fatal("broker close did not finish")
+		}
+	}
+
+	conversation.streamMu.Lock()
+	events := append([]StreamEvent(nil), conversation.streamEvents...)
+	conversation.streamMu.Unlock()
+	if len(events) != 2 {
+		t.Fatalf("stream events = %#v, want pending then canceled", events)
+	}
+	pending, pendingOK := events[0].(InteractionEvent)
+	canceled, canceledOK := events[1].(InteractionEvent)
+	if !pendingOK || !canceledOK || pending.State != InteractionStatePending || canceled.State != InteractionStateCanceled {
+		t.Fatalf("stream events = %#v, want pending then canceled", events)
+	}
+}
+
 func TestInteractionReplayAndLateResponse(t *testing.T) {
 	t.Parallel()
 
@@ -334,6 +705,13 @@ func TestStopCancelsPendingInteraction(t *testing.T) {
 	if err := conversation.Stop(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
+	result, waitErr := conversation.Wait(context.Background())
+	if !errors.Is(waitErr, ErrStopped) {
+		t.Fatalf("Wait error = %v, want ErrStopped", waitErr)
+	}
+	if strings.Contains(result.Stderr, "unexpected pi rpc EOF") {
+		t.Fatalf("expected shutdown leaked a protocol failure to stderr: %q", result.Stderr)
+	}
 
 	terminal := waitForInteractionState(t, stream, InteractionStateCanceled)
 	if terminal.ID != pending.ID {
@@ -348,6 +726,106 @@ func TestStopCancelsPendingInteraction(t *testing.T) {
 		}
 	}
 	t.Fatal("stream did not publish terminal conversation event")
+}
+
+func TestCodexForceStopBypassesBlockedGracefulProtocol(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{
+		Provider: Codex, Interactions: InteractionRelay,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	stdin := newKillUnblocksWriteCloser(4)
+	defer stdin.releaseKill()
+	defer func() {
+		subprocess.stdout.Close()
+		subprocess.stderr.Close()
+		select {
+		case subprocess.done <- errors.New("test cleanup"):
+		default:
+		}
+	}()
+	conversation.codexRPC = providercodex.NewRuntime(stdin, providercodex.RuntimeConfig{
+		Interactions: true,
+	}, providercodex.RuntimeCallbacks{
+		Interaction: conversation.providerInteractionCallback(),
+	})
+	if err := conversation.codexRPC.Start(); err != nil {
+		t.Fatal(err)
+	}
+	conversation.codexRPC.HandleLine(`{"id":1,"result":{}}`)
+	conversation.codexRPC.HandleLine(`{"id":2,"result":{"thread":{"id":"thread-1"}}}`)
+	conversation.codexRPC.HandleLine(`{"id":3,"result":{"turn":{"id":"turn-1"}}}`)
+	stream := conversation.Stream(context.Background())
+	conversation.codexRPC.HandleLine(`{"id":51,"method":"item/fileChange/requestApproval","params":{"threadId":"thread-1","turnId":"turn-1","itemId":"item-1","startedAtMs":1}}`)
+	pending := waitForInteractionState(t, stream, InteractionStatePending)
+	respondDone := make(chan error, 1)
+	go func() {
+		respondDone <- conversation.RespondInteraction(context.Background(), InteractionResponse{
+			ID: pending.ID, DecisionID: pending.Decisions[0].ID,
+		})
+	}()
+	select {
+	case <-stdin.blocked:
+	case <-time.After(time.Second):
+		t.Fatal("Codex interaction response did not block")
+	}
+
+	gracefulCtx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer cancel()
+	gracefulDone := make(chan error, 1)
+	go func() { gracefulDone <- conversation.Stop(gracefulCtx, false) }()
+	select {
+	case <-stdin.closeStarted:
+	case <-time.After(time.Second):
+		t.Fatal("graceful Stop did not begin closing the blocked transport")
+	}
+	<-gracefulCtx.Done()
+	select {
+	case stopErr := <-gracefulDone:
+		t.Fatalf("graceful Stop returned before force escalation: %v", stopErr)
+	default:
+	}
+
+	go func() {
+		<-subprocess.killCh
+		stdin.releaseKill()
+		subprocess.finish(errors.New("killed"))
+	}()
+	forceDone := make(chan error, 1)
+	go func() { forceDone <- conversation.Stop(context.Background(), true) }()
+	select {
+	case err := <-forceDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("force Stop could not bypass the blocked graceful protocol path")
+	}
+	select {
+	case <-gracefulDone:
+	case <-time.After(time.Second):
+		t.Fatal("graceful Stop did not return after force escalation")
+	}
+	result, waitErr := conversation.Wait(context.Background())
+	if !errors.Is(waitErr, ErrStopped) {
+		t.Fatalf("Wait error = %v, want ErrStopped", waitErr)
+	}
+	if strings.Contains(result.Stderr, "interrupt codex turn") || strings.Contains(result.Stderr, "context deadline") {
+		t.Fatalf("expected shutdown leaked a protocol failure to stderr: %q", result.Stderr)
+	}
+	if err := <-respondDone; !errors.Is(err, ErrInteractionClosed) {
+		t.Fatalf("interaction response error = %v, want ErrInteractionClosed", err)
+	}
+	if !subprocess.killed {
+		t.Fatal("force Stop did not kill the subprocess")
+	}
 }
 
 func TestDefaultInteractionModeDeniesWithoutPublishing(t *testing.T) {
@@ -429,7 +907,8 @@ func TestCodexInteractionRelayPreservesStructuredDecision(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake))
+	hooks := &recordingConversationHooks{name: "privacy"}
+	client, cleanup := newTestClient(withProcessRunner(fake), WithHook(hooks.Hook))
 	defer cleanup()
 	conversation, err := client.Start(context.Background(), Request{
 		Provider: Codex, Prompt: "check the workspace", Interactions: InteractionRelay,
@@ -494,9 +973,11 @@ func TestCodexInteractionRelayPreservesStructuredDecision(t *testing.T) {
 	process.stdout.WriteString(`{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed","items":[]}}}` + "\n")
 	process.waitForSignal(t, syscall.SIGTERM)
 	process.finish(nil)
-	if _, err := conversation.Wait(context.Background()); err != nil {
+	result, err := conversation.Wait(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
+	assertManagedProtocolPrivate(t, result, hooks, "command-1", "requestApproval", "availableDecisions")
 }
 
 func TestCodexServerResolutionClosesPendingInteraction(t *testing.T) {
@@ -788,6 +1269,50 @@ func containsCommandArgs(args []string, want ...string) bool {
 	return false
 }
 
+type killUnblocksWriteCloser struct {
+	mu           sync.Mutex
+	writes       int
+	blockAt      int
+	blocked      chan struct{}
+	closeStarted chan struct{}
+	killed       chan struct{}
+	blockOnce    sync.Once
+	closeOnce    sync.Once
+	killOnce     sync.Once
+}
+
+func newKillUnblocksWriteCloser(blockAt int) *killUnblocksWriteCloser {
+	return &killUnblocksWriteCloser{
+		blockAt: blockAt, blocked: make(chan struct{}),
+		closeStarted: make(chan struct{}), killed: make(chan struct{}),
+	}
+}
+
+func (w *killUnblocksWriteCloser) Write(data []byte) (int, error) {
+	w.mu.Lock()
+	if w.writes < w.blockAt {
+		w.writes++
+		w.mu.Unlock()
+		return len(data), nil
+	}
+	w.mu.Unlock()
+	w.blockOnce.Do(func() { close(w.blocked) })
+	<-w.killed
+	return 0, io.ErrClosedPipe
+}
+
+func (w *killUnblocksWriteCloser) Close() error {
+	w.closeOnce.Do(func() {
+		close(w.closeStarted)
+		<-w.killed
+	})
+	return nil
+}
+
+func (w *killUnblocksWriteCloser) releaseKill() {
+	w.killOnce.Do(func() { close(w.killed) })
+}
+
 func waitForInteractionState(t *testing.T, stream <-chan StreamEvent, state InteractionState) InteractionEvent {
 	t.Helper()
 	timer := time.NewTimer(time.Second)
@@ -804,6 +1329,19 @@ func waitForInteractionState(t *testing.T, stream <-chan StreamEvent, state Inte
 			}
 		case <-timer.C:
 			t.Fatalf("timed out waiting for interaction state %q", state)
+		}
+	}
+}
+
+func assertManagedProtocolPrivate(t *testing.T, result Result, hooks *recordingConversationHooks, privateValues ...string) {
+	t.Helper()
+	captured := result.Output + "\n" + result.Stderr
+	for _, event := range hooks.eventsSnapshot() {
+		captured += "\n" + event.Data
+	}
+	for _, value := range privateValues {
+		if value != "" && strings.Contains(captured, value) {
+			t.Fatalf("managed provider protocol value %q escaped into result or hooks: %q", value, captured)
 		}
 	}
 }

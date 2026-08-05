@@ -3,6 +3,7 @@
 package codex
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -230,8 +231,16 @@ func (r *Runtime) HandleLine(line string) { r.inner.HandleLine(line) }
 // Interrupt asks app-server to interrupt the active turn.
 func (r *Runtime) Interrupt() error { return r.inner.Interrupt() }
 
+// InterruptContext asks app-server to interrupt the active turn and bounds a
+// potentially blocked protocol write by ctx.
+func (r *Runtime) InterruptContext(ctx context.Context) error { return r.inner.InterruptContext(ctx) }
+
 // Stop interrupts and settles the active turn.
 func (r *Runtime) Stop() error { return r.inner.Stop() }
+
+// StopContext interrupts and settles the active turn, bounding the protocol
+// write by ctx.
+func (r *Runtime) StopContext(ctx context.Context) error { return r.inner.StopContext(ctx) }
 
 // Completed reports whether a terminal turn notification was received.
 func (r *Runtime) Completed() bool { return r.inner.Completed() }

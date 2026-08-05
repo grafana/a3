@@ -106,8 +106,8 @@ func TestClientAskUsesPiRPCSubprocess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(result.Output, `"type":"message_end"`) {
-		t.Fatalf("raw output = %q, want message_end JSONL", result.Output)
+	if result.Output != "" {
+		t.Fatalf("native Pi JSON escaped into output: %q", result.Output)
 	}
 	if result.Message != "rpc: Summarize this repository." {
 		t.Fatalf("message = %q", result.Message)

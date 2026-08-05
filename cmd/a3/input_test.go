@@ -358,6 +358,20 @@ func TestCLIInputArbiterForwardsOrdinaryInput(t *testing.T) {
 	}
 }
 
+func TestCLIInputArbiterReportsConversationInputCloseFailure(t *testing.T) {
+	t.Parallel()
+
+	wantErr := errors.New("close conversation input")
+	reader := newScriptedTerminalReader()
+	reader.addError(io.EOF)
+	run := newFakeCLIInputConversation()
+	run.input.closeErr = wantErr
+	err := newCLIInputArbiter(run, reader, io.Discard, false).Run(context.Background())
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("Run error = %v, want %v", err, wantErr)
+	}
+}
+
 func TestCLIInputArbiterCancellationClosesBlockedPipeReader(t *testing.T) {
 	t.Parallel()
 
@@ -378,6 +392,40 @@ func TestCLIInputArbiterCancellationClosesBlockedPipeReader(t *testing.T) {
 	}
 	if _, err := pipeWriter.Write([]byte("late")); err == nil {
 		t.Fatal("pipe writer remained open after arbiter cancellation")
+	}
+}
+
+func TestBufferedCLITerminalReaderCloseJoinsScanner(t *testing.T) {
+	t.Parallel()
+
+	source := newCloseUnblocksObservableReader()
+	reader := newBufferedCLITerminalReader(source)
+	select {
+	case <-source.readStarted:
+	case <-time.After(time.Second):
+		t.Fatal("scanner did not begin reading")
+	}
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- reader.Close() }()
+	select {
+	case <-source.closeCalled:
+	case <-time.After(time.Second):
+		t.Fatal("reader Close did not close its source")
+	}
+	select {
+	case <-closeDone:
+		close(source.releaseRead)
+		t.Fatal("reader Close returned before its scanner exited")
+	default:
+	}
+	close(source.releaseRead)
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("reader Close did not return after its scanner exited")
 	}
 }
 
@@ -456,6 +504,37 @@ func equalInteractionAnswers(got, want []a3.InteractionAnswer) bool {
 type scriptedTerminalResult struct {
 	line string
 	err  error
+}
+
+type closeUnblocksObservableReader struct {
+	readStarted chan struct{}
+	closeCalled chan struct{}
+	closed      chan struct{}
+	releaseRead chan struct{}
+	readOnce    sync.Once
+	closeOnce   sync.Once
+}
+
+func newCloseUnblocksObservableReader() *closeUnblocksObservableReader {
+	return &closeUnblocksObservableReader{
+		readStarted: make(chan struct{}), closeCalled: make(chan struct{}),
+		closed: make(chan struct{}), releaseRead: make(chan struct{}),
+	}
+}
+
+func (r *closeUnblocksObservableReader) Read([]byte) (int, error) {
+	r.readOnce.Do(func() { close(r.readStarted) })
+	<-r.closed
+	<-r.releaseRead
+	return 0, io.EOF
+}
+
+func (r *closeUnblocksObservableReader) Close() error {
+	r.closeOnce.Do(func() {
+		close(r.closed)
+		close(r.closeCalled)
+	})
+	return nil
 }
 
 type stubbornTerminalReader struct {
@@ -657,9 +736,10 @@ func (r *fakeCLIInputConversation) waitForResponse(t *testing.T) a3.InteractionR
 }
 
 type recordingCLIInput struct {
-	mu     sync.Mutex
-	buf    bytes.Buffer
-	closed bool
+	mu       sync.Mutex
+	buf      bytes.Buffer
+	closed   bool
+	closeErr error
 }
 
 func (w *recordingCLIInput) Write(p []byte) (int, error) {
@@ -675,7 +755,7 @@ func (w *recordingCLIInput) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closed = true
-	return nil
+	return w.closeErr
 }
 
 func (w *recordingCLIInput) String() string {

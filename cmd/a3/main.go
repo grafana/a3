@@ -584,13 +584,18 @@ func handleRunSignals(run runStopper, waitDone <-chan struct{}, beforeGraceful f
 func handleRunSignalChannel(run runStopper, waitDone <-chan struct{}, sigCh <-chan os.Signal, beforeGraceful func()) {
 	var once sync.Once
 	gracefulStarted := false
+	var gracefulDone chan struct{}
 	for {
 		select {
 		case <-waitDone:
+			if gracefulDone != nil {
+				<-gracefulDone
+			}
 			return
 		case <-sigCh:
 			if gracefulStarted {
 				_ = run.Stop(context.Background(), true)
+				<-gracefulDone
 				return
 			}
 			gracefulStarted = true
@@ -598,7 +603,9 @@ func handleRunSignalChannel(run runStopper, waitDone <-chan struct{}, sigCh <-ch
 				beforeGraceful()
 			}
 			once.Do(func() {
+				gracefulDone = make(chan struct{})
 				go func() {
+					defer close(gracefulDone)
 					_ = run.Stop(context.Background(), false)
 				}()
 			})

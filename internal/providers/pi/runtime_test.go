@@ -326,6 +326,198 @@ func TestPiRPCTransportRelaysSelectDialog(t *testing.T) {
 	}
 }
 
+func TestPiRPCTransportSanitizesDialogDisplayWithoutChangingNativeOption(t *testing.T) {
+	t.Parallel()
+
+	malicious := "visible\u202e\x00\n" + strings.Repeat("x", 2*maxPiDisplayBytes)
+	nativeOption := "native\u202e\x01" + strings.Repeat("y", 2*maxPiDisplayBytes)
+	line, err := json.Marshal(map[string]any{
+		"type":        "extension_ui_request",
+		"id":          "dialog-private",
+		"method":      "select",
+		"title":       malicious,
+		"placeholder": malicious,
+		"options":     []string{nativeOption},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin := &recordingWriteCloser{}
+	var interaction providers.Interaction
+	transport := NewRuntime(stdin, RuntimeCallbacks{
+		Interaction: func(request providers.Interaction) providers.InteractionHandle {
+			interaction = request
+			return testInteractionHandle{}
+		},
+	})
+	transport.HandleLine(string(line))
+	if len(interaction.Questions) != 1 || len(interaction.Questions[0].Options) != 1 {
+		t.Fatalf("interaction = %#v", interaction)
+	}
+	for name, value := range map[string]string{
+		"title": interaction.Title, "message": interaction.Message,
+		"prompt": interaction.Questions[0].Prompt,
+		"option": interaction.Questions[0].Options[0].Label,
+	} {
+		if len(value) > maxPiDisplayBytes {
+			t.Errorf("%s bytes = %d, want at most %d", name, len(value), maxPiDisplayBytes)
+		}
+		if strings.ContainsAny(value, "\u202e\x00\x01\n\r\t") {
+			t.Errorf("%s contains unsafe display characters: %q", name, value)
+		}
+	}
+	if err := interaction.Respond(context.Background(), providers.InteractionResponse{
+		Decision: -1,
+		Answers:  []providers.InteractionAnswer{{Question: 0, Options: []int{0}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	response := decodeJSONLines(t, stdin.String())
+	if len(response) != 1 || response[0]["value"] != nativeOption {
+		t.Fatalf("native response = %#v, want original option", response)
+	}
+}
+
+func TestPiRPCTransportPrivatizesToolActivity(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	var events []providers.StreamEvent
+	transport := NewRuntime(stdin, RuntimeCallbacks{
+		Stream: func(event providers.StreamEvent) { events = append(events, event) },
+	})
+	transport.HandleLine(`{"type":"tool_execution_start","toolCallId":"native-tool-id","toolName":"bash\n","args":{"command":"TOKEN=interaction-secret curl example.invalid","nested":{"private":"payload"}}}`)
+	transport.HandleLine(`{"type":"tool_execution_end","toolCallId":"native-tool-id","toolName":"bash\n"}`)
+	if len(events) != 2 || len(events[0].Activities) != 1 || len(events[1].Activities) != 1 {
+		t.Fatalf("events = %#v, want matching activity start and end", events)
+	}
+	started := events[0].Activities[0]
+	ended := events[1].Activities[0]
+	if started.ID == "" || started.ID != ended.ID || strings.Contains(started.ID, "native-tool-id") {
+		t.Fatalf("activity IDs = %q, %q, want matching synthetic IDs", started.ID, ended.ID)
+	}
+	for _, activity := range []providers.Activity{started, ended} {
+		public := activity.ID + activity.Label + activity.Detail
+		if strings.Contains(public, "interaction-secret") || strings.Contains(public, "payload") || strings.Contains(public, "native-tool-id") {
+			t.Fatalf("native tool data escaped into activity: %#v", activity)
+		}
+		if activity.Label != "bash" || activity.Detail != "" {
+			t.Fatalf("activity display = %#v, want sanitized tool name without raw args", activity)
+		}
+	}
+}
+
+func TestSafePiDisplaySanitizesPrefill(t *testing.T) {
+	t.Parallel()
+
+	value := "before\u202e\x02\r\nafter" + strings.Repeat("z", 2*maxPiDisplayBytes)
+	got := safePiDisplay(value)
+	if len(got) > maxPiDisplayBytes {
+		t.Fatalf("display bytes = %d, want at most %d", len(got), maxPiDisplayBytes)
+	}
+	if strings.ContainsAny(got, "\u202e\x02\n\r\t") {
+		t.Fatalf("display contains unsafe characters: %q", got)
+	}
+}
+
+func TestPiRPCTransportCancelsDialogWithMalformedMessage(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	registered := false
+	transport := NewRuntime(stdin, RuntimeCallbacks{
+		Interaction: func(providers.Interaction) providers.InteractionHandle {
+			registered = true
+			return testInteractionHandle{}
+		},
+	})
+	transport.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"input","title":"Name","message":{"private":"payload"}}`)
+
+	if registered {
+		t.Fatal("malformed dialog was published")
+	}
+	want := map[string]any{"type": "extension_ui_response", "id": "dialog-1", "cancelled": true}
+	if lines := decodeJSONLines(t, stdin.String()); len(lines) != 1 || !reflect.DeepEqual(lines[0], want) {
+		t.Fatalf("responses = %#v, want %#v", lines, want)
+	}
+}
+
+func TestPiRPCTransportFailsClosedWhenDialogResponseWriteFails(t *testing.T) {
+	t.Parallel()
+
+	wantErr := errors.New("write dialog response")
+	stdin := &recordingWriteCloser{writeErr: wantErr}
+	var interaction providers.Interaction
+	var protocolErr error
+	transport := NewRuntime(stdin, RuntimeCallbacks{
+		Error: func(err error) { protocolErr = err },
+		Interaction: func(request providers.Interaction) providers.InteractionHandle {
+			interaction = request
+			return testInteractionHandle{}
+		},
+	})
+	transport.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"confirm","title":"Continue?"}`)
+
+	err := interaction.Respond(context.Background(), providers.InteractionResponse{
+		Decision: -1,
+		Answers:  []providers.InteractionAnswer{{Question: 0, Values: []string{"true"}}},
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("Respond error = %v, want %v", err, wantErr)
+	}
+	if !errors.Is(protocolErr, wantErr) {
+		t.Fatalf("protocol error = %v, want %v", protocolErr, wantErr)
+	}
+	if !stdin.Closed() {
+		t.Fatal("stdin remains open after dialog response write failure")
+	}
+}
+
+func TestPiRPCTransportCancelsBlockedDialogResponseWrite(t *testing.T) {
+	t.Parallel()
+
+	stdin := newContextBlockingWriteCloser()
+	defer close(stdin.release)
+	var interaction providers.Interaction
+	var protocolErr error
+	transport := NewRuntime(stdin, RuntimeCallbacks{
+		Error: func(err error) { protocolErr = err },
+		Interaction: func(request providers.Interaction) providers.InteractionHandle {
+			interaction = request
+			return testInteractionHandle{}
+		},
+	})
+	transport.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"confirm","title":"Continue?"}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	responseDone := make(chan error, 1)
+	go func() {
+		responseDone <- interaction.Respond(ctx, providers.InteractionResponse{
+			Decision: -1,
+			Answers:  []providers.InteractionAnswer{{Question: 0, Values: []string{"true"}}},
+		})
+	}()
+	select {
+	case <-stdin.blocked:
+	case <-time.After(time.Second):
+		t.Fatal("dialog response write did not block")
+	}
+	cancel()
+	select {
+	case err := <-responseDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Respond error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("context cancellation did not unblock dialog response write")
+	}
+	if !stdin.Closed() {
+		t.Fatal("stdin remains open after canceled dialog response write")
+	}
+	if protocolErr != nil {
+		t.Fatalf("context cancellation reported a protocol failure: %v", protocolErr)
+	}
+}
+
 func TestPiRPCTransportMapsDialogAnswers(t *testing.T) {
 	t.Parallel()
 
@@ -575,6 +767,44 @@ type recordingWriteCloser struct {
 	closed   bool
 	writeErr error
 	closeErr error
+}
+
+type contextBlockingWriteCloser struct {
+	blocked   chan struct{}
+	closed    chan struct{}
+	release   chan struct{}
+	blockOnce sync.Once
+	closeOnce sync.Once
+}
+
+func newContextBlockingWriteCloser() *contextBlockingWriteCloser {
+	return &contextBlockingWriteCloser{
+		blocked: make(chan struct{}), closed: make(chan struct{}), release: make(chan struct{}),
+	}
+}
+
+func (w *contextBlockingWriteCloser) Write([]byte) (int, error) {
+	w.blockOnce.Do(func() { close(w.blocked) })
+	select {
+	case <-w.closed:
+		return 0, io.ErrClosedPipe
+	case <-w.release:
+		return 0, nil
+	}
+}
+
+func (w *contextBlockingWriteCloser) Close() error {
+	w.closeOnce.Do(func() { close(w.closed) })
+	return nil
+}
+
+func (w *contextBlockingWriteCloser) Closed() bool {
+	select {
+	case <-w.closed:
+		return true
+	default:
+		return false
+	}
 }
 
 func (w *recordingWriteCloser) Write(p []byte) (int, error) {

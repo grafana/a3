@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"sync"
@@ -550,6 +551,48 @@ func TestRuntimeResponseWriteFailureFailsTurn(t *testing.T) {
 	}
 }
 
+func TestRuntimeContextCancellationUnblocksResponseWrite(t *testing.T) {
+	t.Parallel()
+
+	stdin := newContextBlockingServerWriter()
+	defer close(stdin.release)
+	var request providers.Interaction
+	var callbackErr error
+	runtime := New(stdin, Config{Interactions: true}, Callbacks{
+		Interaction: func(value providers.Interaction) providers.InteractionHandle {
+			request = value
+			return &recordingInteractionHandle{}
+		},
+		Error: func(err error) { callbackErr = err },
+	})
+	runtime.HandleLine(`{"id":51,"method":"item/fileChange/requestApproval","params":{"threadId":"t","turnId":"u","itemId":"i","startedAtMs":1}}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	responseDone := make(chan error, 1)
+	go func() {
+		responseDone <- request.Respond(ctx, providers.InteractionResponse{Decision: 0})
+	}()
+	select {
+	case <-stdin.blocked:
+	case <-time.After(time.Second):
+		t.Fatal("interaction response write did not block")
+	}
+	cancel()
+	select {
+	case err := <-responseDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("response error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("context cancellation did not unblock response write")
+	}
+	if !stdin.Closed() {
+		t.Fatal("Codex stdin remained open after canceled response write")
+	}
+	if callbackErr != nil {
+		t.Fatalf("context cancellation reported a protocol failure: %v", callbackErr)
+	}
+}
+
 func captureInteraction(t *testing.T, id, method, params string) (*Runtime, *bytes.Buffer, providers.Interaction, *recordingInteractionHandle) {
 	t.Helper()
 	var stdin bytes.Buffer
@@ -634,6 +677,44 @@ type blockingServerResponseWriter struct {
 	started chan struct{}
 	release chan struct{}
 	once    sync.Once
+}
+
+type contextBlockingServerWriter struct {
+	blocked   chan struct{}
+	closed    chan struct{}
+	release   chan struct{}
+	blockOnce sync.Once
+	closeOnce sync.Once
+}
+
+func newContextBlockingServerWriter() *contextBlockingServerWriter {
+	return &contextBlockingServerWriter{
+		blocked: make(chan struct{}), closed: make(chan struct{}), release: make(chan struct{}),
+	}
+}
+
+func (w *contextBlockingServerWriter) Write([]byte) (int, error) {
+	w.blockOnce.Do(func() { close(w.blocked) })
+	select {
+	case <-w.closed:
+		return 0, io.ErrClosedPipe
+	case <-w.release:
+		return 0, nil
+	}
+}
+
+func (w *contextBlockingServerWriter) Close() error {
+	w.closeOnce.Do(func() { close(w.closed) })
+	return nil
+}
+
+func (w *contextBlockingServerWriter) Closed() bool {
+	select {
+	case <-w.closed:
+		return true
+	default:
+		return false
+	}
 }
 
 func (w *blockingServerResponseWriter) Write(p []byte) (int, error) {

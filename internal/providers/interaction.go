@@ -104,6 +104,42 @@ type InteractionAnswer struct {
 	Options  []int
 }
 
+// RunCancellableWrite runs one serialized transport write. When ctx is
+// canceled, closeTransport must interrupt the in-flight write; the function
+// then joins its owned goroutine before returning.
+func RunCancellableWrite(ctx context.Context, closeTransport func() error, write func() error) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		if closeTransport == nil {
+			return err
+		}
+		return errors.Join(err, closeTransport())
+	}
+	if ctx.Done() == nil || closeTransport == nil {
+		return write()
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- write()
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-done:
+		return err
+	default:
+	}
+	closeErr := closeTransport()
+	writeErr := <-done
+	return errors.Join(ctx.Err(), closeErr, writeErr)
+}
+
 // InteractionHandle lets a protocol reader settle a request that the provider
 // resolved independently of a caller response.
 type InteractionHandle interface {

@@ -57,8 +57,8 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	if result.Message != "hi 👋" {
 		t.Fatalf("Message = %q", result.Message)
 	}
-	if !strings.Contains(result.Output, `"method":"item/agentMessage/delta"`) {
-		t.Fatalf("raw Output did not retain app-server JSONL: %q", result.Output)
+	if result.Output != "" {
+		t.Fatalf("native app-server JSON escaped into Output: %q", result.Output)
 	}
 	if result.Continuation != "thread-1" {
 		t.Fatalf("Continuation = %q, want thread-1", result.Continuation)

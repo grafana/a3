@@ -82,8 +82,8 @@ type servePreparation struct {
 }
 
 // StartSession starts an application-owned conversation. The supplied context
-// controls startup only; after a successful start, Serve and Stop own their
-// respective operation lifetimes.
+// must be live when startup begins; the conversation is then detached from its
+// cancellation, and Serve and Stop own their respective operation lifetimes.
 func StartSession(ctx context.Context, client *a3.Client, request a3.Request, options ChatOptions) (*Session, error) {
 	if err := validateOptions(options); err != nil {
 		return nil, err

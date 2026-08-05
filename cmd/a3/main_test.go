@@ -1151,6 +1151,47 @@ func TestRunSignalsStopGracefullyThenForcefully(t *testing.T) {
 	}
 }
 
+func TestRunSignalHandlerJoinsGracefulStopAfterForce(t *testing.T) {
+	t.Parallel()
+
+	stopper := &joiningStopper{
+		gracefulStarted: make(chan struct{}), forceStarted: make(chan struct{}),
+		releaseGraceful: make(chan struct{}),
+	}
+	waitDone := make(chan struct{})
+	sigCh := make(chan os.Signal, 2)
+	done := make(chan struct{})
+	go func() {
+		handleRunSignalChannel(stopper, waitDone, sigCh, nil)
+		close(done)
+	}()
+
+	sigCh <- os.Interrupt
+	select {
+	case <-stopper.gracefulStarted:
+	case <-time.After(time.Second):
+		t.Fatal("graceful stop did not start")
+	}
+	sigCh <- os.Interrupt
+	select {
+	case <-stopper.forceStarted:
+	case <-time.After(time.Second):
+		t.Fatal("force stop did not start")
+	}
+	select {
+	case <-done:
+		close(stopper.releaseGraceful)
+		t.Fatal("signal handler exited before its graceful-stop goroutine")
+	default:
+	}
+	close(stopper.releaseGraceful)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("signal handler did not exit after graceful stop returned")
+	}
+}
+
 func TestRunSignalsExitWhenRunFinishes(t *testing.T) {
 	t.Parallel()
 
@@ -1347,6 +1388,22 @@ func TestAgentO11yRejectsInvalidConfiguration(t *testing.T) {
 
 type recordingStopper struct {
 	calls chan bool
+}
+
+type joiningStopper struct {
+	gracefulStarted chan struct{}
+	forceStarted    chan struct{}
+	releaseGraceful chan struct{}
+}
+
+func (s *joiningStopper) Stop(_ context.Context, force bool) error {
+	if force {
+		close(s.forceStarted)
+		return nil
+	}
+	close(s.gracefulStarted)
+	<-s.releaseGraceful
+	return nil
 }
 
 type orderedStopper struct {

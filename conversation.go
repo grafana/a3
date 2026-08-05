@@ -202,7 +202,7 @@ func (r *Conversation) InterruptAgent(ctx context.Context) error {
 		return err
 	}
 	if r.codexRPC != nil {
-		if err := r.codexRPC.Interrupt(); err != nil {
+		if err := r.codexRPC.InterruptContext(ctx); err != nil {
 			return fmt.Errorf("interrupt Codex agent: %w", err)
 		}
 		return nil
@@ -405,7 +405,7 @@ func (r *Conversation) Stop(ctx context.Context, force bool) error {
 		return nil
 	default:
 	}
-	stopErr := r.client.stopProcess(r, force)
+	stopErr := r.client.stopProcess(ctx, r, force)
 	waitErr := waitContext(ctx, r.done)
 	return errors.Join(stopErr, waitErr)
 }
@@ -421,7 +421,6 @@ func (r *Conversation) capturePiRPC(reader interface{}) {
 	defer r.capWG.Done()
 	if rd, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
 		if err := scanLines(rd, EventStdout, func(event Event) {
-			r.emit(event)
 			r.piRPC.HandleLine(event.Data)
 		}); err != nil {
 			r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
@@ -432,7 +431,6 @@ func (r *Conversation) capturePiRPC(reader interface{}) {
 func (r *Conversation) captureCodexRPC(reader io.Reader) {
 	defer r.capWG.Done()
 	err := scanLines(reader, EventStdout, func(event Event) {
-		r.emit(event)
 		r.codexRPC.HandleLine(event.Data)
 	})
 	if err != nil {
@@ -465,7 +463,7 @@ func (r *Conversation) wait() {
 	if r.interactions != nil {
 		r.interactions.close()
 	}
-	if r.piRPC != nil && !r.piRPC.Completed() {
+	if r.piRPC != nil && !r.piRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(errors.New("unexpected pi rpc EOF before session state was captured"))
 	}
 	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
@@ -582,8 +580,11 @@ func (r *Conversation) completeCodex(completion providercodex.Completion) {
 	r.shutdownCodex()
 }
 
-func (r *Conversation) prepareStop() error {
+func (r *Conversation) prepareStop(ctx context.Context) error {
 	r.markStopped()
+	if r.interactions != nil {
+		r.interactions.close()
+	}
 	if r.claudeRPC != nil {
 		if err := r.claudeRPC.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
 			r.setProtocolError(fmt.Errorf("close Claude runtime: %w", err))
@@ -594,7 +595,13 @@ func (r *Conversation) prepareStop() error {
 	if r.codexRPC == nil {
 		return nil
 	}
-	if err := r.codexRPC.Stop(); err != nil {
+	if err := r.codexRPC.StopContext(ctx); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		if errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe) {
+			return nil
+		}
 		r.setProtocolError(fmt.Errorf("interrupt codex turn: %w", err))
 		return err
 	}

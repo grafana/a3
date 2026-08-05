@@ -89,7 +89,8 @@ const (
 //
 // Stdout and Stderr events contain one decoded line of provider output in Data.
 // EventExit is emitted after the provider subprocess has finished and buffers
-// are settled.
+// are settled. Managed native protocols are decoded inside their provider
+// runtimes, so their private wire records are not emitted as EventStdout.
 // Hook receives these values in LifecycleEvent.Activity.
 type Event struct {
 	// Type classifies the lifecycle or stream event.
@@ -103,8 +104,8 @@ type Event struct {
 // StreamEvent is one ordered provider-neutral conversation stream event.
 //
 // Implementations are closed to this package. Callers consume concrete
-// ConversationEvent, ContinuationEvent, ThreadEvent, TextEvent, and ActivityEvent values
-// with a type switch:
+// ConversationEvent, ContinuationEvent, ThreadEvent, TextEvent, ActivityEvent,
+// and InteractionEvent values with a type switch:
 //
 //	for event := range conversation.Stream(ctx) {
 //		switch event := event.(type) {
@@ -118,6 +119,8 @@ type Event struct {
 //			// Render event.Delta.
 //		case ActivityEvent:
 //			// Show provider-neutral work activity.
+//		case InteractionEvent:
+//			// Render or settle a provider-initiated interaction.
 //		}
 //	}
 type StreamEvent interface {
@@ -293,8 +296,10 @@ func (ActivityEvent) streamEvent() {}
 // Result is the settled outcome of a conversation.
 //
 // Message is the provider-neutral assistant response assembled from Stream.
-// Output and Stderr preserve the raw captured subprocess streams. ExitCode is
-// always populated once Wait returns, even when the returned error is non-nil.
+// Output and Stderr preserve captured subprocess streams, except that managed
+// native protocol records remain private to their provider runtime and are not
+// copied to Output. ExitCode is always populated once Wait returns, even when
+// the returned error is non-nil.
 type Result struct {
 	// ID is the durable conversation identifier.
 	//
@@ -305,7 +310,8 @@ type Result struct {
 	Provider Provider
 	// Message is the provider-neutral assistant reply assembled from Stream.
 	Message string
-	// Output is the raw captured stdout, including line endings.
+	// Output is captured stdout, including line endings. It is empty for managed
+	// native protocols whose private wire records are projected through Stream.
 	Output string
 	// Stderr is the raw captured stderr, including line endings.
 	Stderr string

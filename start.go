@@ -137,7 +137,7 @@ func processCapabilities(req Request, native bool) Capabilities {
 func (r *Conversation) cancelOwner() {
 	r.markStopped()
 	r.runCancel()
-	if err := r.client.stopProcess(r, true); err != nil {
+	if err := r.client.stopProcess(context.Background(), r, true); err != nil {
 		r.setProtocolError(fmt.Errorf("cancel process owner: %w", err))
 	}
 }
@@ -153,7 +153,7 @@ func (c *Client) processFinished(process *Conversation) {
 	c.mu.Unlock()
 }
 
-func (c *Client) stopProcess(process *Conversation, force bool) error {
+func (c *Client) stopProcess(ctx context.Context, process *Conversation, force bool) error {
 	if !process.markStopped() {
 		return nil
 	}
@@ -166,17 +166,22 @@ func (c *Client) stopProcess(process *Conversation, force bool) error {
 		return nil
 	case processRunning:
 		c.mu.Unlock()
-		protocolErr := process.prepareStop()
 		process.mu.Lock()
 		subprocess := process.proc
 		process.mu.Unlock()
 		if subprocess == nil {
 			process.runCancel()
-			return protocolErr
+			return nil
 		}
 		if force {
-			return errors.Join(protocolErr, subprocess.Kill())
+			process.runCancel()
+			killErr := subprocess.Kill()
+			if process.interactions != nil {
+				process.interactions.close()
+			}
+			return killErr
 		}
+		protocolErr := process.prepareStop(ctx)
 		return errors.Join(protocolErr, subprocess.Signal(syscall.SIGTERM))
 	case processFinished:
 		c.mu.Unlock()
@@ -207,6 +212,9 @@ func (r *Conversation) launch() error {
 
 	if r.native && r.req.Provider == Pi {
 		r.piRPC = providerpi.NewRuntime(subprocess.Stdin(), providerpi.RuntimeCallbacks{
+			Stream: func(event providers.StreamEvent) {
+				r.appendProviderStreamEvent(event, time.Now())
+			},
 			Continuation: r.updatePiConversation,
 			Error:        r.setProtocolError,
 			Stderr: func(data string) {
@@ -264,7 +272,7 @@ func (r *Conversation) launch() error {
 
 	go r.wait()
 	if stopped {
-		if err := r.client.stopProcess(r, true); err != nil {
+		if err := r.client.stopProcess(context.Background(), r, true); err != nil {
 			r.setProtocolError(fmt.Errorf("stop process during startup: %w", err))
 		}
 	}

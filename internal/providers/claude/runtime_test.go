@@ -78,6 +78,26 @@ func TestRuntimeDefersPhysicalInputCloseUntilResult(t *testing.T) {
 	}
 }
 
+func TestRuntimeIgnoresAlreadyClosedInputAfterSuccessfulResult(t *testing.T) {
+	t.Parallel()
+
+	stdin := &runtimeWriter{closeErr: os.ErrClosed}
+	var protocolErr error
+	runtime := initializedRuntime(t, stdin, RuntimeConfig{Prompt: "hello"}, RuntimeCallbacks{
+		Error: func(err error) { protocolErr = err },
+	})
+	if err := runtime.FinishInput(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.HandleLine(`{"type":"result","subtype":"success","session_id":"session-1","is_error":false,"result":"done"}`)
+	if protocolErr != nil {
+		t.Fatalf("successful result reported protocol error: %v", protocolErr)
+	}
+	if !runtime.Completed() {
+		t.Fatal("runtime does not report completion")
+	}
+}
+
 func TestRuntimeWaitsForEverySubmittedTurnBeforeClosingInput(t *testing.T) {
 	t.Parallel()
 
@@ -543,7 +563,7 @@ func TestRuntimeMapsNativeActivityIDsAndSanitizesLabels(t *testing.T) {
 	if strings.Contains(activity.ID, privateID) || activity.ID == "" {
 		t.Fatalf("activity ID = %q, want synthetic opaque ID", activity.ID)
 	}
-	if strings.ContainsRune(activity.Label, '\u202e') || len(activity.Label) > maxActivityDetailBytes+len("…") {
+	if strings.ContainsRune(activity.Label, '\u202e') || len(activity.Label) > maxActivityDetailBytes {
 		t.Fatalf("activity label was not display-sanitized: %q", activity.Label)
 	}
 }
@@ -666,8 +686,14 @@ func TestRuntimeCloseUnblocksInteractionWrite(t *testing.T) {
 
 	stdin := newCloseUnblocksWriter(2)
 	var request providers.Interaction
+	handle := &recordingClaudeHandle{}
+	var protocolErr error
 	runtime := NewRuntime(stdin, RuntimeConfig{Interactions: true}, RuntimeCallbacks{
-		Interaction: captureClaudeInteraction(&request),
+		Interaction: func(interaction providers.Interaction) providers.InteractionHandle {
+			request = interaction
+			return handle
+		},
+		Error: func(err error) { protocolErr = err },
 	})
 	if err := runtime.Start(); err != nil {
 		t.Fatal(err)
@@ -699,8 +725,99 @@ func TestRuntimeCloseUnblocksInteractionWrite(t *testing.T) {
 		<-closeDone
 		t.Fatal("Runtime.Close waited behind a blocked stdin write")
 	}
-	if err := <-respondDone; !errors.Is(err, os.ErrClosed) {
-		t.Fatalf("Respond error = %v, want closed transport", err)
+	if err := <-respondDone; !errors.Is(err, providers.ErrInteractionClosed) {
+		t.Fatalf("Respond error = %v, want ErrInteractionClosed", err)
+	}
+	if !handle.canceled() {
+		t.Fatal("Close did not cancel the claimed interaction")
+	}
+	if protocolErr != nil {
+		t.Fatalf("Close-induced response failure reported protocol error: %v", protocolErr)
+	}
+}
+
+func TestRuntimeClosePreventsRequestsRegisteringAfterDetach(t *testing.T) {
+	t.Parallel()
+
+	stdin := &runtimeWriter{}
+	cancelStarted := make(chan struct{})
+	releaseCancel := make(chan struct{})
+	secondPublished := make(chan struct{})
+	first := true
+	runtime := initializedRuntime(t, stdin, RuntimeConfig{Interactions: true}, RuntimeCallbacks{
+		Interaction: func(providers.Interaction) providers.InteractionHandle {
+			if first {
+				first = false
+				return blockingClaudeCancelHandle{started: cancelStarted, release: releaseCancel}
+			}
+			close(secondPublished)
+			return noopInteractionHandle{}
+		},
+	})
+	runtime.HandleLine(fixtureLine(t, "permission.jsonl", 0))
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- runtime.Close() }()
+	select {
+	case <-cancelStarted:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not begin canceling the detached request")
+	}
+	second := strings.Replace(fixtureLine(t, "permission.jsonl", 0), "permission-request-id", "second-request-id", 1)
+	runtime.HandleLine(second)
+	select {
+	case <-secondPublished:
+		t.Fatal("request registered after Close detached the request map")
+	default:
+	}
+	close(releaseCancel)
+	if err := <-closeDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRuntimeContextCancellationUnblocksInteractionWrite(t *testing.T) {
+	t.Parallel()
+
+	stdin := newCloseUnblocksWriter(2)
+	var request providers.Interaction
+	var protocolErr error
+	runtime := NewRuntime(stdin, RuntimeConfig{Interactions: true}, RuntimeCallbacks{
+		Interaction: captureClaudeInteraction(&request),
+		Error:       func(err error) { protocolErr = err },
+	})
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := runtimeLines(t, stdin.String())
+	initializeID := stringField(t, lines[0], "request_id")
+	ack := strings.Replace(fixtureLine(t, "initialize.jsonl", 1), "fixture-init", initializeID, 1)
+	runtime.HandleLine(ack)
+	runtime.HandleLine(fixtureLine(t, "permission.jsonl", 0))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	respondDone := make(chan error, 1)
+	go func() {
+		respondDone <- request.Respond(ctx, providers.InteractionResponse{Decision: 0})
+	}()
+	select {
+	case <-stdin.blocked:
+	case <-time.After(time.Second):
+		t.Fatal("interaction write did not block")
+	}
+	cancel()
+	select {
+	case err := <-respondDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Respond error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("context cancellation did not unblock interaction write")
+	}
+	if !stdin.Closed() {
+		t.Fatal("Claude stdin remained open after canceled interaction write")
+	}
+	if protocolErr != nil {
+		t.Fatalf("context cancellation reported protocol error: %v", protocolErr)
 	}
 }
 
@@ -815,6 +932,7 @@ type runtimeWriter struct {
 	writes    int
 	failAfter int
 	writeErr  error
+	closeErr  error
 }
 
 func (w *runtimeWriter) Write(data []byte) (int, error) {
@@ -834,7 +952,7 @@ func (w *runtimeWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closed = true
-	return nil
+	return w.closeErr
 }
 
 func (w *runtimeWriter) String() string {
@@ -854,6 +972,18 @@ type noopInteractionHandle struct{}
 func (noopInteractionHandle) Resolve()   {}
 func (noopInteractionHandle) Cancel()    {}
 func (noopInteractionHandle) Fail(error) {}
+
+type blockingClaudeCancelHandle struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (blockingClaudeCancelHandle) Resolve() {}
+func (h blockingClaudeCancelHandle) Cancel() {
+	close(h.started)
+	<-h.release
+}
+func (blockingClaudeCancelHandle) Fail(error) {}
 
 type recordingClaudeHandle struct {
 	mu        sync.Mutex
@@ -913,4 +1043,13 @@ func (w *closeUnblocksWriter) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.buffer.String()
+}
+
+func (w *closeUnblocksWriter) Closed() bool {
+	select {
+	case <-w.unblock:
+		return true
+	default:
+		return false
+	}
 }

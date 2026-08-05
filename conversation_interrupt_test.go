@@ -7,12 +7,17 @@
 package a3
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"reflect"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	providercodex "github.com/grafana/a3/internal/providers/codex"
 )
 
 func TestProcessSupportMatchesNativeTransport(t *testing.T) {
@@ -143,6 +148,66 @@ func TestCodexInterruptAgentQueuesUntilTurnStarts(t *testing.T) {
 	}
 }
 
+func TestCodexInterruptAgentContextUnblocksProtocolWrite(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	process, err := client.Start(context.Background(), Request{Provider: Codex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	defer func() {
+		subprocess.stdout.Close()
+		subprocess.stderr.Close()
+		select {
+		case subprocess.done <- errors.New("test cleanup"):
+		default:
+		}
+	}()
+	stdin := newInterruptBlockingWriteCloser(4)
+	process.codexRPC = providercodex.NewRuntime(stdin, providercodex.RuntimeConfig{}, providercodex.RuntimeCallbacks{})
+	if err := process.codexRPC.Start(); err != nil {
+		t.Fatal(err)
+	}
+	process.codexRPC.HandleLine(`{"id":1,"result":{}}`)
+	process.codexRPC.HandleLine(`{"id":2,"result":{"thread":{"id":"thread-1"}}}`)
+	process.codexRPC.HandleLine(`{"id":3,"result":{"turn":{"id":"turn-1"}}}`)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	interruptDone := make(chan error, 1)
+	go func() { interruptDone <- process.InterruptAgent(ctx) }()
+	select {
+	case <-stdin.blocked:
+	case <-time.After(time.Second):
+		t.Fatal("Codex interrupt write did not block")
+	}
+	cancel()
+	select {
+	case err := <-interruptDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("InterruptAgent error = %v, want context.Canceled", err)
+		}
+	case <-time.After(100 * time.Millisecond):
+		_ = stdin.Close()
+		<-interruptDone
+		t.Fatal("InterruptAgent ignored context cancellation")
+	}
+	if !stdin.Closed() {
+		t.Fatal("InterruptAgent left the blocked Codex transport open")
+	}
+
+	go func() {
+		<-subprocess.killCh
+		subprocess.finish(errors.New("killed"))
+	}()
+	if err := process.Stop(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPiInterruptAgentAbortsCurrentGenerationWithoutStoppingProcess(t *testing.T) {
 	t.Parallel()
 
@@ -209,5 +274,50 @@ func TestInterruptAgentAfterProcessFinishesIsIdempotent(t *testing.T) {
 	case signal := <-subprocess.sigCh:
 		t.Fatalf("terminal interrupt sent signal %v", signal)
 	case <-time.After(10 * time.Millisecond):
+	}
+}
+
+type interruptBlockingWriteCloser struct {
+	mu        sync.Mutex
+	buffer    bytes.Buffer
+	writes    int
+	blockAt   int
+	blocked   chan struct{}
+	closed    chan struct{}
+	blockOnce sync.Once
+	closeOnce sync.Once
+}
+
+func newInterruptBlockingWriteCloser(blockAt int) *interruptBlockingWriteCloser {
+	return &interruptBlockingWriteCloser{
+		blockAt: blockAt, blocked: make(chan struct{}), closed: make(chan struct{}),
+	}
+}
+
+func (w *interruptBlockingWriteCloser) Write(data []byte) (int, error) {
+	w.mu.Lock()
+	if w.writes < w.blockAt {
+		w.writes++
+		n, err := w.buffer.Write(data)
+		w.mu.Unlock()
+		return n, err
+	}
+	w.mu.Unlock()
+	w.blockOnce.Do(func() { close(w.blocked) })
+	<-w.closed
+	return 0, io.ErrClosedPipe
+}
+
+func (w *interruptBlockingWriteCloser) Close() error {
+	w.closeOnce.Do(func() { close(w.closed) })
+	return nil
+}
+
+func (w *interruptBlockingWriteCloser) Closed() bool {
+	select {
+	case <-w.closed:
+		return true
+	default:
+		return false
 	}
 }

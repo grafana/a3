@@ -30,6 +30,74 @@ used by `Request.Codex`.
 binary. `Request.ExtraArgs` remains the escape hatch for provider-native
 arguments that a3 does not manage itself.
 
+## Interaction compatibility
+
+Provider-initiated permissions and questions are ordinary
+`Conversation.Stream` content. `Capabilities.Interactions` reports whether the
+selected native integration can emit a structured `InteractionEvent`; a3 does
+not infer prompts from plain process output.
+
+| Provider | Structured interactions | Native prompts mapped | Accepted replies |
+| --- | --- | --- | --- |
+| Claude | Yes | Tool-use permission requests | Allow, deny, or cancel |
+| Codex | Yes | Command, file-change, and permission approvals; user-input questions | One offered choice, free text when `AllowText` is true, or cancel |
+| Gemini | No | — | — |
+| Cursor | No | — | — |
+| Qwen | No | — | — |
+| OpenCode | No | — | — |
+| Pi | Yes | Extension UI select, confirm, input, and editor requests | One offered choice, text for input/editor, or cancel |
+
+The internal TestEcho provider also implements interactions so applications
+can exercise the contract deterministically. Exact commands started through
+`Client.StartCommand` do not acquire a provider-specific interaction protocol.
+
+Each event includes a stable ID, kind, status, prompt, any structured choices,
+and the thread that requested it. `Choices` and `AllowText` are independent: a
+prompt can accept choices, free text, or either. `Multiple` applies only to
+choice IDs. Applications must not invent a free-text option when `AllowText` is
+false.
+
+When no handler is configured, the public stream receives one running event.
+Reply through the same conversation:
+
+```go
+for event := range conversation.Stream(ctx) {
+	interaction, ok := event.(a3.InteractionEvent)
+	if !ok || interaction.Status != a3.StatusRunning {
+		continue
+	}
+
+	response, err := promptUser(interaction)
+	if err != nil {
+		return err
+	}
+	if err := conversation.InteractionReply(ctx, interaction.ID, response); err != nil {
+		return err
+	}
+}
+```
+
+A successful reply settles exactly once. The already-delivered live event
+remains running; a3 replaces its replay snapshot with the terminal state so a
+late subscriber cannot act on a stale prompt. Callers can use `errors.Is` with
+`a3.ErrInteractionUnknown`, `a3.ErrInteractionCompleted`,
+`a3.ErrInteractionInvalid`, and `a3.ErrInteractionTransport`. Lookup and
+validation errors do not send a provider response, so a valid running prompt
+can be retried. A transport failure settles it as failed.
+
+For policy-driven handling, pass `a3.WithInteractionHandler` to `a3.New`.
+`Request.InteractionHandler`, when non-nil, takes precedence for that request.
+The handler runs without blocking provider protocol reads; a3 pauses ordered
+public delivery and emits one terminal interaction event before releasing any
+buffered content. A handler error fails closed with a safe cancellation,
+denial, or provider error.
+
+If neither mode takes ownership—there is no handler and the caller invokes
+`Wait` without first requesting the public stream—a3 cancels pending prompts
+before waiting. Conversation shutdown also cancels unresolved interactions.
+There is no auto-approval. Secret response values are sent only to the provider
+and never enter stream events, replay, hooks, logs, or returned errors.
+
 ## Child thread compatibility
 
 a3 represents provider-created child work as threads on the same ordered

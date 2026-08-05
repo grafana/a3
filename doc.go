@@ -5,18 +5,18 @@
 //
 // At a high level you describe an invocation with a [Request] (which
 // [Provider] to run and what prompt to send) and hand it to a [Client]. The
-// client builds the right provider command, starts and tracks the conversation, and
-// reports back. Use [Client.Ask] for one-shot
-// prompts, [Client.Start] for a live [Conversation], and
-// [Client.StartCommand] when the command must be supplied exactly.
+// client builds the right provider command, starts and tracks the conversation,
+// and reports back. Use [Client.Ask] for one-shot prompts, [Client.Start] for a
+// live [Conversation], and [Client.StartCommand] when the command must be
+// supplied exactly.
 // Pi uses its JSONL RPC mode for both one-shot and live conversations.
 //
 // The pieces fit together in layers:
 //
 //   - [Client] owns conversation startup, tracking, and cleanup.
 //   - [Request] describes one agent invocation in a provider-independent way.
-//   - [Conversation] is a single live invocation you can stream, write input to,
-//     wait on, and stop.
+//   - [Conversation] is a single live invocation you can stream, answer
+//     provider interactions on, write input to, wait on, and stop.
 //   - [Result] is the final outcome once a conversation has finished.
 //
 // Basic use starts an agent, waits for its answer, and then closes the client.
@@ -61,15 +61,17 @@
 // provider's latest/final native ID after completion.
 //
 // Advanced use starts a live conversation. Stream returns lifecycle, child
-// thread, text, and activity events in order, allowing a UI to render a response
-// as it arrives. Use [Conversation.IsRootThread] to distinguish root output
-// from child-thread output. Providers that expose child identity emit
-// ThreadEvent snapshots and attribute their ordinary text and activity events
-// with the matching ThreadID. ThreadID is local to streamed child work; it is
-// not a Continuation and cannot resume a session.
+// thread, text, activity, and provider-initiated interaction events in order,
+// allowing a UI to render a response as it arrives. Use
+// [Conversation.IsRootThread] to distinguish root output from child-thread
+// output. Providers that expose child identity emit ThreadEvent snapshots and
+// attribute their ordinary text, activity, and interaction events with the
+// matching ThreadID. ThreadID is local to streamed child work; it is not a
+// Continuation and cannot resume a session.
 // Calling Input transfers input-closure responsibility to the caller, so close
 // it after the final caller message. If Input is never called, Wait closes it
-// automatically before waiting for the provider to finish:
+// automatically before waiting for the provider to finish. Call Stream before
+// Wait when the public stream will answer interactions:
 //
 //	conversation, err := client.Start(ctx, a3.Request{
 //		Provider: a3.Claude,
@@ -99,6 +101,15 @@
 //			if !conversation.IsRootThread(event.ThreadID) {
 //				// Attribute activity to the child identified by event.ThreadID.
 //			}
+//		case a3.InteractionEvent:
+//			if event.Status != a3.StatusRunning {
+//				continue
+//			}
+//			// This example declines safely; a UI can instead submit a valid
+//			// offered choice or text when event.AllowText is true.
+//			if err := conversation.InteractionReply(ctx, event.ID, a3.InteractionResponse{Cancel: true}); err != nil {
+//				return err
+//			}
 //		}
 //	}
 //	// Wait returns the final summary after the stream has closed.
@@ -107,6 +118,15 @@
 //		return err
 //	}
 //	fmt.Println(result.Message)
+//
+// An application can use [WithInteractionHandler] to set a client-wide policy;
+// Request.InteractionHandler overrides it for one conversation. Handler mode
+// keeps reading provider protocol messages while ordered public delivery is
+// paused, then emits one terminal InteractionEvent before buffered events. If
+// no handler is selected and no public stream is requested, Wait cancels
+// pending interactions rather than hanging or approving them. Secret response
+// values are delivered only to the provider and are excluded from streams,
+// replay, hooks, logs, and returned errors.
 //
 // See the project documentation for a concise walkthrough, or the generated
 // package reference for every exported type and method.

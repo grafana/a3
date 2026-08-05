@@ -58,8 +58,20 @@ if err != nil {
 }
 
 for event := range conversation.Stream(ctx) {
-    if text, ok := event.(a3.TextEvent); ok {
-        fmt.Print(text.Delta)
+    switch event := event.(type) {
+    case a3.TextEvent:
+        fmt.Print(event.Delta)
+    case a3.InteractionEvent:
+        if event.Status != a3.StatusRunning {
+            continue
+        }
+        response, err := promptUser(event)
+        if err != nil {
+            return err
+        }
+        if err := conversation.InteractionReply(ctx, event.ID, response); err != nil {
+            return err
+        }
     }
 }
 
@@ -68,14 +80,30 @@ if err != nil {
     return err
 }
 fmt.Println(result.Message){% endhighlight %}
-  <p class="section-note">Need follow-ups, continuation, hooks, or exact commands? Browse the <a href="{{ '/go/' | relative_url }}">complete Go API reference</a>.</p>
+  <p>Call <code>Stream</code> before <code>Wait</code> when the stream owns interactions. A running <code>InteractionEvent</code> accepts one valid response containing offered choice IDs, allowed text, or a cancellation through <code>InteractionReply</code>. Invalid replies can be corrected and retried; unknown, completed, invalid, and provider-transport failures have distinct errors.</p>
+  <p>If no handler is selected and no public stream is requested, <code>Wait</code> safely cancels pending interactions before waiting. It never approves a request automatically.</p>
+  <p class="section-note">Need follow-ups, continuation, hooks, exact commands, or provider details? Browse the <a href="{{ '/go/' | relative_url }}">complete Go API reference</a> and <a href="{{ '/providers.html#interaction-compatibility' | relative_url }}">interaction compatibility table</a>.</p>
+</section>
+
+<section class="docs-section" aria-labelledby="interaction-title">
+  <div class="section-heading">
+    <h2 id="interaction-title">Apply an interaction policy</h2>
+  </div>
+  <p>Services that do not want UI-owned prompts can install one default handler on the client. A non-nil <code>Request.InteractionHandler</code> replaces that default for a single conversation.</p>
+{% highlight go %}client := a3.New(a3.WithInteractionHandler(
+    func(ctx context.Context, event a3.InteractionEvent) (a3.InteractionResponse, error) {
+        return policy.Decide(ctx, event)
+    },
+))
+defer client.Close(){% endhighlight %}
+  <p>While a handler is deciding, a3 keeps reading the provider protocol but pauses ordered public delivery. It then emits one terminal interaction snapshot and resumes buffered delivery. Handler errors fail closed with a provider-safe cancellation or denial. Secret responses are delivered to the provider but never copied into streams, replay, hooks, logs, or returned errors.</p>
 </section>
 
 <section class="uses" aria-labelledby="uses-title">
   <h2 id="uses-title">Use a3 to</h2>
   <div class="use-grid">
     <article><h3>Switch agents</h3><p>Keep one request and lifecycle model across supported CLIs.</p></article>
-    <article><h3>Build interfaces</h3><p>Stream text and activity into terminals, web apps, or review tools.</p></article>
+    <article><h3>Build interfaces</h3><p>Stream text, activity, and provider prompts into terminals, web apps, or review tools.</p></article>
     <article><h3>Automate work</h3><p>Run agent tasks from Go services and GitHub workflows.</p></article>
   </div>
 </section>

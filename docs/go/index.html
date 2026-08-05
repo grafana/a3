@@ -78,6 +78,8 @@
 			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
 			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
 			
+				<dd><a href="#pkg-examples" class="examplesLink">Examples</a></dd>
+			
 			
 				<dd><a href="#pkg-subdirectories">Subdirectories</a></dd>
 			
@@ -278,6 +280,9 @@ package reference for every exported type and method.
 					<dd>&nbsp; &nbsp; <a href="#Conversation.InterruptAgent">func (r *Conversation) InterruptAgent(ctx context.Context) error</a></dd>
 				
 					
+					<dd>&nbsp; &nbsp; <a href="#Conversation.IsRootThread">func (r *Conversation) IsRootThread(id ThreadID) bool</a></dd>
+				
+					
 					<dd>&nbsp; &nbsp; <a href="#Conversation.Stop">func (r *Conversation) Stop(ctx context.Context, force bool) error</a></dd>
 				
 					
@@ -387,6 +392,16 @@ package reference for every exported type and method.
 			</dl>
 			</div><!-- #manual-nav -->
 
+		
+		<div id="pkg-examples">
+			<h3>Examples</h3>
+			<div class="js-expandAll expandAll collapsed">(Expand All)</div>
+			<dl>
+			
+			<dd><a class="exampleLink" href="#example_Conversation_IsRootThread">Conversation.IsRootThread</a></dd>
+			
+			</dl>
+		</div>
 		
 
 		
@@ -884,6 +899,44 @@ Exact commands and other providers return ErrInterruptUnsupported.
 
 				
 				
+				
+			
+				
+				<h3 id="Conversation.IsRootThread">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=1186:1239#L49">IsRootThread</a>
+					<a class="permalink" href="#Conversation.IsRootThread">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (r *<a href="#Conversation">Conversation</a>) IsRootThread(id <a href="#ThreadID">ThreadID</a>) <a href="https://pkg.go.dev/builtin#bool">bool</a></pre>
+				<p>IsRootThread reports whether id identifies the conversation&apos;s root thread.
+An empty ThreadID identifies the root thread.
+
+				
+				<div id="example_Conversation_IsRootThread" class="toggle">
+	<div class="collapsed">
+		<p class="exampleHeading toggleButton">▹ <span class="text">Example</span></p>
+	</div>
+	<div class="expanded">
+		<p class="exampleHeading toggleButton">▾ <span class="text">Example</span></p>
+		
+		
+		
+			<p>Code:</p>
+			<pre class="code">conversation := &amp;a3.Conversation{}
+
+fmt.Println(conversation.IsRootThread(&#34;&#34;))
+fmt.Println(conversation.IsRootThread(&#34;child&#34;))
+<span class="comment"></pre>
+			
+			<p>Output:</p>
+			<pre class="output">true
+false
+</pre>
+			
+		
+	</div>
+</div>
+
 				
 			
 				

@@ -54,6 +54,12 @@ func (r *Conversation) Stream(ctx context.Context) <-chan StreamEvent {
 	return out
 }
 
+// IsRootThread reports whether id identifies the conversation's root thread.
+// An empty ThreadID identifies the root thread.
+func (r *Conversation) IsRootThread(id ThreadID) bool {
+	return id == ""
+}
+
 func (r *Conversation) appendStreamFromEvent(ev Event) {
 	if ev.Type != EventStdout {
 		return

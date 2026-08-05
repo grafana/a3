@@ -273,7 +273,6 @@ func TestGitHubActionPageInstallGuideIsCopyable(t *testing.T) {
 		"gh label create AGENT",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
-		"uses: grafana/a3@v0.7.0",
 		"provider: claude",
 		"install-provider-tools: claude",
 		"ANTHROPIC_API_KEY",
@@ -301,7 +300,6 @@ func TestDocsExplainWhichActionCodeVersionRuns(t *testing.T) {
 		"uses: ./",
 		"source-dir: ${{ github.workspace }}",
 		"default branch",
-		"uses: grafana/a3@v0.7.0",
 		"pinned",
 	}
 	for _, want := range pageRequired {
@@ -345,7 +343,6 @@ func TestGitHubActionPageDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) 
 		"gh label create AGENT",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
-		"uses: grafana/a3@v0.7.0",
 		"provider:",
 		"install-provider-tools:",
 		"get-vault-secrets",

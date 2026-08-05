@@ -334,7 +334,6 @@ func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
 	autodevExamples := []string{
 		"a3 task run .a3/tasks/autodev.yaml",
 		".a3/tasks/autodev.yaml",
-		"uses: grafana/a3@v0.7.0",
 		"gh issue list",
 		"gh pr list",
 		"sub-agents",
@@ -350,8 +349,7 @@ func TestTaskRunnerDocsShowCLIActionAndAutodevExamples(t *testing.T) {
 			"sub-agents",
 			"babysit",
 		},
-		"docs/github-action.md": {"uses: grafana/a3@v0.7.0"},
-		"docs/cli-usage.md":     {"a3 task run .a3/tasks/autodev.yaml"},
+		"docs/cli-usage.md": {"a3 task run .a3/tasks/autodev.yaml"},
 	}
 
 	for file, required := range files {

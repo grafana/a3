@@ -13,11 +13,11 @@ is an intentional breaking rename with no compatibility aliases:
 | Previous API | Current API |
 | --- | --- |
 | `Process` | `Conversation` |
-| `ProcessEvent`, `ProcessState`, `ProcessSupport` | `ConversationEvent`, `ConversationState`, `ConversationSupport` |
+| `ProcessEvent`, `ProcessState`, `ProcessSupport` | `ConversationEvent`, `ConversationState`, `Support` |
 | `ProcessInfo`, `ListProcesses`, `SignalProcess` | `ConversationInfo`, `ListConversations`, `StopConversation` |
-| continuation type `Conversation` | `ConversationRefs` |
-| `EncodeConversation` | `EncodeConversationRefs` |
-| `Request.Conversation`, `Result.Conversation` | `Request.ConversationRefs`, `Result.ConversationRefs` |
+| continuation type `Conversation` | `Refs` |
+| `EncodeConversation` | `EncodeRefs` |
+| `Request.Conversation`, `Result.Conversation` | `Request.Refs`, `Result.Refs` |
 | `ProcessHandler`, `WithHandler` | `ConversationHooks`, `WithConversationHooks` |
 | `a3log.NewHandler` | `a3log.NewConversationHooks` |
 
@@ -32,8 +32,8 @@ panic-isolated, and given its own context chain.
 Durable IDs now use the `a3-conversation-` prefix. The AI UI adapter emits
 `data-conversation` parts and uses `ContinueConversation` /
 `CancelConversation`. CLI equivalents are now `a3 conversations`,
-`a3 stop <conversation-id> [--force]`, and `--conversation-refs`; task YAML uses
-`conversation_refs`.
+`a3 stop <conversation-id> [--force]`, and `--refs`; task YAML uses
+`refs`.
 
 ## Primary import and client lifecycle
 
@@ -133,16 +133,16 @@ raw captured subprocess streams.
 
 ## Conversation references
 
-The encoded continuation type is now `ConversationRefs`; the former
+The encoded continuation type is now `Refs`; the former
 `Conversation` and `ConversationID` names were removed.
-`Request.ConversationRefs` accepts it and
-`Result.ConversationRefs` returns the updated value:
+`Request.Refs` accepts it and
+`Result.Refs` returns the updated value:
 
 ```go
 result, err := client.Ask(ctx, a3.Request{
 	Provider:     a3.Pi,
 	Prompt:       "Continue the review.",
-	ConversationRefs: previous.ConversationRefs,
+	Refs: previous.Refs,
 })
 ```
 

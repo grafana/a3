@@ -78,11 +78,11 @@ func TestStartPreservesConversationAndPersistsRequestName(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(stateDir))
 	defer cleanup()
-	conversation := EncodeConversationRefs(map[string]string{"testecho": "session-1"})
+	conversation := EncodeRefs(map[string]string{"testecho": "session-1"})
 	process, err := client.Start(context.Background(), Request{
-		Name:             "ci-review",
-		Provider:         TestEcho,
-		ConversationRefs: conversation,
+		Name:     "ci-review",
+		Provider: TestEcho,
+		Refs:     conversation,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestStartPreservesConversationAndPersistsRequestName(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(states) == 1 {
-			if states[0].ID != process.ID() || states[0].Name != "ci-review" || states[0].ConversationRefs != conversation {
+			if states[0].ID != process.ID() || states[0].Name != "ci-review" || states[0].Refs != conversation {
 				t.Fatalf("process state = %#v", states[0])
 			}
 			break
@@ -112,8 +112,8 @@ func TestStartPreservesConversationAndPersistsRequestName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.ConversationRefs != conversation {
-		t.Fatalf("Conversation = %q, want %q", result.ConversationRefs, conversation)
+	if result.Refs != conversation {
+		t.Fatalf("Conversation = %q, want %q", result.Refs, conversation)
 	}
 }
 

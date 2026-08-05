@@ -7,22 +7,22 @@ import (
 	"net/url"
 )
 
-// ConversationRefs stores provider-specific continuation tokens in one portable
+// Refs stores provider-specific continuation tokens in one portable
 // value.
 //
 // The encoded form is safe to pass through CLI flags, task files, and JSON
 // state. Each provider owns only its own entry, so a conversation can update one
 // provider's token without discarding the others.
-type ConversationRefs string
+type Refs string
 
-// ErrInvalidConversationRefs reports malformed encoded conversation state.
-var ErrInvalidConversationRefs = errors.New("invalid conversation refs")
+// ErrInvalidRefs reports malformed encoded conversation state.
+var ErrInvalidRefs = errors.New("invalid conversation refs")
 
-// EncodeConversationRefs encodes provider continuation tokens into one value.
+// EncodeRefs encodes provider continuation tokens into one value.
 //
 // Empty provider names and empty values are omitted. The returned value is
 // raw-URL-base64 encoded so it can be passed through flags and JSON safely.
-func EncodeConversationRefs(values map[string]string) ConversationRefs {
+func EncodeRefs(values map[string]string) Refs {
 	q := url.Values{}
 	for k, v := range values {
 		if k == "" || v == "" {
@@ -30,29 +30,29 @@ func EncodeConversationRefs(values map[string]string) ConversationRefs {
 		}
 		q.Set(k, v)
 	}
-	return ConversationRefs(base64.RawURLEncoding.EncodeToString([]byte(q.Encode())))
+	return Refs(base64.RawURLEncoding.EncodeToString([]byte(q.Encode())))
 }
 
-// parseConversationRefs decodes conversation refs into provider values.
+// parseRefs decodes conversation refs into provider values.
 //
 // An empty value returns an empty map. Malformed input returns
-// ErrInvalidConversationRefs wrapped with decode details when available.
-func parseConversationRefs(id string) (map[string]string, error) {
+// ErrInvalidRefs wrapped with decode details when available.
+func parseRefs(id string) (map[string]string, error) {
 	if id == "" {
 		return map[string]string{}, nil
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(id)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidConversationRefs, err)
+		return nil, fmt.Errorf("%w: %v", ErrInvalidRefs, err)
 	}
 	values, err := url.ParseQuery(string(raw))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidConversationRefs, err)
+		return nil, fmt.Errorf("%w: %v", ErrInvalidRefs, err)
 	}
 	out := make(map[string]string, len(values))
 	for k, v := range values {
 		if k == "" || len(v) == 0 {
-			return nil, ErrInvalidConversationRefs
+			return nil, ErrInvalidRefs
 		}
 		out[k] = v[0]
 	}
@@ -60,12 +60,12 @@ func parseConversationRefs(id string) (map[string]string, error) {
 }
 
 // Values returns all provider continuation tokens stored in id.
-func (id ConversationRefs) Values() (map[string]string, error) {
-	return parseConversationRefs(string(id))
+func (id Refs) Values() (map[string]string, error) {
+	return parseRefs(string(id))
 }
 
 // Get returns the continuation token for provider, if present.
-func (id ConversationRefs) Get(provider Provider) (string, error) {
+func (id Refs) Get(provider Provider) (string, error) {
 	values, err := id.Values()
 	if err != nil {
 		return "", err
@@ -76,7 +76,7 @@ func (id ConversationRefs) Get(provider Provider) (string, error) {
 // WithProvider returns a copy of id with provider set to value.
 //
 // Passing an empty value removes the provider token.
-func (id ConversationRefs) WithProvider(provider Provider, value string) (ConversationRefs, error) {
+func (id Refs) WithProvider(provider Provider, value string) (Refs, error) {
 	values, err := id.Values()
 	if err != nil {
 		return "", err
@@ -86,10 +86,10 @@ func (id ConversationRefs) WithProvider(provider Provider, value string) (Conver
 	} else {
 		values[string(provider)] = value
 	}
-	return EncodeConversationRefs(values), nil
+	return EncodeRefs(values), nil
 }
 
 // String returns the encoded conversation refs.
-func (id ConversationRefs) String() string {
+func (id Refs) String() string {
 	return string(id)
 }

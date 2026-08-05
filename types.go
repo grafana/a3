@@ -76,8 +76,8 @@ type Request struct {
 	Workdir string
 	// CommandPath overrides the provider executable path.
 	CommandPath string
-	// ConversationRefs carries provider-specific continuation references.
-	ConversationRefs ConversationRefs
+	// Refs carries provider-specific continuation references.
+	Refs Refs
 	// ExtraArgs are provider-native arguments appended after a3-managed args.
 	ExtraArgs []string
 	// Env contains KEY=value additions for the provider subprocess environment.
@@ -140,12 +140,12 @@ const (
 	ConversationStateStopped ConversationState = "stopped"
 )
 
-// ConversationSupport describes the operations supported by one Conversation.
+// Support describes the operations supported by one Conversation.
 //
 // Values are fixed when the conversation starts. Callers should treat the
 // exported Conversation.Supports snapshot as read-only. Operation errors remain
 // authoritative because conversation state can change after a capability check.
-type ConversationSupport struct {
+type Support struct {
 	// Interrupt reports whether InterruptAgent can interrupt the active agent
 	// through a provider-native protocol.
 	Interrupt bool
@@ -165,7 +165,7 @@ type ConversationEvent struct {
 	// Provider is the provider used by the conversation.
 	Provider Provider
 	// Supports is the conversation capability snapshot.
-	Supports ConversationSupport
+	Supports Support
 	// State is the lifecycle state represented by this snapshot.
 	State ConversationState
 	// PID is the provider process ID, or zero if no child started.
@@ -261,8 +261,8 @@ type Result struct {
 	Stderr string
 	// ExitCode is the process exit code, or -1 when no process code is available.
 	ExitCode int
-	// ConversationRefs is the provider continuation state after the conversation.
-	ConversationRefs ConversationRefs
+	// Refs is the provider continuation state after the conversation.
+	Refs Refs
 	// StartedAt is when the provider process started.
 	StartedAt time.Time
 	// FinishedAt is when the provider subprocess and stream capture finished.

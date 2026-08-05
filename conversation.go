@@ -24,13 +24,13 @@ import (
 type Conversation struct {
 	// Supports is the conversation capability snapshot. Callers should treat it as
 	// read-only and use operation errors as authoritative.
-	Supports ConversationSupport `json:"-"`
+	Supports Support `json:"-"`
 
 	id        string
 	req       Request
 	spec      CommandSpec
 	native    bool
-	supports  ConversationSupport
+	supports  Support
 	proc      proc.Process
 	stateDir  string
 	client    *Client
@@ -467,22 +467,22 @@ func (r *Conversation) finishLifecycle() {
 func (r *Conversation) updatePiConversation(sessionID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conversation, err := r.result.ConversationRefs.WithProvider(Pi, sessionID)
+	conversation, err := r.result.Refs.WithProvider(Pi, sessionID)
 	if err != nil {
 		return err
 	}
-	r.result.ConversationRefs = conversation
+	r.result.Refs = conversation
 	return nil
 }
 
 func (r *Conversation) updateCodexConversation(threadID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conversation, err := r.result.ConversationRefs.WithProvider(Codex, threadID)
+	conversation, err := r.result.Refs.WithProvider(Codex, threadID)
 	if err != nil {
 		return err
 	}
-	r.result.ConversationRefs = conversation
+	r.result.Refs = conversation
 	return nil
 }
 
@@ -628,21 +628,21 @@ func (r *Conversation) startHooks(ctx context.Context, startedAt time.Time) {
 	}
 	baseCtx := context.WithoutCancel(ctx)
 	info := ConversationInfo{
-		ID:               r.id,
-		Name:             r.req.Name,
-		Provider:         r.req.Provider,
-		ModelName:        r.modelName(),
-		Prompt:           r.req.Prompt,
-		Workdir:          r.spec.Workdir,
-		OutputLogDir:     r.req.OutputLogDir,
-		CommandPath:      r.spec.Path,
-		CommandArgCount:  len(r.spec.Args),
-		StartedAt:        startedAt,
-		UpdatedAt:        startedAt,
-		PID:              r.pid(),
-		PGID:             r.pgid(),
-		Status:           "running",
-		ConversationRefs: r.req.ConversationRefs,
+		ID:              r.id,
+		Name:            r.req.Name,
+		Provider:        r.req.Provider,
+		ModelName:       r.modelName(),
+		Prompt:          r.req.Prompt,
+		Workdir:         r.spec.Workdir,
+		OutputLogDir:    r.req.OutputLogDir,
+		CommandPath:     r.spec.Path,
+		CommandArgCount: len(r.spec.Args),
+		StartedAt:       startedAt,
+		UpdatedAt:       startedAt,
+		PID:             r.pid(),
+		PGID:            r.pgid(),
+		Status:          "running",
+		Refs:            r.req.Refs,
 	}
 	event := ConversationLifecycleEvent{Kind: ConversationLifecycleStarted, Started: info}
 	r.hookMu.Lock()

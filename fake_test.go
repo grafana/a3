@@ -356,11 +356,11 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(stateDir))
 	defer cleanup()
-	conversation := EncodeConversationRefs(map[string]string{"codex": "keep-codex"})
+	conversation := EncodeRefs(map[string]string{"codex": "keep-codex"})
 	run, err := client.Start(context.Background(), Request{
-		Provider:         Pi,
-		Prompt:           "first prompt",
-		ConversationRefs: conversation,
+		Provider: Pi,
+		Prompt:   "first prompt",
+		Refs:     conversation,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -408,7 +408,7 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	if result.Message != "completed" {
 		t.Fatalf("message = %q, want completed", result.Message)
 	}
-	values, err := result.ConversationRefs.Values()
+	values, err := result.Refs.Values()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	if len(processes) != 1 {
 		t.Fatalf("processes = %d, want 1", len(processes))
 	}
-	stateValues, err := processes[0].ConversationRefs.Values()
+	stateValues, err := processes[0].Refs.Values()
 	if err != nil {
 		t.Fatal(err)
 	}

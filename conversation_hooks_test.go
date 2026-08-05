@@ -32,11 +32,11 @@ func TestConversationHooksReceivesLifecycle(t *testing.T) {
 	defer cleanup()
 
 	workdir := t.TempDir()
-	conversation := EncodeConversationRefs(map[string]string{"claude": "session-123"})
+	conversation := EncodeRefs(map[string]string{"claude": "session-123"})
 	process, err := c.Start(context.Background(), Request{
-		Provider:         TestEcho,
-		Workdir:          workdir,
-		ConversationRefs: conversation,
+		Provider: TestEcho,
+		Workdir:  workdir,
+		Refs:     conversation,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -64,8 +64,8 @@ func TestConversationHooksReceivesLifecycle(t *testing.T) {
 	if start.Status != "running" {
 		t.Fatalf("start Status = %q, want running", start.Status)
 	}
-	if start.ConversationRefs != conversation {
-		t.Fatalf("start Conversation = %q, want %q", start.ConversationRefs, conversation)
+	if start.Refs != conversation {
+		t.Fatalf("start Conversation = %q, want %q", start.Refs, conversation)
 	}
 	if start.StartedAt.IsZero() || start.UpdatedAt.IsZero() {
 		t.Fatalf("start times were not populated: %#v", start)

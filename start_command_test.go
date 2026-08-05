@@ -29,15 +29,15 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	)
 	defer cleanup()
 
-	conversation := EncodeConversationRefs(map[string]string{"codex": "thread-123"})
+	conversation := EncodeRefs(map[string]string{"codex": "thread-123"})
 	req := Request{
-		Provider:         Codex,
-		Prompt:           "request prompt metadata",
-		Workdir:          "/request/workdir",
-		CommandPath:      "/request/provider-command",
-		ConversationRefs: conversation,
-		ExtraArgs:        []string{"--model", "request-model"},
-		Env:              []string{"REQUEST_ENV=ignored"},
+		Provider:    Codex,
+		Prompt:      "request prompt metadata",
+		Workdir:     "/request/workdir",
+		CommandPath: "/request/provider-command",
+		Refs:        conversation,
+		ExtraArgs:   []string{"--model", "request-model"},
+		Env:         []string{"REQUEST_ENV=ignored"},
 	}
 	spec := CommandSpec{
 		Path:    "/opt/codex-app-server",
@@ -95,8 +95,8 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Provider != Codex || result.ConversationRefs != conversation {
-		t.Fatalf("result request metadata = provider %q conversation %q", result.Provider, result.ConversationRefs)
+	if result.Provider != Codex || result.Refs != conversation {
+		t.Fatalf("result request metadata = provider %q conversation %q", result.Provider, result.Refs)
 	}
 	if result.Message != "hello" {
 		t.Fatalf("result Message = %q, want provider-aware stream parsing", result.Message)

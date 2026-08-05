@@ -70,7 +70,7 @@ req := a3.Request{
 	Model:        "gpt-5.5",
 	Sandbox:      a3.SandboxWorkspaceWrite,
 	Prompt:       "Summarize this repository.",
-	ConversationRefs: refs,
+	Refs: refs,
 	Env:          []string{"EXAMPLE=1"},
 	OutputLogDir: "/tmp/a3-agent-logs",
 }
@@ -87,7 +87,7 @@ Key fields:
 | `Prompt` | Initial prompt or one-shot input. |
 | `Workdir` | Provider subprocess working directory. |
 | `CommandPath` | Optional provider executable override. |
-| `ConversationRefs` | Encoded per-provider continuation references used to resume a request. |
+| `Refs` | Encoded per-provider continuation references used to resume a request. |
 | `ExtraArgs` | Native provider arguments not represented by a managed `Request` field. |
 | `Env` | Extra environment entries appended to the subprocess environment. |
 | `OutputLogDir` | Optional directory for timestamped stdout and stderr logs. |
@@ -196,7 +196,7 @@ result, err := conversation.Wait(ctx)
 
 ### Capabilities and agent interruption
 
-Every conversation exposes a construction-time `ConversationSupport` snapshot through
+Every conversation exposes a construction-time `Support` snapshot through
 `Conversation.Supports`. `Supports.Interrupt` reports provider-native agent
 interruption, while `Supports.Input` reports whether A3 can deliver writes from
 `Input()`. Treat the fields as read-only and operation errors as authoritative,
@@ -338,7 +338,7 @@ fmt.Print(result.Message)
 prompt through stdin, since that helper is designed to exercise stdin/stdout
 behavior. Pi uses JSONL RPC: `Start` sends the initial prompt, later input
 writes submit steering prompts, input `Close` marks input complete, and `Wait`
-returns the session ID in `Result.ConversationRefs`.
+returns the session ID in `Result.Refs`.
 Select Pi's backing provider with `ExtraArgs: []string{"--provider",
 "anthropic"}` and its backing model with `Model: "claude-sonnet-4-5"`;
 authentication comes from that backing provider.
@@ -352,7 +352,7 @@ choices and can place a semaphore or worker pool around `Start`. The
 
 Startup failures return directly from `Start`. Canceling the context passed to
 `Start` stops the running conversation, while canceling a `Wait` or `Stream` context
-only detaches that waiter or subscriber. `Request.ConversationRefs` and optional
+only detaches that waiter or subscriber. `Request.Refs` and optional
 `Request.Name` remain attached to each independently started conversation. The CLI
 owns a three-conversation limit when `a3 ask` receives multiple prompt files.
 
@@ -368,7 +368,7 @@ owns a three-conversation limit when `a3 ask` receives multiple prompt files.
 | `Output` | Captured stdout with line endings. |
 | `Stderr` | Captured stderr with line endings. |
 | `ExitCode` | Provider exit code, or `-1` when unavailable. |
-| `ConversationRefs` | Provider continuation references after the conversation. |
+| `Refs` | Provider continuation references after the conversation. |
 | `StartedAt` | Time the provider subprocess started. |
 | `FinishedAt` | Time the conversation finished. |
 | `Duration` | Elapsed time from `StartedAt` to `FinishedAt`. |
@@ -429,11 +429,11 @@ Ctrl+C forces the conversation to quit.
 
 ## Conversation References
 
-`ConversationRefs` bundles provider-specific session references as a base64url
+`Refs` bundles provider-specific session references as a base64url
 query string:
 
 ```go
-id := a3.EncodeConversationRefs(map[string]string{
+id := a3.EncodeRefs(map[string]string{
 	"codex": "codex-session-id",
 })
 

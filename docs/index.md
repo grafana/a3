@@ -79,7 +79,7 @@ still needs A3 lifecycle ownership. Attach `ConversationHooks` callbacks for
 logging, metrics, or telemetry.
 
 Put a worker or semaphore limit around `Start` for bounded batches, and use
-`EncodeConversationRefs` when a later request should resume a provider session. See
+`EncodeRefs` when a later request should resume a provider session. See
 the [Go API guide](go-api.md) for streaming and batch examples,
 [API and lifecycle](api-lifecycle.md) for complete lifecycle details, or browse
 the [generated Go API reference](go/index.html) for every exported package

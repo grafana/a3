@@ -33,7 +33,7 @@ a3 stop <conversation-id> --force
 a3 communicates with Pi through its JSONL RPC mode for both `ask` and
 interactive `run` sessions. The initial prompt and later `Conversation.Input` writes
 use the same Pi conversation, and the resulting session reference is returned in
-`Result.ConversationRefs`. Pi's native `--provider` selects the backing model
+`Result.Refs`. Pi's native `--provider` selects the backing model
 provider, so pass it through as `--pi-provider`; credentials come from that
 provider. Use `--pi-no-approve` as the explicit unattended default. Add
 `--pi-approve` only after reviewing project-local Pi resources; extensions and

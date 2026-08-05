@@ -4,11 +4,7 @@ layout: home
 ---
 
 <section class="hero" aria-labelledby="hero-title">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="{{ '/assets/a3-logo-dark.png' | relative_url }}">
-    <source media="(prefers-color-scheme: light)" srcset="{{ '/assets/a3-logo-light.png' | relative_url }}">
-    <img class="hero-logo" src="{{ '/assets/a3-logo.png' | relative_url }}" alt="A3 Signal Echo logo" width="400" height="210">
-  </picture>
+  <img class="hero-logo" src="{{ '/assets/a3-logo-transparent.png' | relative_url }}" alt="A3 Signal Echo logo" width="400" height="400">
   <h1 id="hero-title">One Go API for coding agents.</h1>
   <p class="hero-copy">A3 runs local coding-agent CLIs as managed subprocesses; for direct cloud model APIs, use <a href="https://github.com/grafana/ai-sdk">grafana/ai-sdk</a>.</p>
   <div class="hero-actions">
@@ -19,7 +15,7 @@ layout: home
 </section>
 
 <section class="providers" aria-labelledby="providers-title">
-  <h2 id="providers-title">Works with the agents you already use</h2>
+  <h2 id="providers-title">Supported agents</h2>
   <div class="provider-strip">
     <a href="https://github.com/anthropics/claude-code" title="Claude Code"><img src="{{ '/assets/providers/claude-code.png' | relative_url }}" alt="Claude Code"></a>
     <a href="https://github.com/openai/codex" title="Codex"><img src="{{ '/assets/providers/codex.png' | relative_url }}" alt="Codex"></a>
@@ -33,11 +29,10 @@ layout: home
 
 <section id="start" class="docs-section" aria-labelledby="start-title">
   <div class="section-heading">
-    <p class="eyebrow">Start small</p>
     <h2 id="start-title">Ask an agent</h2>
   </div>
-  <pre><code>go get github.com/grafana/a3</code></pre>
-  <pre><code>client := a3.New()
+{% highlight shell %}go get github.com/grafana/a3{% endhighlight %}
+{% highlight go %}client := a3.New()
 defer client.Close()
 
 result, err := client.Ask(ctx, a3.Request{
@@ -47,15 +42,14 @@ result, err := client.Ask(ctx, a3.Request{
 if err != nil {
     return err
 }
-fmt.Println(result.Message)</code></pre>
+fmt.Println(result.Message){% endhighlight %}
 </section>
 
 <section class="docs-section" aria-labelledby="stream-title">
   <div class="section-heading">
-    <p class="eyebrow">Go live</p>
     <h2 id="stream-title">Stream a conversation</h2>
   </div>
-  <pre><code>conversation, err := client.Start(ctx, a3.Request{
+{% highlight go %}conversation, err := client.Start(ctx, a3.Request{
     Provider: a3.Claude,
     Prompt:   "Review the open changes.",
 })
@@ -73,12 +67,11 @@ result, err := conversation.Wait(ctx)
 if err != nil {
     return err
 }
-fmt.Println(result.Message)</code></pre>
+fmt.Println(result.Message){% endhighlight %}
   <p class="section-note">Need follow-ups, continuation, hooks, or exact commands? Browse the <a href="{{ '/go/' | relative_url }}">complete Go API reference</a>.</p>
 </section>
 
 <section class="uses" aria-labelledby="uses-title">
-  <p class="eyebrow">Built for orchestration</p>
   <h2 id="uses-title">Use A3 to</h2>
   <div class="use-grid">
     <article><h3>Switch agents</h3><p>Keep one request and lifecycle model across supported CLIs.</p></article>

@@ -1,13 +1,5 @@
 # a3
 
-<p align="left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/a3-logo-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/a3-logo-light.png">
-    <img alt="a3 logo" src="docs/assets/a3-logo.png" width="160">
-  </picture>
-</p>
-
 Package `github.com/grafana/a3` runs CLI coding agents behind one Go API. It
 supports Claude, Codex, Gemini, Cursor, Qwen, opencode, and Pi while keeping
 requests, conversation lifecycle, streaming events, and results provider-neutral.

@@ -281,6 +281,9 @@ func (b *interactionBroker) respond(ctx context.Context, response InteractionRes
 		return err
 	}
 	if err := respond(ctx, providerResponse); err != nil {
+		if errors.Is(err, providers.ErrInteractionClosed) {
+			return ErrInteractionClosed
+		}
 		b.terminalize(response.ID, InteractionStateFailed)
 		return fmt.Errorf("respond to provider interaction: %w", err)
 	}
@@ -306,6 +309,11 @@ func (b *interactionBroker) validateAndClaim(response InteractionResponse) (prov
 	providerResponse, err := validateInteractionResponse(entry, response)
 	if err != nil {
 		return providers.InteractionResponse{}, nil, err
+	}
+	if entry.request.Validate != nil {
+		if err := entry.request.Validate(providerResponse); err != nil {
+			return providers.InteractionResponse{}, nil, fmt.Errorf("%w: %v", ErrInteractionInvalidResponse, err)
+		}
 	}
 	entry.responding = true
 	return providerResponse, entry.request.Respond, nil
@@ -490,7 +498,7 @@ func validateInteractionMode(mode InteractionMode, provider Provider, native boo
 	case InteractionDeny:
 		return nil
 	case InteractionRelay:
-		if native && provider == Pi {
+		if native && (provider == Pi || provider == Codex) {
 			return nil
 		}
 		return fmt.Errorf("%w: provider %q", ErrInteractionUnsupported, provider)

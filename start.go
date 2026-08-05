@@ -274,6 +274,7 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 		Continuation: string(r.req.Continuation),
 		Model:        r.req.Model,
 		Sandbox:      string(r.req.Codex.Sandbox),
+		Interactions: r.req.Interactions == InteractionRelay,
 	}, providercodex.RuntimeCallbacks{
 		Thread: func(event providercodex.Thread) {
 			r.appendThread(ThreadEvent{
@@ -290,6 +291,7 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 			r.setProtocolError(err)
 			r.shutdownCodex()
 		},
+		Interaction: r.providerInteractionCallback(),
 	})
 }
 

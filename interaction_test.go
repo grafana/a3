@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -420,6 +421,162 @@ func TestInteractionRelayRejectsEntryPointsWithoutLiveSupportedProtocol(t *testi
 	if got := fake.processCount(); got != 0 {
 		t.Fatalf("started processes = %d, want none", got)
 	}
+}
+
+func TestCodexInteractionRelayPreservesStructuredDecision(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{
+		Provider: Codex, Prompt: "check the workspace", Interactions: InteractionRelay,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	stream := conversation.Stream(context.Background())
+
+	waitForRPCCommands(t, process.stdin, 1)
+	process.stdout.WriteString(`{"id":1,"result":{}}` + "\n")
+	commands := waitForRPCCommands(t, process.stdin, 3)
+	threadStart := commands[2]
+	params, _ := threadStart["params"].(map[string]any)
+	if got := params["approvalPolicy"]; got != "on-request" {
+		t.Fatalf("approvalPolicy = %#v, want on-request", got)
+	}
+	process.stdout.WriteString(`{"id":2,"result":{"thread":{"id":"thread-1"}}}` + "\n")
+	waitForRPCCommands(t, process.stdin, 4)
+	process.stdout.WriteString(`{"id":3,"result":{"turn":{"id":"turn-1"}}}` + "\n")
+	process.stdout.WriteString(`{"id":41,"method":"item/commandExecution/requestApproval","params":{"threadId":"thread-1","turnId":"turn-1","itemId":"command-1","startedAtMs":1785960000000,"command":"go test ./...","cwd":"/workspace","reason":"Run tests","availableDecisions":["decline",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["go test"]}}]}}` + "\n")
+
+	pending := waitForInteractionState(t, stream, InteractionStatePending)
+	if pending.Provider != Codex || pending.Kind != InteractionKindPermission || pending.Context.Command != "go test ./..." || pending.Context.Workdir != "/workspace" {
+		t.Fatalf("pending interaction = %#v", pending)
+	}
+	var persistentID string
+	for _, decision := range pending.Decisions {
+		if decision.Effect == InteractionDecisionAllow && decision.Scope == InteractionDecisionPersistent {
+			persistentID = decision.ID
+		}
+	}
+	if persistentID == "" {
+		t.Fatalf("decisions = %#v, want persistent allow", pending.Decisions)
+	}
+	if err := conversation.RespondInteraction(context.Background(), InteractionResponse{
+		ID: pending.ID, DecisionID: persistentID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	commands = waitForRPCCommands(t, process.stdin, 5)
+	want := map[string]any{
+		"id": float64(41),
+		"result": map[string]any{
+			"decision": map[string]any{
+				"acceptWithExecpolicyAmendment": map[string]any{
+					"execpolicy_amendment": []any{"go test"},
+				},
+			},
+		},
+	}
+	if !reflect.DeepEqual(commands[4], want) {
+		t.Fatalf("Codex response = %#v, want %#v", commands[4], want)
+	}
+	terminal := waitForInteractionState(t, stream, InteractionStateResolved)
+	if terminal.ID != pending.ID {
+		t.Fatalf("terminal interaction ID = %q, want %q", terminal.ID, pending.ID)
+	}
+
+	process.stdout.WriteString(`{"method":"serverRequest/resolved","params":{"threadId":"thread-1","requestId":41}}` + "\n")
+	process.stdout.WriteString(`{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed","items":[]}}}` + "\n")
+	process.waitForSignal(t, syscall.SIGTERM)
+	process.finish(nil)
+	if _, err := conversation.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCodexServerResolutionClosesPendingInteraction(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{
+		Provider: Codex, Interactions: InteractionRelay,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	stream := conversation.Stream(context.Background())
+	initialWrites := process.stdin.String()
+	process.stdout.WriteString(`{"id":"approval-1","method":"item/fileChange/requestApproval","params":{"threadId":"thread-1","turnId":"turn-1","itemId":"patch-1","startedAtMs":1}}` + "\n")
+	pending := waitForInteractionState(t, stream, InteractionStatePending)
+	process.stdout.WriteString(`{"method":"serverRequest/resolved","params":{"threadId":"thread-1","requestId":"approval-1"}}` + "\n")
+	terminal := waitForInteractionState(t, stream, InteractionStateResolved)
+	if terminal.ID != pending.ID {
+		t.Fatalf("terminal interaction ID = %q, want %q", terminal.ID, pending.ID)
+	}
+	if err := conversation.RespondInteraction(context.Background(), InteractionResponse{
+		ID: pending.ID, DecisionID: pending.Decisions[0].ID,
+	}); !errors.Is(err, ErrInteractionClosed) {
+		t.Fatalf("response error = %v, want ErrInteractionClosed", err)
+	}
+	if process.stdin.String() != initialWrites {
+		t.Fatalf("provider writes after native resolution = %q, initially %q", process.stdin.String(), initialWrites)
+	}
+
+	process.finish(nil)
+	_, _ = conversation.Wait(context.Background())
+}
+
+func TestCodexFormValidationAllowsCorrectedRetry(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{
+		Provider: Codex, Interactions: InteractionRelay,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	stream := conversation.Stream(context.Background())
+	initialWrites := process.stdin.String()
+	process.stdout.WriteString(`{"id":61,"method":"mcpServer/elicitation/request","params":{"threadId":"thread-1","serverName":"deployments","mode":"form","message":"Configure","requestedSchema":{"type":"object","required":["count"],"properties":{"count":{"type":"integer","minimum":1,"maximum":5}}}}}` + "\n")
+	pending := waitForInteractionState(t, stream, InteractionStatePending)
+	invalid := InteractionResponse{ID: pending.ID, Answers: []InteractionAnswer{{
+		QuestionID: pending.Questions[0].ID, Values: []string{"many"},
+	}}}
+	if err := conversation.RespondInteraction(context.Background(), invalid); !errors.Is(err, ErrInteractionInvalidResponse) {
+		t.Fatalf("invalid response error = %v, want ErrInteractionInvalidResponse", err)
+	}
+	if process.stdin.String() != initialWrites {
+		t.Fatalf("provider write after invalid form = %q, initially %q", process.stdin.String(), initialWrites)
+	}
+	corrected := invalid
+	corrected.Answers[0].Values = []string{"3"}
+	if err := conversation.RespondInteraction(context.Background(), corrected); err != nil {
+		t.Fatal(err)
+	}
+	commands := waitForRPCCommands(t, process.stdin, 2)
+	want := map[string]any{
+		"id": float64(61),
+		"result": map[string]any{
+			"action": "accept", "content": map[string]any{"count": float64(3)},
+		},
+	}
+	if !reflect.DeepEqual(commands[1], want) {
+		t.Fatalf("Codex form response = %#v, want %#v", commands[1], want)
+	}
+	waitForInteractionState(t, stream, InteractionStateResolved)
+
+	process.finish(nil)
+	_, _ = conversation.Wait(context.Background())
 }
 
 func waitForInteractionState(t *testing.T, stream <-chan StreamEvent, state InteractionState) InteractionEvent {

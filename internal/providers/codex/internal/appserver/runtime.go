@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/grafana/a3/internal/providers"
 )
 
 // Config contains the provider-neutral values needed to start one Codex turn.
@@ -20,6 +22,7 @@ type Config struct {
 	Conversation string
 	Model        string
 	Sandbox      string
+	Interactions bool
 }
 
 // Text is an internal assistant delta.
@@ -61,6 +64,7 @@ type Callbacks struct {
 	Conversation func(string) error
 	Complete     func(Completion)
 	Error        func(error)
+	Interaction  func(providers.Interaction) providers.InteractionHandle
 }
 
 // Runtime manages one initialized app-server connection and one turn.
@@ -78,6 +82,7 @@ type Runtime struct {
 	threads          map[string]Thread
 	settled          bool
 	interruptPending bool
+	requests         map[string]*serverRequest
 }
 
 // New creates a Codex app-server runtime over stdin.
@@ -89,6 +94,7 @@ func New(stdin io.Writer, config Config, callbacks Callbacks) *Runtime {
 		nextID:    3,
 		active:    make(map[string]Activity),
 		threads:   make(map[string]Thread),
+		requests:  make(map[string]*serverRequest),
 	}
 }
 
@@ -120,7 +126,7 @@ func (r *Runtime) HandleLine(line string) {
 	}
 	if message.Method != "" {
 		if hasRPCID(message.ID) {
-			r.fail(fmt.Errorf("unsupported codex app-server request %q", message.Method))
+			r.handleServerRequest(message.ID, message.Method, message.Params)
 			return
 		}
 		r.handleNotification(message.Method, message.Params)
@@ -182,7 +188,11 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 			return
 		}
 		method := "thread/start"
-		params := map[string]any{"approvalPolicy": "never"}
+		approvalPolicy := "never"
+		if r.config.Interactions {
+			approvalPolicy = "on-request"
+		}
+		params := map[string]any{"approvalPolicy": approvalPolicy}
 		if r.config.Workdir != "" {
 			params["cwd"] = r.config.Workdir
 		}
@@ -313,6 +323,8 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 		r.announceThread(event.ThreadID)
 		activity.ThreadID = r.publicThreadID(event.ThreadID)
 		r.trackActivity(activity)
+	case "serverRequest/resolved":
+		r.resolveServerRequest(params)
 	case "turn/completed":
 		var event struct {
 			ThreadID string `json:"threadId"`
@@ -527,6 +539,9 @@ func (r *Runtime) trackActivity(event Activity) {
 }
 
 func (r *Runtime) complete(status string, err error) {
+	if status == "failed" && err == nil {
+		err = errors.New("codex turn failed")
+	}
 	r.mu.Lock()
 	if r.settled {
 		r.mu.Unlock()
@@ -534,6 +549,11 @@ func (r *Runtime) complete(status string, err error) {
 	}
 	r.settled = true
 	r.interruptPending = false
+	requests := make([]*serverRequest, 0, len(r.requests))
+	for _, request := range r.requests {
+		requests = append(requests, request)
+	}
+	r.requests = make(map[string]*serverRequest)
 	active := make([]Activity, 0, len(r.active))
 	ids := make([]string, 0, len(r.active))
 	for id := range r.active {
@@ -545,6 +565,13 @@ func (r *Runtime) complete(status string, err error) {
 	}
 	r.active = make(map[string]Activity)
 	r.mu.Unlock()
+	for _, request := range requests {
+		if err != nil {
+			request.fail(err)
+		} else {
+			request.cancel()
+		}
+	}
 
 	terminal := normalizeStatus(status, true)
 	for _, event := range active {
@@ -552,9 +579,6 @@ func (r *Runtime) complete(status string, err error) {
 		if r.callbacks.Activity != nil {
 			r.callbacks.Activity(event)
 		}
-	}
-	if status == "failed" && err == nil {
-		err = errors.New("codex turn failed")
 	}
 	if r.callbacks.Complete != nil {
 		r.callbacks.Complete(Completion{Status: terminal, Err: err})

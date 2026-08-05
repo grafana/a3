@@ -89,24 +89,6 @@ func TestRuntimeRejectsUnsupportedSandbox(t *testing.T) {
 	}
 }
 
-func TestRuntimeRejectsUnsupportedServerRequests(t *testing.T) {
-	t.Parallel()
-
-	var stdin bytes.Buffer
-	var gotErr error
-	runtime := New(&stdin, Config{}, Callbacks{Error: func(err error) { gotErr = err }})
-	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"method":"item/tool/requestUserInput","params":{}}`)
-	if gotErr == nil || gotErr.Error() != `unsupported codex app-server request "item/tool/requestUserInput"` {
-		t.Fatalf("error = %v", gotErr)
-	}
-	if !runtime.Completed() {
-		t.Fatal("runtime did not complete after unsupported server request")
-	}
-	if stdin.Len() != 0 {
-		t.Fatalf("stdin = %q, want no response or handshake messages", stdin.String())
-	}
-}
-
 func TestRuntimeStreamsTextAndReconcilesActivities(t *testing.T) {
 	t.Parallel()
 

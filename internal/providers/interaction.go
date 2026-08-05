@@ -2,8 +2,13 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrInteractionClosed tells the public broker that the provider settled a
+// request before the caller's response reached native I/O.
+var ErrInteractionClosed = errors.New("provider interaction closed")
 
 // InteractionKind classifies a provider-owned request without exposing its
 // native payload.
@@ -54,6 +59,7 @@ type Interaction struct {
 	Questions []InteractionQuestion
 	Context   InteractionContext
 	Deadline  time.Time
+	Validate  func(InteractionResponse) error
 	Respond   func(context.Context, InteractionResponse) error
 }
 

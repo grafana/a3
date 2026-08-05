@@ -135,6 +135,7 @@ type RuntimeConfig struct {
 	Continuation string
 	Model        string
 	Sandbox      string
+	Interactions bool
 }
 
 // Text is one Codex assistant text delta.
@@ -175,6 +176,7 @@ type RuntimeCallbacks struct {
 	Continuation func(string) error
 	Complete     func(Completion)
 	Error        func(error)
+	Interaction  func(providers.Interaction) providers.InteractionHandle
 }
 
 // Runtime manages Codex's private app-server protocol for one turn.
@@ -187,6 +189,7 @@ func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallback
 	inner := appserver.New(stdin, appserver.Config{
 		Prompt: config.Prompt, Workdir: config.Workdir, Conversation: config.Continuation,
 		Model: config.Model, Sandbox: config.Sandbox,
+		Interactions: config.Interactions,
 	}, appserver.Callbacks{
 		Thread: func(event appserver.Thread) {
 			if callbacks.Thread != nil {
@@ -212,7 +215,8 @@ func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallback
 				callbacks.Complete(Completion{Status: completion.Status, Err: completion.Err})
 			}
 		},
-		Error: callbacks.Error,
+		Error:       callbacks.Error,
+		Interaction: callbacks.Interaction,
 	})
 	return &Runtime{inner: inner}
 }

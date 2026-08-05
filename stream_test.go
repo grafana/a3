@@ -326,7 +326,7 @@ func TestProcessStopContextControlsWait(t *testing.T) {
 				t.Fatal(err)
 			}
 			subprocess := fake.waitForProcess(t)
-			process.appendActivityAtCurrentText(ActivityEvent{ID: "tool-1", Kind: ActivityKindTool, Status: ActivityStatusRunning})
+			process.appendActivityAtCurrentText(ActivityEvent{ID: "tool-1", Kind: ActivityKindTool, Status: StatusRunning})
 			go func() {
 				select {
 				case <-subprocess.sigCh:
@@ -348,7 +348,7 @@ func TestProcessStopContextControlsWait(t *testing.T) {
 					terminal = event
 				}
 			}
-			if terminal.ID != "tool-1" || terminal.Status != ActivityStatusStopped {
+			if terminal.ID != "tool-1" || terminal.Status != StatusStopped {
 				t.Fatalf("terminal activity = %#v, want stopped tool-1", terminal)
 			}
 		})

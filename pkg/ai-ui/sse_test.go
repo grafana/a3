@@ -29,7 +29,7 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		Name: "activity",
 		ID:   "command-1",
 		Value: activityData{
-			Kind: a3.ActivityKindCommand, Status: a3.ActivityStatusRunning,
+			Kind: a3.ActivityKindCommand, Status: a3.StatusRunning,
 			Label: "go test ./...", Detail: "running tests", TextOffset: 6,
 			Time: time.Date(2026, time.August, 2, 21, 30, 0, 0, time.UTC),
 		},
@@ -41,7 +41,7 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		Name: "activity",
 		ID:   "command-1",
 		Value: activityData{
-			Kind: a3.ActivityKindCommand, Status: a3.ActivityStatusCompleted,
+			Kind: a3.ActivityKindCommand, Status: a3.StatusCompleted,
 			Label: "go test ./...", Detail: "tests passed", TextOffset: 6,
 			Time: time.Date(2026, time.August, 2, 21, 30, 1, 0, time.UTC),
 		},

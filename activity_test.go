@@ -17,8 +17,8 @@ func TestActivitiesReplayThenFollowLive(t *testing.T) {
 	t.Parallel()
 
 	process := newActivityTestProcess()
-	first := ActivityEvent{ID: "command-1", Kind: ActivityKindCommand, Status: ActivityStatusRunning, Label: "go test ./..."}
-	second := ActivityEvent{ID: "command-1", Kind: ActivityKindCommand, Status: ActivityStatusCompleted, Label: "go test ./..."}
+	first := ActivityEvent{ID: "command-1", Kind: ActivityKindCommand, Status: StatusRunning, Label: "go test ./..."}
+	second := ActivityEvent{ID: "command-1", Kind: ActivityKindCommand, Status: StatusCompleted, Label: "go test ./..."}
 	process.appendActivity(first)
 
 	events := process.Stream(context.Background())
@@ -52,7 +52,7 @@ func TestCancelingActivitySubscriberDoesNotAffectOthers(t *testing.T) {
 		t.Fatal("detached subscriber did not close")
 	}
 
-	want := ActivityEvent{ID: "file-1", Kind: ActivityKindFileChange, Status: ActivityStatusRunning}
+	want := ActivityEvent{ID: "file-1", Kind: ActivityKindFileChange, Status: StatusRunning}
 	process.appendActivity(want)
 	if got := receiveActivity(t, follower); !reflect.DeepEqual(got, want) {
 		t.Fatalf("remaining subscriber event = %#v, want %#v", got, want)
@@ -65,7 +65,7 @@ func TestActivityTextOffsetCountsUnicodeRunes(t *testing.T) {
 
 	process := newActivityTestProcess()
 	process.appendStreamDelta("message-1", "Hi, 世界 👋")
-	process.appendActivityAtCurrentText(ActivityEvent{ID: "command-1", Kind: ActivityKindCommand, Status: ActivityStatusRunning})
+	process.appendActivityAtCurrentText(ActivityEvent{ID: "command-1", Kind: ActivityKindCommand, Status: StatusRunning})
 	process.appendStreamDelta("message-1", "!")
 
 	event := receiveActivity(t, process.Stream(context.Background()))

@@ -98,11 +98,11 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 		t.Fatalf("text event = %#v", events[0])
 	}
 	started, ok := events[1].(ActivityEvent)
-	if !ok || started.ID != "codex:command-1" || started.Status != ActivityStatusRunning || started.TextOffset != 4 {
+	if !ok || started.ID != "codex:command-1" || started.Status != StatusRunning || started.TextOffset != 4 {
 		t.Fatalf("started activity = %#v", events[1])
 	}
 	completed, ok := events[2].(ActivityEvent)
-	if !ok || completed.ID != started.ID || completed.Status != ActivityStatusCompleted {
+	if !ok || completed.ID != started.ID || completed.Status != StatusCompleted {
 		t.Fatalf("completed activity = %#v", events[2])
 	}
 }
@@ -154,8 +154,8 @@ func TestCodexAppServerProjectsChildThreadsEndToEnd(t *testing.T) {
 		}
 	}
 	wantThreads := []ThreadEvent{
-		{ID: "child-thread", Status: ThreadStatusRunning},
-		{ID: "child-thread", Status: ThreadStatusCompleted},
+		{ID: "child-thread", Status: StatusRunning},
+		{ID: "child-thread", Status: StatusCompleted},
 	}
 	if !reflect.DeepEqual(threads, wantThreads) {
 		t.Fatalf("threads = %#v, want %#v", threads, wantThreads)
@@ -254,7 +254,7 @@ func TestCodexShutdownInterruptsTurnAndStopsActivities(t *testing.T) {
 			terminal = event
 		}
 	}
-	if terminal.ID != "codex:command-1" || terminal.Status != ActivityStatusStopped {
+	if terminal.ID != "codex:command-1" || terminal.Status != StatusStopped {
 		t.Fatalf("terminal activity = %#v", terminal)
 	}
 }

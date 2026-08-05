@@ -228,9 +228,9 @@ func TestProcessStreamRejectsLateMutationsAfterTerminal(t *testing.T) {
 
 	before := collectLifecycleStream(process.Stream(context.Background()))
 	process.appendStreamDelta("late", "late text")
-	process.appendActivity(ActivityEvent{ID: "late-tool", Status: ActivityStatusRunning})
-	process.appendCodexActivity(providercodex.Activity{ID: "late-codex", Status: string(ActivityStatusRunning)})
-	process.settleActivities(ActivityStatusFailed, time.Now())
+	process.appendActivity(ActivityEvent{ID: "late-tool", Status: StatusRunning})
+	process.appendCodexActivity(providercodex.Activity{ID: "late-codex", Status: string(StatusRunning)})
+	process.settleActivities(StatusFailed, time.Now())
 	after := collectLifecycleStream(process.Stream(context.Background()))
 	if !reflect.DeepEqual(after, before) {
 		t.Fatalf("events after late callbacks = %#v, want unchanged %#v", after, before)

@@ -31,8 +31,8 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 				`{"type":"user","session_id":"claude-session","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-1","is_error":false}]}}`,
 			},
 			wantEvents: []ActivityEvent{
-				{ID: "claude:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
-				{ID: "claude:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
+				{ID: "claude:tool-1", Kind: ActivityKindCommand, Status: StatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
+				{ID: "claude:tool-1", Kind: ActivityKindCommand, Status: StatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
 			},
 		},
 		{
@@ -44,8 +44,8 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 				`{"type":"tool_result","tool_id":"tool-1","status":"success"}`,
 			},
 			wantEvents: []ActivityEvent{
-				{ID: "gemini:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
-				{ID: "gemini:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
+				{ID: "gemini:tool-1", Kind: ActivityKindCommand, Status: StatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
+				{ID: "gemini:tool-1", Kind: ActivityKindCommand, Status: StatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
 			},
 		},
 		{
@@ -59,8 +59,8 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 				`{"type":"result","subtype":"success","is_error":false,"result":"hello world","session_id":"cursor-session"}`,
 			},
 			wantEvents: []ActivityEvent{
-				{ID: "cursor:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 11},
-				{ID: "cursor:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 11},
+				{ID: "cursor:tool-1", Kind: ActivityKindCommand, Status: StatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 11},
+				{ID: "cursor:tool-1", Kind: ActivityKindCommand, Status: StatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 11},
 			},
 		},
 		{
@@ -71,8 +71,8 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 				`{"type":"user","session_id":"qwen-session","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-1","is_error":false}]}}`,
 			},
 			wantEvents: []ActivityEvent{
-				{ID: "qwen:tool-1", Kind: ActivityKindFileChange, Status: ActivityStatusRunning, Label: "main.go", Detail: `{"file_path":"main.go"}`, TextOffset: 5},
-				{ID: "qwen:tool-1", Kind: ActivityKindFileChange, Status: ActivityStatusCompleted, Label: "main.go", Detail: `{"file_path":"main.go"}`, TextOffset: 5},
+				{ID: "qwen:tool-1", Kind: ActivityKindFileChange, Status: StatusRunning, Label: "main.go", Detail: `{"file_path":"main.go"}`, TextOffset: 5},
+				{ID: "qwen:tool-1", Kind: ActivityKindFileChange, Status: StatusCompleted, Label: "main.go", Detail: `{"file_path":"main.go"}`, TextOffset: 5},
 			},
 		},
 		{
@@ -82,8 +82,8 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 				`{"type":"tool_use","sessionID":"opencode-session","part":{"id":"part-1","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"go test ./..."}}}}`,
 			},
 			wantEvents: []ActivityEvent{
-				{ID: "opencode:part-1", Kind: ActivityKindCommand, Status: ActivityStatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
-				{ID: "opencode:part-1", Kind: ActivityKindCommand, Status: ActivityStatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
+				{ID: "opencode:part-1", Kind: ActivityKindCommand, Status: StatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
+				{ID: "opencode:part-1", Kind: ActivityKindCommand, Status: StatusCompleted, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
 			},
 		},
 		{
@@ -94,8 +94,8 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 				`{"type":"tool_execution_end","toolCallId":"tool-1","toolName":"bash","isError":false}`,
 			},
 			wantEvents: []ActivityEvent{
-				{ID: "pi:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
-				{ID: "pi:tool-1", Kind: ActivityKindCommand, Status: ActivityStatusCompleted, Label: "bash", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
+				{ID: "pi:tool-1", Kind: ActivityKindCommand, Status: StatusRunning, Label: "go test ./...", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
+				{ID: "pi:tool-1", Kind: ActivityKindCommand, Status: StatusCompleted, Label: "bash", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
 			},
 		},
 	}

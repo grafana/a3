@@ -18,11 +18,11 @@ func TestRendererShowsNormalizedTextAndActivity(t *testing.T) {
 	renderer := newStreamRenderer(&buf, false, false)
 	renderer.Stream(a3.TextEvent{ID: "agent", Delta: "hello", Text: "hello"})
 	renderer.Stream(a3.ActivityEvent{
-		ID: "command-1", Kind: a3.ActivityKindCommand, Status: a3.ActivityStatusRunning,
+		ID: "command-1", Kind: a3.ActivityKindCommand, Status: a3.StatusRunning,
 		Label: "go test ./...", Detail: "/workspace", TextOffset: 5,
 	})
 	renderer.Stream(a3.ActivityEvent{
-		ID: "command-1", Kind: a3.ActivityKindCommand, Status: a3.ActivityStatusCompleted,
+		ID: "command-1", Kind: a3.ActivityKindCommand, Status: a3.StatusCompleted,
 		Label: "go test ./...", Detail: "/workspace", TextOffset: 5,
 	})
 	if err := renderer.Close(); err != nil {
@@ -38,13 +38,13 @@ func TestRendererShowsChildThreadLifecycleAndAttributedOutput(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
 	renderer := newStreamRenderer(&buf, false, false)
-	renderer.Stream(a3.ThreadEvent{ID: "child-1", Status: a3.ThreadStatusRunning})
+	renderer.Stream(a3.ThreadEvent{ID: "child-1", Status: a3.StatusRunning})
 	renderer.Stream(a3.TextEvent{ID: "message-1", ThreadID: "child-1", Delta: "hello from child"})
 	renderer.Stream(a3.ActivityEvent{
 		ID: "tool-1", ThreadID: "child-1", Kind: a3.ActivityKindTool,
-		Status: a3.ActivityStatusRunning, Label: "inspect",
+		Status: a3.StatusRunning, Label: "inspect",
 	})
-	renderer.Stream(a3.ThreadEvent{ID: "child-1", Status: a3.ThreadStatusCompleted})
+	renderer.Stream(a3.ThreadEvent{ID: "child-1", Status: a3.StatusCompleted})
 	if err := renderer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestRendererPromptAndActivityColor(t *testing.T) {
 	var buf bytes.Buffer
 	renderer := newStreamRenderer(&buf, false, true)
 	renderer.Prompt("do  a\nthing")
-	renderer.Stream(a3.ActivityEvent{Kind: a3.ActivityKindTool, Status: a3.ActivityStatusFailed, Label: "tool"})
+	renderer.Stream(a3.ActivityEvent{Kind: a3.ActivityKindTool, Status: a3.StatusFailed, Label: "tool"})
 	if err := renderer.Close(); err != nil {
 		t.Fatal(err)
 	}

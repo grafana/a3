@@ -28,7 +28,7 @@ func TestPipeStreamProjectsTextAndReconcilesActivity(t *testing.T) {
 		Event(a3.ActivityEvent{
 			ID:         "command-1",
 			Kind:       a3.ActivityKindCommand,
-			Status:     a3.ActivityStatusRunning,
+			Status:     a3.StatusRunning,
 			Label:      "go test ./...",
 			Detail:     "running tests",
 			TextOffset: 3,
@@ -38,7 +38,7 @@ func TestPipeStreamProjectsTextAndReconcilesActivity(t *testing.T) {
 		Event(a3.ActivityEvent{
 			ID:         "command-1",
 			Kind:       a3.ActivityKindCommand,
-			Status:     a3.ActivityStatusCompleted,
+			Status:     a3.StatusCompleted,
 			Label:      "go test ./...",
 			Detail:     "tests passed",
 			TextOffset: 3,
@@ -109,10 +109,10 @@ func TestPipeStreamProjectsChildThreadAndActivityAttribution(t *testing.T) {
 
 	response := httptest.NewRecorder()
 	_, err := PipeStream(context.Background(), response, chunkStream(
-		Event(a3.ThreadEvent{ID: "child-1", Status: a3.ThreadStatusRunning}),
+		Event(a3.ThreadEvent{ID: "child-1", Status: a3.StatusRunning}),
 		Event(a3.ActivityEvent{
 			ID: "tool-1", ThreadID: "child-1", Kind: a3.ActivityKindTool,
-			Status: a3.ActivityStatusRunning,
+			Status: a3.StatusRunning,
 		}),
 		Finish(a3.Result{}, nil),
 	), ChatOptions{MessageID: "assistant-1"})

@@ -435,15 +435,15 @@ func (r *Conversation) wait() {
 	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(errors.New("unexpected codex app-server EOF before turn completion"))
 	}
-	activityStatus := ActivityStatusCompleted
+	activityStatus := StatusCompleted
 	if r.wasStopped() {
-		activityStatus = ActivityStatusStopped
+		activityStatus = StatusStopped
 	} else {
 		r.mu.Lock()
 		failed := processErr != nil || r.protocolErr != nil || r.captureErr != nil
 		r.mu.Unlock()
 		if failed {
-			activityStatus = ActivityStatusFailed
+			activityStatus = StatusFailed
 		}
 	}
 	r.settleActivities(activityStatus, time.Now())
@@ -527,7 +527,7 @@ func (r *Conversation) captureContinuation(id string) {
 
 func (r *Conversation) appendCodexActivity(event providercodex.Activity) {
 	r.appendActivityAtCurrentText(ActivityEvent{
-		ID: "codex:" + event.ID, ThreadID: ThreadID(event.ThreadID), Kind: ActivityKind(event.Kind), Status: ActivityStatus(event.Status),
+		ID: "codex:" + event.ID, ThreadID: ThreadID(event.ThreadID), Kind: ActivityKind(event.Kind), Status: Status(event.Status),
 		Label: event.Label, Detail: event.Detail, Time: time.Now(),
 	})
 }
@@ -537,7 +537,7 @@ func (r *Conversation) completeCodex(completion providercodex.Completion) {
 	if completion.Err != nil {
 		r.setProtocolError(completion.Err)
 	}
-	if completion.Status == string(ActivityStatusStopped) {
+	if completion.Status == string(StatusStopped) {
 		r.markStopped()
 	}
 	if externallyStopped {

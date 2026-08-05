@@ -217,18 +217,18 @@ func (ContinuationEvent) streamEvent() {}
 // An empty ThreadID always means the root conversation.
 type ThreadID string
 
-// ThreadStatus describes the lifecycle state of a child thread.
-type ThreadStatus string
+// Status describes the lifecycle state of a child thread or activity.
+type Status string
 
 const (
-	// ThreadStatusRunning means the child thread is active.
-	ThreadStatusRunning ThreadStatus = "running"
-	// ThreadStatusCompleted means the child thread settled successfully.
-	ThreadStatusCompleted ThreadStatus = "completed"
-	// ThreadStatusFailed means the child thread settled with an error.
-	ThreadStatusFailed ThreadStatus = "failed"
-	// ThreadStatusStopped means the child thread was deliberately stopped.
-	ThreadStatusStopped ThreadStatus = "stopped"
+	// StatusRunning means the thread or activity is active.
+	StatusRunning Status = "running"
+	// StatusCompleted means the thread or activity settled successfully.
+	StatusCompleted Status = "completed"
+	// StatusFailed means the thread or activity settled with an error.
+	StatusFailed Status = "failed"
+	// StatusStopped means the thread or activity was deliberately stopped.
+	StatusStopped Status = "stopped"
 )
 
 // ThreadEvent is one provider-neutral child-thread lifecycle snapshot.
@@ -243,7 +243,7 @@ type ThreadEvent struct {
 	// the root conversation.
 	ParentID ThreadID
 	// Status is the child thread lifecycle state represented by this snapshot.
-	Status ThreadStatus
+	Status Status
 }
 
 func (ThreadEvent) streamEvent() {}
@@ -264,16 +264,6 @@ const (
 	ActivityKindDelegatedAgent ActivityKind = "delegated-agent"
 )
 
-// ActivityStatus describes the lifecycle state of an activity.
-type ActivityStatus string
-
-const (
-	ActivityStatusRunning   ActivityStatus = "running"
-	ActivityStatusCompleted ActivityStatus = "completed"
-	ActivityStatusFailed    ActivityStatus = "failed"
-	ActivityStatusStopped   ActivityStatus = "stopped"
-)
-
 // ActivityEvent is one provider-neutral coding-agent activity update.
 //
 // Providers reuse ID as an activity moves from running to a terminal status.
@@ -285,7 +275,7 @@ type ActivityEvent struct {
 	// empty for the root conversation.
 	ThreadID   ThreadID
 	Kind       ActivityKind
-	Status     ActivityStatus
+	Status     Status
 	Label      string
 	Detail     string
 	TextOffset int

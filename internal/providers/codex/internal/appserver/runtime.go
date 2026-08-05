@@ -58,6 +58,7 @@ type Callbacks struct {
 	Thread       func(Thread)
 	Text         func(Text)
 	Activity     func(Activity)
+	Interaction  func(Interaction)
 	Conversation func(string) error
 	Complete     func(Completion)
 	Error        func(error)
@@ -120,6 +121,9 @@ func (r *Runtime) HandleLine(line string) {
 	}
 	if message.Method != "" {
 		if hasRPCID(message.ID) {
+			if r.handleInteractionRequest(message.ID, message.Method, message.Params) {
+				return
+			}
 			r.fail(fmt.Errorf("unsupported codex app-server request %q", message.Method))
 			return
 		}
@@ -182,7 +186,7 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 			return
 		}
 		method := "thread/start"
-		params := map[string]any{"approvalPolicy": "never"}
+		params := map[string]any{"approvalPolicy": "on-request"}
 		if r.config.Workdir != "" {
 			params["cwd"] = r.config.Workdir
 		}

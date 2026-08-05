@@ -41,7 +41,7 @@ func TestRuntimeHandshakeStartsNewThreadAndTurn(t *testing.T) {
 	}
 	assertRPC(t, lines[2], "thread/start", map[string]any{
 		"cwd":            "/workspace",
-		"approvalPolicy": "never",
+		"approvalPolicy": "on-request",
 		"sandbox":        "read-only",
 	})
 
@@ -70,7 +70,7 @@ func TestRuntimeResumesConversation(t *testing.T) {
 	assertRPC(t, lines[2], "thread/resume", map[string]any{
 		"threadId":       "thread-old",
 		"cwd":            "/workspace",
-		"approvalPolicy": "never",
+		"approvalPolicy": "on-request",
 		"sandbox":        "danger-full-access",
 	})
 }
@@ -95,8 +95,8 @@ func TestRuntimeRejectsUnsupportedServerRequests(t *testing.T) {
 	var stdin bytes.Buffer
 	var gotErr error
 	runtime := New(&stdin, Config{}, Callbacks{Error: func(err error) { gotErr = err }})
-	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"method":"item/tool/requestUserInput","params":{}}`)
-	if gotErr == nil || gotErr.Error() != `unsupported codex app-server request "item/tool/requestUserInput"` {
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"method":"item/tool/call","params":{}}`)
+	if gotErr == nil || gotErr.Error() != `unsupported codex app-server request "item/tool/call"` {
 		t.Fatalf("error = %v", gotErr)
 	}
 	if !runtime.Completed() {

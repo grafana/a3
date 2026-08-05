@@ -1,64 +1,32 @@
 // Test overview:
 //
-// System under test: Continuation encoding and provider-specific conversation state updates.
-// These tests exercise raw URL base64 round trips, preserving unknown providers, and invalid input handling.
-// The suite protects conversation continuity data from corruption across provider integrations.
+// System under test: the opaque provider-native Continuation value.
+// These tests protect direct native identifier use and keep the removed
+// multi-provider bundle API from returning to the public surface.
 
 package a3
 
 import (
-	"errors"
 	"reflect"
-	"strings"
 	"testing"
 )
 
-func TestConversationIDDoesNotExposeCharacterOnlyValidityCheck(t *testing.T) {
+func TestContinuationHoldsProviderNativeIDDirectly(t *testing.T) {
 	t.Parallel()
-	if _, ok := reflect.TypeOf(Continuation("")).MethodByName("IsRawURLEncoded"); ok {
-		t.Fatal("Continuation exposes IsRawURLEncoded; use Values for validation")
+
+	id := Continuation("thread/abc+123==")
+	if id.String() != "thread/abc+123==" {
+		t.Fatalf("String() = %q, want native ID", id.String())
 	}
 }
 
-func TestConversationIDRoundTripRawURLBase64(t *testing.T) {
+func TestContinuationDoesNotExposeMultiProviderBundleMethods(t *testing.T) {
 	t.Parallel()
-	id := EncodeContinuation(map[string]string{
-		"claude":   "abc",
-		"codex":    "def",
-		"opencode": "ghi",
-	})
-	if strings.ContainsAny(id.String(), "=+/") {
-		t.Fatalf("conversation id is not raw URL base64: %q", id)
-	}
-	values, err := id.Values()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if values["claude"] != "abc" || values["codex"] != "def" || values["opencode"] != "ghi" {
-		t.Fatalf("unexpected values: %#v", values)
-	}
-}
 
-func TestConversationIDUpdatePreservesUnknownProviders(t *testing.T) {
-	t.Parallel()
-	id := EncodeContinuation(map[string]string{"claude": "abc", "future": "zzz"})
-	next, err := id.WithProvider(Codex, "def")
-	if err != nil {
-		t.Fatal(err)
-	}
-	values, err := next.Values()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if values["claude"] != "abc" || values["codex"] != "def" || values["future"] != "zzz" {
-		t.Fatalf("unexpected values: %#v", values)
-	}
-}
-
-func TestConversationIDInvalidInput(t *testing.T) {
-	t.Parallel()
-	_, err := Continuation("%not-base64").Values()
-	if !errors.Is(err, ErrInvalidContinuation) {
-		t.Fatalf("got %v, want ErrInvalidContinuation", err)
+	typ := reflect.TypeOf(Continuation(""))
+	for _, method := range []string{"Get", "Values", "WithProvider"} {
+		if _, ok := typ.MethodByName(method); ok {
+			t.Fatalf("Continuation exposes removed %s method", method)
+		}
 	}
 }

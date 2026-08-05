@@ -4,14 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"strconv"
 	"time"
 )
 
-const (
-	conversationIDPrefix = "a3-conversation-"
-	piRPCRequestIDPrefix = "a3-rpc-"
-)
+const conversationIDPrefix = "a3-conversation-"
 
 func newConversationID() string {
 	now := time.Now().UTC()
@@ -20,8 +16,4 @@ func newConversationID() string {
 		return conversationIDPrefix + now.Format("20060102T150405") + "-" + hex.EncodeToString(b[:])
 	}
 	return conversationIDPrefix + now.Format("20060102T150405") + "-" + fmt.Sprintf("%012x", uint64(now.UnixNano())&0xffffffffffff)
-}
-
-func newPiRPCRequestID(n uint64) string {
-	return piRPCRequestIDPrefix + strconv.FormatUint(n, 10)
 }

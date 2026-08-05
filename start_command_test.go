@@ -28,7 +28,7 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	)
 	defer cleanup()
 
-	conversation := EncodeContinuation(map[string]string{"codex": "thread-123"})
+	conversation := Continuation("thread-123")
 	req := Request{
 		Provider:     Codex,
 		Prompt:       "request prompt metadata",

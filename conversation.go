@@ -12,7 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/grafana/a3/internal/codexapp"
+	providercodex "github.com/grafana/a3/internal/providers/codex"
+	providerpi "github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/pkg/proc"
 )
 
@@ -47,8 +48,8 @@ type Conversation struct {
 	events         chan Event
 	done           chan struct{}
 	capWG          sync.WaitGroup
-	piRPC          *piRPCTransport
-	codexRPC       *codexapp.Runtime
+	piRPC          *providerpi.Runtime
+	codexRPC       *providercodex.Runtime
 	eventsClosed   bool
 	inputMu        sync.Mutex
 	inputRequested bool
@@ -67,6 +68,7 @@ type Conversation struct {
 
 	mu               sync.Mutex
 	result           Result
+	continuationSent bool
 	waitErr          error
 	protocolErr      error
 	captureErr       error
@@ -326,7 +328,7 @@ func (r *Conversation) closeAttachedInputLocked() error {
 		return nil
 	}
 	if r.piRPC != nil {
-		if err := r.piRPC.finishInput(); err != nil {
+		if err := r.piRPC.FinishInput(); err != nil {
 			return err
 		}
 		r.inputDone = true
@@ -411,15 +413,6 @@ func (r *Conversation) capturePiRPC(reader interface{}) {
 	}
 }
 
-func (r *Conversation) emitPiTransportEvent(event Event) {
-	// Stdout is captured from the JSONL transport before HandleLine. Pi's
-	// semantic message callback is intentionally not captured a second time.
-	if event.Type == EventStdout {
-		return
-	}
-	r.emit(event)
-}
-
 func (r *Conversation) captureCodexRPC(reader io.Reader) {
 	defer r.capWG.Done()
 	err := scanLines(reader, EventStdout, func(event Event) {
@@ -435,7 +428,7 @@ func (r *Conversation) wait() {
 	processErr := r.proc.Wait()
 	r.capWG.Wait()
 	if r.piRPC != nil && !r.piRPC.Completed() {
-		r.piRPC.fail(errors.New("unexpected pi rpc EOF before session state was captured"))
+		r.setProtocolError(errors.New("unexpected pi rpc EOF before session state was captured"))
 	}
 	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(errors.New("unexpected codex app-server EOF before turn completion"))
@@ -501,35 +494,43 @@ func (r *Conversation) finishLifecycle() {
 }
 
 func (r *Conversation) updatePiConversation(sessionID string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	conversation, err := r.result.Continuation.WithProvider(Pi, sessionID)
-	if err != nil {
-		return err
-	}
-	r.result.Continuation = conversation
+	r.captureContinuation(sessionID)
 	return nil
 }
 
 func (r *Conversation) updateCodexConversation(threadID string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	conversation, err := r.result.Continuation.WithProvider(Codex, threadID)
-	if err != nil {
-		return err
-	}
-	r.result.Continuation = conversation
+	r.captureContinuation(threadID)
 	return nil
 }
 
-func (r *Conversation) appendCodexActivity(event codexapp.Activity) {
+func (r *Conversation) captureContinuation(id string) {
+	if id == "" {
+		return
+	}
+	continuation := Continuation(id)
+	r.mu.Lock()
+	r.result.Continuation = continuation
+	emit := !r.continuationSent
+	if emit {
+		r.continuationSent = true
+	}
+	r.mu.Unlock()
+	if !emit {
+		return
+	}
+	r.streamMu.Lock()
+	defer r.streamMu.Unlock()
+	r.appendStreamLocked(ContinuationEvent{Continuation: continuation})
+}
+
+func (r *Conversation) appendCodexActivity(event providercodex.Activity) {
 	r.appendActivityAtCurrentText(ActivityEvent{
 		ID: "codex:" + event.ID, Kind: ActivityKind(event.Kind), Status: ActivityStatus(event.Status),
 		Label: event.Label, Detail: event.Detail, Time: time.Now(),
 	})
 }
 
-func (r *Conversation) completeCodex(completion codexapp.Completion) {
+func (r *Conversation) completeCodex(completion providercodex.Completion) {
 	externallyStopped := r.wasStopped()
 	if completion.Err != nil {
 		r.setProtocolError(completion.Err)

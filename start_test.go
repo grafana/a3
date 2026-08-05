@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/grafana/a3/codex"
+	"github.com/grafana/a3/pkg/codex"
 )
 
 func TestStartLaunchesEveryProcessImmediately(t *testing.T) {
@@ -78,7 +78,7 @@ func TestStartPreservesConversationContinuation(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
-	conversation := EncodeContinuation(map[string]string{"testecho": "session-1"})
+	conversation := Continuation("session-1")
 	process, err := client.Start(context.Background(), Request{
 		Name:         "ci-review",
 		Provider:     TestEcho,

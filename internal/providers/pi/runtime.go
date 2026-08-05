@@ -1,4 +1,4 @@
-package a3
+package pi
 
 import (
 	"bufio"
@@ -7,18 +7,29 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
-var errPiRPCInputClosed = errors.New("pi rpc input is closed")
+// ErrInputClosed reports a write after the Pi RPC input has begun closing.
+var ErrInputClosed = errors.New("pi rpc input is closed")
 
-type piRPCTransport struct {
+// RuntimeCallbacks project Pi RPC state into root orchestration.
+type RuntimeCallbacks struct {
+	Text         func(string)
+	Continuation func(string) error
+	Error        func(error)
+	Stderr       func(string)
+}
+
+// Runtime manages one Pi JSONL RPC session.
+type Runtime struct {
 	stdin              io.WriteCloser
-	emit               func(Event)
+	emitText           func(string)
 	updateConversation func(string) error
 	setError           func(error)
+	emitStderr         func(string)
 
 	writeMu sync.Mutex
 	mu      sync.Mutex
@@ -37,17 +48,31 @@ type piRPCTransport struct {
 	pendingAborts             []string
 }
 
-func newPiRPCTransport(stdin io.WriteCloser, emit func(Event), updateConversation func(string) error, setError func(error)) *piRPCTransport {
-	return &piRPCTransport{
+// NewRuntime creates a managed Pi JSONL RPC runtime over stdin.
+func NewRuntime(stdin io.WriteCloser, callbacks RuntimeCallbacks) *Runtime {
+	if callbacks.Text == nil {
+		callbacks.Text = func(string) {}
+	}
+	if callbacks.Continuation == nil {
+		callbacks.Continuation = func(string) error { return nil }
+	}
+	if callbacks.Error == nil {
+		callbacks.Error = func(error) {}
+	}
+	if callbacks.Stderr == nil {
+		callbacks.Stderr = func(string) {}
+	}
+	return &Runtime{
 		stdin:              stdin,
-		emit:               emit,
-		updateConversation: updateConversation,
-		setError:           setError,
+		emitText:           callbacks.Text,
+		updateConversation: callbacks.Continuation,
+		setError:           callbacks.Error,
+		emitStderr:         callbacks.Stderr,
 		failureRecorded:    make(chan struct{}),
 	}
 }
 
-func (p *piRPCTransport) Send(ctx context.Context, text string) error {
+func (p *Runtime) Send(ctx context.Context, text string) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -62,7 +87,7 @@ func (p *piRPCTransport) Send(ctx context.Context, text string) error {
 	}
 	if p.closing || p.stdinClosed {
 		p.mu.Unlock()
-		return errPiRPCInputClosed
+		return ErrInputClosed
 	}
 	id := p.nextRequestIDLocked()
 	p.active = true
@@ -87,7 +112,7 @@ func (p *piRPCTransport) Send(ctx context.Context, text string) error {
 	return nil
 }
 
-func (p *piRPCTransport) Abort(ctx context.Context) error {
+func (p *Runtime) Abort(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -105,7 +130,7 @@ func (p *piRPCTransport) Abort(ctx context.Context) error {
 	}
 	if p.stdinClosed {
 		p.mu.Unlock()
-		return errPiRPCInputClosed
+		return ErrInputClosed
 	}
 	id := p.nextRequestIDLocked()
 	p.pendingAborts = append(p.pendingAborts, id)
@@ -123,7 +148,8 @@ func (p *piRPCTransport) Abort(ctx context.Context) error {
 	return nil
 }
 
-func (p *piRPCTransport) finishInput() error {
+// FinishInput requests final session state once active work settles.
+func (p *Runtime) FinishInput() error {
 	p.mu.Lock()
 	if p.failed != nil {
 		err := p.failed
@@ -148,7 +174,7 @@ func (p *piRPCTransport) finishInput() error {
 	return nil
 }
 
-func (p *piRPCTransport) Read(input io.Reader) {
+func (p *Runtime) Read(input io.Reader) {
 	reader := bufio.NewReader(input)
 	for {
 		line, err := reader.ReadString('\n')
@@ -168,7 +194,7 @@ func (p *piRPCTransport) Read(input io.Reader) {
 	}
 }
 
-func (p *piRPCTransport) HandleLine(line string) {
+func (p *Runtime) HandleLine(line string) {
 	var envelope struct {
 		Type    string          `json:"type"`
 		ID      string          `json:"id"`
@@ -196,7 +222,7 @@ func (p *piRPCTransport) HandleLine(line string) {
 	}
 }
 
-func (p *piRPCTransport) handleResponse(id, command string, success *bool, errorMessage string, data json.RawMessage) {
+func (p *Runtime) handleResponse(id, command string, success *bool, errorMessage string, data json.RawMessage) {
 	if command == "abort" {
 		p.finishAbort(id)
 	}
@@ -271,7 +297,7 @@ func (p *piRPCTransport) handleResponse(id, command string, success *bool, error
 	p.mu.Unlock()
 }
 
-func (p *piRPCTransport) handleSettled() {
+func (p *Runtime) handleSettled() {
 	p.mu.Lock()
 	if p.pendingPromptResponses > 0 {
 		p.settledWhilePromptPending = true
@@ -288,7 +314,7 @@ func (p *piRPCTransport) handleSettled() {
 	}
 }
 
-func (p *piRPCTransport) handleMessage(raw json.RawMessage) {
+func (p *Runtime) handleMessage(raw json.RawMessage) {
 	var message struct {
 		Role         string `json:"role"`
 		StopReason   string `json:"stopReason"`
@@ -324,12 +350,12 @@ func (p *piRPCTransport) handleMessage(raw json.RawMessage) {
 		}
 		text := strings.TrimSuffix(block.Text, "\n")
 		for _, line := range strings.Split(text, "\n") {
-			p.emit(Event{Type: EventStdout, Time: time.Now(), Data: strings.TrimSuffix(line, "\r")})
+			p.emitText(strings.TrimSuffix(line, "\r"))
 		}
 	}
 }
 
-func (p *piRPCTransport) consumeExpectedAbort() bool {
+func (p *Runtime) consumeExpectedAbort() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.pendingAborts) == 0 {
@@ -340,7 +366,7 @@ func (p *piRPCTransport) consumeExpectedAbort() bool {
 	return true
 }
 
-func (p *piRPCTransport) finishAbort(id string) {
+func (p *Runtime) finishAbort(id string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for i, pending := range p.pendingAborts {
@@ -354,7 +380,7 @@ func (p *piRPCTransport) finishAbort(id string) {
 	}
 }
 
-func (p *piRPCTransport) handleUIRequest(id, method string) {
+func (p *Runtime) handleUIRequest(id, method string) {
 	switch method {
 	case "select", "confirm", "input", "editor":
 		response := struct {
@@ -368,7 +394,7 @@ func (p *piRPCTransport) handleUIRequest(id, method string) {
 	}
 }
 
-func (p *piRPCTransport) requestState() error {
+func (p *Runtime) requestState() error {
 	p.mu.Lock()
 	if p.failed != nil {
 		err := p.failed
@@ -391,18 +417,18 @@ func (p *piRPCTransport) requestState() error {
 	return p.writeJSON(command)
 }
 
-func (p *piRPCTransport) Completed() bool {
+func (p *Runtime) Completed() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.completed
 }
 
-func (p *piRPCTransport) nextRequestIDLocked() string {
+func (p *Runtime) nextRequestIDLocked() string {
 	p.nextID++
-	return newPiRPCRequestID(p.nextID)
+	return "a3-rpc-" + strconv.FormatUint(p.nextID, 10)
 }
 
-func (p *piRPCTransport) writeJSON(value any) error {
+func (p *Runtime) writeJSON(value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -415,13 +441,13 @@ func (p *piRPCTransport) writeJSON(value any) error {
 	closed := p.stdinClosed
 	p.mu.Unlock()
 	if closed {
-		return errPiRPCInputClosed
+		return ErrInputClosed
 	}
 	_, err = p.stdin.Write(data)
 	return err
 }
 
-func (p *piRPCTransport) closeStdin() error {
+func (p *Runtime) closeStdin() error {
 	p.mu.Lock()
 	if p.stdinClosed {
 		p.mu.Unlock()
@@ -435,7 +461,7 @@ func (p *piRPCTransport) closeStdin() error {
 	return p.stdin.Close()
 }
 
-func (p *piRPCTransport) fail(err error) {
+func (p *Runtime) fail(err error) {
 	p.mu.Lock()
 	if p.failed != nil {
 		recorded := p.failureRecorded
@@ -450,6 +476,6 @@ func (p *piRPCTransport) fail(err error) {
 	defer close(recorded)
 
 	p.setError(err)
-	p.emit(Event{Type: EventStderr, Time: time.Now(), Data: err.Error()})
+	p.emitStderr(err.Error())
 	_ = p.closeStdin()
 }

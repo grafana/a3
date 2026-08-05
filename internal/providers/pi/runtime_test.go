@@ -4,19 +4,43 @@
 // These tests exercise prompt steering, settlement ordering, session capture, protocol failures, extension dialogs, and concurrent termination.
 // The suite protects canonical one-shot and interactive Pi execution without requiring live model calls.
 
-package a3
+package pi
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+type testEventType string
+
+const (
+	EventStdout testEventType = "stdout"
+	EventStderr testEventType = "stderr"
+)
+
+type Event struct {
+	Type testEventType
+	Data string
+}
+
+func newPiRPCTransport(stdin io.WriteCloser, emit func(Event), updateConversation func(string) error, setError func(error)) *Runtime {
+	return NewRuntime(stdin, RuntimeCallbacks{
+		Text:         func(text string) { emit(Event{Type: EventStdout, Data: text}) },
+		Continuation: updateConversation,
+		Error:        setError,
+		Stderr:       func(text string) { emit(Event{Type: EventStderr, Data: text}) },
+	})
+}
+
+func (p *Runtime) finishInput() error { return p.FinishInput() }
 
 func TestPiRPCTransportWaitsForSettlementBeforeClosing(t *testing.T) {
 	t.Parallel()

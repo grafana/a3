@@ -1,66 +1,29 @@
 package providers
 
-import (
-	"fmt"
-	"os"
-	"strings"
-)
-
-// ConversationLookup returns the continuation token for a provider, when one
-// is present.
-type ConversationLookup func(provider string) (string, error)
-
 // Request is the provider-neutral input needed to build a CLI command.
 type Request struct {
-	CommandPath  string
-	Prompt       string
-	Workdir      string
-	Conversation ConversationLookup
-	ExtraArgs    []string
-	Env          []string
-}
-
-// CommandSpec is the process command built by an internal provider package.
-type CommandSpec struct {
-	Path    string
-	Args    []string
-	Env     []string
+	// CommandPath overrides the provider's default executable resolution.
+	CommandPath string
+	// Prompt is the initial provider prompt when the CLI accepts it as an argument.
+	Prompt string
+	// Workdir is the provider process working directory.
 	Workdir string
+	// Continuation is this provider's native session or thread ID.
+	Continuation string
+	// ExtraArgs are provider-native arguments appended after managed arguments.
+	ExtraArgs []string
+	// Env contains KEY=value additions for the provider process.
+	Env []string
 }
 
-// LookupConversation returns the continuation token for provider.
-func LookupConversation(req Request, provider string) (string, error) {
-	if req.Conversation == nil {
-		return "", nil
-	}
-	return req.Conversation(provider)
-}
-
-// CommandPath chooses an explicit command path, an environment override, or the
-// provider default command name.
-func CommandPath(req Request, envKey, fallback string) string {
-	if req.CommandPath != "" {
-		return req.CommandPath
-	}
-	return envOrDefault(envKey, fallback)
-}
-
-// RejectManagedArgs rejects provider-native arguments whose value is owned by
-// a3's structured runtime. Both --flag value and --flag=value forms match.
-func RejectManagedArgs(args []string, names ...string) error {
-	for _, arg := range args {
-		for _, name := range names {
-			if arg == name || strings.HasPrefix(arg, name+"=") {
-				return fmt.Errorf("provider transport flag %q is managed by a3", arg)
-			}
-		}
-	}
-	return nil
-}
-
-func envOrDefault(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
+// CommandSpec is the process command built by a provider package.
+type CommandSpec struct {
+	// Path is the provider executable.
+	Path string
+	// Args excludes argv[0].
+	Args []string
+	// Env contains KEY=value process environment additions.
+	Env []string
+	// Workdir is the provider process working directory.
+	Workdir string
 }

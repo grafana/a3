@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#375EAB">
 
-  <title>a3log - Go Documentation Server</title>
+  <title>codex - Go Documentation Server</title>
 
 <link type="text/css" rel="stylesheet" href="assets/style.css">
 
@@ -38,7 +38,7 @@
 
 
   <h1>
-    Package a3log
+    Package codex
     <span class="text-muted"></span>
   </h1>
 
@@ -72,7 +72,7 @@
 		
 		<div id="short-nav">
 			<dl>
-			<dd><code>import "github.com/grafana/a3/pkg/a3log"</code></dd>
+			<dd><code>import "github.com/grafana/a3/pkg/codex"</code></dd>
 			</dl>
 			<dl>
 			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
@@ -88,7 +88,7 @@
 			</div>
 			<div class="expanded">
 				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
-				<p>Package a3log provides slog-based lifecycle logging for a3 processes.
+				<p>Package codex contains configuration specific to the Codex provider.
 
 				
 			</div>
@@ -107,9 +107,19 @@
 			
 			
 			
-				
-				<dd><a href="#NewConversationHook">func NewConversationHook(logger *slog.Logger) a3.Hook</a></dd>
 			
+				
+				<dd><a href="#Options">type Options</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#WithSandbox">func WithSandbox(sandbox Sandbox) Options</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Sandbox">type Sandbox</a></dd>
+				
+				
 			
 			
 			</dl>
@@ -122,7 +132,7 @@
 			<p>
 			<span style="font-size:90%">
 			
-				<a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go">handler.go</a>
+				<a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go">options.go</a>
 			
 			</span>
 			</p>
@@ -135,22 +145,79 @@
 		
 		
 		
+		
 			
 			
-			<h2 id="NewConversationHook">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3log/handler.go?s=386:439#L8">NewConversationHook</a>
-				<a class="permalink" href="#NewConversationHook">&#xb6;</a>
+			<h2 id="Options">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=554:690#L7">Options</a>
+				<a class="permalink" href="#Options">&#xb6;</a>
 				
 				
 			</h2>
-			<pre>func NewConversationHook(logger *<a href="https://pkg.go.dev/log/slog">slog</a>.<a href="https://pkg.go.dev/log/slog#Logger">Logger</a>) <a href="index.html">a3</a>.<a href="index.html#Hook">Hook</a></pre>
-			<p>NewConversationHook returns dependency-light A3 conversation lifecycle
-callbacks that write structured logs. Prompt, stdout, and stderr content are
-not logged by default.
+			<p>Options configures the Codex provider.
+
+			<pre>type Options struct {
+<span id="Options.Sandbox"></span>    <span class="comment">// Sandbox selects the Codex app-server sandbox policy. Empty uses Codex&#39;s</span>
+    <span class="comment">// default policy.</span>
+    Sandbox <a href="#Sandbox">Sandbox</a>
+}
+</pre>
+
+			
+
+			
 
 			
 			
+			
 
+			
+				
+				<h3 id="WithSandbox">func <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=764:805#L14">WithSandbox</a>
+					<a class="permalink" href="#WithSandbox">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func WithSandbox(sandbox <a href="#Sandbox">Sandbox</a>) <a href="#Options">Options</a></pre>
+				<p>WithSandbox returns Codex options with the requested sandbox policy.
+
+				
+				
+			
+
+			
 		
+			
+			
+			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=136:155#L1">Sandbox</a>
+				<a class="permalink" href="#Sandbox">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Sandbox is a Codex app-server sandbox policy.
+
+			<pre>type Sandbox <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// SandboxReadOnly permits reads but prevents workspace writes.</span>
+    <span id="SandboxReadOnly">SandboxReadOnly</span> <a href="#Sandbox">Sandbox</a> = &#34;read-only&#34;
+    <span class="comment">// SandboxWorkspaceWrite permits writes within the workspace.</span>
+    <span id="SandboxWorkspaceWrite">SandboxWorkspaceWrite</span> <a href="#Sandbox">Sandbox</a> = &#34;workspace-write&#34;
+    <span class="comment">// SandboxDangerFullAccess disables filesystem sandbox restrictions.</span>
+    <span id="SandboxDangerFullAccess">SandboxDangerFullAccess</span> <a href="#Sandbox">Sandbox</a> = &#34;danger-full-access&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
 		
 	
 

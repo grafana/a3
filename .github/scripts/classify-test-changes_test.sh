@@ -30,9 +30,9 @@ check "Go source" true false true internal/providers/codex/codex.go
 check "Go module metadata" true false true go.mod go.sum
 check "nested Go module metadata" true false true cmd/a3/go.mod instrumentation/agento11y/go.sum
 check "AI UI verifier and lockfile" false true false \
-  pkg/a3/ai-ui/testdata/verify.mjs \
-  pkg/a3/ai-ui/testdata/package-lock.json
-check "AI UI adapter Go source" true true true pkg/a3/ai-ui/pipe.go
+  pkg/ai-ui/testdata/verify.mjs \
+  pkg/ai-ui/testdata/package-lock.json
+check "AI UI adapter Go source" true true true pkg/ai-ui/pipe.go
 check "stream contract Go source" true true true types.go stream.go
 check "test workflow" true true true .github/workflows/test.yml
 

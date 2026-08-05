@@ -45,8 +45,9 @@ render_url /lib/godoc/godocs.js >"${generated_dir}/assets/godocs.js"
 render_url /pkg/github.com/grafana/a3/ | rewrite_html >"${generated_dir}/index.html"
 
 for package in "${packages[@]}"; do
-  relative="${package#github.com/grafana/a3/pkg/}"
-  slug="${relative//\//-}"
+	relative="${package#github.com/grafana/a3/}"
+	relative="${relative#pkg/}"
+	slug="${relative//\//-}"
   render_url "/pkg/${package}/" | rewrite_html >"${generated_dir}/${slug}.html"
 done
 
@@ -60,11 +61,31 @@ find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
     -e 's|href="instrumentation/agento11y/"|href="instrumentation-agento11y.html"|g; s|href="https://pkg.go.dev/github.com/grafana/a3/instrumentation/agento11y"|href="instrumentation-agento11y.html"|g' {} +
 
 for package in "${packages[@]}"; do
-  relative="${package#github.com/grafana/a3/pkg/}"
-  slug="${relative//\//-}"
-  find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
-    perl -pi \
-      -e "s|href=\"pkg/${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
+	relative="${package#github.com/grafana/a3/}"
+	relative="${relative#pkg/}"
+	slug="${relative//\//-}"
+	find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
+		perl -pi \
+			-e "s|href=\"pkg/${relative}/\"|href=\"${slug}.html\"|g; s|href=\"${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
+done
+
+# godoc renders direct child packages with parent-relative links. Rewrite them
+# on the parent page after the global package links, including basename
+# basename collisions between nested packages.
+for package in "${packages[@]}"; do
+	relative="${package#github.com/grafana/a3/}"
+	relative="${relative#pkg/}"
+	if [[ "${relative}" != */* ]]; then
+		continue
+	fi
+	parent="${relative%/*}"
+	child="${relative##*/}"
+	parent_slug="${parent//\//-}"
+	slug="${relative//\//-}"
+	parent_page="${generated_dir}/${parent_slug}.html"
+	if [[ -f "${parent_page}" ]]; then
+		perl -pi -e "s|href=\"${child}/\"|href=\"${slug}.html\"|g; s|href=\"${child}.html\"|href=\"${slug}.html\"|g" "${parent_page}"
+	fi
 done
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
   perl -pi \

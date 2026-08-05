@@ -24,7 +24,7 @@ while IFS= read "${read_args[@]}" path; do
   esac
 
   case "$path" in
-    pkg/a3/ai-ui/*.go|pkg/a3/ai-ui/testdata/*|types.go|activity.go|conversation.go|conversation_hooks.go|process.go|provider_stream.go|start.go|stream.go|.github/workflows/test.yml|.github/scripts/classify-test-changes.sh|.github/scripts/classify-test-changes_test.sh)
+    pkg/ai-ui/*.go|pkg/ai-ui/testdata/*|types.go|activity.go|conversation.go|conversation_hooks.go|process.go|provider_stream.go|start.go|stream.go|.github/workflows/test.yml|.github/scripts/classify-test-changes.sh|.github/scripts/classify-test-changes_test.sh)
       run_ai_ui=true
       ;;
   esac

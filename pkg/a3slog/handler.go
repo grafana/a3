@@ -1,5 +1,5 @@
-// Package a3log provides slog-based lifecycle logging for a3 processes.
-package a3log
+// Package a3slog provides slog-based lifecycle logging for a3 processes.
+package a3slog
 
 import (
 	"context"

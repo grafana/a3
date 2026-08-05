@@ -8,6 +8,7 @@ package claude
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/grafana/a3/internal/providers"
@@ -19,7 +20,7 @@ func TestBuildAddsPromptResumeAndExtraArgs(t *testing.T) {
 	req := providers.Request{
 		CommandPath:  "claude",
 		Prompt:       "hello",
-		Conversation: conversation("claude", "abc"),
+		Continuation: "abc",
 		ExtraArgs:    []string{"--model", "sonnet"},
 		Env:          []string{"ANTHROPIC_API_KEY=test"},
 		Workdir:      "/tmp/project",
@@ -41,11 +42,29 @@ func TestBuildAddsPromptResumeAndExtraArgs(t *testing.T) {
 	}
 }
 
-func conversation(provider, value string) providers.ConversationLookup {
-	return func(got string) (string, error) {
-		if got == provider {
-			return value, nil
-		}
-		return "", nil
+func TestParseOwnsClaudeStreamEvents(t *testing.T) {
+	t.Parallel()
+
+	event := Parse(`{"type":"stream_event","session_id":"session-1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}}`)
+	if !event.Recognized || event.Continuation != "session-1" {
+		t.Fatalf("event = %#v, want recognized session", event)
+	}
+	wantText := []providers.TextFragment{{ID: "agent", Delta: "hello"}}
+	if !reflect.DeepEqual(event.Text, wantText) {
+		t.Fatalf("text = %#v, want %#v", event.Text, wantText)
+	}
+
+	event = Parse(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool-1","name":"Bash","input":{"command":"go test ./..."}}]}}`)
+	wantActivities := []providers.Activity{{
+		ID: "claude:tool-1", Kind: "command", Status: "running",
+		Label: "go test ./...", Detail: `{"command":"go test ./..."}`,
+	}}
+	if !reflect.DeepEqual(event.Activities, wantActivities) {
+		t.Fatalf("activities = %#v, want %#v", event.Activities, wantActivities)
+	}
+
+	event = Parse(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"authentication failed"}`)
+	if event.Err == nil || !strings.Contains(event.Err.Error(), "authentication failed") {
+		t.Fatalf("error = %v, want authentication failure", event.Err)
 	}
 }

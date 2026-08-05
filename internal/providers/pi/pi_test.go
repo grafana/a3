@@ -20,7 +20,7 @@ func TestBuildAddsRPCModeSessionAndExtraArgs(t *testing.T) {
 	req := providers.Request{
 		CommandPath:  "pi",
 		Prompt:       "hello",
-		Conversation: conversation("pi", "session-123"),
+		Continuation: "session-123",
 		ExtraArgs:    []string{"--provider", "anthropic", "--model", "claude-sonnet-4-5"},
 	}
 	spec, err := Build(req)
@@ -34,6 +34,21 @@ func TestBuildAddsRPCModeSessionAndExtraArgs(t *testing.T) {
 	}
 }
 
+func TestParseOwnsPiStreamEvents(t *testing.T) {
+	t.Parallel()
+
+	event := Parse(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"hello"}}`)
+	wantText := []providers.TextFragment{{ID: "agent", Delta: "hello"}}
+	if !event.Recognized || !reflect.DeepEqual(event.Text, wantText) {
+		t.Fatalf("event = %#v, want text %#v", event, wantText)
+	}
+	event = Parse(`{"type":"tool_execution_start","toolCallId":"tool-1","toolName":"bash","args":{"command":"go test ./..."}}`)
+	wantActivity := []providers.Activity{{ID: "pi:tool-1", Kind: "command", Status: "running", Label: "go test ./...", Detail: `{"command":"go test ./..."}`}}
+	if !reflect.DeepEqual(event.Activities, wantActivity) {
+		t.Fatalf("activities = %#v, want %#v", event.Activities, wantActivity)
+	}
+}
+
 func TestBuildRejectsTransportOverrides(t *testing.T) {
 	t.Parallel()
 
@@ -42,14 +57,5 @@ func TestBuildRejectsTransportOverrides(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "pi transport flag") {
 			t.Fatalf("args %q: err = %v, want pi transport flag error", args, err)
 		}
-	}
-}
-
-func conversation(provider, value string) providers.ConversationLookup {
-	return func(got string) (string, error) {
-		if got == provider {
-			return value, nil
-		}
-		return "", nil
 	}
 }

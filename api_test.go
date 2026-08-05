@@ -61,7 +61,7 @@ func TestPrimaryAPIDoesNotExposeVendorSpecificInstrumentation(t *testing.T) {
 func TestPrimaryAPIUsesContinuationType(t *testing.T) {
 	t.Parallel()
 
-	continuation := a3.EncodeContinuation(map[string]string{"codex": "thread-1"})
+	continuation := a3.Continuation("thread-1")
 	var typed a3.Continuation = continuation
 
 	request := a3.Request{Continuation: typed}
@@ -105,6 +105,8 @@ func primaryAPIExample(ctx context.Context, prompt string) error {
 
 	for event := range process.Stream(ctx) {
 		switch event := event.(type) {
+		case a3.ContinuationEvent:
+			_ = event.Continuation
 		case a3.TextEvent:
 			fmt.Print(event.Delta)
 		case a3.ConversationEvent:

@@ -6,7 +6,7 @@
 This directory contains:
 
 - `termview`, an interactive terminal view API with TUI and browser examples;
-- `examples/ai-ui`, a complete browser chat for the public `pkg/a3/ai-ui`
+- `examples/ai-ui`, a complete browser chat for the public `pkg/ai-ui`
   Vercel AI SDK adapter.
 
 ## termview
@@ -100,7 +100,7 @@ The terminal examples default to a simple command and accept your own after
 ### AI SDK chat (`exp/examples/ai-ui`)
 
 A complete browser chat using `@ai-sdk/react` and `DefaultChatTransport`
-directly against the Go `pkg/a3/ai-ui` `NewHandler` helper. The page requires
+directly against the Go `pkg/ai-ui` `NewHandler` helper. The page requires
 no frontend build step.
 
 ```sh

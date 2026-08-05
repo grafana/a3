@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"github.com/grafana/a3"
-	aiui "github.com/grafana/a3/pkg/a3/ai-ui"
+	aiui "github.com/grafana/a3/pkg/ai-ui"
 )
 
 //go:embed index.html

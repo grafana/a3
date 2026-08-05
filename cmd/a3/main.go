@@ -16,8 +16,8 @@ import (
 	"syscall"
 
 	"github.com/grafana/a3"
-	"github.com/grafana/a3/codex"
 	agento11y "github.com/grafana/a3/instrumentation/agento11y"
+	"github.com/grafana/a3/pkg/codex"
 	sdk "github.com/grafana/agento11y/go/agento11y"
 )
 
@@ -628,7 +628,7 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	}
 	values := &requestFlagValues{workdir: workdir, testEchoBin: cfg.testEchoBin}
 	fs.StringVar(&values.provider, "provider", "", "provider")
-	fs.StringVar(&values.continuation, "continuation", "", "encoded provider continuation references")
+	fs.StringVar(&values.continuation, "continuation", "", "provider-native session or thread ID")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
 	fs.StringVar(&values.o11yEndpoint, "o11y-endpoint", "", "Agent Observability endpoint; also enables telemetry (default: AGENTO11Y_ENDPOINT)")

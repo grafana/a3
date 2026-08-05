@@ -1,10 +1,10 @@
 // Test overview:
 //
-// System under test: a3log Hook that emit structured logs for conversation lifecycle events.
+// System under test: a3slog Hook that emits structured logs for conversation lifecycle events.
 // These tests exercise lifecycle logging, provider metadata, elapsed timing, and default redaction of prompts and streams.
 // The suite protects useful operational logs without leaking sensitive request or response content.
 
-package a3log_test
+package a3slog_test
 
 import (
 	"bytes"
@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/grafana/a3"
-	"github.com/grafana/a3/pkg/a3log"
+	"github.com/grafana/a3/pkg/a3slog"
 )
 
 func TestConversationHooksLogLifecycle(t *testing.T) {
@@ -30,7 +30,7 @@ func TestConversationHooksLogLifecycle(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
 		ReplaceAttr: dropRecordTime,
 	}))
-	hooks := a3log.NewConversationHook(logger)
+	hooks := a3slog.NewConversationHook(logger)
 
 	var _ a3.Hook = hooks
 
@@ -86,7 +86,7 @@ func TestConversationHooksDoNotLogPromptOrStreamContentByDefault(t *testing.T) {
 
 	bin := buildTestEcho(t)
 	c := a3.New(
-		a3.WithHook(a3log.NewConversationHook(logger)),
+		a3.WithHook(a3slog.NewConversationHook(logger)),
 	)
 	defer c.Close()
 
@@ -111,7 +111,7 @@ func TestConversationHooksLogFinishedTiming(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
 		ReplaceAttr: dropRecordTime,
 	}))
-	hooks := a3log.NewConversationHook(logger)
+	hooks := a3slog.NewConversationHook(logger)
 
 	started := time.Date(2026, 2, 3, 4, 5, 6, 789123456, time.UTC)
 	finished := started.Add(2*time.Second + 345*time.Millisecond)

@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -38,10 +40,72 @@ func main() {
 		spawn()
 	case "orphan":
 		orphan()
+	case "interaction":
+		if err := interaction(os.Stdin, os.Stdout, false); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "interaction-secret":
+		if err := interaction(os.Stdin, os.Stdout, true); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	default:
 		fmt.Fprintf(os.Stderr, "unknown testecho mode %q\n", mode)
 		os.Exit(2)
 	}
+}
+
+func interaction(input io.Reader, output io.Writer, secret bool) error {
+	prompt := map[string]any{
+		"type":   "a3_interaction",
+		"id":     "testecho-question",
+		"title":  "TestEcho interaction",
+		"prompt": "Choose how TestEcho should continue.",
+	}
+	if secret {
+		prompt["kind"] = "text"
+		prompt["prompt"] = "Enter a secret value."
+		prompt["allowText"] = true
+		prompt["secret"] = true
+	} else {
+		prompt["kind"] = "selection"
+		prompt["choices"] = []map[string]any{
+			{"id": "continue", "label": "Continue", "description": "Finish successfully."},
+			{"id": "stop", "label": "Stop", "description": "Decline the operation."},
+		}
+	}
+
+	encoder := json.NewEncoder(output)
+	if err := encoder.Encode(prompt); err != nil {
+		return fmt.Errorf("write interaction prompt: %w", err)
+	}
+	scanner := bufio.NewScanner(input)
+	if !scanner.Scan() {
+		if err := scanner.Err(); err != nil {
+			return fmt.Errorf("read interaction response: %w", err)
+		}
+		return io.ErrUnexpectedEOF
+	}
+	var response struct {
+		Type   string `json:"type"`
+		ID     string `json:"id"`
+		Cancel bool   `json:"cancel"`
+	}
+	if err := json.Unmarshal(scanner.Bytes(), &response); err != nil {
+		return fmt.Errorf("decode interaction response: %w", err)
+	}
+	if response.Type != "a3_interaction_response" || response.ID != "testecho-question" {
+		return errors.New("unexpected interaction response")
+	}
+	message := "interaction answered"
+	if response.Cancel {
+		message = "interaction cancelled"
+	}
+	if _, err := fmt.Fprintln(output, message); err != nil {
+		return fmt.Errorf("write interaction acknowledgement: %w", err)
+	}
+	return nil
 }
 
 func piRPC() {

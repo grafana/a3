@@ -253,17 +253,17 @@ func conversationFromProviderEvent(data string) string {
 	return firstNonEmpty(envelope.SessionID, envelope.Session, envelope.SessionUC)
 }
 
-func (r *Process) updateProviderConversation(provider Provider, sessionID string) error {
+func (r *Conversation) updateProviderConversation(provider Provider, sessionID string) error {
 	if provider == "" || sessionID == "" {
 		return nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conversation, err := r.result.Conversation.WithProvider(provider, sessionID)
+	conversation, err := r.result.ConversationRefs.WithProvider(provider, sessionID)
 	if err != nil {
 		return fmt.Errorf("capture %s conversation: %w", provider, err)
 	}
-	r.result.Conversation = conversation
+	r.result.ConversationRefs = conversation
 	return nil
 }
 

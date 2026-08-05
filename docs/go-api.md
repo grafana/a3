@@ -9,13 +9,13 @@ with the Vercel AI SDK, use
 [complete React example](../exp/examples/ai-ui) runs without a frontend build
 step.
 
-## Stream One Process
+## Stream One Conversation
 
 ```go
 client := a3.New()
 defer client.Close()
 
-process, err := client.Start(ctx, a3.Request{
+conversation, err := client.Start(ctx, a3.Request{
 	Provider: a3.Pi,
 	Prompt:   "Summarize this repository.",
 })
@@ -26,9 +26,9 @@ if err != nil {
 streamDone := make(chan struct{})
 go func() {
 	defer close(streamDone)
-	for event := range process.Stream(ctx) {
+	for event := range conversation.Stream(ctx) {
 		switch event := event.(type) {
-		case a3.ProcessEvent:
+		case a3.ConversationEvent:
 			fmt.Printf("[%s] pid=%d pgid=%d exit=%d\n",
 				event.State, event.PID, event.PGID, event.ExitCode)
 		case a3.TextEvent:
@@ -39,7 +39,7 @@ go func() {
 	}
 }()
 
-input := process.Input()
+input := conversation.Input()
 if _, err := io.WriteString(input, "Focus on the public API."); err != nil {
 	return err
 }
@@ -50,17 +50,17 @@ if err := input.Close(); err != nil {
 	return err
 }
 
-result, err := process.Wait(ctx)
+result, err := conversation.Wait(ctx)
 <-streamDone
 ```
 
-Optional controls are advertised on the process. For example, a frontend can
-combine the running lifecycle state with `process.Supports.Interrupt` before
+Optional controls are advertised on the conversation. For example, a frontend can
+combine the running lifecycle state with `conversation.Supports.Interrupt` before
 calling the provider-aware operation:
 
 ```go
-if process.Supports.Interrupt {
-	if err := process.InterruptAgent(ctx); err != nil {
+if conversation.Supports.Interrupt {
+	if err := conversation.InterruptAgent(ctx); err != nil {
 		return err
 	}
 }
@@ -69,9 +69,9 @@ if process.Supports.Interrupt {
 Codex and Pi currently implement native agent interruption. See
 [API and lifecycle](api-lifecycle.md#capabilities-and-agent-interruption) for
 capability semantics, errors, and the distinction between interruption and
-stopping a process.
+stopping a conversation.
 
-`ProcessEvent` reports the provider-neutral running and terminal lifecycle
+`ConversationEvent` reports the provider-neutral running and terminal lifecycle
 around the text and activity stream. The terminal lifecycle event is the final
 stream item for an uncanceled subscriber. See
 [API and lifecycle](api-lifecycle.md) for the exact state and field-value
@@ -83,9 +83,9 @@ the exact command but still needs A3 lifecycle ownership, and `Request.Name`
 to label persisted work. Use `a3.DiscoverProviders(ctx)` to
 check which production provider CLIs are available before choosing one. See
 [API and lifecycle](api-lifecycle.md) for the full `Client`,
-`Request`, `Process`, and `Result` reference.
+`Request`, `Conversation`, and `Result` reference.
 
-`Ask` still creates the same internal process lifecycle, but its convenience API
+`Ask` still creates the same internal conversation lifecycle, but its convenience API
 returns only `Result`. Use `Start` when the caller needs to consume those
 events.
 
@@ -124,9 +124,9 @@ still preserves the supplied command exactly before instrumentation. An
 instrumentation error is returned directly from `Start` or `StartCommand`, and
 no process is launched.
 
-Instrumentation is intentionally not an event hook. Consume `Process.Stream`
+Instrumentation is intentionally not an event hook. Consume `Conversation.Stream`
 for provider-neutral text, activity, and lifecycle events, or use the separate
-`ProcessHandler` API when raw lifecycle callbacks are needed.
+`ConversationHooks` API when raw lifecycle callbacks are needed.
 
 ## Run Batches
 
@@ -150,7 +150,7 @@ for _, path := range files {
 		limit <- struct{}{}
 		defer func() { <-limit }()
 
-		process, err := client.Start(ctx, a3.Request{
+		conversation, err := client.Start(ctx, a3.Request{
 			Provider: a3.Codex,
 			Workdir:  repoDir,
 			Prompt:   "Review " + path,
@@ -159,7 +159,7 @@ for _, path := range files {
 			outcomes <- outcome{err: err}
 			return
 		}
-		result, err := process.Wait(ctx)
+		result, err := conversation.Wait(ctx)
 		outcomes <- outcome{result: result, err: err}
 	}()
 }
@@ -173,14 +173,14 @@ for range files {
 }
 ```
 
-The CLI owns a three-process batch limit when `--prompt-file` is repeated:
+The CLI owns a three-conversation concurrency limit when `--prompt-file` is repeated:
 
 ```sh
 a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.md
 ```
 
 Repeated prompt files are independent agent calls. The CLI prints each result
-when it finishes, so output order is not guaranteed. `Request.Conversation` is
+when it finishes, so output order is not guaranteed. `Request.ConversationRefs` is
 preserved; leave it empty for independent batch sessions.
 
 ## Related Documentation

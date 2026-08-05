@@ -17,7 +17,7 @@ Vercel AI SDK adapter remains
 `github.com/grafana/a3/pkg/a3/ai-ui`; the CLI entry point is `cmd/a3`.
 
 New to the Go API? Start with the [Go API guide](go-api.md) for a high-level
-tour of `Client`, `Request`, and `Process` before the detailed reference pages
+tour of `Client`, `Request`, and `Conversation` before the detailed reference pages
 below. For browser chat, start with the
 [`pkg/a3/ai-ui` package README](../pkg/a3/ai-ui/README.md) and its
 [complete React example](../exp/examples/ai-ui/).
@@ -30,7 +30,7 @@ below. For browser chat, start with the
 - [Local CLI](cli-usage.md) - install the binaries and run prompts from your
   shell.
 - [Providers](#providers) - supported agents, credentials, and run state.
-- [API and lifecycle](api-lifecycle.md) - `Client`, `Request`, `Process`,
+- [API and lifecycle](api-lifecycle.md) - `Client`, `Request`, `Conversation`,
   events, and lifecycle hooks.
 - [Generated Go API reference](go/index.html) - package documentation for every
   public Go package.
@@ -71,21 +71,21 @@ result, err := client.Ask(ctx, a3.Request{
 ```
 
 The primary package is `github.com/grafana/a3`. Its main types are `Client`,
-`Request`, `Process`, `Result`, and `StreamEvent`. Start with
+`Request`, `Conversation`, `Result`, and `StreamEvent`. Start with
 `client.Ask` for one-shot prompts, use `Client.Start`
 when you need `Stream(ctx)`, `Input()` writes, or `Stop(ctx, force)`, and use
 `Client.StartCommand` when another integration supplies the exact command but
-still needs A3 lifecycle ownership. Attach a `ProcessHandler` for logging,
-metrics, or telemetry.
+still needs A3 lifecycle ownership. Attach `ConversationHooks` callbacks for
+logging, metrics, or telemetry.
 
 Put a worker or semaphore limit around `Start` for bounded batches, and use
-`EncodeConversation` when a later request should resume a provider session. See
+`EncodeConversationRefs` when a later request should resume a provider session. See
 the [Go API guide](go-api.md) for streaming and batch examples,
 [API and lifecycle](api-lifecycle.md) for complete lifecycle details, or browse
 the [generated Go API reference](go/index.html) for every exported package
 symbol.
 
-The `github.com/grafana/a3/pkg/a3/ai-ui` package connects an A3 process to the
+The `github.com/grafana/a3/pkg/a3/ai-ui` package connects an A3 conversation to the
 Vercel AI SDK `UIMessage` protocol. Its HTTP handler accepts
 `DefaultChatTransport` requests and streams responses directly to `useChat`.
 See the [package guide](../pkg/a3/ai-ui/README.md) and
@@ -101,13 +101,13 @@ go install ./cmd/a3-testecho
 ```sh
 a3 ask --provider codex "Summarize this repository."
 a3 run --provider claude "Help me refactor this package."
-a3 ps
-a3 kill <process-id> --hard
+a3 conversations
+a3 stop <conversation-id> --force
 ```
 
 `ask` runs non-interactive and streams provider output; `run` starts an
-interactive session; `ps` lists recorded runs and `kill` stops one. Pi uses one
-JSONL RPC process for the initial prompt and later input writes, and a3 captures
+interactive session; `conversations` lists recorded conversations and `stop`
+stops one. Pi uses one JSONL RPC subprocess for the initial prompt and later input writes, and a3 captures
 the Pi session ID after input is closed so a later request can resume it.
 `a3-testecho` is a deterministic test helper for local lifecycle checks without
 a real agent CLI. The [Local CLI guide](cli-usage.md) covers installation, task
@@ -130,7 +130,7 @@ auth docs to sign in or supply an API key before a run:
 - Pi: [Pi provider auth](https://pi.dev/docs/latest/providers); credentials come
   from the backing model provider selected through Pi.
 
-Set `A3_STATE_DIR` to share run metadata across shells or test processes. Set
+Set `A3_STATE_DIR` to share run metadata across shells or test conversations. Set
 `A3_CLAUDE_BIN`, `A3_CODEX_BIN`, `A3_GEMINI_BIN`, `A3_CURSOR_BIN`, `A3_QWEN_BIN`,
 `A3_OPENCODE_BIN`, `A3_PI_BIN`, or `A3_TESTECHO_BIN` when a provider binary is
 not on the default path.
@@ -146,7 +146,7 @@ environment or `~/.config/agento11y/config.env`; set `A3_O11Y_BIN` when the
 
 ## Focused References
 
-- [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Process`,
+- [API and lifecycle](api-lifecycle.md): `Client`, `Request`, `Conversation`,
   streams, input, results, lifecycle hooks, conversations, and cancellation.
 - [Task files and GitHub Actions](task-actions.md): `.a3/tasks/` files,
   `a3 task run`, action installation, optional agent o11y capture, and the autodev

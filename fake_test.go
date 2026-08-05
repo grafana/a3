@@ -41,8 +41,8 @@ func TestClientLifecycleWithFakeRunner(t *testing.T) {
 	if run.ID() == "" {
 		t.Fatal("empty process id")
 	}
-	if !strings.HasPrefix(run.ID(), "a3-process-") {
-		t.Fatalf("process id = %q, want a3-process- prefix", run.ID())
+	if !strings.HasPrefix(run.ID(), "a3-conversation-") {
+		t.Fatalf("process id = %q, want a3-conversation- prefix", run.ID())
 	}
 	if _, err := io.WriteString(run.Input(), "hello"); err != nil {
 		t.Fatal(err)
@@ -113,30 +113,30 @@ func TestProcessInputControlsInputClosure(t *testing.T) {
 
 func TestProcessDoesNotExposeRemovedInputMethods(t *testing.T) {
 	t.Parallel()
-	if _, ok := reflect.TypeOf(&Process{}).MethodByName("CloseInput"); ok {
+	if _, ok := reflect.TypeOf(&Conversation{}).MethodByName("CloseInput"); ok {
 		t.Fatal("Process exposes CloseInput; use Input().Close instead")
 	}
-	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendAndClose"); ok {
+	if _, ok := reflect.TypeOf(&Conversation{}).MethodByName("SendAndClose"); ok {
 		t.Fatal("Process exposes SendAndClose; use Input().Write and Input().Close instead")
 	}
-	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Close"); ok {
+	if _, ok := reflect.TypeOf(&Conversation{}).MethodByName("Close"); ok {
 		t.Fatal("Process exposes Close; use Input().Close instead")
 	}
-	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendPartial"); ok {
+	if _, ok := reflect.TypeOf(&Conversation{}).MethodByName("SendPartial"); ok {
 		t.Fatal("Process exposes SendPartial; use Input().Write instead")
 	}
-	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Send"); ok {
+	if _, ok := reflect.TypeOf(&Conversation{}).MethodByName("Send"); ok {
 		t.Fatal("Process exposes Send; use Input().Write and Input().Close instead")
 	}
-	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Input"); !ok {
+	if _, ok := reflect.TypeOf(&Conversation{}).MethodByName("Input"); !ok {
 		t.Fatal("Process does not expose Input")
 	}
 }
 
 func TestProcessDoesNotExposeRawEvents(t *testing.T) {
 	t.Parallel()
-	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Events"); ok {
-		t.Fatal("Process exposes Events; use Stream or ProcessHandler instead")
+	if _, ok := reflect.TypeOf(&Conversation{}).MethodByName("Events"); ok {
+		t.Fatal("Conversation exposes Events; use Stream or ConversationHooks instead")
 	}
 }
 
@@ -275,7 +275,7 @@ func TestClientStartDefaultsWorkdirToCurrentDirectory(t *testing.T) {
 		t.Fatalf("Workdir = %q, want %q", subprocess.spec.Workdir, cwd)
 	}
 
-	runs, err := ListProcesses(stateDir)
+	runs, err := ListConversations(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,11 +356,11 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(stateDir))
 	defer cleanup()
-	conversation := EncodeConversation(map[string]string{"codex": "keep-codex"})
+	conversation := EncodeConversationRefs(map[string]string{"codex": "keep-codex"})
 	run, err := client.Start(context.Background(), Request{
-		Provider:     Pi,
-		Prompt:       "first prompt",
-		Conversation: conversation,
+		Provider:         Pi,
+		Prompt:           "first prompt",
+		ConversationRefs: conversation,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -408,7 +408,7 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	if result.Message != "completed" {
 		t.Fatalf("message = %q, want completed", result.Message)
 	}
-	values, err := result.Conversation.Values()
+	values, err := result.ConversationRefs.Values()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,14 +416,14 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	if !reflect.DeepEqual(values, wantValues) {
 		t.Fatalf("conversation = %#v, want %#v", values, wantValues)
 	}
-	processes, err := ListProcesses(stateDir)
+	processes, err := ListConversations(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(processes) != 1 {
 		t.Fatalf("processes = %d, want 1", len(processes))
 	}
-	stateValues, err := processes[0].Conversation.Values()
+	stateValues, err := processes[0].ConversationRefs.Values()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +435,7 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 func TestProcessIgnoresEventsAfterEventStreamCloses(t *testing.T) {
 	t.Parallel()
 
-	run := &Process{events: make(chan Event, 1)}
+	run := &Conversation{events: make(chan Event, 1)}
 	run.closeEvents()
 	run.emit(Event{Type: EventStderr, Data: "late write failure"})
 	if run.stderr.Len() != 0 {

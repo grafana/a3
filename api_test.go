@@ -64,12 +64,12 @@ func TestPrimaryAPIUsesVendorNeutralInstrumentation(t *testing.T) {
 func TestPrimaryAPIUsesConversationType(t *testing.T) {
 	t.Parallel()
 
-	conversation := a3.EncodeConversation(map[string]string{"codex": "thread-1"})
-	var typed a3.Conversation = conversation
+	conversation := a3.EncodeConversationRefs(map[string]string{"codex": "thread-1"})
+	var typed a3.ConversationRefs = conversation
 
-	request := a3.Request{Conversation: typed}
-	if request.Conversation != conversation {
-		t.Fatalf("Conversation = %q, want %q", request.Conversation, conversation)
+	request := a3.Request{ConversationRefs: typed}
+	if request.ConversationRefs != conversation {
+		t.Fatalf("ConversationRefs = %q, want %q", request.ConversationRefs, conversation)
 	}
 }
 
@@ -100,7 +100,7 @@ func primaryAPIExample(ctx context.Context, prompt string) error {
 		switch event := event.(type) {
 		case a3.TextEvent:
 			fmt.Print(event.Delta)
-		case a3.ProcessEvent:
+		case a3.ConversationEvent:
 			_, _, _, _ = event.PID, event.PGID, event.State, event.Supports
 		}
 	}

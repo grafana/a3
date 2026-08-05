@@ -15,12 +15,12 @@
     .user { background: #244da8; margin-left: 15%; }
     .assistant { background: #242832; margin-right: 15%; }
     .role { color: #aeb6c7; display: block; font-size: .75rem; text-transform: uppercase; }
-    .activity, .process { margin: .7rem 0; padding: .55rem .7rem; border-left: 3px solid #74809a; background: #191c23; }
-    .activity.running, .process.running { border-color: #7aa2f7; }
-    .activity.completed, .process.completed { border-color: #73daca; }
-    .activity.failed, .activity.stopped, .process.failed, .process.stopped { border-color: #f7768e; }
-    .activity-label, .process-label { font-weight: 600; }
-    .activity-detail, .activity-placement, .process-detail { color: #aeb6c7; display: block; font-size: .8rem; }
+    .activity, .conversation { margin: .7rem 0; padding: .55rem .7rem; border-left: 3px solid #74809a; background: #191c23; }
+    .activity.running, .conversation.running { border-color: #7aa2f7; }
+    .activity.completed, .conversation.completed { border-color: #73daca; }
+    .activity.failed, .activity.stopped, .conversation.failed, .conversation.stopped { border-color: #f7768e; }
+    .activity-label, .conversation-label { font-weight: 600; }
+    .activity-detail, .activity-placement, .conversation-detail { color: #aeb6c7; display: block; font-size: .8rem; }
     form { display: flex; gap: .5rem; position: sticky; bottom: 0; padding: 1rem 0; background: #101216; }
     textarea { flex: 1; resize: vertical; min-height: 3rem; padding: .7rem; }
     button { padding: .6rem 1rem; cursor: pointer; }
@@ -61,15 +61,15 @@
       );
     }
 
-    function renderProcess(part) {
-      const process = part.data;
+    function renderConversation(part) {
+      const conversation = part.data;
       return h("aside", {
-        className: `process ${process.state}`,
-        key: part.id ?? "process",
+        className: `conversation ${conversation.state}`,
+        key: part.id ?? "conversation",
       },
-        h("span", { className: "process-label" }, `${process.provider}: ${process.state}`),
-        h("span", { className: "process-detail" },
-          `PID ${process.pid} • PGID ${process.pgid} • exit ${process.exitCode}`)
+        h("span", { className: "conversation-label" }, `${conversation.provider}: ${conversation.state}`),
+        h("span", { className: "conversation-detail" },
+          `PID ${conversation.pid} • PGID ${conversation.pgid} • exit ${conversation.exitCode}`)
       );
     }
 
@@ -84,8 +84,8 @@
         .sort((left, right) =>
           left.data.textOffset - right.data.textOffset ||
           new Date(left.data.time) - new Date(right.data.time));
-      const processPart = parts.find(part => part.type === "data-process");
-      const rendered = processPart ? [renderProcess(processPart)] : [];
+      const conversationPart = parts.find(part => part.type === "data-conversation");
+      const rendered = conversationPart ? [renderConversation(conversationPart)] : [];
       let cursor = 0;
       activities.forEach((part, index) => {
         const requestedOffset = Number.isInteger(part.data.textOffset) ? part.data.textOffset : cursor;
@@ -119,7 +119,7 @@
       return h("main", null,
         h("h1", null, "A3 + Vercel AI SDK"),
         h("p", { className: "subtle" },
-          "Live process state, text, and provider-neutral activity through @ai-sdk/react and DefaultChatTransport."),
+          "Live conversation state, text, and provider-neutral activity through @ai-sdk/react and DefaultChatTransport."),
         h("section", { className: "messages", "aria-live": "polite" },
           messages.map(message => h("article", {
             className: `message ${message.role}`,

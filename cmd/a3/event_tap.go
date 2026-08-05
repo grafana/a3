@@ -8,36 +8,48 @@ import (
 	"github.com/grafana/a3"
 )
 
-type cliProcessEventTap struct {
+type cliConversationEventTap struct {
 	mu      sync.Mutex
-	streams map[string]*cliProcessEventStream
+	streams map[string]*cliConversationEventStream
 }
 
-type cliProcessEventStream struct {
+type cliConversationEventStream struct {
 	events      []a3.Event
 	notify      chan struct{}
 	subscribers int
 	closed      bool
 }
 
-type cliProcessEventTapKey struct{}
+type cliConversationEventTapKey struct{}
 
-func newCLIProcessEventTap() *cliProcessEventTap {
-	return &cliProcessEventTap{streams: make(map[string]*cliProcessEventStream)}
+func newCLIConversationEventTap() *cliConversationEventTap {
+	return &cliConversationEventTap{streams: make(map[string]*cliConversationEventStream)}
 }
 
-func (t *cliProcessEventTap) Started(ctx context.Context, info a3.ProcessInfo) context.Context {
+func (t *cliConversationEventTap) Hooks(ctx context.Context, event a3.ConversationLifecycleEvent) context.Context {
+	switch event.Kind {
+	case a3.ConversationLifecycleStarted:
+		return t.started(ctx, event.Started)
+	case a3.ConversationLifecycleActivity:
+		t.activity(ctx, event.Activity)
+	case a3.ConversationLifecycleFinished:
+		t.finished(ctx, event.Finished)
+	}
+	return ctx
+}
+
+func (t *cliConversationEventTap) started(ctx context.Context, info a3.ConversationInfo) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	t.mu.Lock()
 	t.streamLocked(info.ID)
 	t.mu.Unlock()
-	return context.WithValue(ctx, cliProcessEventTapKey{}, info.ID)
+	return context.WithValue(ctx, cliConversationEventTapKey{}, info.ID)
 }
 
-func (t *cliProcessEventTap) Event(ctx context.Context, event a3.Event) {
-	id, _ := ctx.Value(cliProcessEventTapKey{}).(string)
+func (t *cliConversationEventTap) activity(ctx context.Context, event a3.Event) {
+	id, _ := ctx.Value(cliConversationEventTapKey{}).(string)
 	if id == "" {
 		return
 	}
@@ -54,8 +66,8 @@ func (t *cliProcessEventTap) Event(ctx context.Context, event a3.Event) {
 	}
 }
 
-func (t *cliProcessEventTap) Finished(ctx context.Context, result a3.Result) {
-	id, _ := ctx.Value(cliProcessEventTapKey{}).(string)
+func (t *cliConversationEventTap) finished(ctx context.Context, result a3.Result) {
+	id, _ := ctx.Value(cliConversationEventTapKey{}).(string)
 	if id == "" {
 		id = result.ID
 	}
@@ -71,7 +83,7 @@ func (t *cliProcessEventTap) Finished(ctx context.Context, result a3.Result) {
 	}
 }
 
-func (t *cliProcessEventTap) Subscribe(id string) <-chan a3.Event {
+func (t *cliConversationEventTap) Subscribe(id string) <-chan a3.Event {
 	t.mu.Lock()
 	stream := t.streamLocked(id)
 	stream.subscribers++
@@ -81,9 +93,9 @@ func (t *cliProcessEventTap) Subscribe(id string) <-chan a3.Event {
 	return out
 }
 
-// Close completes a CLI-owned subscription when the process never reached the
-// Started callback, such as an asynchronous executable start failure.
-func (t *cliProcessEventTap) Close(id string) {
+// Close completes a CLI-owned subscription when the conversation never reached
+// its started callback, such as an asynchronous executable start failure.
+func (t *cliConversationEventTap) Close(id string) {
 	if id == "" {
 		return
 	}
@@ -96,7 +108,7 @@ func (t *cliProcessEventTap) Close(id string) {
 	t.mu.Unlock()
 }
 
-func (t *cliProcessEventTap) follow(id string, stream *cliProcessEventStream, out chan<- a3.Event) {
+func (t *cliConversationEventTap) follow(id string, stream *cliConversationEventStream, out chan<- a3.Event) {
 	defer close(out)
 	defer t.unsubscribe(id, stream)
 
@@ -119,7 +131,7 @@ func (t *cliProcessEventTap) follow(id string, stream *cliProcessEventStream, ou
 	}
 }
 
-func (t *cliProcessEventTap) unsubscribe(id string, stream *cliProcessEventStream) {
+func (t *cliConversationEventTap) unsubscribe(id string, stream *cliConversationEventStream) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	stream.subscribers--
@@ -128,21 +140,21 @@ func (t *cliProcessEventTap) unsubscribe(id string, stream *cliProcessEventStrea
 	}
 }
 
-func (t *cliProcessEventTap) streamLocked(id string) *cliProcessEventStream {
+func (t *cliConversationEventTap) streamLocked(id string) *cliConversationEventStream {
 	stream := t.streams[id]
 	if stream == nil {
-		stream = &cliProcessEventStream{notify: make(chan struct{})}
+		stream = &cliConversationEventStream{notify: make(chan struct{})}
 		t.streams[id] = stream
 	}
 	return stream
 }
 
-func (t *cliProcessEventTap) notifyStreamLocked(stream *cliProcessEventStream) {
+func (t *cliConversationEventTap) notifyStreamLocked(stream *cliConversationEventStream) {
 	close(stream.notify)
 	stream.notify = make(chan struct{})
 }
 
-func (t *cliProcessEventTap) closeStreamLocked(stream *cliProcessEventStream) {
+func (t *cliConversationEventTap) closeStreamLocked(stream *cliConversationEventStream) {
 	if stream.closed {
 		return
 	}
@@ -151,7 +163,7 @@ func (t *cliProcessEventTap) closeStreamLocked(stream *cliProcessEventStream) {
 	stream.notify = nil
 }
 
-func (t *cliProcessEventTap) deleteClosedAfter(id string, d time.Duration) {
+func (t *cliConversationEventTap) deleteClosedAfter(id string, d time.Duration) {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	<-timer.C

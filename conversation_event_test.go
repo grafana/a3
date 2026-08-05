@@ -14,32 +14,32 @@ import (
 func TestProcessEventContract(t *testing.T) {
 	t.Parallel()
 
-	states := []ProcessState{
-		ProcessStateRunning,
-		ProcessStateCompleted,
-		ProcessStateFailed,
-		ProcessStateStopped,
+	states := []ConversationState{
+		ConversationStateRunning,
+		ConversationStateCompleted,
+		ConversationStateFailed,
+		ConversationStateStopped,
 	}
-	wantStates := []ProcessState{"running", "completed", "failed", "stopped"}
+	wantStates := []ConversationState{"running", "completed", "failed", "stopped"}
 	if !reflect.DeepEqual(states, wantStates) {
 		t.Fatalf("states = %#v, want %#v", states, wantStates)
 	}
 
 	when := time.Date(2026, time.August, 4, 22, 0, 0, 0, time.UTC)
-	var event StreamEvent = ProcessEvent{
-		ID:       "a3-process-1",
+	var event StreamEvent = ConversationEvent{
+		ID:       "a3-conversation-1",
 		Provider: Codex,
-		State:    ProcessStateRunning,
+		State:    ConversationStateRunning,
 		PID:      43122,
 		PGID:     43122,
 		ExitCode: -1,
 		Time:     when,
 	}
-	got, ok := event.(ProcessEvent)
+	got, ok := event.(ConversationEvent)
 	if !ok {
-		t.Fatalf("event type = %T, want ProcessEvent", event)
+		t.Fatalf("event type = %T, want ConversationEvent", event)
 	}
-	if got.ID != "a3-process-1" || got.Provider != Codex || got.State != ProcessStateRunning {
+	if got.ID != "a3-conversation-1" || got.Provider != Codex || got.State != ConversationStateRunning {
 		t.Fatalf("event identity = %#v", got)
 	}
 	if got.PID != 43122 || got.PGID != 43122 || got.ExitCode != -1 || got.Time != when {

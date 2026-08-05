@@ -25,7 +25,7 @@ for (const data of chunks) {
   if (!result.success) {
     throw new Error(`invalid ${chunk.type} chunk: ${result.error}`);
   }
-  if (chunk.type === "data-process") {
+  if (chunk.type === "data-conversation") {
     assert.deepEqual(Object.keys(chunk.data.supports), ["interrupt", "input"]);
     assert.equal(typeof chunk.data.supports.interrupt, "boolean");
     assert.equal(typeof chunk.data.supports.input, "boolean");
@@ -67,8 +67,8 @@ for await (const message of readUIMessageStream({ stream: response })) {
   if (text) renderedText.push(text.text);
   const activity = message.parts.find(part => part.type === "data-activity");
   if (activity) activityStatuses.push(activity.data.status);
-  const process = message.parts.find(part => part.type === "data-process");
-  if (process) processStates.push(process.data.state);
+  const conversation = message.parts.find(part => part.type === "data-conversation");
+  if (conversation) processStates.push(conversation.data.state);
 }
 assert.equal(requestBody.id, "chat-1");
 assert.deepEqual(requestBody.messages, [userMessage]);
@@ -92,17 +92,17 @@ assert.equal(activities[0].data.detail, "tests passed");
 assert.equal(activities[0].data.textOffset, 6);
 assert.ok(activityStatuses.includes("running"), "expected the running activity update");
 assert.equal(activityStatuses.at(-1), "completed");
-const processes = rendered.parts.filter(part => part.type === "data-process");
-assert.equal(processes.length, 1, "same-ID process updates should reconcile in place");
-assert.equal(processes[0].id, "a3-process-1");
-assert.equal(processes[0].data.state, "completed");
-assert.equal(processes[0].data.provider, "codex");
-assert.deepEqual(processes[0].data.supports, { interrupt: true, input: false });
-assert.equal(processes[0].data.pid, 43122);
-assert.equal(processes[0].data.pgid, 43122);
-assert.equal(processes[0].data.exitCode, 0);
-assert.equal(processes[0].data.time, "2026-08-04T22:00:02Z");
-assert.ok(processStates.includes("running"), "expected the running process update");
+const conversations = rendered.parts.filter(part => part.type === "data-conversation");
+assert.equal(conversations.length, 1, "same-ID conversation updates should reconcile in place");
+assert.equal(conversations[0].id, "a3-conversation-1");
+assert.equal(conversations[0].data.state, "completed");
+assert.equal(conversations[0].data.provider, "codex");
+assert.deepEqual(conversations[0].data.supports, { interrupt: true, input: false });
+assert.equal(conversations[0].data.pid, 43122);
+assert.equal(conversations[0].data.pgid, 43122);
+assert.equal(conversations[0].data.exitCode, 0);
+assert.equal(conversations[0].data.time, "2026-08-04T22:00:02Z");
+assert.ok(processStates.includes("running"), "expected the running conversation update");
 assert.equal(processStates.at(-1), "completed");
 
-console.log("Vercel DefaultChatTransport rendered live text, named data, activity, process state, and settled metadata");
+console.log("Vercel DefaultChatTransport rendered live text, named data, activity, conversation state, and settled metadata");

@@ -31,7 +31,7 @@ prompt from stdin, use `a3 ask --prompt-file -` with the provider flag, such as
 ## Structured task runs
 
 Task YAML is the structured option when the consuming repository wants to commit
-provider settings, arguments, environment, or a conversation id next to the
+provider settings, arguments, environment, or conversation references next to the
 prompt. Run a task file:
 
 ```sh
@@ -67,7 +67,7 @@ Supported fields:
   relative to the task file, so `.a3/tasks/autodev.yaml` can reference
   `.a3/prompts/autodev.md` as `../prompts/autodev.md`.
 * `workdir` (string) - the working directory the provider runs in.
-* `conversation` (string) - a conversation id to continue an existing session.
+* `conversation_refs` (string) - encoded per-provider references used to continue existing sessions.
 * `output_log_dir` (string) - the directory to write provider output logs to.
 * `args` (list of strings) - extra native arguments not represented by a
   managed task field.

@@ -60,15 +60,15 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	if !strings.Contains(result.Output, `"method":"item/agentMessage/delta"`) {
 		t.Fatalf("raw Output did not retain app-server JSONL: %q", result.Output)
 	}
-	threadID, err := result.Conversation.Get(Codex)
+	threadID, err := result.ConversationRefs.Get(Codex)
 	if err != nil || threadID != "thread-1" {
 		t.Fatalf("Conversation = %q, %v", threadID, err)
 	}
 
 	var events []StreamEvent
-	var lifecycle []ProcessEvent
+	var lifecycle []ConversationEvent
 	for event := range process.Stream(context.Background()) {
-		if processEvent, ok := event.(ProcessEvent); ok {
+		if processEvent, ok := event.(ConversationEvent); ok {
 			lifecycle = append(lifecycle, processEvent)
 			continue
 		}
@@ -77,7 +77,7 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	if len(lifecycle) != 2 {
 		t.Fatalf("process lifecycle = %#v, want running, completed", lifecycle)
 	}
-	if got := []ProcessState{lifecycle[0].State, lifecycle[1].State}; !reflect.DeepEqual(got, []ProcessState{ProcessStateRunning, ProcessStateCompleted}) {
+	if got := []ConversationState{lifecycle[0].State, lifecycle[1].State}; !reflect.DeepEqual(got, []ConversationState{ConversationStateRunning, ConversationStateCompleted}) {
 		t.Fatalf("process lifecycle = %#v", lifecycle)
 	}
 	if terminal := lifecycle[1]; terminal.ExitCode != -1 {
@@ -223,7 +223,7 @@ func TestCodexShutdownSignalsProcessWhenInterruptWriteFails(t *testing.T) {
 	}
 }
 
-func waitForActiveActivity(t *testing.T, process *Process, id string) {
+func waitForActiveActivity(t *testing.T, process *Conversation, id string) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {

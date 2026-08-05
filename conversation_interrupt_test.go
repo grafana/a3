@@ -20,16 +20,16 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 
 	tests := []struct {
 		provider Provider
-		want     ProcessSupport
+		want     ConversationSupport
 	}{
-		{provider: Claude, want: ProcessSupport{Input: true}},
-		{provider: Codex, want: ProcessSupport{Interrupt: true}},
-		{provider: Gemini, want: ProcessSupport{Input: true}},
-		{provider: Cursor, want: ProcessSupport{Input: true}},
-		{provider: Qwen, want: ProcessSupport{Input: true}},
-		{provider: Opencode, want: ProcessSupport{Input: true}},
-		{provider: Pi, want: ProcessSupport{Interrupt: true, Input: true}},
-		{provider: TestEcho, want: ProcessSupport{Input: true}},
+		{provider: Claude, want: ConversationSupport{Input: true}},
+		{provider: Codex, want: ConversationSupport{Interrupt: true}},
+		{provider: Gemini, want: ConversationSupport{Input: true}},
+		{provider: Cursor, want: ConversationSupport{Input: true}},
+		{provider: Qwen, want: ConversationSupport{Input: true}},
+		{provider: Opencode, want: ConversationSupport{Input: true}},
+		{provider: Pi, want: ConversationSupport{Interrupt: true, Input: true}},
+		{provider: TestEcho, want: ConversationSupport{Input: true}},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.provider), func(t *testing.T) {
@@ -52,7 +52,7 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 			_, _ = process.Wait(context.Background())
 			processEvents := 0
 			for raw := range process.Stream(context.Background()) {
-				event, ok := raw.(ProcessEvent)
+				event, ok := raw.(ConversationEvent)
 				if !ok {
 					continue
 				}
@@ -78,7 +78,7 @@ func TestStartCommandDoesNotClaimAgentInterruptSupport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ProcessSupport{Input: true}
+	want := ConversationSupport{Input: true}
 	if process.Supports != want {
 		t.Fatalf("Supports = %#v, want %#v", process.Supports, want)
 	}

@@ -21,8 +21,8 @@ const (
 )
 
 // Start launches a provider request immediately and returns its managed
-// process. Startup failures are returned directly.
-func (c *Client) Start(ctx context.Context, req Request) (*Process, error) {
+// conversation. Startup failures are returned directly.
+func (c *Client) Start(ctx context.Context, req Request) (*Conversation, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -40,7 +40,7 @@ func (c *Client) Start(ctx context.Context, req Request) (*Process, error) {
 // StartCommand launches spec without rebuilding it from provider fields. It
 // does not select a native provider protocol or merge command fields from req
 // into spec. Request.Instrumenter may wrap spec immediately before launch.
-func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Process, error) {
+func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec) (*Conversation, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -50,7 +50,7 @@ func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec
 	return c.start(ctx, requestSnapshot(req), commandSpecSnapshot(spec), false)
 }
 
-func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, native bool) (*Process, error) {
+func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, native bool) (*Conversation, error) {
 	c.mu.Lock()
 	cleaned := c.cleaned
 	c.mu.Unlock()
@@ -78,19 +78,18 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-
 	runCtx, runCancel := context.WithCancel(context.WithoutCancel(ctx))
 	supports := processSupport(req.Provider, native)
-	process := &Process{
+	process := &Conversation{
 		Supports:     supports,
-		id:           newProcessID(),
+		id:           newConversationID(),
 		req:          req,
 		spec:         spec,
 		native:       native,
 		supports:     supports,
 		stateDir:     c.stateDir,
 		client:       c,
-		handler:      c.handler,
+		hooks:        append([]ConversationHooks(nil), c.hooks...),
 		ownerCtx:     ctx,
 		runCtx:       runCtx,
 		runCancel:    runCancel,
@@ -100,10 +99,10 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		streamNotify: make(chan struct{}),
 		streamActive: make(map[string]ActivityEvent),
 		result: Result{
-			ID:           "",
-			Provider:     req.Provider,
-			Conversation: req.Conversation,
-			ExitCode:     -1,
+			ID:               "",
+			Provider:         req.Provider,
+			ConversationRefs: req.ConversationRefs,
+			ExitCode:         -1,
 		},
 	}
 	process.result.ID = process.id
@@ -133,17 +132,17 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 	return process, nil
 }
 
-func processSupport(provider Provider, native bool) ProcessSupport {
+func processSupport(provider Provider, native bool) ConversationSupport {
 	if !native {
-		return ProcessSupport{Input: true}
+		return ConversationSupport{Input: true}
 	}
-	return ProcessSupport{
+	return ConversationSupport{
 		Interrupt: provider == Codex || provider == Pi,
 		Input:     provider != Codex,
 	}
 }
 
-func (r *Process) cancelOwner() {
+func (r *Conversation) cancelOwner() {
 	r.markStopped()
 	r.runCancel()
 	if err := r.client.stopProcess(r, true); err != nil {
@@ -151,7 +150,7 @@ func (r *Process) cancelOwner() {
 	}
 }
 
-func (c *Client) processFinished(process *Process) {
+func (c *Client) processFinished(process *Conversation) {
 	c.mu.Lock()
 	if process.phase == processFinished {
 		c.mu.Unlock()
@@ -162,7 +161,7 @@ func (c *Client) processFinished(process *Process) {
 	c.mu.Unlock()
 }
 
-func (c *Client) stopProcess(process *Process, force bool) error {
+func (c *Client) stopProcess(process *Conversation, force bool) error {
 	if !process.markStopped() {
 		return nil
 	}
@@ -196,7 +195,7 @@ func (c *Client) stopProcess(process *Process, force bool) error {
 	}
 }
 
-func (r *Process) launch() error {
+func (r *Conversation) launch() error {
 	subprocess, err := r.client.runner.StartProcess(r.runCtx, r.spec)
 	if err != nil {
 		if r.wasStopped() {
@@ -223,7 +222,7 @@ func (r *Process) launch() error {
 	r.startedAt = startedAt
 	r.result.StartedAt = startedAt
 	r.mu.Unlock()
-	r.appendProcessEvent(ProcessStateRunning, -1, startedAt)
+	r.appendProcessEvent(ConversationStateRunning, -1, startedAt)
 
 	if r.native && r.req.Provider == Pi {
 		r.piRPC = newPiRPCTransport(subprocess.Stdin(), r.emitPiTransportEvent, r.updatePiConversation, r.setProtocolError)
@@ -232,9 +231,9 @@ func (r *Process) launch() error {
 		r.configureCodex(subprocess)
 	}
 
-	r.startHandler(r.ownerCtx, startedAt)
+	r.startHooks(r.ownerCtx, startedAt)
 	r.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
-	if err := writeProcessState(r.stateDir, r, "running"); err != nil {
+	if err := writeConversationState(r.stateDir, r, "running"); err != nil {
 		r.addStateError(fmt.Errorf("persist running process state: %w", err))
 	}
 	r.capWG.Add(2)
@@ -277,8 +276,8 @@ func (r *Process) launch() error {
 	return nil
 }
 
-func (r *Process) configureCodex(subprocess proc.Process) {
-	conversation, err := r.req.Conversation.Get(Codex)
+func (r *Conversation) configureCodex(subprocess proc.Process) {
+	conversation, err := r.req.ConversationRefs.Get(Codex)
 	if err != nil {
 		r.setProtocolError(err)
 		return
@@ -303,7 +302,7 @@ func (r *Process) configureCodex(subprocess proc.Process) {
 	})
 }
 
-func (r *Process) finishBeforeStart(err error) {
+func (r *Conversation) finishBeforeStart(err error) {
 	r.runCancel()
 	r.settleActivities(activityStatusForError(err), time.Now())
 	finishedAt := time.Now()
@@ -325,6 +324,6 @@ func activityStatusForError(err error) ActivityStatus {
 	return ActivityStatusFailed
 }
 
-func (r *Process) markReady() {
+func (r *Conversation) markReady() {
 	r.readyOnce.Do(func() { close(r.ready) })
 }

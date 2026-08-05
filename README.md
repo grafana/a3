@@ -10,7 +10,7 @@
 
 Package `github.com/grafana/a3` runs CLI coding agents behind one Go API. It
 supports Claude, Codex, Gemini, Cursor, Qwen, opencode, and Pi while keeping
-requests, process lifecycle, streaming events, and results provider-neutral.
+requests, conversation lifecycle, streaming events, and results provider-neutral.
 
 ```sh
 go get github.com/grafana/a3
@@ -36,11 +36,11 @@ fmt.Print(result.Message)
 
 ## Start and wait
 
-`Start` launches the provider immediately and returns a process. `Wait` blocks
-until that process settles and returns its final result.
+`Start` launches the provider immediately and returns a live conversation.
+`Wait` blocks until that conversation settles and returns its final result.
 
 ```go
-process, err := client.Start(ctx, a3.Request{
+conversation, err := client.Start(ctx, a3.Request{
 	Provider: a3.Codex,
 	Prompt:   "Review this repository.",
 })
@@ -48,7 +48,7 @@ if err != nil {
 	return err
 }
 
-result, err := process.Wait(ctx)
+result, err := conversation.Wait(ctx)
 if err != nil {
 	return err
 }
@@ -57,11 +57,11 @@ fmt.Print(result.Message)
 
 ## Stream
 
-The same process exposes text deltas, process lifecycle snapshots, and provider
+The same conversation exposes text deltas, conversation lifecycle snapshots, and provider
 activity such as commands or file changes.
 
 ```go
-process, err := client.Start(ctx, a3.Request{
+conversation, err := client.Start(ctx, a3.Request{
 	Provider: a3.Codex,
 	Prompt:   prompt,
 })
@@ -69,24 +69,24 @@ if err != nil {
 	return err
 }
 
-for event := range process.Stream(ctx) {
+for event := range conversation.Stream(ctx) {
 	switch event := event.(type) {
 	case a3.TextEvent:
 		fmt.Print(event.Delta)
-	case a3.ProcessEvent:
+	case a3.ConversationEvent:
 		fmt.Println(event.State)
 	case a3.ActivityEvent:
 		fmt.Println(event.Kind, event.Status)
 	}
 }
 
-if _, err := process.Wait(ctx); err != nil {
+if _, err := conversation.Wait(ctx); err != nil {
 	return err
 }
 ```
 
-Use `Process.Input`, `Process.InterruptAgent`, `Process.Stop`, and
-`Process.Wait` when the provider supports a longer-lived interaction. See the
+Use `Conversation.Input`, `Conversation.InterruptAgent`, `Conversation.Stop`, and
+`Conversation.Wait` when the provider supports a longer-lived interaction. See the
 [Go API guide](docs/go-api.md), [lifecycle guide](docs/api-lifecycle.md), and
 [generated package reference](docs/go/index.html) for the complete API.
 

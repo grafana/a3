@@ -18,16 +18,16 @@ type TaskFileDefaults struct {
 }
 
 type taskFile struct {
-	Provider     string            `yaml:"provider"`
-	Model        string            `yaml:"model"`
-	Sandbox      string            `yaml:"sandbox"`
-	Prompt       string            `yaml:"prompt"`
-	PromptFile   string            `yaml:"prompt_file"`
-	Workdir      string            `yaml:"workdir"`
-	Conversation string            `yaml:"conversation"`
-	OutputLogDir string            `yaml:"output_log_dir"`
-	Args         []string          `yaml:"args"`
-	Env          map[string]string `yaml:"env"`
+	Provider         string            `yaml:"provider"`
+	Model            string            `yaml:"model"`
+	Sandbox          string            `yaml:"sandbox"`
+	Prompt           string            `yaml:"prompt"`
+	PromptFile       string            `yaml:"prompt_file"`
+	Workdir          string            `yaml:"workdir"`
+	ConversationRefs string            `yaml:"conversation_refs"`
+	OutputLogDir     string            `yaml:"output_log_dir"`
+	Args             []string          `yaml:"args"`
+	Env              map[string]string `yaml:"env"`
 }
 
 // LoadTaskFile reads a YAML task file and converts it to an A3 request.
@@ -62,15 +62,15 @@ func LoadTaskFileWithDefaults(path string, defaults TaskFileDefaults) (Request, 
 	}
 
 	return Request{
-		Provider:     Provider(strings.TrimSpace(file.Provider)),
-		Model:        strings.TrimSpace(file.Model),
-		Sandbox:      Sandbox(strings.TrimSpace(file.Sandbox)),
-		Prompt:       prompt,
-		Workdir:      file.Workdir,
-		Conversation: Conversation(file.Conversation),
-		ExtraArgs:    append([]string(nil), file.Args...),
-		Env:          taskEnv(file.Env),
-		OutputLogDir: outputLogDir,
+		Provider:         Provider(strings.TrimSpace(file.Provider)),
+		Model:            strings.TrimSpace(file.Model),
+		Sandbox:          Sandbox(strings.TrimSpace(file.Sandbox)),
+		Prompt:           prompt,
+		Workdir:          file.Workdir,
+		ConversationRefs: ConversationRefs(file.ConversationRefs),
+		ExtraArgs:        append([]string(nil), file.Args...),
+		Env:              taskEnv(file.Env),
+		OutputLogDir:     outputLogDir,
 	}, nil
 }
 

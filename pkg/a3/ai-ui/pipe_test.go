@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: the public durable projection API. These tests exercise
-// opaque provider-neutral chunks independently of process ownership.
+// opaque provider-neutral chunks independently of conversation ownership.
 
 package aiui
 
@@ -22,7 +22,7 @@ func TestPipeStreamProjectsTextAndReconcilesActivity(t *testing.T) {
 	t.Parallel()
 
 	when := time.Date(2026, time.August, 2, 21, 30, 0, 0, time.UTC)
-	result := a3.Result{ID: "process-1", Message: "hi 世界"}
+	result := a3.Result{ID: "conversation-1", Message: "hi 世界"}
 	chunks := chunkStream(
 		Event(a3.TextEvent{ID: "assistant", Delta: "hi "}),
 		Event(a3.ActivityEvent{
@@ -76,28 +76,28 @@ func TestPipeStreamProjectsTextAndReconcilesActivity(t *testing.T) {
 	}
 }
 
-func TestPipeStreamProjectsAndReconcilesProcessLifecycle(t *testing.T) {
+func TestPipeStreamProjectsAndReconcilesConversationLifecycle(t *testing.T) {
 	t.Parallel()
 
 	when := time.Date(2026, time.August, 4, 22, 0, 0, 0, time.UTC)
-	result := a3.Result{ID: "a3-process-1", ExitCode: 0}
+	result := a3.Result{ID: "a3-conversation-1", ExitCode: 0}
 	response := httptest.NewRecorder()
 	got, err := PipeStream(context.Background(), response, chunkStream(
-		Event(a3.ProcessEvent{
-			ID:       "a3-process-1",
+		Event(a3.ConversationEvent{
+			ID:       "a3-conversation-1",
 			Provider: a3.Codex,
-			State:    a3.ProcessStateRunning,
-			Supports: a3.ProcessSupport{Interrupt: true},
+			State:    a3.ConversationStateRunning,
+			Supports: a3.ConversationSupport{Interrupt: true},
 			PID:      43122,
 			PGID:     43122,
 			ExitCode: -1,
 			Time:     when.Add(time.Second),
 		}),
-		Event(a3.ProcessEvent{
-			ID:       "a3-process-1",
+		Event(a3.ConversationEvent{
+			ID:       "a3-conversation-1",
 			Provider: a3.Codex,
-			State:    a3.ProcessStateCompleted,
-			Supports: a3.ProcessSupport{Interrupt: true},
+			State:    a3.ConversationStateCompleted,
+			Supports: a3.ConversationSupport{Interrupt: true},
 			PID:      43122,
 			PGID:     43122,
 			ExitCode: 0,
@@ -115,8 +115,8 @@ func TestPipeStreamProjectsAndReconcilesProcessLifecycle(t *testing.T) {
 	wantFrames := []string{
 		`{"type":"start","messageId":"assistant-1"}`,
 		`{"type":"start-step"}`,
-		`{"type":"data-process","id":"a3-process-1","data":{"state":"running","provider":"codex","supports":{"interrupt":true,"input":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
-		`{"type":"data-process","id":"a3-process-1","data":{"state":"completed","provider":"codex","supports":{"interrupt":true,"input":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
+		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"running","provider":"codex","supports":{"interrupt":true,"input":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
+		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"completed","provider":"codex","supports":{"interrupt":true,"input":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
 		`{"type":"finish-step"}`,
 		`{"type":"finish","finishReason":"stop"}`,
 		`[DONE]`,
@@ -126,18 +126,18 @@ func TestPipeStreamProjectsAndReconcilesProcessLifecycle(t *testing.T) {
 	}
 }
 
-func TestPipeStreamProjectsFailedAndStoppedProcessStatesBeforeTransportTerminal(t *testing.T) {
+func TestPipeStreamProjectsFailedAndStoppedConversationStatesBeforeTransportTerminal(t *testing.T) {
 	t.Parallel()
 
 	when := time.Date(2026, time.August, 4, 22, 0, 0, 0, time.UTC)
 	tests := map[string]struct {
-		state     a3.ProcessState
+		state     a3.ConversationState
 		exitCode  int
 		finishErr error
 		wantTail  []string
 	}{
 		"failed": {
-			state:     a3.ProcessStateFailed,
+			state:     a3.ConversationStateFailed,
 			exitCode:  7,
 			finishErr: errors.New("provider failed"),
 			wantTail: []string{
@@ -148,12 +148,12 @@ func TestPipeStreamProjectsFailedAndStoppedProcessStatesBeforeTransportTerminal(
 			},
 		},
 		"stopped": {
-			state:     a3.ProcessStateStopped,
+			state:     a3.ConversationStateStopped,
 			exitCode:  -1,
 			finishErr: a3.ErrStopped,
 			wantTail: []string{
 				`{"type":"finish-step"}`,
-				`{"type":"abort","reason":"process stopped"}`,
+				`{"type":"abort","reason":"conversation stopped"}`,
 				`[DONE]`,
 			},
 		},
@@ -163,10 +163,10 @@ func TestPipeStreamProjectsFailedAndStoppedProcessStatesBeforeTransportTerminal(
 			t.Parallel()
 
 			response := httptest.NewRecorder()
-			result := a3.Result{ID: "a3-process-1", ExitCode: test.exitCode}
+			result := a3.Result{ID: "a3-conversation-1", ExitCode: test.exitCode}
 			got, err := PipeStream(context.Background(), response, chunkStream(
-				Event(a3.ProcessEvent{
-					ID:       "a3-process-1",
+				Event(a3.ConversationEvent{
+					ID:       "a3-conversation-1",
 					Provider: a3.Codex,
 					State:    test.state,
 					PID:      43122,
@@ -184,9 +184,9 @@ func TestPipeStreamProjectsFailedAndStoppedProcessStatesBeforeTransportTerminal(
 			}
 
 			frames := sseData(response.Body.String())
-			wantProcess := `{"type":"data-process","id":"a3-process-1","data":{"state":"` + string(test.state) + `","provider":"codex","supports":{"interrupt":false,"input":false},"pid":43122,"pgid":43122,"exitCode":` + fmt.Sprint(test.exitCode) + `,"time":"2026-08-04T22:00:00Z"}}`
-			if len(frames) < 3 || frames[2] != wantProcess {
-				t.Fatalf("process frame = %#v, want %q", frames, wantProcess)
+			wantConversation := `{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"` + string(test.state) + `","provider":"codex","supports":{"interrupt":false,"input":false},"pid":43122,"pgid":43122,"exitCode":` + fmt.Sprint(test.exitCode) + `,"time":"2026-08-04T22:00:00Z"}}`
+			if len(frames) < 3 || frames[2] != wantConversation {
+				t.Fatalf("conversation frame = %#v, want %q", frames, wantConversation)
 			}
 			if !equalStrings(frames[3:], test.wantTail) {
 				t.Fatalf("frame tail = %#v, want %#v", frames[3:], test.wantTail)
@@ -199,7 +199,7 @@ func TestPipeStreamProjectsNamedDataAndFinishMetadata(t *testing.T) {
 	t.Parallel()
 
 	response := httptest.NewRecorder()
-	result := a3.Result{ID: "process-1", Message: "ready"}
+	result := a3.Result{ID: "conversation-1", Message: "ready"}
 	got, err := PipeStream(context.Background(), response, chunkStream(
 		NamedData(Data{
 			Name:  "lane-status",
@@ -240,10 +240,10 @@ func TestPipeStreamRejectsInvalidNamedDataWithoutLeakingDetails(t *testing.T) {
 	t.Parallel()
 
 	for name, data := range map[string]Data{
-		"reserved activity": {Name: "activity", Value: "spoofed"},
-		"reserved process":  {Name: "process", Value: "spoofed"},
-		"invalid name":      {Name: "not valid", Value: "value"},
-		"invalid JSON":      {Name: "lane-status", Value: func() {}},
+		"reserved activity":     {Name: "activity", Value: "spoofed"},
+		"reserved conversation": {Name: "conversation", Value: "spoofed"},
+		"invalid name":          {Name: "not valid", Value: "value"},
+		"invalid JSON":          {Name: "lane-status", Value: func() {}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			response := httptest.NewRecorder()
@@ -266,7 +266,7 @@ func TestPipeStreamKeepsBackendFailurePrivate(t *testing.T) {
 
 	backendErr := errors.New("provider token abc123 was rejected")
 	response := httptest.NewRecorder()
-	result := a3.Result{ID: "process-1", ExitCode: 7}
+	result := a3.Result{ID: "conversation-1", ExitCode: 7}
 	got, err := PipeStream(context.Background(), response, chunkStream(
 		Event(a3.TextEvent{Delta: "partial"}),
 		Finish(result, backendErr),
@@ -285,11 +285,11 @@ func TestPipeStreamKeepsBackendFailurePrivate(t *testing.T) {
 	}
 }
 
-func TestPipeStreamRepresentsStoppedProcessAsAbort(t *testing.T) {
+func TestPipeStreamRepresentsStoppedConversationAsAbort(t *testing.T) {
 	t.Parallel()
 
 	response := httptest.NewRecorder()
-	result := a3.Result{ID: "process-1", ExitCode: -1}
+	result := a3.Result{ID: "conversation-1", ExitCode: -1}
 	got, err := PipeStream(context.Background(), response, chunkStream(
 		Finish(result, a3.ErrStopped),
 	), ChatOptions{})
@@ -299,7 +299,7 @@ func TestPipeStreamRepresentsStoppedProcessAsAbort(t *testing.T) {
 	if !reflect.DeepEqual(got, result) {
 		t.Fatalf("result = %#v, want %#v", got, result)
 	}
-	if !containsString(sseData(response.Body.String()), `{"type":"abort","reason":"process stopped"}`) {
+	if !containsString(sseData(response.Body.String()), `{"type":"abort","reason":"conversation stopped"}`) {
 		t.Fatalf("response does not contain abort: %s", response.Body.String())
 	}
 }
@@ -323,9 +323,9 @@ func TestPipeStreamRejectsEmptyEventWithoutLeakingDetails(t *testing.T) {
 	t.Parallel()
 
 	for name, value := range map[string]Chunk{
-		"nil event":          Event(nil),
-		"process without ID": Event(a3.ProcessEvent{State: a3.ProcessStateRunning, ExitCode: -1}),
-		"zero chunk":         {},
+		"nil event":               Event(nil),
+		"conversation without ID": Event(a3.ConversationEvent{State: a3.ConversationStateRunning, ExitCode: -1}),
+		"zero chunk":              {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			response := httptest.NewRecorder()

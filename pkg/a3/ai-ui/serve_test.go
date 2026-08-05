@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: end-to-end A3 process to Vercel UIMessage streaming.
+// System under test: end-to-end A3 conversation to Vercel UIMessage streaming.
 // These tests cover text lifecycle frames, data, safe errors, explicit aborts,
 // disconnect policies, and settled backend results.
 
@@ -20,7 +20,7 @@ import (
 	"github.com/grafana/a3"
 )
 
-func TestServeChatStreamsA3ProcessAsUIMessage(t *testing.T) {
+func TestServeChatStreamsA3ConversationAsUIMessage(t *testing.T) {
 	t.Parallel()
 
 	client := a3.New(a3.WithStateDir(t.TempDir()))
@@ -46,22 +46,22 @@ func TestServeChatStreamsA3ProcessAsUIMessage(t *testing.T) {
 		`{"type":"start","messageId":"assistant-1"}`,
 		`{"type":"data-queue","data":"running","transient":true}`,
 		`{"type":"start-step"}`,
-		`data-process:running`,
+		`data-conversation:running`,
 		`{"type":"text-start","id":"text-1"}`,
 		`{"type":"text-delta","id":"text-1","delta":"slow-1\n"}`,
 		`{"type":"text-delta","id":"text-1","delta":"slow-2\n"}`,
 		`{"type":"text-delta","id":"text-1","delta":"slow-3\n"}`,
-		`data-process:completed`,
+		`data-conversation:completed`,
 		`{"type":"text-end","id":"text-1"}`,
 		`{"type":"finish-step"}`,
 		`{"type":"finish","finishReason":"stop"}`,
 		`[DONE]`,
 	}
-	got, processes := normalizeProcessFrames(t, sseData(response.Body.String()))
+	got, conversations := normalizeConversationFrames(t, sseData(response.Body.String()))
 	if !equalStrings(got, wantFrames) {
 		t.Fatalf("frames = %#v, want %#v", got, wantFrames)
 	}
-	assertSuccessfulProcessFrames(t, processes, result)
+	assertSuccessfulConversationFrames(t, conversations, result)
 }
 
 func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
@@ -82,9 +82,9 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 		t.Fatalf("result = %#v", result)
 	}
 	frames := sseData(response.Body.String())
-	_, processes := normalizeProcessFrames(t, frames)
-	if len(processes) != 2 || processes[1].Data.State != a3.ProcessStateFailed || processes[1].Data.ExitCode != 7 {
-		t.Fatalf("process frames = %#v, want running, failed with exit 7", processes)
+	_, conversations := normalizeConversationFrames(t, frames)
+	if len(conversations) != 2 || conversations[1].Data.State != a3.ConversationStateFailed || conversations[1].Data.ExitCode != 7 {
+		t.Fatalf("conversation frames = %#v, want running, failed with exit 7", conversations)
 	}
 	if !containsString(frames, `{"type":"error","errorText":"Agent unavailable"}`) {
 		t.Fatalf("frames do not contain safe error: %#v", frames)
@@ -112,9 +112,9 @@ func TestServeChatStreamsSafeStartError(t *testing.T) {
 			t.Fatalf("err = %v, want ErrUnknownProvider", err)
 		}
 		frames := sseData(response.Body.String())
-		_, processes := normalizeProcessFrames(t, frames)
-		if len(processes) != 0 {
-			t.Fatalf("start rejection emitted process frames: %#v", processes)
+		_, conversations := normalizeConversationFrames(t, frames)
+		if len(conversations) != 0 {
+			t.Fatalf("start rejection emitted conversation frames: %#v", conversations)
 		}
 		if len(frames) != 6 {
 			t.Fatalf("frames = %#v, want six", frames)
@@ -157,7 +157,7 @@ func TestServeChatRepresentsCancellationSeparatelyFromFailure(t *testing.T) {
 		Provider:    a3.TestEcho,
 		CommandPath: testEchoBinary(t),
 		ExtraArgs:   []string{"hang"},
-	}, ChatOptions{MessageID: "assistant-1", TextPartID: "text-1", DisconnectPolicy: CancelProcess})
+	}, ChatOptions{MessageID: "assistant-1", TextPartID: "text-1", DisconnectPolicy: CancelConversation})
 	if !errors.Is(err, ErrAborted) {
 		t.Fatalf("err = %v, want ErrAborted", err)
 	}
@@ -175,7 +175,7 @@ func TestServeChatRepresentsCancellationSeparatelyFromFailure(t *testing.T) {
 	}
 }
 
-func TestContinueProcessCapturesResultAfterBrowserCancellation(t *testing.T) {
+func TestContinueConversationCapturesResultAfterBrowserCancellation(t *testing.T) {
 	t.Parallel()
 
 	client := a3.New(a3.WithStateDir(t.TempDir()))
@@ -186,7 +186,7 @@ func TestContinueProcessCapturesResultAfterBrowserCancellation(t *testing.T) {
 		Provider:    a3.TestEcho,
 		CommandPath: testEchoBinary(t),
 		ExtraArgs:   []string{"slow"},
-	}, ChatOptions{DisconnectPolicy: ContinueProcess})
+	}, ChatOptions{DisconnectPolicy: ContinueConversation})
 	if !errors.Is(err, ErrAborted) {
 		t.Fatalf("err = %v, want ErrAborted", err)
 	}
@@ -198,13 +198,13 @@ func TestContinueProcessCapturesResultAfterBrowserCancellation(t *testing.T) {
 	}
 }
 
-func TestChatOptionsValidateBeforeStartingAProcess(t *testing.T) {
+func TestChatOptionsValidateBeforeStartingAConversation(t *testing.T) {
 	t.Parallel()
 
 	tests := []ChatOptions{
 		{InitialData: []Data{{Name: "not valid"}}},
 		{InitialData: []Data{{Name: "activity"}}},
-		{InitialData: []Data{{Name: "process"}}},
+		{InitialData: []Data{{Name: "conversation"}}},
 		{MessageMetadata: func() {}},
 		{FinishMetadata: func() {}},
 		{InitialData: []Data{{Name: "status", Value: func() {}}}},
@@ -281,51 +281,51 @@ func containsString(values []string, want string) bool {
 	return false
 }
 
-type projectedProcessFrame struct {
-	ID   string      `json:"id"`
-	Data processData `json:"data"`
+type projectedConversationFrame struct {
+	ID   string           `json:"id"`
+	Data conversationData `json:"data"`
 }
 
-func normalizeProcessFrames(t *testing.T, frames []string) ([]string, []projectedProcessFrame) {
+func normalizeConversationFrames(t *testing.T, frames []string) ([]string, []projectedConversationFrame) {
 	t.Helper()
 
 	normalized := append([]string(nil), frames...)
-	var processes []projectedProcessFrame
+	var conversations []projectedConversationFrame
 	for i, frame := range frames {
-		if !strings.HasPrefix(frame, `{"type":"data-process"`) {
+		if !strings.HasPrefix(frame, `{"type":"data-conversation"`) {
 			continue
 		}
-		var process projectedProcessFrame
-		if err := json.Unmarshal([]byte(frame), &process); err != nil {
-			t.Fatalf("decode process frame %d: %v", i, err)
+		var conversation projectedConversationFrame
+		if err := json.Unmarshal([]byte(frame), &conversation); err != nil {
+			t.Fatalf("decode conversation frame %d: %v", i, err)
 		}
-		processes = append(processes, process)
-		normalized[i] = "data-process:" + string(process.Data.State)
+		conversations = append(conversations, conversation)
+		normalized[i] = "data-conversation:" + string(conversation.Data.State)
 	}
-	return normalized, processes
+	return normalized, conversations
 }
 
-func assertSuccessfulProcessFrames(t *testing.T, frames []projectedProcessFrame, result a3.Result) {
+func assertSuccessfulConversationFrames(t *testing.T, frames []projectedConversationFrame, result a3.Result) {
 	t.Helper()
 
 	if len(frames) != 2 {
-		t.Fatalf("process frames = %#v, want running, completed", frames)
+		t.Fatalf("conversation frames = %#v, want running, completed", frames)
 	}
-	wantStates := []a3.ProcessState{a3.ProcessStateRunning, a3.ProcessStateCompleted}
-	wantSupports := processSupportData{Input: true}
+	wantStates := []a3.ConversationState{a3.ConversationStateRunning, a3.ConversationStateCompleted}
+	wantSupports := conversationSupportData{Input: true}
 	for i, frame := range frames {
 		if frame.ID != result.ID || frame.Data.Provider != a3.TestEcho || frame.Data.State != wantStates[i] || frame.Data.Supports != wantSupports || frame.Data.Time.IsZero() {
-			t.Fatalf("process frame %d = %#v", i, frame)
+			t.Fatalf("conversation frame %d = %#v", i, frame)
 		}
 	}
 	running, completed := frames[0].Data, frames[1].Data
 	if running.PID <= 0 || running.PGID <= 0 || running.ExitCode != -1 {
-		t.Fatalf("running process data = %#v", running)
+		t.Fatalf("running conversation data = %#v", running)
 	}
 	if completed.PID != running.PID || completed.PGID != running.PGID || completed.ExitCode != result.ExitCode {
-		t.Fatalf("completed process data = %#v, running = %#v", completed, running)
+		t.Fatalf("completed conversation data = %#v, running = %#v", completed, running)
 	}
 	if completed.Time.Before(running.Time) {
-		t.Fatalf("process times = running %v, completed %v", running.Time, completed.Time)
+		t.Fatalf("conversation times = running %v, completed %v", running.Time, completed.Time)
 	}
 }

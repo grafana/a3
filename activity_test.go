@@ -75,8 +75,8 @@ func TestActivityTextOffsetCountsUnicodeRunes(t *testing.T) {
 	process.closeStream()
 }
 
-func newActivityTestProcess() *Process {
-	return &Process{
+func newActivityTestProcess() *Conversation {
+	return &Conversation{
 		streamNotify: make(chan struct{}),
 	}
 }

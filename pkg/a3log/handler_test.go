@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: the a3log ProcessHandler that emits structured logs for run lifecycle events.
+// System under test: a3log ConversationHooks that emit structured logs for conversation lifecycle events.
 // These tests exercise lifecycle logging, provider metadata, output-log paths, elapsed timing, and default redaction of prompts and streams.
 // The suite protects useful operational logs without leaking sensitive request or response content.
 
@@ -23,21 +23,21 @@ import (
 	"github.com/grafana/a3/pkg/a3log"
 )
 
-func TestHandlerLogsProcessLifecycle(t *testing.T) {
+func TestConversationHooksLogLifecycle(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
 		ReplaceAttr: dropRecordTime,
 	}))
-	handler := a3log.NewHandler(logger)
+	hooks := a3log.NewConversationHooks(logger)
 
-	var _ a3.ProcessHandler = handler
+	var _ a3.ConversationHooks = hooks
 
 	bin := buildTestEcho(t)
 	c := a3.New(
 		a3.WithStateDir(t.TempDir()),
-		a3.WithHandler(handler),
+		a3.WithConversationHooks(hooks),
 	)
 	defer c.Close()
 
@@ -51,23 +51,23 @@ func TestHandlerLogsProcessLifecycle(t *testing.T) {
 	}
 
 	records := decodeRecords(t, logs.String())
-	assertRecord(t, records, "a3 process started", map[string]any{
+	assertRecord(t, records, "a3 conversation started", map[string]any{
 		"id":       result.ID,
 		"provider": string(a3.TestEcho),
 		"status":   "running",
 	})
-	assertRecord(t, records, "a3 process event", map[string]any{
+	assertRecord(t, records, "a3 conversation activity", map[string]any{
 		"id":          result.ID,
 		"provider":    string(a3.TestEcho),
 		"event_type":  string(a3.EventStdout),
 		"event_bytes": float64(len("echo: hello")),
 	})
-	assertRecord(t, records, "a3 process event", map[string]any{
+	assertRecord(t, records, "a3 conversation activity", map[string]any{
 		"id":         result.ID,
 		"provider":   string(a3.TestEcho),
 		"event_type": string(a3.EventExit),
 	})
-	assertRecord(t, records, "a3 process finished", map[string]any{
+	assertRecord(t, records, "a3 conversation finished", map[string]any{
 		"id":           result.ID,
 		"provider":     string(a3.TestEcho),
 		"status":       "succeeded",
@@ -77,7 +77,7 @@ func TestHandlerLogsProcessLifecycle(t *testing.T) {
 	})
 }
 
-func TestHandlerDoesNotLogPromptOrStreamContentByDefault(t *testing.T) {
+func TestConversationHooksDoNotLogPromptOrStreamContentByDefault(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer
@@ -88,7 +88,7 @@ func TestHandlerDoesNotLogPromptOrStreamContentByDefault(t *testing.T) {
 	bin := buildTestEcho(t)
 	c := a3.New(
 		a3.WithStateDir(t.TempDir()),
-		a3.WithHandler(a3log.NewHandler(logger)),
+		a3.WithConversationHooks(a3log.NewConversationHooks(logger)),
 	)
 	defer c.Close()
 
@@ -106,29 +106,32 @@ func TestHandlerDoesNotLogPromptOrStreamContentByDefault(t *testing.T) {
 	}
 }
 
-func TestHandlerLogsRunFinishedTiming(t *testing.T) {
+func TestConversationHooksLogFinishedTiming(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
 		ReplaceAttr: dropRecordTime,
 	}))
-	handler := a3log.NewHandler(logger)
+	hooks := a3log.NewConversationHooks(logger)
 
 	started := time.Date(2026, 2, 3, 4, 5, 6, 789123456, time.UTC)
 	finished := started.Add(2*time.Second + 345*time.Millisecond)
-	handler.Finished(context.Background(), a3.Result{
-		ID:         "process_timing",
-		Provider:   a3.Claude,
-		ExitCode:   0,
-		StartedAt:  started,
-		FinishedAt: finished,
-		Duration:   finished.Sub(started),
+	hooks(context.Background(), a3.ConversationLifecycleEvent{
+		Kind: a3.ConversationLifecycleFinished,
+		Finished: a3.Result{
+			ID:         "conversation_timing",
+			Provider:   a3.Claude,
+			ExitCode:   0,
+			StartedAt:  started,
+			FinishedAt: finished,
+			Duration:   finished.Sub(started),
+		},
 	})
 
 	records := decodeRecords(t, logs.String())
-	assertRecord(t, records, "a3 process finished", map[string]any{
-		"id":          "process_timing",
+	assertRecord(t, records, "a3 conversation finished", map[string]any{
+		"id":          "conversation_timing",
 		"provider":    string(a3.Claude),
 		"started_at":  started.Format(time.RFC3339Nano),
 		"finished_at": finished.Format(time.RFC3339Nano),

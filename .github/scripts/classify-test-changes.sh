@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+
+# Classify a newline-delimited list of repository paths for the test workflow.
+# Keep this dependency-free so the always-running classifier remains cheap.
+set -euo pipefail
+
+run_go=false
+run_ai_ui=false
+
+read_args=(-r)
+if [[ "${1:-}" == "-z" ]]; then
+  read_args+=(-d '')
+elif [[ $# -ne 0 ]]; then
+  echo "usage: $0 [-z]" >&2
+  exit 2
+fi
+
+while IFS= read "${read_args[@]}" path; do
+  case "$path" in
+    *.go|go.mod|go.sum|go.work|go.work.sum|action.yml|.github/workflows/test.yml|.github/scripts/classify-test-changes.sh|.github/scripts/classify-test-changes_test.sh)
+      run_go=true
+      ;;
+  esac
+
+  case "$path" in
+    pkg/a3/ai-ui/*.go|pkg/a3/ai-ui/testdata/*|types.go|activity.go|conversation.go|conversation_hooks.go|process.go|provider_stream.go|start.go|stream.go|.github/workflows/test.yml|.github/scripts/classify-test-changes.sh|.github/scripts/classify-test-changes_test.sh)
+      run_ai_ui=true
+      ;;
+  esac
+done
+
+printf 'go=%s\n' "$run_go"
+printf 'ai_ui=%s\n' "$run_ai_ui"

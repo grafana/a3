@@ -10,8 +10,42 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Classify test changes
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.classify.outputs.go }}
+      ai_ui: ${{ steps.classify.outputs.ai_ui }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Test change classification
+        run: .github/scripts/classify-test-changes_test.sh
+
+      - name: Classify changed files
+        id: classify
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            # New branches can have an all-zero "before" SHA. Treat every
+            # tracked file as changed so required checks fail safe.
+            git ls-files -z | .github/scripts/classify-test-changes.sh -z >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only -z "$BASE_SHA" "$HEAD_SHA" \
+              | .github/scripts/classify-test-changes.sh -z >> "$GITHUB_OUTPUT"
+          fi
+
   go-test:
     name: Go tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -27,6 +61,8 @@ jobs:
 
   ai-ui-client-test:
     name: Vercel AI UI client compatibility
+    needs: changes
+    if: needs.changes.outputs.ai_ui == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:

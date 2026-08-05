@@ -8,4 +8,4 @@ use (
 
 replace github.com/grafana/a3 v0.4.1-0.20260805171153-b1eef3b9fc36 => .
 
-replace github.com/grafana/a3/instrumentation/agento11y v0.1.0 => ./instrumentation/agento11y
+replace github.com/grafana/a3/instrumentation/agento11y v0.2.0 => ./instrumentation/agento11y

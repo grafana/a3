@@ -104,6 +104,35 @@ func TestPipeStreamProjectsContinuation(t *testing.T) {
 	}
 }
 
+func TestPipeStreamProjectsChildThreadAndActivityAttribution(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	_, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.ThreadEvent{ID: "child-1", Status: a3.ThreadStatusRunning}),
+		Event(a3.ActivityEvent{
+			ID: "tool-1", ThreadID: "child-1", Kind: a3.ActivityKindTool,
+			Status: a3.ActivityStatusRunning,
+		}),
+		Finish(a3.Result{}, nil),
+	), ChatOptions{MessageID: "assistant-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`{"type":"start","messageId":"assistant-1"}`,
+		`{"type":"start-step"}`,
+		`{"type":"data-thread","id":"child-1","data":{"parentId":"","status":"running"}}`,
+		`{"type":"data-activity","id":"tool-1","data":{"threadId":"child-1","kind":"tool","status":"running","label":"","detail":"","textOffset":0,"time":"0001-01-01T00:00:00Z"}}`,
+		`{"type":"finish-step"}`,
+		`{"type":"finish","finishReason":"stop"}`,
+		`[DONE]`,
+	}
+	if got := sseData(response.Body.String()); !equalStrings(got, want) {
+		t.Fatalf("frames = %#v, want %#v", got, want)
+	}
+}
+
 func TestPipeStreamProjectsAndReconcilesConversationLifecycle(t *testing.T) {
 	t.Parallel()
 

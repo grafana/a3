@@ -34,6 +34,26 @@ func TestRendererShowsNormalizedTextAndActivity(t *testing.T) {
 	}
 }
 
+func TestRendererShowsChildThreadLifecycleAndAttributedOutput(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	renderer := newStreamRenderer(&buf, false, false)
+	renderer.Stream(a3.ThreadEvent{ID: "child-1", Status: a3.ThreadStatusRunning})
+	renderer.Stream(a3.TextEvent{ID: "message-1", ThreadID: "child-1", Delta: "hello from child"})
+	renderer.Stream(a3.ActivityEvent{
+		ID: "tool-1", ThreadID: "child-1", Kind: a3.ActivityKindTool,
+		Status: a3.ActivityStatusRunning, Label: "inspect",
+	})
+	renderer.Stream(a3.ThreadEvent{ID: "child-1", Status: a3.ThreadStatusCompleted})
+	if err := renderer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := "[thread running] child-1\n[thread child-1]\nhello from child\n[tool running] inspect [thread child-1]\n[thread completed] child-1\n"
+	if got := buf.String(); got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
 func TestRendererRawLinePassesProviderOutputThrough(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer

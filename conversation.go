@@ -56,15 +56,17 @@ type Conversation struct {
 	inputClosed    bool
 	inputDone      bool
 
-	streamMu          sync.Mutex
-	streamEvents      []StreamEvent
-	streamNotify      chan struct{}
-	streamClosed      bool
-	streamText        string
-	streamTextID      string
-	streamSegmentText string
-	streamSegmentDone bool
-	streamActive      map[string]ActivityEvent
+	streamMu           sync.Mutex
+	streamEvents       []StreamEvent
+	streamNotify       chan struct{}
+	streamClosed       bool
+	streamText         string
+	streamTextID       string
+	streamTextThreadID ThreadID
+	streamSegmentText  string
+	streamSegmentDone  bool
+	streamActive       map[string]ActivityEvent
+	streamThreads      map[ThreadID]ThreadEvent
 
 	mu               sync.Mutex
 	result           Result
@@ -525,7 +527,7 @@ func (r *Conversation) captureContinuation(id string) {
 
 func (r *Conversation) appendCodexActivity(event providercodex.Activity) {
 	r.appendActivityAtCurrentText(ActivityEvent{
-		ID: "codex:" + event.ID, Kind: ActivityKind(event.Kind), Status: ActivityStatus(event.Status),
+		ID: "codex:" + event.ID, ThreadID: ThreadID(event.ThreadID), Kind: ActivityKind(event.Kind), Status: ActivityStatus(event.Status),
 		Label: event.Label, Detail: event.Detail, Time: time.Now(),
 	})
 }

@@ -60,8 +60,12 @@
 // replayable [ContinuationEvent] promptly. Result.Continuation retains the
 // provider's latest/final native ID after completion.
 //
-// Advanced use starts a live conversation. Stream returns lifecycle, text, and
-// activity events in order, allowing a UI to render a response as it arrives.
+// Advanced use starts a live conversation. Stream returns lifecycle, child
+// thread, text, and activity events in order, allowing a UI to render a response
+// as it arrives. The root conversation has an empty ThreadID. Providers that
+// expose child identity emit ThreadEvent snapshots and attribute their ordinary
+// text and activity events with the matching ThreadID. ThreadID is local to
+// streamed child work; it is not a Continuation and cannot resume a session.
 // Calling Input transfers input-closure responsibility to the caller, so close
 // it after the final caller message. If Input is never called, Wait closes it
 // automatically before waiting for the provider to finish:
@@ -83,10 +87,13 @@
 //		switch event := event.(type) {
 //		case a3.ContinuationEvent:
 //			// Persist event.Continuation for early recovery or resumption.
+//		case a3.ThreadEvent:
+//			// Update the child thread identified by event.ID.
 //		case a3.TextEvent:
+//			// event.ThreadID is empty for the root conversation.
 //			fmt.Print(event.Delta)
 //		case a3.ActivityEvent:
-//			// Update an activity view.
+//			// Attribute activity with event.ThreadID when non-empty.
 //		}
 //	}
 //	// Wait returns the final summary after the stream has closed.

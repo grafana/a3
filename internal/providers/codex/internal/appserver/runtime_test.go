@@ -143,6 +143,114 @@ func TestRuntimeStreamsTextAndReconcilesActivities(t *testing.T) {
 	}
 }
 
+func TestRuntimeAttributesChildThreadLifecycleAndOutput(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var threads []Thread
+	var texts []Text
+	var activities []Activity
+	var completion Completion
+	runtime := New(&stdin, Config{}, Callbacks{
+		Thread:   func(event Thread) { threads = append(threads, event) },
+		Text:     func(event Text) { texts = append(texts, event) },
+		Activity: func(event Activity) { activities = append(activities, event) },
+		Complete: func(event Completion) { completion = event },
+	})
+	runtime.threadID = "root-thread"
+	runtime.turnID = "root-turn"
+
+	runtime.HandleLine(`{"method":"item/started","params":{"threadId":"root-thread","turnId":"root-turn","item":{"id":"spawn-1","type":"collabAgentToolCall","tool":"spawnAgent","senderThreadId":"root-thread","receiverThreadIds":["child-thread"],"agentsStates":{"child-thread":{"status":"running"}},"status":"inProgress"}}}`)
+	runtime.HandleLine(`{"method":"item/agentMessage/delta","params":{"threadId":"child-thread","turnId":"child-turn","itemId":"child-message","delta":"child text"}}`)
+	runtime.HandleLine(`{"method":"item/started","params":{"threadId":"child-thread","turnId":"child-turn","item":{"id":"cmd-1","type":"commandExecution","command":"go test ./...","cwd":"/workspace","status":"inProgress"}}}`)
+	runtime.HandleLine(`{"method":"turn/completed","params":{"threadId":"child-thread","turn":{"id":"child-turn","status":"completed","items":[]}}}`)
+
+	wantThreads := []Thread{
+		{ID: "child-thread", ParentID: "", Status: "running"},
+		{ID: "child-thread", ParentID: "", Status: "completed"},
+	}
+	if !reflect.DeepEqual(threads, wantThreads) {
+		t.Fatalf("threads = %#v, want %#v", threads, wantThreads)
+	}
+	if !reflect.DeepEqual(texts, []Text{{ID: "child-message", ThreadID: "child-thread", Delta: "child text"}}) {
+		t.Fatalf("texts = %#v", texts)
+	}
+	if len(activities) != 2 || activities[0].ThreadID != "" || activities[1].ThreadID != "child-thread" {
+		t.Fatalf("activities = %#v", activities)
+	}
+	if completion.Status != "" {
+		t.Fatalf("child completion settled root conversation: %#v", completion)
+	}
+}
+
+func TestRuntimeDeduplicatesChildThreadSnapshots(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var threads []Thread
+	runtime := New(&stdin, Config{}, Callbacks{
+		Thread: func(event Thread) { threads = append(threads, event) },
+		Text:   func(Text) {},
+	})
+	runtime.threadID = "root-thread"
+
+	line := `{"method":"item/started","params":{"threadId":"root-thread","item":{"id":"spawn-1","type":"collabAgentToolCall","tool":"spawnAgent","senderThreadId":"root-thread","receiverThreadIds":["child-thread"],"agentsStates":{"child-thread":{"status":"running"}},"status":"inProgress"}}}`
+	runtime.HandleLine(line)
+	runtime.HandleLine(line)
+	runtime.HandleLine(`{"method":"item/agentMessage/delta","params":{"threadId":"child-thread","itemId":"child-message","delta":"hi"}}`)
+
+	if !reflect.DeepEqual(threads, []Thread{{ID: "child-thread", Status: "running"}}) {
+		t.Fatalf("threads = %#v", threads)
+	}
+}
+
+func TestRuntimeDoesNotRegressTerminalChildThread(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var threads []Thread
+	runtime := New(&stdin, Config{}, Callbacks{
+		Thread: func(event Thread) { threads = append(threads, event) },
+		Text:   func(Text) {},
+	})
+	runtime.threadID = "root-thread"
+	runtime.HandleLine(`{"method":"item/agentMessage/delta","params":{"threadId":"child-thread","itemId":"child-message","delta":"hi"}}`)
+	runtime.HandleLine(`{"method":"turn/completed","params":{"threadId":"child-thread","turn":{"id":"child-turn","status":"completed","items":[]}}}`)
+	runtime.HandleLine(`{"method":"item/agentMessage/delta","params":{"threadId":"child-thread","itemId":"child-message","delta":"!"}}`)
+
+	want := []Thread{
+		{ID: "child-thread", Status: "running"},
+		{ID: "child-thread", Status: "completed"},
+	}
+	if !reflect.DeepEqual(threads, want) {
+		t.Fatalf("threads = %#v, want %#v", threads, want)
+	}
+}
+
+func TestRuntimeDoesNotCaptureChildThreadAsContinuation(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var continuations []string
+	var threads []Thread
+	runtime := New(&stdin, Config{}, Callbacks{
+		Thread: func(event Thread) { threads = append(threads, event) },
+		Conversation: func(id string) error {
+			continuations = append(continuations, id)
+			return nil
+		},
+	})
+	runtime.threadID = "root-thread"
+	runtime.HandleLine(`{"method":"thread/started","params":{"thread":{"id":"child-thread"}}}`)
+
+	if len(continuations) != 0 {
+		t.Fatalf("continuations = %#v, want no child continuation", continuations)
+	}
+	if !reflect.DeepEqual(threads, []Thread{{ID: "child-thread", Status: "running"}}) {
+		t.Fatalf("threads = %#v", threads)
+	}
+}
+
 func TestRuntimeInterruptsKnownTurn(t *testing.T) {
 	t.Parallel()
 

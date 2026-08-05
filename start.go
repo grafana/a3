@@ -258,8 +258,13 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 		Model:        r.req.Model,
 		Sandbox:      string(r.req.Codex.Sandbox),
 	}, providercodex.RuntimeCallbacks{
+		Thread: func(event providercodex.Thread) {
+			r.appendThread(ThreadEvent{
+				ID: ThreadID(event.ID), ParentID: ThreadID(event.ParentID), Status: ThreadStatus(event.Status),
+			})
+		},
 		Text: func(event providercodex.Text) {
-			r.appendStreamDelta(event.ID, event.Delta)
+			r.appendStreamDeltaForThread(event.ID, event.Delta, ThreadID(event.ThreadID))
 		},
 		Activity:     r.appendCodexActivity,
 		Continuation: r.updateCodexConversation,

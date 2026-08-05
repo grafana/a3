@@ -100,7 +100,7 @@ type Event struct {
 // StreamEvent is one ordered provider-neutral conversation stream event.
 //
 // Implementations are closed to this package. Callers consume concrete
-// ConversationEvent, ContinuationEvent, TextEvent, and ActivityEvent values
+// ConversationEvent, ContinuationEvent, ThreadEvent, TextEvent, and ActivityEvent values
 // with a type switch:
 //
 //	for event := range conversation.Stream(ctx) {
@@ -109,6 +109,8 @@ type Event struct {
 //			// Observe the conversation lifecycle.
 //		case ContinuationEvent:
 //			// Persist the provider-native session or thread ID.
+//		case ThreadEvent:
+//			// Update a child thread in the conversation.
 //		case TextEvent:
 //			// Render event.Delta.
 //		case ActivityEvent:
@@ -183,6 +185,9 @@ func (ConversationEvent) streamEvent() {}
 type TextEvent struct {
 	// ID identifies the logical assistant stream that produced the text.
 	ID string
+	// ThreadID identifies the child thread that produced the text. It is empty
+	// for the root conversation.
+	ThreadID ThreadID
 	// Text is the full assistant message accumulated so far.
 	Text string
 	// Delta is the newly available assistant text for this event.
@@ -204,6 +209,44 @@ type ContinuationEvent struct {
 }
 
 func (ContinuationEvent) streamEvent() {}
+
+// ThreadID identifies a provider child thread within one conversation.
+//
+// It is distinct from Continuation: a continuation resumes the root provider
+// conversation, while a ThreadID attributes work within that conversation.
+// An empty ThreadID always means the root conversation.
+type ThreadID string
+
+// ThreadStatus describes the lifecycle state of a child thread.
+type ThreadStatus string
+
+const (
+	// ThreadStatusRunning means the child thread is active.
+	ThreadStatusRunning ThreadStatus = "running"
+	// ThreadStatusCompleted means the child thread settled successfully.
+	ThreadStatusCompleted ThreadStatus = "completed"
+	// ThreadStatusFailed means the child thread settled with an error.
+	ThreadStatusFailed ThreadStatus = "failed"
+	// ThreadStatusStopped means the child thread was deliberately stopped.
+	ThreadStatusStopped ThreadStatus = "stopped"
+)
+
+// ThreadEvent is one provider-neutral child-thread lifecycle snapshot.
+//
+// Providers reuse ID as a child thread moves through its lifecycle. ParentID
+// is empty for a direct child of the root conversation. Conversation content is
+// not duplicated here; TextEvent and ActivityEvent use ThreadID to attribute it.
+type ThreadEvent struct {
+	// ID identifies the child thread within this conversation.
+	ID ThreadID
+	// ParentID identifies the parent child thread. It is empty when the parent is
+	// the root conversation.
+	ParentID ThreadID
+	// Status is the child thread lifecycle state represented by this snapshot.
+	Status ThreadStatus
+}
+
+func (ThreadEvent) streamEvent() {}
 
 // ActivityKind classifies provider-neutral coding-agent work.
 type ActivityKind string
@@ -237,7 +280,10 @@ const (
 // TextOffset is the Unicode rune offset after assistant text emitted before the
 // update, allowing a UI to position activity among streamed text.
 type ActivityEvent struct {
-	ID         string
+	ID string
+	// ThreadID identifies the child thread that produced the activity. It is
+	// empty for the root conversation.
+	ThreadID   ThreadID
 	Kind       ActivityKind
 	Status     ActivityStatus
 	Label      string

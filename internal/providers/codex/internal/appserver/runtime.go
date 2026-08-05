@@ -24,18 +24,27 @@ type Config struct {
 
 // Text is an internal assistant delta.
 type Text struct {
-	ID    string
-	Delta string
+	ID       string
+	ThreadID string
+	Delta    string
 }
 
 // Activity is an internal normalized activity update. The public a3 package
 // owns the exported enum types and validates this mapping at its boundary.
 type Activity struct {
-	ID     string
-	Kind   string
-	Status string
-	Label  string
-	Detail string
+	ID       string
+	ThreadID string
+	Kind     string
+	Status   string
+	Label    string
+	Detail   string
+}
+
+// Thread is an internal child-thread lifecycle snapshot.
+type Thread struct {
+	ID       string
+	ParentID string
+	Status   string
 }
 
 // Completion describes the terminal Codex turn state.
@@ -46,6 +55,7 @@ type Completion struct {
 
 // Callbacks connect protocol events to a3 process capture.
 type Callbacks struct {
+	Thread       func(Thread)
 	Text         func(Text)
 	Activity     func(Activity)
 	Conversation func(string) error
@@ -65,6 +75,7 @@ type Runtime struct {
 	threadID         string
 	turnID           string
 	active           map[string]Activity
+	threads          map[string]Thread
 	settled          bool
 	interruptPending bool
 }
@@ -77,6 +88,7 @@ func New(stdin io.Writer, config Config, callbacks Callbacks) *Runtime {
 		callbacks: callbacks,
 		nextID:    3,
 		active:    make(map[string]Activity),
+		threads:   make(map[string]Thread),
 	}
 }
 
@@ -254,11 +266,15 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 	switch method {
 	case "item/agentMessage/delta":
 		var event struct {
-			ItemID string `json:"itemId"`
-			Delta  string `json:"delta"`
+			ThreadID string `json:"threadId"`
+			ItemID   string `json:"itemId"`
+			Delta    string `json:"delta"`
 		}
-		if json.Unmarshal(params, &event) == nil && event.Delta != "" && r.callbacks.Text != nil {
-			r.callbacks.Text(Text{ID: event.ItemID, Delta: event.Delta})
+		if json.Unmarshal(params, &event) == nil && event.Delta != "" {
+			r.announceThread(event.ThreadID)
+			if r.callbacks.Text != nil {
+				r.callbacks.Text(Text{ID: event.ItemID, ThreadID: r.publicThreadID(event.ThreadID), Delta: event.Delta})
+			}
 		}
 	case "thread/started":
 		var event struct {
@@ -266,26 +282,41 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 				ID string `json:"id"`
 			} `json:"thread"`
 		}
-		if json.Unmarshal(params, &event) == nil && event.Thread.ID != "" && r.callbacks.Conversation != nil {
+		if json.Unmarshal(params, &event) != nil || event.Thread.ID == "" {
+			return
+		}
+		if r.threadID != "" && event.Thread.ID != r.threadID {
+			r.ensureThread(event.Thread.ID, "", "running")
+			return
+		}
+		if r.threadID == "" {
+			r.threadID = event.Thread.ID
+		}
+		if r.callbacks.Conversation != nil {
 			if err := r.callbacks.Conversation(event.Thread.ID); err != nil {
 				r.fail(fmt.Errorf("capture codex conversation: %w", err))
 			}
 		}
 	case "item/started", "item/completed":
 		var event struct {
-			Item item `json:"item"`
+			ThreadID string `json:"threadId"`
+			Item     item   `json:"item"`
 		}
 		if json.Unmarshal(params, &event) != nil {
 			return
 		}
+		r.observeThreads(event.Item)
 		activity, ok := normalizeItem(event.Item, method == "item/completed")
 		if !ok {
 			return
 		}
+		r.announceThread(event.ThreadID)
+		activity.ThreadID = r.publicThreadID(event.ThreadID)
 		r.trackActivity(activity)
 	case "turn/completed":
 		var event struct {
-			Turn struct {
+			ThreadID string `json:"threadId"`
+			Turn     struct {
 				Status string `json:"status"`
 				Error  *struct {
 					Message string `json:"message"`
@@ -294,6 +325,10 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 		}
 		if json.Unmarshal(params, &event) != nil {
 			r.fail(errors.New("decode codex turn/completed"))
+			return
+		}
+		if r.threadID != "" && event.ThreadID != "" && r.publicThreadID(event.ThreadID) != "" {
+			r.ensureThread(event.ThreadID, "", normalizeStatus(event.Turn.Status, true))
 			return
 		}
 		var err error
@@ -315,22 +350,108 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 }
 
 type item struct {
-	ID         string `json:"id"`
-	Type       string `json:"type"`
-	Status     string `json:"status"`
-	Text       string `json:"text"`
-	Command    string `json:"command"`
-	Cwd        string `json:"cwd"`
-	Server     string `json:"server"`
-	Tool       string `json:"tool"`
-	Prompt     string `json:"prompt"`
-	Query      string `json:"query"`
-	Path       string `json:"path"`
-	Result     string `json:"result"`
-	DurationMS int64  `json:"durationMs"`
-	Changes    []struct {
+	ID                string   `json:"id"`
+	Type              string   `json:"type"`
+	Status            string   `json:"status"`
+	Text              string   `json:"text"`
+	Command           string   `json:"command"`
+	Cwd               string   `json:"cwd"`
+	Server            string   `json:"server"`
+	Tool              string   `json:"tool"`
+	Prompt            string   `json:"prompt"`
+	Query             string   `json:"query"`
+	Path              string   `json:"path"`
+	Result            string   `json:"result"`
+	DurationMS        int64    `json:"durationMs"`
+	SenderThreadID    string   `json:"senderThreadId"`
+	ReceiverThreadIDs []string `json:"receiverThreadIds"`
+	AgentThreadID     string   `json:"agentThreadId"`
+	AgentKind         string   `json:"kind"`
+	AgentsStates      map[string]struct {
+		Status string `json:"status"`
+	} `json:"agentsStates"`
+	Changes []struct {
 		Path string `json:"path"`
 	} `json:"changes"`
+}
+
+func (r *Runtime) publicThreadID(id string) string {
+	if id == "" || id == r.threadID {
+		return ""
+	}
+	return id
+}
+
+func (r *Runtime) ensureThread(id, parentID, status string) {
+	id = r.publicThreadID(id)
+	if id == "" {
+		return
+	}
+	parentID = r.publicThreadID(parentID)
+	if status == "" {
+		status = "running"
+	}
+	next := Thread{ID: id, ParentID: parentID, Status: status}
+	if previous, ok := r.threads[id]; ok {
+		if next.ParentID == "" {
+			next.ParentID = previous.ParentID
+		}
+		if previous == next {
+			return
+		}
+	}
+	r.threads[id] = next
+	if r.callbacks.Thread != nil {
+		r.callbacks.Thread(next)
+	}
+}
+
+func (r *Runtime) announceThread(id string) {
+	id = r.publicThreadID(id)
+	if id == "" {
+		return
+	}
+	if _, ok := r.threads[id]; ok {
+		return
+	}
+	r.ensureThread(id, "", "running")
+}
+
+func (r *Runtime) observeThreads(value item) {
+	switch value.Type {
+	case "collabAgentToolCall":
+		for _, id := range value.ReceiverThreadIDs {
+			status := "running"
+			if state, ok := value.AgentsStates[id]; ok {
+				status = normalizeThreadStatus(state.Status)
+			} else if value.Tool == "closeAgent" && value.Status == "completed" {
+				status = "stopped"
+			}
+			r.ensureThread(id, value.SenderThreadID, status)
+		}
+	case "subAgentActivity":
+		r.ensureThread(value.AgentThreadID, "", normalizeSubAgentActivity(value.AgentKind))
+	}
+}
+
+func normalizeThreadStatus(status string) string {
+	switch status {
+	case "completed":
+		return "completed"
+	case "errored", "failed":
+		return "failed"
+	case "interrupted", "shutdown", "stopped":
+		return "stopped"
+	default:
+		return "running"
+	}
+}
+
+func normalizeSubAgentActivity(kind string) string {
+	if kind == "interrupted" {
+		return "stopped"
+	}
+	return "running"
 }
 
 func normalizeItem(value item, completed bool) (Activity, bool) {

@@ -90,6 +90,10 @@ func (r *Conversation) appendStreamFromEvent(ev Event) {
 }
 
 func (r *Conversation) appendStreamDelta(id, delta string) {
+	r.appendStreamDeltaForThread(id, delta, "")
+}
+
+func (r *Conversation) appendStreamDeltaForThread(id, delta string, threadID ThreadID) {
 	if delta == "" {
 		return
 	}
@@ -98,10 +102,10 @@ func (r *Conversation) appendStreamDelta(id, delta string) {
 	if r.streamClosed {
 		return
 	}
-	r.startStreamSegmentLocked(id)
+	r.startStreamSegmentLocked(id, threadID)
 	r.streamText += delta
 	r.streamSegmentText += delta
-	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
+	r.appendStreamLocked(TextEvent{ID: id, ThreadID: threadID, Text: r.streamText, Delta: delta})
 }
 
 func (r *Conversation) appendStreamText(id, text string, summary bool) {
@@ -118,7 +122,7 @@ func (r *Conversation) appendStreamText(id, text string, summary bool) {
 		r.streamSegmentDone = true
 		return
 	}
-	r.startStreamSegmentLocked(id)
+	r.startStreamSegmentLocked(id, "")
 	if strings.HasSuffix(r.streamSegmentText, text) {
 		r.streamSegmentDone = true
 		return
@@ -137,31 +141,79 @@ func (r *Conversation) appendStreamText(id, text string, summary bool) {
 	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: delta})
 }
 
-func (r *Conversation) startStreamSegmentLocked(id string) {
-	if r.streamNeedsSeparator(id) {
-		r.appendStreamSeparatorLocked(id)
+func (r *Conversation) startStreamSegmentLocked(id string, threadID ThreadID) {
+	if r.streamNeedsSeparator(id, threadID) {
+		r.appendStreamSeparatorLocked(id, threadID)
 		r.streamSegmentText = ""
 	}
 	r.streamTextID = id
+	r.streamTextThreadID = threadID
 	r.streamSegmentDone = false
 }
 
-func (r *Conversation) streamNeedsSeparator(id string) bool {
+func (r *Conversation) streamNeedsSeparator(id string, threadID ThreadID) bool {
 	if r.streamText == "" {
 		return false
 	}
 	if r.streamSegmentDone {
 		return true
 	}
-	return r.streamTextID != "" && id != r.streamTextID
+	return r.streamTextID != "" && (id != r.streamTextID || threadID != r.streamTextThreadID)
 }
 
-func (r *Conversation) appendStreamSeparatorLocked(id string) {
+func (r *Conversation) appendStreamSeparatorLocked(id string, threadID ThreadID) {
 	if strings.HasSuffix(r.streamText, "\n") {
 		return
 	}
 	r.streamText += "\n"
-	r.appendStreamLocked(TextEvent{ID: id, Text: r.streamText, Delta: "\n"})
+	r.appendStreamLocked(TextEvent{ID: id, ThreadID: threadID, Text: r.streamText, Delta: "\n"})
+}
+
+func (r *Conversation) appendThread(event ThreadEvent) {
+	if event.ID == "" {
+		return
+	}
+	r.streamMu.Lock()
+	defer r.streamMu.Unlock()
+	if r.streamClosed {
+		return
+	}
+	if r.streamThreads == nil {
+		r.streamThreads = make(map[ThreadID]ThreadEvent)
+	}
+	if previous, ok := r.streamThreads[event.ID]; ok {
+		if event.ParentID == "" {
+			event.ParentID = previous.ParentID
+		}
+		if event == previous {
+			return
+		}
+	}
+	r.streamThreads[event.ID] = event
+	r.appendStreamLocked(event)
+}
+
+func (r *Conversation) settleThreads(status ThreadStatus) {
+	r.streamMu.Lock()
+	defer r.streamMu.Unlock()
+	r.settleThreadsLocked(status)
+}
+
+func (r *Conversation) settleThreadsLocked(status ThreadStatus) {
+	ids := make([]string, 0, len(r.streamThreads))
+	for id, event := range r.streamThreads {
+		if event.Status == ThreadStatusRunning {
+			ids = append(ids, string(id))
+		}
+	}
+	sort.Strings(ids)
+	for _, value := range ids {
+		id := ThreadID(value)
+		event := r.streamThreads[id]
+		event.Status = status
+		r.streamThreads[id] = event
+		r.appendStreamLocked(event)
+	}
 }
 
 func (r *Conversation) appendStreamLocked(event StreamEvent) {
@@ -248,11 +300,22 @@ func (r *Conversation) finishProcessStream(waitErr error, exitCode int, at time.
 	if r.streamClosed {
 		return
 	}
+	r.settleThreadsLocked(threadStatusForError(waitErr))
 	r.streamEvents = append(r.streamEvents, event)
 	r.streamClosed = true
 	notify := r.streamNotify
 	r.streamNotify = make(chan struct{})
 	close(notify)
+}
+
+func threadStatusForError(err error) ThreadStatus {
+	if errors.Is(err, ErrStopped) {
+		return ThreadStatusStopped
+	}
+	if err != nil {
+		return ThreadStatusFailed
+	}
+	return ThreadStatusCompleted
 }
 
 func (r *Conversation) processEvent(state ConversationState, exitCode int, at time.Time) ConversationEvent {

@@ -184,63 +184,58 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap
 }
 
 func runAskBatch(ctx context.Context, client *a3.Client, req a3.Request, prompts []promptValue, stdout, stderr io.Writer, raw bool) int {
-	return runAskBatchProcesses(ctx, clientPromptQueue{client: client}, req, prompts, stdout, stderr, raw)
+	return runAskBatchProcesses(ctx, clientPromptStarter{client: client}, req, prompts, stdout, stderr, raw)
 }
 
-type cliPromptQueue interface {
-	EnqueuePrompt(context.Context, a3.Request, string) (cliQueuedProcess, error)
+const cliBatchConcurrency = 3
+
+type cliPromptStarter interface {
+	StartPrompt(context.Context, a3.Request, string) (cliStartedProcess, error)
 }
 
-type cliQueuedProcess interface {
+type cliStartedProcess interface {
 	Wait(context.Context) (a3.Result, error)
 }
 
-type clientPromptQueue struct {
+type clientPromptStarter struct {
 	client *a3.Client
 }
 
-func (q clientPromptQueue) EnqueuePrompt(ctx context.Context, base a3.Request, prompt string) (cliQueuedProcess, error) {
+func (s clientPromptStarter) StartPrompt(ctx context.Context, base a3.Request, prompt string) (cliStartedProcess, error) {
 	req := base
 	req.Prompt = prompt
-	process, err := q.client.Enqueue(ctx, req)
+	process, err := s.client.Start(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	return &queuedClientProcess{Process: process, request: req}, nil
+	return &startedClientProcess{Process: process, request: req}, nil
 }
 
-type queuedPromptProcess struct {
+type startedPromptProcess struct {
 	source  string
-	process cliQueuedProcess
+	process cliStartedProcess
 }
 
 type completedPromptProcess struct {
-	queuedPromptProcess
+	startedPromptProcess
 	result a3.Result
 	err    error
 }
 
-func runAskBatchProcesses(ctx context.Context, queue cliPromptQueue, req a3.Request, prompts []promptValue, stdout, stderr io.Writer, raw bool) int {
+func runAskBatchProcesses(ctx context.Context, starter cliPromptStarter, req a3.Request, prompts []promptValue, stdout, stderr io.Writer, raw bool) int {
 	completed := make(chan completedPromptProcess, len(prompts))
 	outstanding := 0
 	next := 0
 	for next < len(prompts) || outstanding > 0 {
-		for next < len(prompts) {
+		for next < len(prompts) && outstanding < cliBatchConcurrency {
 			prompt := prompts[next]
-			process, err := queue.EnqueuePrompt(ctx, req, prompt.Text)
-			if errors.Is(err, a3.ErrQueueFull) {
-				if outstanding == 0 {
-					fmt.Fprintf(stderr, "enqueue prompt file %s: %v\n", prompt.Source, err)
-					return 1
-				}
-				break
-			}
+			process, err := starter.StartPrompt(ctx, req, prompt.Text)
 			if err != nil {
-				fmt.Fprintf(stderr, "enqueue prompt file %s: %v\n", prompt.Source, err)
+				fmt.Fprintf(stderr, "start prompt file %s: %v\n", prompt.Source, err)
 				return 1
 			}
 			outstanding++
-			go waitQueuedPromptProcess(ctx, queuedPromptProcess{source: prompt.Source, process: process}, completed)
+			go waitStartedPromptProcess(ctx, startedPromptProcess{source: prompt.Source, process: process}, completed)
 			next++
 		}
 
@@ -265,12 +260,12 @@ func runAskBatchProcesses(ctx context.Context, queue cliPromptQueue, req a3.Requ
 	return 0
 }
 
-type queuedClientProcess struct {
+type startedClientProcess struct {
 	*a3.Process
 	request a3.Request
 }
 
-func (p *queuedClientProcess) Wait(ctx context.Context) (a3.Result, error) {
+func (p *startedClientProcess) Wait(ctx context.Context) (a3.Result, error) {
 	input := p.Input()
 	if cliAskUsesStdin(p.request) {
 		if _, err := io.WriteString(input, p.request.Prompt); err != nil {
@@ -285,12 +280,12 @@ func (p *queuedClientProcess) Wait(ctx context.Context) (a3.Result, error) {
 	return p.Process.Wait(ctx)
 }
 
-func waitQueuedPromptProcess(ctx context.Context, process queuedPromptProcess, completed chan<- completedPromptProcess) {
+func waitStartedPromptProcess(ctx context.Context, process startedPromptProcess, completed chan<- completedPromptProcess) {
 	result, err := process.process.Wait(ctx)
 	completed <- completedPromptProcess{
-		queuedPromptProcess: process,
-		result:              result,
-		err:                 err,
+		startedPromptProcess: process,
+		result:               result,
+		err:                  err,
 	}
 }
 
@@ -370,7 +365,7 @@ func colorEnabled() bool {
 }
 
 func clientAsk(ctx context.Context, client *a3.Client, eventTap *cliProcessEventTap, req a3.Request, stdout, stderr io.Writer, streamOutput, rawOutput, color bool) (a3.Result, error) {
-	run, err := client.Enqueue(ctx, req)
+	run, err := client.Start(ctx, req)
 	if err != nil {
 		return a3.Result{}, err
 	}
@@ -610,7 +605,7 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliProcess
 
 	req := flags.request()
 	req.Prompt = prompts[0].Text
-	run, err := client.Enqueue(ctx, req)
+	run, err := client.Start(ctx, req)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

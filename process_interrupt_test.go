@@ -38,7 +38,7 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 			fake := newFakeRunner()
 			client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 			defer cleanup()
-			process, err := client.Enqueue(context.Background(), Request{Provider: tt.provider})
+			process, err := client.Start(context.Background(), Request{Provider: tt.provider})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -61,20 +61,20 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 					t.Fatalf("%s event Supports = %#v, want %#v", event.State, event.Supports, tt.want)
 				}
 			}
-			if processEvents != 3 {
-				t.Fatalf("process events = %d, want queued, running, terminal", processEvents)
+			if processEvents != 2 {
+				t.Fatalf("process events = %d, want running, terminal", processEvents)
 			}
 		})
 	}
 }
 
-func TestEnqueueCommandDoesNotClaimAgentInterruptSupport(t *testing.T) {
+func TestStartCommandDoesNotClaimAgentInterruptSupport(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.EnqueueCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "custom-agent"})
+	process, err := client.StartCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "custom-agent"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,44 +101,13 @@ func TestEnqueueCommandDoesNotClaimAgentInterruptSupport(t *testing.T) {
 	}
 }
 
-func TestInterruptAgentRejectsQueuedProcess(t *testing.T) {
-	t.Parallel()
-
-	fake := newFakeRunner()
-	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()), WithMaxConcurrent(1))
-	defer cleanup()
-	active, err := client.Enqueue(context.Background(), Request{Provider: TestEcho})
-	if err != nil {
-		t.Fatal(err)
-	}
-	activeSubprocess := fake.waitForProcess(t)
-	queued, err := client.Enqueue(context.Background(), Request{Provider: Codex})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !queued.Supports.Interrupt {
-		t.Fatal("queued Codex process does not advertise interrupt support")
-	}
-	if err := queued.InterruptAgent(context.Background()); !errors.Is(err, ErrInterruptUnavailable) {
-		t.Fatalf("InterruptAgent error = %v, want ErrInterruptUnavailable", err)
-	}
-	if err := queued.Stop(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-
-	activeSubprocess.finish(nil)
-	if _, err := active.Wait(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestCodexInterruptAgentQueuesUntilTurnStarts(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.Enqueue(context.Background(), Request{Provider: Codex, Prompt: "hello"})
+	process, err := client.Start(context.Background(), Request{Provider: Codex, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +149,7 @@ func TestPiInterruptAgentAbortsCurrentGenerationWithoutStoppingProcess(t *testin
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.Enqueue(context.Background(), Request{Provider: Pi, Prompt: "hello"})
+	process, err := client.Start(context.Background(), Request{Provider: Pi, Prompt: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +191,7 @@ func TestInterruptAgentAfterProcessFinishesIsIdempotent(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 	defer cleanup()
-	process, err := client.Enqueue(context.Background(), Request{Provider: Codex})
+	process, err := client.Start(context.Background(), Request{Provider: Codex})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@ func TestCleanupTearsDownTrackedRuns(t *testing.T) {
 	const n = 3
 	procs := make([]*fakeProcess, 0, n)
 	for i := 0; i < n; i++ {
-		if _, err := c.Enqueue(context.Background(), Request{Provider: TestEcho}); err != nil {
+		if _, err := c.Start(context.Background(), Request{Provider: TestEcho}); err != nil {
 			t.Fatal(err)
 		}
 		procs = append(procs, fake.waitForProcess(t))
@@ -78,23 +78,16 @@ func TestCleanupSkipsFinishedRuns(t *testing.T) {
 		WithHandler(handler),
 	)
 
-	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	run, err := c.Start(context.Background(), Request{Provider: TestEcho})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := fake.waitForProcess(t)
-	deadline := time.Now().Add(time.Second)
-	for {
-		c.mu.Lock()
-		phase := run.phase
-		c.mu.Unlock()
-		if phase == schedulerRunning {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("process phase = %v, want schedulerRunning", phase)
-		}
-		time.Sleep(time.Millisecond)
+	c.mu.Lock()
+	phase := run.phase
+	c.mu.Unlock()
+	if phase != processRunning {
+		t.Fatalf("process phase = %v, want processRunning", phase)
 	}
 	waitDone := make(chan error, 1)
 	go func() {
@@ -102,7 +95,7 @@ func TestCleanupSkipsFinishedRuns(t *testing.T) {
 		waitDone <- err
 	}()
 
-	// Hold the scheduler lock after the lifecycle handler finishes. Wait must
+	// Hold the client lock after the lifecycle handler finishes. Wait must
 	// remain blocked until the client has removed the process from tracking.
 	c.mu.Lock()
 	p.finish(nil)
@@ -155,7 +148,7 @@ func TestCleanupIsIdempotent(t *testing.T) {
 	fake := newFakeRunner()
 	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
 
-	if _, err := c.Enqueue(context.Background(), Request{Provider: TestEcho}); err != nil {
+	if _, err := c.Start(context.Background(), Request{Provider: TestEcho}); err != nil {
 		t.Fatal(err)
 	}
 	p := fake.waitForProcess(t)
@@ -189,21 +182,21 @@ func TestClientStartsFailClosedAfterCleanup(t *testing.T) {
 		{
 			name: "provider command",
 			start: func() error {
-				_, err := client.Enqueue(context.Background(), Request{Provider: TestEcho})
+				_, err := client.Start(context.Background(), Request{Provider: TestEcho})
 				return err
 			},
 		},
 		{
 			name: "exact command",
 			start: func() error {
-				_, err := client.EnqueueCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
+				_, err := client.StartCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "codex", Args: []string{"app-server"}})
 				return err
 			},
 		},
 		{
 			name: "task",
 			start: func() error {
-				_, err := client.Enqueue(context.Background(), Request{Name: "closed", Provider: TestEcho})
+				_, err := client.Start(context.Background(), Request{Name: "closed", Provider: TestEcho})
 				return err
 			},
 		},
@@ -230,43 +223,6 @@ func TestClientStartsFailClosedAfterCleanup(t *testing.T) {
 	}
 }
 
-func TestCleanupSettlesQueuedProcessWithoutLaunchingIt(t *testing.T) {
-	t.Parallel()
-
-	fake := newFakeRunner()
-	client, cleanup := newTestClient(
-		withProcessRunner(fake),
-		WithStateDir(t.TempDir()),
-		WithMaxConcurrent(1),
-	)
-
-	if _, err := client.Enqueue(context.Background(), Request{Provider: TestEcho}); err != nil {
-		t.Fatal(err)
-	}
-	active := fake.waitForProcess(t)
-	go func() {
-		<-active.killCh
-		active.finish(nil)
-	}()
-
-	queued, err := client.EnqueueCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "queued"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := cleanup(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := queued.Wait(context.Background()); !errors.Is(err, ErrStopped) {
-		t.Fatalf("queued Wait error = %v, want ErrStopped", err)
-	}
-	select {
-	case subprocess := <-fake.started:
-		t.Fatalf("queued process launched during cleanup: %#v", subprocess)
-	default:
-	}
-}
-
 func TestCleanupCancelsInFlightProcessStart(t *testing.T) {
 	t.Parallel()
 
@@ -278,17 +234,18 @@ func TestCleanupCancelsInFlightProcessStart(t *testing.T) {
 	}
 	client, cleanup := newTestClient(withProcessRunner(runner), WithStateDir(t.TempDir()))
 
-	process, err := client.EnqueueCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "gated"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	startErr := make(chan error, 1)
+	go func() {
+		_, err := client.StartCommand(context.Background(), Request{Provider: Codex}, CommandSpec{Path: "gated"})
+		startErr <- err
+	}()
 	<-runner.entered
 
 	if err := cleanup(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := process.Wait(context.Background()); !errors.Is(err, ErrStopped) {
-		t.Fatalf("Wait error = %v, want ErrStopped", err)
+	if err := <-startErr; !errors.Is(err, ErrStopped) {
+		t.Fatalf("StartCommand error = %v, want ErrStopped", err)
 	}
 	select {
 	case subprocess := <-fake.started:

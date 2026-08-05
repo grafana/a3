@@ -17,7 +17,7 @@ import (
 	"github.com/grafana/a3/internal/providers/testecho"
 )
 
-// CommandSpec is an exact process command supplied to EnqueueCommand.
+// CommandSpec is an exact process command supplied to StartCommand.
 //
 // Path is the executable a3 starts. Args exclude argv[0]. Env entries are
 // KEY=value additions passed to the child process, and Workdir is the child

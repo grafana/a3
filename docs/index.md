@@ -72,15 +72,15 @@ result, err := client.Ask(ctx, a3.Request{
 
 The primary package is `github.com/grafana/a3`. Its main types are `Client`,
 `Request`, `Process`, `Result`, and `StreamEvent`. Start with
-`client.Ask` for one-shot prompts, use `Client.Enqueue`
+`client.Ask` for one-shot prompts, use `Client.Start`
 when you need `Stream(ctx)`, `Input()` writes, or `Stop(ctx, force)`, and use
-`Client.EnqueueCommand` when another integration supplies the exact command but
+`Client.StartCommand` when another integration supplies the exact command but
 still needs A3 lifecycle ownership. Attach a `ProcessHandler` for logging,
 metrics, or telemetry.
 
-Call `Enqueue` repeatedly for batches with bounded concurrency, and use
+Put a worker or semaphore limit around `Start` for bounded batches, and use
 `EncodeConversation` when a later request should resume a provider session. See
-the [Go API guide](go-api.md) for runnable streaming and batch examples,
+the [Go API guide](go-api.md) for streaming and batch examples,
 [API and lifecycle](api-lifecycle.md) for complete lifecycle details, or browse
 the [generated Go API reference](go/index.html) for every exported package
 symbol.

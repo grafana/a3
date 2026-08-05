@@ -28,16 +28,40 @@ result, err := client.Ask(ctx, a3.Request{
 	Provider: a3.Codex,
 	Prompt:   "Summarise this repository.",
 })
+if err != nil {
+	return err
+}
+fmt.Print(result.Message)
+```
+
+## Start and wait
+
+`Start` launches the provider immediately and returns a process. `Wait` blocks
+until that process settles and returns its final result.
+
+```go
+process, err := client.Start(ctx, a3.Request{
+	Provider: a3.Codex,
+	Prompt:   "Review this repository.",
+})
+if err != nil {
+	return err
+}
+
+result, err := process.Wait(ctx)
+if err != nil {
+	return err
+}
+fmt.Print(result.Message)
 ```
 
 ## Stream
 
-`Enqueue` returns a process immediately. Its stream contains text deltas,
-process lifecycle snapshots, and provider activity such as commands or file
-changes.
+The same process exposes text deltas, process lifecycle snapshots, and provider
+activity such as commands or file changes.
 
 ```go
-process, err := client.Enqueue(ctx, a3.Request{
+process, err := client.Start(ctx, a3.Request{
 	Provider: a3.Codex,
 	Prompt:   prompt,
 })
@@ -54,6 +78,10 @@ for event := range process.Stream(ctx) {
 	case a3.ActivityEvent:
 		fmt.Println(event.Kind, event.Status)
 	}
+}
+
+if _, err := process.Wait(ctx); err != nil {
+	return err
 }
 ```
 

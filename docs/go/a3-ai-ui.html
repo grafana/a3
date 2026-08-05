@@ -89,7 +89,7 @@
 			<div class="expanded">
 				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
 				<p>Package aiui connects A3&apos;s ordered provider-neutral process stream to the
-Vercel AI SDK UIMessage protocol. ServeChat enqueues and owns a process for
+Vercel AI SDK UIMessage protocol. ServeChat starts and owns a process for
 one HTTP chat response; PipeStream projects application-captured Event,
 NamedData, Finish, and Abort chunks without taking process ownership. Process
 lifecycle snapshots are persistent data-process parts whose data includes
@@ -266,15 +266,15 @@ Abort chunk.
 		
 			
 			
-			<h2 id="ServeChat">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/serve.go?s=1954:2091#L50">ServeChat</a>
+			<h2 id="ServeChat">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/serve.go?s=1950:2087#L50">ServeChat</a>
 				<a class="permalink" href="#ServeChat">&#xb6;</a>
 				
 				
 			</h2>
 			<pre>func ServeChat(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, w <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#ResponseWriter">ResponseWriter</a>, client *<a href="index.html">a3</a>.<a href="index.html#Client">Client</a>, request <a href="index.html">a3</a>.<a href="index.html#Request">Request</a>, options <a href="#ChatOptions">ChatOptions</a>) (<a href="index.html">a3</a>.<a href="index.html#Result">Result</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
-			<p>ServeChat enqueues A3 and projects its ordered provider-neutral stream into
+			<p>ServeChat starts A3 and projects its ordered provider-neutral stream into
 Vercel&apos;s UIMessage format. It always returns a settled A3 Result after a
-successful enqueue, including when the browser disconnects.
+successful start, including when the browser disconnects.
 
 			
 			

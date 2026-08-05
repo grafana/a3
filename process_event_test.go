@@ -15,13 +15,12 @@ func TestProcessEventContract(t *testing.T) {
 	t.Parallel()
 
 	states := []ProcessState{
-		ProcessStateQueued,
 		ProcessStateRunning,
 		ProcessStateCompleted,
 		ProcessStateFailed,
 		ProcessStateStopped,
 	}
-	wantStates := []ProcessState{"queued", "running", "completed", "failed", "stopped"}
+	wantStates := []ProcessState{"running", "completed", "failed", "stopped"}
 	if !reflect.DeepEqual(states, wantStates) {
 		t.Fatalf("states = %#v, want %#v", states, wantStates)
 	}

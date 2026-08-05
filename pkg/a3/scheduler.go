@@ -56,11 +56,14 @@ func (c *Client) EnqueueCommand(ctx context.Context, req Request, spec CommandSp
 
 func (c *Client) enqueue(ctx context.Context, req Request, spec CommandSpec, native bool) (*Process, error) {
 	runCtx, runCancel := context.WithCancel(context.WithoutCancel(ctx))
+	supports := processSupport(req.Provider, native)
 	process := &Process{
+		Supports:     supports,
 		id:           newProcessID(),
 		req:          req,
 		spec:         spec,
 		native:       native,
+		supports:     supports,
 		stateDir:     c.stateDir,
 		client:       c,
 		handler:      c.handler,
@@ -110,6 +113,16 @@ func (c *Client) enqueue(ctx context.Context, req Request, spec CommandSpec, nat
 		}()
 	}
 	return process, nil
+}
+
+func processSupport(provider Provider, native bool) ProcessSupport {
+	if !native {
+		return ProcessSupport{Input: true}
+	}
+	return ProcessSupport{
+		Interrupt: provider == ProviderCodex || provider == ProviderPi,
+		Input:     provider != ProviderCodex,
+	}
 }
 
 func (r *Process) cancelOwner() {

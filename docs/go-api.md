@@ -52,6 +52,23 @@ result, err := process.Wait(ctx)
 <-streamDone
 ```
 
+Optional controls are advertised on the process. For example, a frontend can
+combine the running lifecycle state with `process.Supports.Interrupt` before
+calling the provider-aware operation:
+
+```go
+if process.Supports.Interrupt {
+	if err := process.InterruptAgent(ctx); err != nil {
+		return err
+	}
+}
+```
+
+Codex and Pi currently implement native agent interruption. See
+[API and lifecycle](api-lifecycle.md#capabilities-and-agent-interruption) for
+capability semantics, errors, and the distinction between interruption and
+stopping a process.
+
 `ProcessEvent` reports the provider-neutral queued, running, and terminal
 lifecycle around the text and activity stream. `a3.ProcessStateRunning` is the
 first state with a child PID; the terminal lifecycle event is the final stream

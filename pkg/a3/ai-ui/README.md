@@ -112,6 +112,10 @@ full wire shape is:
   "data": {
     "state": "running",
     "provider": "codex",
+    "supports": {
+      "interrupt": true,
+      "input": false
+    },
     "pid": 43122,
     "pgid": 43122,
     "exitCode": -1,
@@ -119,6 +123,13 @@ full wire shape is:
   }
 }
 ```
+
+`supports` is the process capability snapshot and remains stable across its
+queued, running, and terminal updates. Capabilities describe whether the
+process mode implements an operation, not whether the operation is currently
+valid; applications should also consider lifecycle state and handle errors from
+the operation itself. Frontends reading process parts persisted by older A3
+versions should treat an absent capability as `false`.
 
 PID and PGID are exposed by default because A3 is a developer-oriented process
 manager. They are host-local, short-lived diagnostics and must not be used as

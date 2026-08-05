@@ -105,6 +105,8 @@ need more than a captured string:
 
 - `Stream(ctx)` streams provider-neutral assistant `StreamEvent` values.
 - `Input()` returns an `io.WriteCloser` for provider input.
+- `Supports` reports which optional process operations are implemented.
+- `InterruptAgent(ctx)` interrupts a supported active agent turn.
 - `Wait(ctx)` blocks until the process finishes and returns a `Result`.
 - `Stop(ctx, false)` asks the process to stop; `Stop(ctx, true)` forces it. The
   context bounds how long the caller waits.
@@ -124,6 +126,27 @@ if err := input.Close(); err != nil {
 	return err
 }
 ```
+
+`Process.Supports` is fixed when the process is enqueued. Check
+`process.Supports.Interrupt` before offering an interrupt control, then call the
+operation and handle its error as authoritative:
+
+```go
+if process.Supports.Interrupt {
+	if err := process.InterruptAgent(ctx); err != nil {
+		return err
+	}
+}
+```
+
+Native Codex and Pi processes support agent interruption through their
+protocols. Other providers and every `EnqueueCommand` process return
+`ErrInterruptUnsupported`; a supported process that is still queued returns
+`ErrInterruptUnavailable`. Interruption targets the active agent operation, not
+arbitrary keyboard input: Codex settles its interrupted turn, while Pi remains
+available for later `Input` writes. Use `Stop` when the process itself must end.
+`process.Supports.Input` reports whether A3 can deliver public writes; it is
+false for managed Codex and true for the current stdin and Pi transports.
 
 Use `Client.EnqueueCommand` when another integration must provide the exact
 executable, arguments, environment additions, and workdir while retaining A3's
@@ -156,6 +179,8 @@ stream closes. `TextEvent.ID` identifies the provider's logical assistant part;
 plain stdout fallback uses `stdout`.
 
 The shared scheduler emits `ProcessEvent` for every provider and exact command.
+Each event carries the same `ProcessSupport` snapshot as `Process.Supports`, so
+stream consumers do not need the live process pointer to render controls.
 Its PID and PGID are zero while queued and hold the last-known child identifiers
 after startup. State is authoritative: it remains independent from the OS exit
 code when startup, protocol, capture, or managed-shutdown behavior has no useful

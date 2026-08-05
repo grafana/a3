@@ -25,6 +25,11 @@ for (const data of chunks) {
   if (!result.success) {
     throw new Error(`invalid ${chunk.type} chunk: ${result.error}`);
   }
+  if (chunk.type === "data-process") {
+    assert.deepEqual(Object.keys(chunk.data.supports), ["interrupt", "input"]);
+    assert.equal(typeof chunk.data.supports.interrupt, "boolean");
+    assert.equal(typeof chunk.data.supports.input, "boolean");
+  }
 }
 
 let requestBody;
@@ -92,6 +97,7 @@ assert.equal(processes.length, 1, "same-ID process updates should reconcile in p
 assert.equal(processes[0].id, "a3-process-1");
 assert.equal(processes[0].data.state, "completed");
 assert.equal(processes[0].data.provider, "codex");
+assert.deepEqual(processes[0].data.supports, { interrupt: true, input: false });
 assert.equal(processes[0].data.pid, 43122);
 assert.equal(processes[0].data.pgid, 43122);
 assert.equal(processes[0].data.exitCode, 0);

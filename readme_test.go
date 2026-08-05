@@ -304,7 +304,7 @@ func TestGitHubActionPageInstallGuideIsCopyable(t *testing.T) {
 		"gh label create AGENT",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
-		"uses: grafana/a3@v0.5.0",
+		"uses: grafana/a3@v0.6.0",
 		"provider: claude",
 		"install-provider-tools: claude",
 		"ANTHROPIC_API_KEY",
@@ -332,7 +332,7 @@ func TestDocsExplainWhichActionCodeVersionRuns(t *testing.T) {
 		"uses: ./",
 		"source-dir: ${{ github.workspace }}",
 		"default branch",
-		"uses: grafana/a3@v0.5.0",
+		"uses: grafana/a3@v0.6.0",
 		"pinned",
 	}
 	for _, want := range pageRequired {
@@ -376,7 +376,7 @@ func TestGitHubActionPageDocumentsIssueAgentWorkflowWithVaultAuth(t *testing.T) 
 		"gh label create AGENT",
 		"on:\n  issues:\n    types: [labeled]",
 		"github.event.label.name == 'AGENT'",
-		"uses: grafana/a3@v0.5.0",
+		"uses: grafana/a3@v0.6.0",
 		"provider:",
 		"install-provider-tools:",
 		"get-vault-secrets",
@@ -1345,12 +1345,50 @@ func TestDocsDescribeProcessLifecycleEvents(t *testing.T) {
 	}
 }
 
+func TestDocsDescribeProcessCapabilitiesAndAgentInterrupts(t *testing.T) {
+	for file, required := range map[string][]string{
+		"README.md": {
+			"Agent interrupt",
+			"Codex and Pi",
+		},
+		"pkg/a3/README.md": {
+			"process.Supports.Interrupt",
+			"process.InterruptAgent(ctx)",
+			"ErrInterruptUnsupported",
+		},
+		"docs/api-lifecycle.md": {
+			"ProcessSupport",
+			"Supports.Interrupt",
+			"Supports.Input",
+			"InterruptAgent(ctx)",
+			"ErrInterruptUnsupported",
+			"ErrInterruptUnavailable",
+			"Codex and Pi",
+			"EnqueueCommand",
+		},
+		"docs/go-api.md": {
+			"process.Supports.Interrupt",
+			"process.InterruptAgent(ctx)",
+		},
+	} {
+		content := readFile(t, file)
+		for _, want := range required {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%s missing process capability detail %q", file, want)
+			}
+		}
+	}
+}
+
 func TestAIUIReadmeDocumentsProcessData(t *testing.T) {
 	content := readFile(t, "pkg/a3/ai-ui/README.md")
 	for _, want := range []string{
 		"`data-process`",
 		`"state": "running"`,
 		`"provider": "codex"`,
+		`"supports": {`,
+		`"interrupt": true`,
+		`"input": false`,
 		`"pid": 43122`,
 		`"pgid": 43122`,
 		`"exitCode": -1`,

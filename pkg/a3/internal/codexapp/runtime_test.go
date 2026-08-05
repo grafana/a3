@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRuntimeHandshakeStartsNewThreadAndTurn(t *testing.T) {
@@ -153,6 +154,109 @@ func TestRuntimeInterruptsKnownTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRPC(t, rpcLines(t, stdin.String())[0], "turn/interrupt", map[string]any{"threadId": "thread-1", "turnId": "turn-1"})
+}
+
+func TestRuntimeQueuesOneInterruptUntilTurnStarts(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	runtime := New(&stdin, Config{}, Callbacks{})
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{}}`)
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"thread-1"}}}`)
+	if err := runtime.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn-1"}}}`)
+
+	lines := rpcLines(t, stdin.String())
+	var interrupts []map[string]any
+	for _, line := range lines {
+		if line["method"] == "turn/interrupt" {
+			interrupts = append(interrupts, line)
+		}
+	}
+	if len(interrupts) != 1 {
+		t.Fatalf("interrupts = %#v, want one queued interrupt", interrupts)
+	}
+	assertRPC(t, interrupts[0], "turn/interrupt", map[string]any{"threadId": "thread-1", "turnId": "turn-1"})
+}
+
+func TestRuntimeCompletionClearsQueuedInterrupt(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	runtime := New(&stdin, Config{}, Callbacks{})
+	runtime.threadID = "thread-1"
+	if err := runtime.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.complete("stopped", nil)
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn-1"}}}`)
+
+	if stdin.Len() != 0 {
+		t.Fatalf("stdin = %q, want no interrupt after completion", stdin.String())
+	}
+}
+
+func TestRuntimeCompletionCannotOvertakeInterruptWrite(t *testing.T) {
+	t.Parallel()
+
+	stdin := &blockingInterruptWriter{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	runtime := New(stdin, Config{}, Callbacks{})
+	runtime.threadID = "thread-1"
+	runtime.turnID = "turn-1"
+
+	interruptDone := make(chan error, 1)
+	go func() { interruptDone <- runtime.Interrupt() }()
+	<-stdin.started
+
+	completionDone := make(chan struct{})
+	go func() {
+		runtime.complete("completed", nil)
+		close(completionDone)
+	}()
+	select {
+	case <-completionDone:
+		close(stdin.release)
+		<-interruptDone
+		t.Fatal("completion overtook an in-flight interrupt write")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(stdin.release)
+	if err := <-interruptDone; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-completionDone:
+	case <-time.After(time.Second):
+		t.Fatal("completion remained blocked after interrupt write")
+	}
+}
+
+type blockingInterruptWriter struct {
+	bytes.Buffer
+	started chan struct{}
+	release chan struct{}
+}
+
+func (w *blockingInterruptWriter) Write(p []byte) (int, error) {
+	close(w.started)
+	<-w.release
+	return w.Buffer.Write(p)
 }
 
 func rpcLines(t *testing.T, raw string) []map[string]any {

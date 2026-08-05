@@ -145,6 +145,36 @@ result, err := process.Wait(ctx)
 <-streamDone
 ```
 
+### Capabilities and agent interruption
+
+Every process exposes a construction-time `ProcessSupport` snapshot through
+`Process.Supports`. `Supports.Interrupt` reports provider-native agent
+interruption, while `Supports.Input` reports whether A3 can deliver writes from
+`Input()`. Treat the fields as read-only and operation errors as authoritative,
+because lifecycle state can change after a capability check.
+
+```go
+if process.Supports.Interrupt {
+	if err := process.InterruptAgent(ctx); err != nil {
+		return err
+	}
+}
+```
+
+Native Codex and Pi processes currently support `InterruptAgent(ctx)`. Codex
+uses its app-server turn interrupt and Pi uses its RPC abort command; no raw
+control byte is written to stdin. Other providers and every `EnqueueCommand`
+process return `ErrInterruptUnsupported`. A supported process that has not
+started returns `ErrInterruptUnavailable`, and calling the method after the
+process has settled is harmless. Frontends should enable an interrupt action
+only when `Supports.Interrupt` is true and the latest lifecycle state is
+`running`.
+
+Interruption asks the agent to end its active operation without directly
+stopping the subprocess. Codex normally settles the interrupted turn and then
+exits its managed runtime. Pi remains alive for later steering input. Use
+`Stop(ctx, false)` or `Stop(ctx, true)` when the subprocess itself must end.
+
 Consume `Stream(ctx)` concurrently when you also need to write input,
 `Wait`, or `Stop`; ranging the stream inline blocks until the process is done.
 
@@ -163,8 +193,9 @@ done.
 
 ### Process lifecycle events
 
-`ProcessEvent` is a complete lifecycle snapshot. Its ID and provider remain
-stable while its state follows one of these paths:
+`ProcessEvent` is a complete lifecycle snapshot. Its ID, provider, and
+`Supports` capability snapshot remain stable while its state follows one of
+these paths:
 
 ```text
 queued → running → completed | failed | stopped

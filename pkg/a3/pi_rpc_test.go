@@ -177,6 +177,77 @@ func TestPiRPCTransportSendsMultiplePromptsAsSteering(t *testing.T) {
 	}
 }
 
+func TestPiRPCTransportAbortsCurrentOperation(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
+	if err := transport.Abort(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assertJSONLine(t, stdin.String(), map[string]any{"type": "abort"})
+}
+
+func TestPiRPCTransportAbortHonorsCanceledContext(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := transport.Abort(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Abort error = %v, want context.Canceled", err)
+	}
+	if stdin.String() != "" {
+		t.Fatalf("stdin = %q, want no abort command", stdin.String())
+	}
+}
+
+func TestPiRPCTransportExpectedAbortRemainsUsable(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	var gotErr error
+	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(err error) { gotErr = err })
+	if err := transport.Abort(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	transport.HandleLine(`{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"aborted"}}`)
+	if gotErr != nil {
+		t.Fatalf("protocol error = %v, want expected abort ignored", gotErr)
+	}
+	if stdin.Closed() {
+		t.Fatal("stdin closed after expected abort")
+	}
+	if err := transport.Send(context.Background(), "continue"); err != nil {
+		t.Fatalf("Send after expected abort: %v", err)
+	}
+	lines := decodeJSONLines(t, stdin.String())
+	if len(lines) != 2 || lines[0]["type"] != "abort" || lines[1]["type"] != "prompt" {
+		t.Fatalf("commands = %#v, want abort then prompt", lines)
+	}
+}
+
+func TestPiRPCTransportCompletedAbortDoesNotHideLaterFailure(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	var gotErr error
+	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(err error) { gotErr = err })
+	if err := transport.Abort(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	abortID, _ := decodeJSONLines(t, stdin.String())[0]["id"].(string)
+	transport.HandleLine(`{"id":"` + abortID + `","type":"response","command":"abort","success":true}`)
+	transport.HandleLine(`{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"aborted"}}`)
+	if gotErr == nil || !strings.Contains(gotErr.Error(), "assistant generation aborted") {
+		t.Fatalf("protocol error = %v, want unexpected abort failure", gotErr)
+	}
+	if !stdin.Closed() {
+		t.Fatal("stdin remains open after unexpected abort")
+	}
+}
+
 func TestPiRPCTransportCancelsDialogRequests(t *testing.T) {
 	t.Parallel()
 

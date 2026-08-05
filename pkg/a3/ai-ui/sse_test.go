@@ -54,6 +54,7 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		ID:   "a3-process-1",
 		Value: processData{
 			State: a3.ProcessStateQueued, Provider: a3.ProviderCodex,
+			Supports: processSupportData{Interrupt: true},
 			ExitCode: -1, Time: time.Date(2026, time.August, 4, 22, 0, 0, 0, time.UTC),
 		},
 	})
@@ -65,7 +66,8 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		ID:   "a3-process-1",
 		Value: processData{
 			State: a3.ProcessStateRunning, Provider: a3.ProviderCodex,
-			PID: 43122, PGID: 43122, ExitCode: -1,
+			Supports: processSupportData{Interrupt: true},
+			PID:      43122, PGID: 43122, ExitCode: -1,
 			Time: time.Date(2026, time.August, 4, 22, 0, 1, 0, time.UTC),
 		},
 	})
@@ -77,7 +79,8 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		ID:   "a3-process-1",
 		Value: processData{
 			State: a3.ProcessStateCompleted, Provider: a3.ProviderCodex,
-			PID: 43122, PGID: 43122, ExitCode: 0,
+			Supports: processSupportData{Interrupt: true},
+			PID:      43122, PGID: 43122, ExitCode: 0,
 			Time: time.Date(2026, time.August, 4, 22, 0, 2, 0, time.UTC),
 		},
 	})
@@ -149,7 +152,8 @@ func TestChunkVariantsMatchCrossLanguageFixture(t *testing.T) {
 		ID:   "process-failed",
 		Value: processData{
 			State: a3.ProcessStateFailed, Provider: a3.ProviderClaude,
-			PID: 43123, PGID: 43123, ExitCode: 7,
+			Supports: processSupportData{},
+			PID:      43123, PGID: 43123, ExitCode: 7,
 			Time: time.Date(2026, time.August, 4, 22, 1, 0, 0, time.UTC),
 		},
 	})
@@ -161,6 +165,7 @@ func TestChunkVariantsMatchCrossLanguageFixture(t *testing.T) {
 		ID:   "process-stopped",
 		Value: processData{
 			State: a3.ProcessStateStopped, Provider: a3.ProviderPi,
+			Supports: processSupportData{Input: true},
 			ExitCode: -1, Time: time.Date(2026, time.August, 4, 22, 2, 0, 0, time.UTC),
 		},
 	})

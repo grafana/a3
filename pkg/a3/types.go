@@ -162,6 +162,19 @@ const (
 	ProcessStateStopped ProcessState = "stopped"
 )
 
+// ProcessSupport describes the operations supported by one Process.
+//
+// Values are fixed when the process is enqueued. Callers should treat the
+// exported Process.Supports snapshot as read-only. Operation errors remain
+// authoritative because process state can change after a capability check.
+type ProcessSupport struct {
+	// Interrupt reports whether InterruptAgent can interrupt the active agent
+	// through a provider-native protocol.
+	Interrupt bool
+	// Input reports whether Input can deliver caller writes to the process.
+	Input bool
+}
+
 // ProcessEvent is one provider-neutral process lifecycle snapshot.
 //
 // ID and Provider remain stable for the process. PID and PGID are zero until a
@@ -173,6 +186,8 @@ type ProcessEvent struct {
 	ID string
 	// Provider is the provider used by the process.
 	Provider Provider
+	// Supports is the process capability snapshot.
+	Supports ProcessSupport
 	// State is the lifecycle state represented by this snapshot.
 	State ProcessState
 	// PID is the provider process ID, or zero if no child started.
@@ -302,6 +317,12 @@ var (
 	// ErrStopped reports a process deliberately stopped by its owner, distinct
 	// from a provider or protocol failure.
 	ErrStopped = errors.New("a3: process stopped")
+	// ErrInterruptUnsupported reports that a process has no provider-native
+	// agent interruption mechanism.
+	ErrInterruptUnsupported = errors.New("a3: agent interrupt unsupported")
+	// ErrInterruptUnavailable reports that a supported process has no running
+	// agent to interrupt yet.
+	ErrInterruptUnavailable = errors.New("a3: agent interrupt unavailable")
 )
 
 // Client starts and tracks coding-agent subprocesses.

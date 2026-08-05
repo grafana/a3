@@ -22,9 +22,10 @@ result, err := client.Ask(ctx, a3.Request{
 })
 ```
 
-The former `github.com/grafana/a3/pkg/a3` import remains compatible for
-existing callers. Its data types are shared with the primary package, so this
-change does not introduce a second request or result model.
+The former `github.com/grafana/a3/pkg/a3` package was removed in `v0.8.0` when
+its implementation moved to the module root. Update imports to
+`github.com/grafana/a3`; request, process, event, and result behavior is
+otherwise unchanged.
 
 ## One client-owned queue
 

@@ -136,10 +136,6 @@ batch sessions.
 ## Related Documentation
 
 - [Generated primary package reference](go/index.html): the complete root API.
-- [`pkg/a3` compatibility package README](../pkg/a3/README.md): the legacy
-  import path retained for existing callers.
 - [API and lifecycle](api-lifecycle.md): streams, input, results, lifecycle
   hooks, conversations, and cancellation.
-- [Generated Go API reference](go/index.html): package documentation for every
-  public Go package.
 - [Migration guide](migration.md): breaking API changes after `v0.2.1`.

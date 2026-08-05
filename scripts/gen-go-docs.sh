@@ -57,7 +57,10 @@ for package in "${packages[@]}"; do
       -e "s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g" \
       -e "s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
 done
-sed -i 's|href="ai-ui/"|href="a3-ai-ui.html"|g' "${generated_dir}/a3.html"
+find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
+  sed -i \
+    -e 's|href="https://pkg.go.dev/github.com/grafana/a3#|href="index.html#|g' \
+    -e 's|href="https://pkg.go.dev/github.com/grafana/a3"|href="index.html"|g' {} +
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
   sed -i 's|href="/LICENSE"|href="https://github.com/grafana/a3/blob/main/LICENSE"|g' {} +
 

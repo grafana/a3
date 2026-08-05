@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 )
 
 func TestCLIProcessEventTapReplaysEveryEventToSlowSubscribers(t *testing.T) {
@@ -86,14 +86,14 @@ func TestClientAskClosesEventSubscriptionWhenProcessStartFails(t *testing.T) {
 	t.Parallel()
 
 	tap := newCLIProcessEventTap()
-	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()), a3.WithHandler(tap))
+	client := a3.New(a3.WithStateDir(t.TempDir()), a3.WithHandler(tap))
 	t.Cleanup(func() {
-		if err := cleanup(); err != nil {
+		if err := client.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	request := a3.Request{
-		Provider:    a3.ProviderClaude,
+		Provider:    a3.Claude,
 		Prompt:      "hello",
 		CommandPath: filepath.Join(t.TempDir(), "missing-claude"),
 	}

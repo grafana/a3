@@ -1,0 +1,705 @@
+// Test overview:
+//
+// System under test: Client and Process lifecycle behavior using an in-memory fake process runner.
+// These tests exercise ask delegation, stdin handling, cancellation, concurrent process isolation, default workdirs, and output logs.
+// The suite protects core orchestration behavior without depending on real provider binaries.
+
+package a3
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/grafana/a3/pkg/proc"
+)
+
+func newTestClient(opts ...Option) (*Client, func() error) {
+	client := New(opts...)
+	return client, client.Close
+}
+
+func TestClientLifecycleWithFakeRunner(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	if run.ID() == "" {
+		t.Fatal("empty process id")
+	}
+	if !strings.HasPrefix(run.ID(), "a3-process-") {
+		t.Fatalf("process id = %q, want a3-process- prefix", run.ID())
+	}
+	if _, err := io.WriteString(run.Input(), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Input().Close(); err != nil {
+		t.Fatal(err)
+	}
+	subprocess.stdout.WriteString("out\n")
+	subprocess.stderr.WriteString("err\n")
+	subprocess.finish(nil)
+	result, err := run.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "out\n" || result.Stderr != "err\n" || result.ExitCode != 0 {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+	if result.ID != run.ID() {
+		t.Fatalf("result ID = %q, want %q", result.ID, run.ID())
+	}
+	if got := subprocess.stdin.String(); got != "hello\n" {
+		t.Fatalf("stdin = %q", got)
+	}
+}
+
+func TestProcessInputControlsInputClosure(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+
+	input := run.Input()
+	if _, err := io.WriteString(input, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if subprocess.stdin.Closed() {
+		t.Fatal("stdin closed after input Write")
+	}
+
+	if _, err := io.WriteString(input, "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !subprocess.stdin.Closed() {
+		t.Fatal("stdin remains open after final message")
+	}
+	if err := input.Close(); err != nil {
+		t.Fatalf("second input Close error = %v", err)
+	}
+	if _, err := io.WriteString(input, "third"); err == nil || err.Error() != "process input is closed" {
+		t.Fatalf("input Write after Close error = %v, want process input is closed", err)
+	}
+	if got := subprocess.stdin.String(); got != "first\nsecond\n" {
+		t.Fatalf("stdin = %q", got)
+	}
+	subprocess.finish(nil)
+	if _, err := run.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProcessDoesNotExposeRemovedInputMethods(t *testing.T) {
+	t.Parallel()
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("CloseInput"); ok {
+		t.Fatal("Process exposes CloseInput; use Input().Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendAndClose"); ok {
+		t.Fatal("Process exposes SendAndClose; use Input().Write and Input().Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Close"); ok {
+		t.Fatal("Process exposes Close; use Input().Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("SendPartial"); ok {
+		t.Fatal("Process exposes SendPartial; use Input().Write instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Send"); ok {
+		t.Fatal("Process exposes Send; use Input().Write and Input().Close instead")
+	}
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Input"); !ok {
+		t.Fatal("Process does not expose Input")
+	}
+}
+
+func TestProcessDoesNotExposeRawEvents(t *testing.T) {
+	t.Parallel()
+	if _, ok := reflect.TypeOf(&Process{}).MethodByName("Events"); ok {
+		t.Fatal("Process exposes Events; use Stream or ProcessHandler instead")
+	}
+}
+
+func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	started := make(chan *fakeProcess, 1)
+	go func() {
+		p := fake.waitForProcess(t)
+		started <- p
+		waitForStdin(t, p.stdin, "question\n", true)
+		p.stdout.WriteString("answer\n")
+		p.finish(nil)
+	}()
+	result, err := c.Ask(context.Background(), Request{Provider: TestEcho, Prompt: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "answer\n" {
+		t.Fatalf("output = %q", result.Output)
+	}
+	subprocess := <-started
+	if got := subprocess.stdin.String(); got != "question\n" {
+		t.Fatalf("stdin = %q", got)
+	}
+	if !subprocess.stdin.Closed() {
+		t.Fatal("stdin was not closed")
+	}
+}
+
+func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	started := make(chan *fakeProcess, 1)
+	go func() {
+		p := fake.waitForProcess(t)
+		started <- p
+		waitForStdin(t, p.stdin, "", true)
+		p.stdout.WriteString("answer\n")
+		p.finish(nil)
+	}()
+	result, err := c.Ask(context.Background(), Request{Provider: Claude, Prompt: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "answer\n" {
+		t.Fatalf("output = %q", result.Output)
+	}
+	subprocess := <-started
+	if got := subprocess.stdin.String(); got != "" {
+		t.Fatalf("stdin = %q, want empty because prompt is passed as args", got)
+	}
+	if !subprocess.stdin.Closed() {
+		t.Fatal("stdin was not closed")
+	}
+}
+
+func TestProcessCancellationAndSignals(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	<-run.ready
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	if _, err := run.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Wait error = %v, want deadline", err)
+	}
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		subprocess.finish(nil)
+	}()
+	if err := run.Stop(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	subprocess.waitForSignal(t, syscall.SIGTERM)
+}
+
+func TestConcurrentRunsAreIndependent(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRunner()
+	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run1, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1 := fake.waitForProcess(t)
+	run2, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2 := fake.waitForProcess(t)
+	p2.stdout.WriteString("two\n")
+	p2.finish(nil)
+	p1.stdout.WriteString("one\n")
+	p1.finish(nil)
+	r2, err := run2.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, err := run1.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.Output != "one\n" || r2.Output != "two\n" {
+		t.Fatalf("outputs = %q %q", r1.Output, r2.Output)
+	}
+}
+
+func TestClientEnqueueDefaultsWorkdirToCurrentDirectory(t *testing.T) {
+	stateDir := t.TempDir()
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+
+	fake := newFakeRunner()
+	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(stateDir))
+	defer cleanup()
+
+	run, err := c.Enqueue(context.Background(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	<-run.ready
+	if subprocess.spec.Workdir != cwd {
+		t.Fatalf("Workdir = %q, want %q", subprocess.spec.Workdir, cwd)
+	}
+
+	runs, err := ListProcesses(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 {
+		t.Fatalf("runs = %d, want 1", len(runs))
+	}
+	if runs[0].Workdir != cwd {
+		t.Fatalf("state Workdir = %q, want %q", runs[0].Workdir, cwd)
+	}
+
+	subprocess.finish(nil)
+	if _, err := run.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClientStartWritesOutputLogs(t *testing.T) {
+	t.Parallel()
+
+	logDir := t.TempDir()
+	fake := newFakeRunner()
+	c, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := c.Enqueue(context.Background(), Request{
+		Provider:     TestEcho,
+		OutputLogDir: logDir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+
+	subprocess.stdout.WriteString("out\n")
+	subprocess.stderr.WriteString("err\n")
+	subprocess.finish(nil)
+	result, err := run.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "out\n" || result.Stderr != "err\n" {
+		t.Fatalf("result = %#v", result)
+	}
+	if len(result.OutputLogPaths) != 2 {
+		t.Fatalf("OutputLogPaths = %#v, want stdout and stderr", result.OutputLogPaths)
+	}
+
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Raw stdout + raw stderr logs only.
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	}
+	logs := map[string]string{}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(logDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		logs[entry.Name()] = string(data)
+	}
+	if !hasLog(logs, "stdout", "out\n") || !hasLog(logs, "stderr", "err\n") {
+		t.Fatalf("logs = %#v", logs)
+	}
+	if got := result.OutputLogPaths["stdout"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
+		t.Fatalf("stdout log path = %q, want path containing process id %q", got, result.ID)
+	}
+	if got := result.OutputLogPaths["stderr"]; got == "" || !strings.Contains(filepath.Base(got), result.ID) {
+		t.Fatalf("stderr log path = %q, want path containing process id %q", got, result.ID)
+	}
+}
+
+func TestPiRPCProcessLifecycle(t *testing.T) {
+	t.Parallel()
+
+	stateDir := t.TempDir()
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(stateDir))
+	defer cleanup()
+	conversation := EncodeConversation(map[string]string{"codex": "keep-codex"})
+	run, err := client.Enqueue(context.Background(), Request{
+		Provider:     Pi,
+		Prompt:       "first prompt",
+		Conversation: conversation,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	commands := waitForRPCCommands(t, process.stdin, 1)
+	if commands[0]["type"] != "prompt" || commands[0]["message"] != "first prompt" {
+		t.Fatalf("initial command = %#v", commands[0])
+	}
+	firstID, _ := commands[0]["id"].(string)
+	process.stdout.WriteString(`{"id":"` + firstID + `","type":"response","command":"prompt","success":true}` + "\n")
+
+	input := run.Input()
+	if _, err := io.WriteString(input, "change direction"); err != nil {
+		t.Fatal(err)
+	}
+	commands = waitForRPCCommands(t, process.stdin, 2)
+	if commands[1]["message"] != "change direction" || commands[1]["streamingBehavior"] != "steer" {
+		t.Fatalf("steering command = %#v", commands[1])
+	}
+	secondID, _ := commands[1]["id"].(string)
+	process.stdout.WriteString(`{"id":"` + secondID + `","type":"response","command":"prompt","success":true}` + "\n")
+	if process.stdin.Closed() {
+		t.Fatal("stdin closed before settlement")
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	process.stdout.WriteString("{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"completed\"}]}}\n")
+	process.stdout.WriteString("{\"type\":\"agent_settled\"}\n")
+	commands = waitForRPCCommands(t, process.stdin, 3)
+	stateID, _ := commands[2]["id"].(string)
+	process.stdout.WriteString(`{"id":"` + stateID + `","type":"response","command":"get_state","success":true,"data":{"sessionId":"pi-session"}}` + "\n")
+	waitForClosedStdin(t, process.stdin)
+	process.finish(nil)
+
+	result, err := run.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.Output, `"type":"message_end"`) {
+		t.Fatalf("raw output = %q, want message_end JSONL", result.Output)
+	}
+	if result.Message != "completed" {
+		t.Fatalf("message = %q, want completed", result.Message)
+	}
+	values, err := result.Conversation.Values()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantValues := map[string]string{"codex": "keep-codex", "pi": "pi-session"}
+	if !reflect.DeepEqual(values, wantValues) {
+		t.Fatalf("conversation = %#v, want %#v", values, wantValues)
+	}
+	processes, err := ListProcesses(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(processes) != 1 {
+		t.Fatalf("processes = %d, want 1", len(processes))
+	}
+	stateValues, err := processes[0].Conversation.Values()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(stateValues, wantValues) {
+		t.Fatalf("state conversation = %#v, want %#v", stateValues, wantValues)
+	}
+}
+
+func TestProcessIgnoresEventsAfterEventStreamCloses(t *testing.T) {
+	t.Parallel()
+
+	run := &Process{events: make(chan Event, 1)}
+	run.closeEvents()
+	run.emit(Event{Type: EventStderr, Data: "late write failure"})
+	if run.stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want late event ignored", run.stderr.String())
+	}
+}
+
+func TestPiRPCUnexpectedCleanExitFailsRun(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := client.Enqueue(context.Background(), Request{Provider: Pi, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	waitForRPCCommands(t, process.stdin, 1)
+	process.finish(nil)
+
+	_, err = run.Wait(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "unexpected pi rpc EOF") {
+		t.Fatalf("error = %v, want unexpected Pi RPC EOF", err)
+	}
+}
+
+func TestPiRPCUnexpectedProcessFailureTerminalizesTransport(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := client.Enqueue(context.Background(), Request{Provider: Pi, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	waitForRPCCommands(t, process.stdin, 1)
+	process.finish(errors.New("pi crashed"))
+
+	result, err := run.Wait(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "pi crashed") || !strings.Contains(err.Error(), "unexpected pi rpc EOF") {
+		t.Fatalf("error = %v, want process and protocol failures", err)
+	}
+	if !strings.Contains(result.Stderr, "unexpected pi rpc EOF") {
+		t.Fatalf("stderr = %q", result.Stderr)
+	}
+	if _, err := io.WriteString(run.Input(), "too late"); err == nil {
+		t.Fatal("input Write succeeded after failed run")
+	}
+}
+
+func TestPiRPCProtocolErrorFailsRun(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake), WithStateDir(t.TempDir()))
+	defer cleanup()
+	run, err := client.Enqueue(context.Background(), Request{Provider: Pi, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	waitForRPCCommands(t, process.stdin, 1)
+	process.stdout.WriteString("not-json\n")
+	waitForClosedStdin(t, process.stdin)
+	process.finish(nil)
+
+	result, err := run.Wait(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "decode pi rpc line") {
+		t.Fatalf("error = %v", err)
+	}
+	if !strings.Contains(result.Stderr, "decode pi rpc line") {
+		t.Fatalf("stderr = %q", result.Stderr)
+	}
+}
+
+func waitForRPCCommands(t *testing.T, stdin *recordingWriteCloser, count int) []map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		text := stdin.String()
+		if strings.Count(text, "\n") >= count {
+			return decodeJSONLines(t, text)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %d RPC commands; stdin = %q", count, stdin.String())
+	return nil
+}
+
+func waitForClosedStdin(t *testing.T, stdin *recordingWriteCloser) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if stdin.Closed() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("timed out waiting for stdin close")
+}
+
+func waitForStdin(t *testing.T, stdin *recordingWriteCloser, want string, wantClosed bool) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if stdin.String() == want && stdin.Closed() == wantClosed {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for stdin = %q, closed = %t; got %q, closed = %t", want, wantClosed, stdin.String(), stdin.Closed())
+}
+
+func hasLog(logs map[string]string, stream, data string) bool {
+	for name, got := range logs {
+		if strings.Contains(name, stream) && got == data {
+			return true
+		}
+	}
+	return false
+}
+
+type fakeRunner struct {
+	mu       sync.Mutex
+	next     int
+	failNext int
+	started  chan *fakeProcess
+}
+
+func newFakeRunner() *fakeRunner {
+	return &fakeRunner{started: make(chan *fakeProcess, 16)}
+}
+
+func (r *fakeRunner) StartProcess(_ context.Context, spec CommandSpec) (proc.Process, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failNext > 0 {
+		r.failNext--
+		return nil, errors.New("fake start failure")
+	}
+	r.next++
+	p := &fakeProcess{
+		pid:    1000 + r.next,
+		pgid:   2000 + r.next,
+		stdin:  &recordingWriteCloser{},
+		stdout: newBlockingBuffer(),
+		stderr: newBlockingBuffer(),
+		done:   make(chan error, 1),
+		sigCh:  make(chan syscall.Signal, 1),
+		killCh: make(chan struct{}, 1),
+		spec:   spec,
+	}
+	r.started <- p
+	return p, nil
+}
+
+func (r *fakeRunner) waitForProcess(t *testing.T) *fakeProcess {
+	t.Helper()
+	select {
+	case p := <-r.started:
+		return p
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for process")
+	}
+	return nil
+}
+
+func (r *fakeRunner) processCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.next
+}
+
+type fakeProcess struct {
+	pid    int
+	pgid   int
+	stdin  *recordingWriteCloser
+	stdout *blockingBuffer
+	stderr *blockingBuffer
+	done   chan error
+	sigCh  chan syscall.Signal
+	killCh chan struct{}
+	spec   CommandSpec
+	killed bool
+}
+
+func (p *fakeProcess) PID() int              { return p.pid }
+func (p *fakeProcess) PGID() int             { return p.pgid }
+func (p *fakeProcess) Stdin() io.WriteCloser { return p.stdin }
+func (p *fakeProcess) Stdout() io.Reader     { return p.stdout }
+func (p *fakeProcess) Stderr() io.Reader     { return p.stderr }
+func (p *fakeProcess) Wait() error           { return <-p.done }
+func (p *fakeProcess) Signal(sig os.Signal) error {
+	signal := sig.(syscall.Signal)
+	select {
+	case p.sigCh <- signal:
+	default:
+	}
+	return nil
+}
+func (p *fakeProcess) Kill() error {
+	p.killed = true
+	select {
+	case p.killCh <- struct{}{}:
+	default:
+	}
+	return nil
+}
+func (p *fakeProcess) finish(err error) {
+	p.stdout.Close()
+	p.stderr.Close()
+	p.done <- err
+}
+
+func (p *fakeProcess) waitForSignal(t *testing.T, want syscall.Signal) {
+	t.Helper()
+	select {
+	case got := <-p.sigCh:
+		if got != want {
+			t.Fatalf("signal = %v, want %v", got, want)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for signal %v", want)
+	}
+}
+
+type blockingBuffer struct {
+	mu     sync.Mutex
+	cond   *sync.Cond
+	buf    bytes.Buffer
+	closed bool
+}
+
+func newBlockingBuffer() *blockingBuffer {
+	b := &blockingBuffer{}
+	b.cond = sync.NewCond(&b.mu)
+	return b
+}
+
+func (b *blockingBuffer) WriteString(s string) {
+	b.mu.Lock()
+	_, _ = b.buf.WriteString(s)
+	b.cond.Broadcast()
+	b.mu.Unlock()
+}
+
+func (b *blockingBuffer) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.buf.Len() == 0 && !b.closed {
+		b.cond.Wait()
+	}
+	if b.buf.Len() == 0 && b.closed {
+		return 0, io.EOF
+	}
+	return b.buf.Read(p)
+}
+
+func (b *blockingBuffer) Close() {
+	b.mu.Lock()
+	b.closed = true
+	b.cond.Broadcast()
+	b.mu.Unlock()
+}

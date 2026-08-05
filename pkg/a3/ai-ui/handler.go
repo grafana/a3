@@ -3,7 +3,7 @@ package aiui
 import (
 	"net/http"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 )
 
 const maxMessageBytes = 1 << 20

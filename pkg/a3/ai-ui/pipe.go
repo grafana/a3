@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 )
 
 type projectedChunk int

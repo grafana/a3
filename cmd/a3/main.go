@@ -19,7 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 	"github.com/grafana/a3/pkg/a3log"
 )
 
@@ -79,7 +79,10 @@ func runWithConfig(args []string, stdout, stderr io.Writer, stdin io.Reader, cfg
 	eventTap := newCLIProcessEventTap()
 	newClient := cfg.newClient
 	if newClient == nil {
-		newClient = a3.NewClient
+		newClient = func(opts ...a3.Option) (*a3.Client, func() error) {
+			client := a3.New(opts...)
+			return client, client.Close
+		}
 	}
 	client, cleanup := newClient(
 		a3.WithStateDir(stateDir),
@@ -328,7 +331,7 @@ func runTaskRun(ctx context.Context, client *a3.Client, eventTap *cliProcessEven
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	if req.Provider == a3.ProviderTestEcho {
+	if req.Provider == a3.TestEcho {
 		req.CommandPath = cfg.testEchoBin
 	}
 
@@ -543,7 +546,7 @@ func hasLongFlag(args []string, name string) bool {
 }
 
 func cliAskUsesStdin(req a3.Request) bool {
-	return req.Provider == a3.ProviderTestEcho && req.Prompt != "" && (len(req.ExtraArgs) == 0 || req.ExtraArgs[0] == "echo")
+	return req.Provider == a3.TestEcho && req.Prompt != "" && (len(req.ExtraArgs) == 0 || req.ExtraArgs[0] == "echo")
 }
 
 type inverseBoolFlag struct {
@@ -834,7 +837,7 @@ func (v *requestFlagValues) prepareArgs(args []string) ([]string, error) {
 
 func (v *requestFlagValues) request() a3.Request {
 	extraArgs := append([]string(nil), v.extraArgs...)
-	if v.provider == string(a3.ProviderTestEcho) && v.mode != "" {
+	if v.provider == string(a3.TestEcho) && v.mode != "" {
 		extraArgs = append([]string{v.mode}, extraArgs...)
 	}
 	req := a3.Request{
@@ -855,7 +858,7 @@ func (v *requestFlagValues) request() a3.Request {
 	} else if v.logOutput {
 		req.OutputLogDir = defaultOutputLogDir()
 	}
-	if req.Provider == a3.ProviderTestEcho {
+	if req.Provider == a3.TestEcho {
 		req.CommandPath = v.testEchoBin
 	}
 	return req
@@ -866,7 +869,7 @@ func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, s
 	var model, sandbox string
 	for i := 0; i < len(args); i++ {
 		provider, _, name, flagName, hasValue := providerNativeArg(args[i])
-		managed := name == "model" || provider == a3.ProviderCodex && name == "sandbox"
+		managed := name == "model" || provider == a3.Codex && name == "sandbox"
 		if provider == "" || !managed {
 			parseArgs = append(parseArgs, args[i])
 			continue
@@ -1044,10 +1047,10 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 		if selected != provider {
 			return nil, nil, fmt.Errorf("%s requires --provider %s", flagName, provider)
 		}
-		if provider == a3.ProviderCodex {
+		if provider == a3.Codex {
 			return nil, nil, fmt.Errorf("unsupported Codex app-server option %q", flagName)
 		}
-		if provider == a3.ProviderPi && (name == "mode" || name == "print") {
+		if provider == a3.Pi && (name == "mode" || name == "print") {
 			return nil, nil, fmt.Errorf("%s is managed by a3 and cannot be set", flagName)
 		}
 		extraArgs = append(extraArgs, nativeArg)
@@ -1070,7 +1073,7 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 
 func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagName string, hasValue bool) {
 	flagPart, value, hasValue := strings.Cut(arg, "=")
-	for _, provider := range []a3.Provider{a3.ProviderClaude, a3.ProviderCodex, a3.ProviderGemini, a3.ProviderCursor, a3.ProviderQwen, a3.ProviderOpencode, a3.ProviderPi} {
+	for _, provider := range []a3.Provider{a3.Claude, a3.Codex, a3.Gemini, a3.Cursor, a3.Qwen, a3.Opencode, a3.Pi} {
 		prefix := "--" + string(provider) + "-"
 		if name, ok := strings.CutPrefix(flagPart, prefix); ok && name != "" {
 			nativeArg := "--" + name
@@ -1089,13 +1092,13 @@ func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagN
 // fall back to a conservative rule that reserves the final token as the
 // positional prompt, so an unrecognized boolean flag does not swallow it.
 var providerValueFlags = map[a3.Provider]map[string]bool{
-	a3.ProviderClaude:   {"model": true},
-	a3.ProviderCodex:    {"model": true},
-	a3.ProviderGemini:   {"model": true},
-	a3.ProviderCursor:   {"model": true, "api-key": true, "endpoint": true, "resume": true},
-	a3.ProviderQwen:     {"model": true},
-	a3.ProviderOpencode: {"model": true},
-	a3.ProviderPi: {
+	a3.Claude:   {"model": true},
+	a3.Codex:    {"model": true},
+	a3.Gemini:   {"model": true},
+	a3.Cursor:   {"model": true, "api-key": true, "endpoint": true, "resume": true},
+	a3.Qwen:     {"model": true},
+	a3.Opencode: {"model": true},
+	a3.Pi: {
 		"api-key":              true,
 		"append-system-prompt": true,
 		"exclude-tools":        true,

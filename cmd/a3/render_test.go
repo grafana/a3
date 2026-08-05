@@ -9,7 +9,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 )
 
 func TestRendererShowsNormalizedTextAndActivity(t *testing.T) {
@@ -54,9 +54,9 @@ func TestRendererDoesNotPrintProcessLifecycleEvents(t *testing.T) {
 	var buf bytes.Buffer
 	renderer := newStreamRenderer(&buf, false, false)
 	for _, event := range []a3.ProcessEvent{
-		{ID: "a3-process-example", Provider: a3.ProviderCodex, State: a3.ProcessStateQueued, ExitCode: -1},
-		{ID: "a3-process-example", Provider: a3.ProviderCodex, State: a3.ProcessStateRunning, PID: 43122, PGID: 43122, ExitCode: -1},
-		{ID: "a3-process-example", Provider: a3.ProviderCodex, State: a3.ProcessStateCompleted, PID: 43122, PGID: 43122, ExitCode: 0},
+		{ID: "a3-process-example", Provider: a3.Codex, State: a3.ProcessStateQueued, ExitCode: -1},
+		{ID: "a3-process-example", Provider: a3.Codex, State: a3.ProcessStateRunning, PID: 43122, PGID: 43122, ExitCode: -1},
+		{ID: "a3-process-example", Provider: a3.Codex, State: a3.ProcessStateCompleted, PID: 43122, PGID: 43122, ExitCode: 0},
 	} {
 		renderer.Stream(event)
 	}

@@ -11,7 +11,7 @@ const maxMessageBytes = 1 << 20
 // Chat describes one request prepared for NewHandler. Finished, when set, is
 // called after ServeChat returns with its settled result and detailed error.
 type Chat struct {
-	// Request configures the A3 conversation. NewHandler always replaces Prompt with
+	// Request configures the a3 conversation. NewHandler always replaces Prompt with
 	// the decoded user text.
 	Request a3.Request
 	// Options configures the browser stream.
@@ -21,7 +21,7 @@ type Chat struct {
 }
 
 // NewHandler returns an HTTP handler for Vercel's DefaultChatTransport.
-// Prepare supplies application-owned A3 settings and optional completion work
+// Prepare supplies application-owned a3 settings and optional completion work
 // after the handler has decoded and validated the incoming UIMessage. Request
 // bodies are limited to 1 MiB.
 func NewHandler(client *a3.Client, prepare func(*http.Request, Message) (Chat, error)) http.Handler {

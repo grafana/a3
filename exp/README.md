@@ -95,7 +95,7 @@ bounded scrollback ring.
 ## Examples
 
 The terminal examples default to a simple command and accept your own after
-`--`. The chat example selects an A3 provider with flags.
+`--`. The chat example selects an a3 provider with flags.
 
 ### AI SDK chat (`exp/examples/ai-ui`)
 

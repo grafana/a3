@@ -48,7 +48,7 @@ type chunk struct {
 // NamedData.
 type Data struct {
 	// Name becomes the chunk type data-{name}. "activity", "continuation", and
-	// "conversation" are reserved for provider-neutral A3 stream events.
+	// "conversation" are reserved for provider-neutral a3 stream events.
 	Name string
 	// ID optionally identifies stateful data that later chunks can reconcile.
 	ID string

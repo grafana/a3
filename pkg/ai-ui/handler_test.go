@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: the net/http handler that prepares and serves A3 chats.
+// System under test: the net/http handler that prepares and serves a3 chats.
 // These tests cover request decoding, lifecycle callbacks, safe HTTP failures,
 // and detailed completion errors.
 

@@ -14,7 +14,7 @@ var ErrInvalidMessage = errors.New("ai-ui: invalid message")
 
 // Message is a validated request sent by Vercel's DefaultChatTransport.
 // Its wire representation is private so this text-focused API does not expose
-// every upstream UIMessage field as part of A3's compatibility promise.
+// every upstream UIMessage field as part of a3's compatibility promise.
 type Message struct {
 	chatID    string
 	trigger   string

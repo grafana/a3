@@ -147,7 +147,7 @@ func (r *Conversation) eventStream() <-chan Event {
 // For stdin-based providers, each write is normalized to end with a newline.
 // Pi uses its JSONL RPC transport and sends each write as a steering prompt.
 // Managed Codex app-server processes reject writes because their initial prompt
-// and protocol input are owned by A3.
+// and protocol input are owned by a3.
 func (r *Conversation) Input() io.WriteCloser {
 	r.inputMu.Lock()
 	r.inputRequested = true

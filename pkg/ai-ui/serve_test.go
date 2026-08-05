@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: end-to-end A3 conversation to Vercel UIMessage streaming.
+// System under test: end-to-end a3 conversation to Vercel UIMessage streaming.
 // These tests cover text lifecycle frames, data, safe errors, explicit aborts,
 // disconnect policies, and settled backend results.
 

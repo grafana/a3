@@ -35,10 +35,10 @@
 //	}
 //	fmt.Println(result.Message)
 //
-// A3 can continue a conversation that was started directly with a provider.
+// a3 can continue a conversation that was started directly with a provider.
 // [Continuation] is intentionally the selected provider's opaque native
-// session or thread ID, not an A3-only token. Set Request.Provider to the
-// provider that created the ID; A3 passes it through that provider's native
+// session or thread ID, not an a3-only token. Set Request.Provider to the
+// provider that created the ID; a3 passes it through that provider's native
 // resume mechanism:
 //
 //	nativeThreadID := "thread-started-outside-a3"

@@ -156,7 +156,7 @@ type Capabilities struct {
 // authoritative outcome; ExitCode may be zero for a non-process failure or -1
 // for a successful managed shutdown.
 type ConversationEvent struct {
-	// ID is the durable A3 conversation identifier.
+	// ID is the durable a3 conversation identifier.
 	ID string
 	// Provider is the provider used by the conversation.
 	Provider Provider
@@ -379,7 +379,7 @@ type LifecycleEvent struct {
 // controlling the conversation. A Hook is a best-effort consumer such as a
 // logging, metrics, or telemetry callbacks.
 //
-// A3 passes the context returned from each callback to that same callback for
+// a3 passes the context returned from each callback to that same callback for
 // the next event in the conversation. Returning nil keeps the incoming context.
 type Hook func(context.Context, LifecycleEvent) context.Context
 

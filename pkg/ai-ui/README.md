@@ -1,11 +1,11 @@
-# A3 AI UI
+# a3 AI UI
 
-`github.com/grafana/a3/pkg/ai-ui` connects an A3 conversation to the Vercel AI
+`github.com/grafana/a3/pkg/ai-ui` connects an a3 conversation to the Vercel AI
 SDK `UIMessage` protocol. It accepts the request body produced by
 `DefaultChatTransport` and writes the SSE stream consumed by `useChat` from
 `@ai-sdk/react` or `@ai-sdk/svelte`.
 
-The package projects A3's ordered provider-neutral stream, including conversation
+The package projects a3's ordered provider-neutral stream, including conversation
 lifecycle, native continuation discovery, live assistant text, and coding
 activity, without exposing provider protocol types. Conversation and activity
 updates use stable IDs so the Vercel client reconciles lifecycle changes such as
@@ -31,27 +31,27 @@ http.Handle("/api/chat", aiui.NewHandler(client,
 ```
 
 `NewHandler` validates POST requests up to 1 MiB, decodes the message, sets the
-A3 prompt from its latest user text, and calls `ServeChat`. `ServeChat` works
-with every A3 provider through the same `Conversation.Stream` contract. Set
+a3 prompt from its latest user text, and calls `ServeChat`. `ServeChat` works
+with every a3 provider through the same `Conversation.Stream` contract. Set
 `Chat.Finished` when the application needs to persist `result.Continuation` or
 log the detailed backend error. Use `DecodeMessage` and `ServeChat` directly
 when an application needs to control the HTTP lifecycle itself.
 
-`ContinueConversation`, the default disconnect policy, lets A3 settle independently
-of the HTTP request. `CancelConversation` gracefully stops A3 when the request ends.
-In either case, `ServeChat` returns only after the A3 result has settled.
+`ContinueConversation`, the default disconnect policy, lets a3 settle independently
+of the HTTP request. `CancelConversation` gracefully stops a3 when the request ends.
+In either case, `ServeChat` returns only after the a3 result has settled.
 
 The preparation callback receives a validated, deliberately small `Message`.
 Use `ChatID` to load conversation state, `ID` for the triggering message,
 `Trigger` to distinguish submit from regeneration, and `UserMetadata` for
 application-owned metadata. `NewHandler` sets `Request.Prompt` from `UserText`
-after preparation, so the callback only needs to supply trusted server-side A3
+after preparation, so the callback only needs to supply trusted server-side a3
 settings.
 
 `ChatOptions` keeps transport customization explicit:
 
 - `MessageID` and `TextPartID` provide durable UI IDs. `ServeChat` derives empty
-  values from the A3 conversation; `PipeStream` generates them.
+  values from the a3 conversation; `PipeStream` generates them.
 - `MessageMetadata` is attached at message start and `FinishMetadata` can replace
   it when the stream settles.
 - `InitialData` sends application data before conversation events. Use `NamedData`
@@ -89,13 +89,13 @@ result, err := aiui.PipeStream(r.Context(), w, chunks, aiui.ChatOptions{
 ```
 
 `Chunk` is opaque: construct it with `Event`, `NamedData`, `Finish`, or `Abort`.
-`Event` accepts A3's closed provider-neutral stream interface and preserves
+`Event` accepts a3's closed provider-neutral stream interface and preserves
 event order. A `ConversationEvent` becomes persistent `data-conversation`, a
 `ContinuationEvent` becomes `data-continuation`, and an `ActivityEvent` becomes
 persistent `data-activity` with its stable ID, kind, status, label, detail,
 Unicode text offset, and timestamp. `NamedData` emits application-owned
 `data-{name}` updates but reserves `conversation`, `continuation`, and `activity`
-for A3's normalized schemas. `FinishMetadata` lets a durable stream replace
+for a3's normalized schemas. `FinishMetadata` lets a durable stream replace
 partial message metadata with settled metadata on the final chunk.
 `PipeStream` returns when it receives a terminal `Finish` or `Abort`; a source
 that closes without one returns an error. Detailed errors remain in the return
@@ -103,7 +103,7 @@ value while only `PublicError` is sent to the browser.
 
 ### Conversation data
 
-Every lifecycle snapshot uses the durable A3 conversation ID as its stable part ID,
+Every lifecycle snapshot uses the durable a3 conversation ID as its stable part ID,
 so the browser reconciles running and terminal updates in place. The
 full wire shape is:
 
@@ -130,21 +130,21 @@ full wire shape is:
 running and terminal updates. Capabilities describe whether the selected
 provider mode implements an operation, not whether the operation is currently
 valid; applications should also consider lifecycle state and handle errors from
-the operation itself. Frontends reading conversation parts persisted by older A3
+the operation itself. Frontends reading conversation parts persisted by older a3
 versions should treat an absent capability as `false`.
 
 PID and PGID expose the underlying provider subprocess for developer diagnostics.
 They are host-local, short-lived values and must not be used as
-browser-supplied control identifiers; use the durable A3 conversation ID for stop or
+browser-supplied control identifiers; use the durable a3 conversation ID for stop or
 lookup operations. Applications that expose this stream beyond a trusted local
 environment should account for that disclosure.
 
 The AI SDK's `finishReason: "stop"` means normal generation completion. It is
-separate from A3's `ConversationStateStopped`, which means the conversation was deliberately
+separate from a3's `ConversationStateStopped`, which means the conversation was deliberately
 stopped or canceled. The terminal `data-conversation` domain event precedes the AI SDK
 finish, error, or abort transport chunk.
 
-`PipeStream` does not own or cancel an A3 conversation. If its HTTP context ends, it
+`PipeStream` does not own or cancel an a3 conversation. If its HTTP context ends, it
 returns `ErrAborted`; the application decides what happens to durable work.
 
 ## Complete React example
@@ -157,7 +157,7 @@ go run ./exp/examples/ai-ui -provider codex -workdir .
 
 Then open <http://localhost:8080>. The page imports the official Vercel client
 from an ESM CDN, so it requires browser internet access but no npm build step.
-Pass any configured A3 provider to `-provider`; the HTTP and frontend APIs do
+Pass any configured a3 provider to `-provider`; the HTTP and frontend APIs do
 not change between providers.
 
 The wire fixtures are tested in Go and against the pinned Vercel client itself:

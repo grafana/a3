@@ -3,12 +3,12 @@ title: Providers
 layout: page
 ---
 
-A3 runs seven production coding-agent providers behind the root `a3.Provider`
+a3 runs seven production coding-agent providers behind the root `a3.Provider`
 string type. Select one with `a3.Claude`, `a3.Codex`, `a3.Gemini`,
 `a3.Cursor`, `a3.Qwen`, `a3.Opencode`, or `a3.Pi`.
 
 Provider-specific command construction, resume behavior, structured event
-parsing, continuation capture, and error interpretation live in A3's internal
+parsing, continuation capture, and error interpretation live in a3's internal
 provider integrations. Callers use the root `a3.Client` API; no provider
 implementation package import is needed to start or continue a session. The
 separate `github.com/grafana/a3/pkg/codex` package contains the public Codex options
@@ -28,11 +28,11 @@ used by `Request.Codex`.
 
 `Request.CommandPath` overrides both the environment setting and the default
 binary. `Request.ExtraArgs` remains the escape hatch for provider-native
-arguments that A3 does not manage itself.
+arguments that a3 does not manage itself.
 
 ## Child thread compatibility
 
-A3 represents provider-created child work as threads on the same ordered
+a3 represents provider-created child work as threads on the same ordered
 conversation stream. The root `Conversation` is implicit. Use
 `conversation.IsRootThread(event.ThreadID)` to distinguish root output from
 child work announced by `ThreadEvent`. A `ThreadEvent` contains only structural
@@ -45,15 +45,15 @@ identifies child work inside the current conversation and is not a resume token.
 
 | Provider | `ThreadEvent` | Child text/activity attribution | Current behavior |
 | --- | --- | --- | --- |
-| Claude | No | No | Sub-agent details are not mapped from Claude's current A3 process stream. |
+| Claude | No | No | Sub-agent details are not mapped from Claude's current a3 process stream. |
 | Codex | Yes | Yes | App-server collaboration records provide parent/child lifecycle, and notification thread IDs attribute interleaved output. |
-| Gemini | No | No | Child identity is not exposed through A3's current stream mapping. |
-| Cursor | No | No | Child identity is not exposed through A3's current stream mapping. |
-| Qwen | No | No | Qwen has sub-agent hooks, but A3 does not consume a separate hook transport. |
-| OpenCode | No | No | Child sessions are not mapped from A3's current JSON process stream. |
-| Pi | No | No | Sub-agent behavior is extension-dependent and has no stable core RPC mapping in A3. |
+| Gemini | No | No | Child identity is not exposed through a3's current stream mapping. |
+| Cursor | No | No | Child identity is not exposed through a3's current stream mapping. |
+| Qwen | No | No | Qwen has sub-agent hooks, but a3 does not consume a separate hook transport. |
+| OpenCode | No | No | Child sessions are not mapped from a3's current JSON process stream. |
+| Pi | No | No | Sub-agent behavior is extension-dependent and has no stable core RPC mapping in a3. |
 
-Providers without structured child identity keep their existing output. A3
+Providers without structured child identity keep their existing output. a3
 does not infer or fabricate thread IDs. Consumers should therefore treat child
 thread events as optional provider fidelity, while continuing to handle the
 root stream for every provider.
@@ -62,7 +62,7 @@ root stream for every provider.
 
 `a3.Continuation` is one opaque, provider-native session or thread ID. It is
 not a multi-provider bundle: `Request.Provider` determines which provider
-interprets it. This means A3 can continue a conversation originally started
+interprets it. This means a3 can continue a conversation originally started
 directly with a provider. A caller that already knows the matching native ID
 can convert it directly and start with a new prompt:
 
@@ -78,13 +78,13 @@ if err != nil {
 }
 ```
 
-The provider must match the ID: A3 treats the value as opaque and passes it
+The provider must match the ID: a3 treats the value as opaque and passes it
 through that provider's native resume mechanism. The resulting conversation
 emits a replayable `ContinuationEvent` when the ID is known (immediately for
 this resumed case), and `Result.Continuation` retains the latest/final native
 value after completion.
 
-Older A3 releases encoded several providers' IDs into one continuation bundle.
+Older a3 releases encoded several providers' IDs into one continuation bundle.
 Before upgrading persisted state, decode that bundle with the older release and
 store only the native ID for the selected provider. The current API does not
 auto-detect legacy bundles because an encoded string may also be a valid opaque
@@ -105,7 +105,7 @@ depend on when the native CLI or protocol reveals an ID:
 | Pi | Session ID | Yes, from `sessionId` in RPC state | Expected after a successful state response that includes `sessionId`; otherwise it does not fire | The `get_state` response after the turn settles |
 
 For a resumed conversation, a non-empty `Request.Continuation` is already
-known. A3 emits its `ContinuationEvent` promptly after the running lifecycle
+known. a3 emits its `ContinuationEvent` promptly after the running lifecycle
 event, without waiting for the provider to echo the ID. Each conversation emits
 at most one continuation event, and the ordered stream journal replays it to
 late subscribers.

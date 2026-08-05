@@ -12,7 +12,7 @@ local so the README does not depend on third-party hotlinks.
 | `cursor.png` | [Cursor](https://github.com/cursor) |
 | `qwen-code.png` | [Qwen](https://github.com/QwenLM) |
 | `opencode.png` | [Anomaly](https://github.com/anomalyco) |
-| `pi.png` | [Earendil](https://github.com/earendil-works) |
+| `pi.svg` | [Pi Coding Agent](https://github.com/earendil-works/pi), using the canonical `logo-auto.svg` linked from its README |
 
 The marks identify the corresponding provider integrations. They remain the
 property of their respective owners.

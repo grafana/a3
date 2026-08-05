@@ -4,5 +4,7 @@
 // NamedData, Finish, and Abort chunks without taking conversation ownership.
 // Conversation lifecycle snapshots are persistent data-conversation parts whose
 // data includes operation capabilities and host-local process and process-group
-// identifiers.
+// identifiers. Provider prompts are persistent data-interaction parts; a
+// Handler's separately mounted InteractionReplies endpoint routes authenticated,
+// application-authorized responses back to its live conversations.
 package aiui

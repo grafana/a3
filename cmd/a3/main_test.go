@@ -45,6 +45,29 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 }
 
+func TestCLIAskCancelsProviderInteractionWithoutPrompting(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"ask", "--provider", "testecho", "--testecho-mode", "interaction", "hello"},
+		&stdout,
+		&stderr,
+		strings.NewReader("must not be read\n"),
+		runConfig{testEchoBin: bin},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "interaction cancelled\n") {
+		t.Fatalf("stdout = %q, want fail-closed provider cancellation", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "Reply with") {
+		t.Fatalf("unattended ask prompted for input: %q", stdout.String())
+	}
+}
+
 func TestCLIAskStreamingReturnsWhenProviderFailsToStart(t *testing.T) {
 	t.Parallel()
 
@@ -304,6 +327,35 @@ func TestCLIRunSupportsPiRPCMultiTurn(t *testing.T) {
 	}
 	if stdout.String() != "rpc: first\nrpc: second\n" {
 		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
+func TestCLIRunRepliesToStreamedProviderInteraction(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"run", "--provider", "testecho", "--testecho-mode", "interaction", "hello"},
+		&stdout,
+		&stderr,
+		strings.NewReader("1\n"),
+		runConfig{testEchoBin: bin},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+	for _, want := range []string{
+		"[selection running] TestEcho interaction\n",
+		"  1) Continue — Finish successfully. [continue]\n",
+		"interaction answered\n",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+		}
+	}
+	if stderr.String() != "" {
+		t.Fatalf("stderr = %q", stderr.String())
 	}
 }
 

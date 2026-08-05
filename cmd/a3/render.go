@@ -84,6 +84,49 @@ func (r *streamRenderer) Stream(event a3.StreamEvent) {
 			label += " [thread " + string(event.ThreadID) + "]"
 		}
 		r.write(r.paint(activityStyle(event.Status), fmt.Sprintf("[%s %s] %s", event.Kind, event.Status, label)))
+	case a3.InteractionEvent:
+		r.interaction(event)
+	}
+}
+
+func (r *streamRenderer) interaction(event a3.InteractionEvent) {
+	r.endOpenLine()
+	kind := string(event.Kind)
+	if kind == "" {
+		kind = "interaction"
+	}
+	title := collapse(event.Title)
+	if title == "" {
+		title = kind
+	}
+	r.write(r.paint(activityStyle(event.Status), fmt.Sprintf("[%s %s] %s", kind, event.Status, title)))
+	if event.Status != a3.StatusRunning {
+		return
+	}
+	if prompt := strings.TrimSpace(event.Prompt); prompt != "" && collapse(prompt) != title {
+		r.write(prompt)
+	}
+	for index, choice := range event.Choices {
+		line := fmt.Sprintf("  %d) %s", index+1, collapse(choice.Label))
+		if description := collapse(choice.Description); description != "" {
+			line += " — " + description
+		}
+		line += " [" + choice.ID + "]"
+		r.write(line)
+	}
+	switch {
+	case len(event.Choices) > 0 && event.AllowText && event.Multiple:
+		r.write("Reply with choice numbers or IDs separated by commas, free text, or /cancel.")
+	case len(event.Choices) > 0 && event.AllowText:
+		r.write("Reply with a choice number or ID, free text, or /cancel.")
+	case len(event.Choices) > 0 && event.Multiple:
+		r.write("Reply with choice numbers or IDs separated by commas; /cancel cancels.")
+	case len(event.Choices) > 0:
+		r.write("Reply with a choice number or ID; /cancel cancels.")
+	case event.AllowText:
+		r.write("Reply with text; /cancel cancels.")
+	default:
+		r.write("Reply with /cancel.")
 	}
 }
 

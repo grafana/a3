@@ -47,8 +47,9 @@ type chunk struct {
 // Data describes an application data update for ChatOptions.InitialData or
 // NamedData.
 type Data struct {
-	// Name becomes the chunk type data-{name}. "activity", "continuation", and
-	// "conversation" are reserved for provider-neutral a3 stream events.
+	// Name becomes the chunk type data-{name}. "activity", "continuation",
+	// "conversation", and "interaction" are reserved for provider-neutral a3
+	// stream events.
 	Name string
 	// ID optionally identifies stateful data that later chunks can reconcile.
 	ID string

@@ -58,6 +58,17 @@ type ChatOptions struct {
 // Vercel's UIMessage format. It always returns a settled a3 Result after a
 // successful start, including when the browser disconnects.
 func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, request a3.Request, options ChatOptions) (a3.Result, error) {
+	return serveChat(ctx, w, client, request, options, nil)
+}
+
+func serveChat(
+	ctx context.Context,
+	w http.ResponseWriter,
+	client *a3.Client,
+	request a3.Request,
+	options ChatOptions,
+	register func(*a3.Conversation) func(),
+) (a3.Result, error) {
 	if err := validateOptions(options); err != nil {
 		return a3.Result{}, err
 	}
@@ -76,6 +87,12 @@ func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, re
 	conversation, err := client.Start(context.WithoutCancel(ctx), request)
 	if err != nil {
 		return PipeStream(context.Background(), w, oneChunk(Finish(a3.Result{}, err)), options)
+	}
+	if register != nil {
+		release := register(conversation)
+		if release != nil {
+			defer release()
+		}
 	}
 	if options.MessageID == "" {
 		options.MessageID = conversation.ID()

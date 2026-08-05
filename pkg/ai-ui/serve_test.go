@@ -312,7 +312,7 @@ func assertSuccessfulConversationFrames(t *testing.T, frames []projectedConversa
 		t.Fatalf("conversation frames = %#v, want running, completed", frames)
 	}
 	wantStates := []a3.ConversationState{a3.ConversationStateRunning, a3.ConversationStateCompleted}
-	wantCapabilities := conversationCapabilitiesData{FollowUp: true}
+	wantCapabilities := conversationCapabilitiesData{FollowUp: true, Interactions: true}
 	for i, frame := range frames {
 		if frame.ID != result.ID || frame.Data.Provider != a3.TestEcho || frame.Data.State != wantStates[i] || frame.Data.Capabilities != wantCapabilities || frame.Data.Time.IsZero() {
 			t.Fatalf("conversation frame %d = %#v", i, frame)

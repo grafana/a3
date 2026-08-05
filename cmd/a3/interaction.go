@@ -1,0 +1,214 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/grafana/a3"
+)
+
+// unattendedInteractionHandler prevents ask and batch commands from waiting
+// indefinitely for input that no user is present to provide.
+func unattendedInteractionHandler(context.Context, a3.InteractionEvent) (a3.InteractionResponse, error) {
+	return a3.InteractionResponse{Cancel: true}, nil
+}
+
+type interactionReplier interface {
+	InteractionReply(context.Context, string, a3.InteractionResponse) error
+}
+
+type scannedInput struct {
+	line string
+	err  error
+	done bool
+}
+
+// forwardInteractiveInput is the sole reader of stdin for `a3 run`. Lines
+// answer queued provider interactions before they become ordinary follow-up
+// input, preventing two scanners from racing for the same terminal input.
+func forwardInteractiveInput(
+	ctx context.Context,
+	stdin io.Reader,
+	input io.WriteCloser,
+	conversation interactionReplier,
+	interactions <-chan a3.InteractionEvent,
+	stderr io.Writer,
+) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	lines := scanInteractiveInput(ctx, stdin)
+	var pending []a3.InteractionEvent
+	stdinDone := false
+	inputClosed := false
+
+	closeInput := func() {
+		if inputClosed {
+			return
+		}
+		inputClosed = true
+		if err := input.Close(); err != nil {
+			fmt.Fprintf(stderr, "close provider input: %v\n", err)
+		}
+	}
+
+	for interactions != nil || !stdinDone || len(pending) > 0 {
+		// Prefer an already-delivered interaction over an already-scanned line.
+		// This makes the next line unambiguously answer the visible prompt.
+		if interactions != nil {
+			select {
+			case interaction, ok := <-interactions:
+				if !ok {
+					interactions = nil
+					continue
+				}
+				if interaction.Status == a3.StatusRunning {
+					pending = append(pending, interaction)
+				}
+				continue
+			default:
+			}
+		}
+
+		if stdinDone && len(pending) > 0 {
+			interaction := pending[0]
+			pending = pending[1:]
+			if err := conversation.InteractionReply(ctx, interaction.ID, a3.InteractionResponse{Cancel: true}); err != nil {
+				fmt.Fprintf(stderr, "cancel interaction %s: %v\n", interaction.ID, err)
+			}
+			continue
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case interaction, ok := <-interactions:
+			if !ok {
+				interactions = nil
+				continue
+			}
+			if interaction.Status == a3.StatusRunning {
+				pending = append(pending, interaction)
+			}
+		case next, ok := <-lines:
+			if !ok {
+				lines = nil
+				stdinDone = true
+				closeInput()
+				continue
+			}
+			if next.err != nil {
+				fmt.Fprintf(stderr, "read interactive input: %v\n", next.err)
+			}
+			if next.done {
+				lines = nil
+				stdinDone = true
+				closeInput()
+				continue
+			}
+			if len(pending) == 0 {
+				if _, err := io.WriteString(input, next.line); err != nil {
+					fmt.Fprintf(stderr, "write provider input: %v\n", err)
+					return
+				}
+				continue
+			}
+
+			interaction := pending[0]
+			response, err := parseInteractionResponse(interaction, next.line)
+			if err == nil {
+				err = conversation.InteractionReply(ctx, interaction.ID, response)
+			}
+			if err == nil {
+				pending = pending[1:]
+				continue
+			}
+			fmt.Fprintf(stderr, "interaction reply: %v\n", err)
+			if !errors.Is(err, a3.ErrInteractionInvalid) {
+				pending = pending[1:]
+			}
+		}
+	}
+	closeInput()
+}
+
+func scanInteractiveInput(ctx context.Context, r io.Reader) <-chan scannedInput {
+	out := make(chan scannedInput)
+	go func() {
+		defer close(out)
+		scanner := bufio.NewScanner(r)
+		for scanner.Scan() {
+			select {
+			case out <- scannedInput{line: scanner.Text()}:
+			case <-ctx.Done():
+				return
+			}
+		}
+		next := scannedInput{err: scanner.Err(), done: true}
+		select {
+		case out <- next:
+		case <-ctx.Done():
+		}
+	}()
+	return out
+}
+
+func parseInteractionResponse(interaction a3.InteractionEvent, line string) (a3.InteractionResponse, error) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "/cancel" {
+		return a3.InteractionResponse{Cancel: true}, nil
+	}
+	if trimmed == "" {
+		return a3.InteractionResponse{}, fmt.Errorf("%w: response is empty", a3.ErrInteractionInvalid)
+	}
+
+	if len(interaction.Choices) > 0 {
+		choiceIDs, ok := selectedChoiceIDs(interaction.Choices, trimmed)
+		if ok {
+			if !interaction.Multiple && len(choiceIDs) > 1 {
+				return a3.InteractionResponse{}, fmt.Errorf("%w: select one choice", a3.ErrInteractionInvalid)
+			}
+			return a3.InteractionResponse{ChoiceIDs: choiceIDs}, nil
+		}
+	}
+	if interaction.AllowText {
+		return a3.InteractionResponse{Text: line}, nil
+	}
+	return a3.InteractionResponse{}, fmt.Errorf("%w: choose one of the listed responses", a3.ErrInteractionInvalid)
+}
+
+func selectedChoiceIDs(choices []a3.InteractionChoice, value string) ([]string, bool) {
+	parts := strings.Split(value, ",")
+	selected := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		id, ok := selectedChoiceID(choices, part)
+		if !ok {
+			return nil, false
+		}
+		if _, duplicate := seen[id]; duplicate {
+			continue
+		}
+		seen[id] = struct{}{}
+		selected = append(selected, id)
+	}
+	return selected, len(selected) > 0
+}
+
+func selectedChoiceID(choices []a3.InteractionChoice, value string) (string, bool) {
+	if number, err := strconv.Atoi(value); err == nil && number >= 1 && number <= len(choices) {
+		return choices[number-1].ID, true
+	}
+	for _, choice := range choices {
+		if value == choice.ID {
+			return choice.ID, true
+		}
+	}
+	return "", false
+}

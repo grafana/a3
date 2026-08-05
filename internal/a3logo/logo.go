@@ -1,11 +1,11 @@
-// Package a3logo draws the a3 mark: three overlapping A-shaped arrowheads, one
-// A for each of the three ways to run a3.
+// Package a3logo draws the internal a3 mark assets: three overlapping A-shaped
+// arrowheads, one A for each of the three ways to run a3.
 //
 // The mark is generated rather than hand-drawn so the README logo, the docs
 // site logo, and every icon size stay in step. Regenerate the PNGs in
 // docs/assets with:
 //
-//	go run ./cmd/a3-logo
+//	mise run logo
 package a3logo
 
 import (

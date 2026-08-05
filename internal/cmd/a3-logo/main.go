@@ -3,7 +3,7 @@
 //
 // Usage:
 //
-//	go run ./cmd/a3-logo [-dir docs/assets]
+//	go run ./internal/cmd/a3-logo [-dir docs/assets]
 package main
 
 import (
@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/grafana/a3/pkg/a3logo"
+	"github.com/grafana/a3/internal/a3logo"
 )
 
 func main() {

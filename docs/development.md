@@ -69,20 +69,16 @@ a3 ask --provider testecho "hello"
 ## Logo Assets
 
 The a3 mark is three overlapping A-shaped arrowheads, one for each way to run
-a3, and it is drawn in code by `pkg/a3logo` rather than kept as a binary
+a3, and it is drawn in code by `internal/a3logo` rather than kept as a binary
 original. The logo and icon PNGs in `docs/assets` are generated output:
 
 ```sh
-go run ./cmd/a3-logo
+mise run logo
 ```
 
 `TestLogoAssetsMatchGeneratedMark` fails when a checked-in PNG drifts from the
-renderer, so a logo change is a change to `pkg/a3logo` plus regenerated assets.
-Regenerate them through the test when that is easier than running the command:
-
-```sh
-go test . -run TestLogoAssetsMatchGeneratedMark -regenerate-logo
-```
+renderer, so a logo change is a change to `internal/a3logo` plus regenerated
+assets.
 
 ## Documentation
 

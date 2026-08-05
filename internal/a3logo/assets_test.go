@@ -1,6 +1,6 @@
 // Test overview:
 //
-// System under test: the a3logo asset manifest and the PNG writer behind cmd/a3-logo.
+// System under test: the internal a3logo asset manifest and PNG writer.
 // These tests exercise the file list, the sizes each PNG is written at, and failures when the target directory is missing.
 // The suite protects docs/assets from losing an icon size or gaining a differently sized logo.
 

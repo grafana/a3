@@ -3,7 +3,7 @@
 These are the proposal assets used to choose the project mark. Option 05
 Arrowhead Ribbon is now the selected production logo; the generated PNG logo and
 icon assets in `docs/assets/` are rendered from the same geometry in
-`pkg/a3logo`.
+`internal/a3logo`.
 
 | Option | Preview | Rationale |
 | --- | --- | --- |

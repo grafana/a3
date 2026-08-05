@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 )
 
 func TestPipeStreamProjectsTextAndReconcilesActivity(t *testing.T) {
@@ -85,7 +85,7 @@ func TestPipeStreamProjectsAndReconcilesProcessLifecycle(t *testing.T) {
 	got, err := PipeStream(context.Background(), response, chunkStream(
 		Event(a3.ProcessEvent{
 			ID:       "a3-process-1",
-			Provider: a3.ProviderCodex,
+			Provider: a3.Codex,
 			State:    a3.ProcessStateQueued,
 			Supports: a3.ProcessSupport{Interrupt: true},
 			ExitCode: -1,
@@ -93,7 +93,7 @@ func TestPipeStreamProjectsAndReconcilesProcessLifecycle(t *testing.T) {
 		}),
 		Event(a3.ProcessEvent{
 			ID:       "a3-process-1",
-			Provider: a3.ProviderCodex,
+			Provider: a3.Codex,
 			State:    a3.ProcessStateRunning,
 			Supports: a3.ProcessSupport{Interrupt: true},
 			PID:      43122,
@@ -103,7 +103,7 @@ func TestPipeStreamProjectsAndReconcilesProcessLifecycle(t *testing.T) {
 		}),
 		Event(a3.ProcessEvent{
 			ID:       "a3-process-1",
-			Provider: a3.ProviderCodex,
+			Provider: a3.Codex,
 			State:    a3.ProcessStateCompleted,
 			Supports: a3.ProcessSupport{Interrupt: true},
 			PID:      43122,
@@ -176,7 +176,7 @@ func TestPipeStreamProjectsFailedAndStoppedProcessStatesBeforeTransportTerminal(
 			got, err := PipeStream(context.Background(), response, chunkStream(
 				Event(a3.ProcessEvent{
 					ID:       "a3-process-1",
-					Provider: a3.ProviderCodex,
+					Provider: a3.Codex,
 					State:    test.state,
 					PID:      43122,
 					PGID:     43122,

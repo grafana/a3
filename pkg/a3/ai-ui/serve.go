@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 )
 
 // ErrAborted reports that the HTTP request or projected stream ended before

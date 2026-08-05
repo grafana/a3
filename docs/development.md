@@ -31,10 +31,8 @@ go test ./...
 
 The suite includes:
 
-- root-level repository contract tests for README, docs, CI, and branch
-  protection.
+- package contract and integration tests at the module root.
 - CLI tests under `cmd/a3`.
-- package contract and integration tests under `pkg/a3`.
 - pinned Vercel AI SDK client compatibility tests under
   `pkg/a3/ai-ui/testdata`.
 - process lifecycle coverage using `cmd/a3-testecho`.

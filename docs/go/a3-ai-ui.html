@@ -232,12 +232,12 @@ the A3 process completed normally.
 		
 			
 			
-			<h2 id="NewHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/handler.go?s=841:940#L17">NewHandler</a>
+			<h2 id="NewHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/handler.go?s=834:933#L17">NewHandler</a>
 				<a class="permalink" href="#NewHandler">&#xb6;</a>
 				
 				
 			</h2>
-			<pre>func NewHandler(client *<a href="a3.html">a3</a>.<a href="a3.html#Client">Client</a>, prepare func(*<a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Request">Request</a>, <a href="#Message">Message</a>) (<a href="#Chat">Chat</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)) <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Handler">Handler</a></pre>
+			<pre>func NewHandler(client *<a href="index.html">a3</a>.<a href="index.html#Client">Client</a>, prepare func(*<a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Request">Request</a>, <a href="#Message">Message</a>) (<a href="#Chat">Chat</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)) <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Handler">Handler</a></pre>
 			<p>NewHandler returns an HTTP handler for Vercel&apos;s DefaultChatTransport.
 Prepare supplies application-owned A3 settings and optional completion work
 after the handler has decoded and validated the incoming UIMessage. Request
@@ -249,12 +249,12 @@ bodies are limited to 1 MiB.
 		
 			
 			
-			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1662:1782#L52">PipeStream</a>
+			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1655:1775#L52">PipeStream</a>
 				<a class="permalink" href="#PipeStream">&#xb6;</a>
 				
 				
 			</h2>
-			<pre>func PipeStream(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, w <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#ResponseWriter">ResponseWriter</a>, chunks &lt;-chan <a href="#Chunk">Chunk</a>, options <a href="#ChatOptions">ChatOptions</a>) (<a href="a3.html">a3</a>.<a href="a3.html#Result">Result</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+			<pre>func PipeStream(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, w <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#ResponseWriter">ResponseWriter</a>, chunks &lt;-chan <a href="#Chunk">Chunk</a>, options <a href="#ChatOptions">ChatOptions</a>) (<a href="index.html">a3</a>.<a href="index.html#Result">Result</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
 			<p>PipeStream projects captured provider-neutral chunks into Vercel&apos;s UIMessage
 SSE protocol. It is intended for applications that persist or fan out A3
 events independently of an HTTP request. The source must end with a Finish or
@@ -266,12 +266,12 @@ Abort chunk.
 		
 			
 			
-			<h2 id="ServeChat">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/serve.go?s=1961:2098#L50">ServeChat</a>
+			<h2 id="ServeChat">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/serve.go?s=1954:2091#L50">ServeChat</a>
 				<a class="permalink" href="#ServeChat">&#xb6;</a>
 				
 				
 			</h2>
-			<pre>func ServeChat(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, w <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#ResponseWriter">ResponseWriter</a>, client *<a href="a3.html">a3</a>.<a href="a3.html#Client">Client</a>, request <a href="a3.html">a3</a>.<a href="a3.html#Request">Request</a>, options <a href="#ChatOptions">ChatOptions</a>) (<a href="a3.html">a3</a>.<a href="a3.html#Result">Result</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+			<pre>func ServeChat(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, w <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#ResponseWriter">ResponseWriter</a>, client *<a href="index.html">a3</a>.<a href="index.html#Client">Client</a>, request <a href="index.html">a3</a>.<a href="index.html#Request">Request</a>, options <a href="#ChatOptions">ChatOptions</a>) (<a href="index.html">a3</a>.<a href="index.html#Result">Result</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
 			<p>ServeChat enqueues A3 and projects its ordered provider-neutral stream into
 Vercel&apos;s UIMessage format. It always returns a settled A3 Result after a
 successful enqueue, including when the browser disconnects.
@@ -283,7 +283,7 @@ successful enqueue, including when the browser disconnects.
 		
 			
 			
-			<h2 id="Chat">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/handler.go?s=260:576#L3">Chat</a>
+			<h2 id="Chat">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/handler.go?s=253:569#L3">Chat</a>
 				<a class="permalink" href="#Chat">&#xb6;</a>
 				
 				
@@ -294,11 +294,11 @@ called after ServeChat returns with its settled result and detailed error.
 			<pre>type Chat struct {
 <span id="Chat.Request"></span>    <span class="comment">// Request configures the A3 process. NewHandler always replaces Prompt with</span>
     <span class="comment">// the decoded user text.</span>
-    Request <a href="a3.html">a3</a>.<a href="a3.html#Request">Request</a>
+    Request <a href="index.html">a3</a>.<a href="index.html#Request">Request</a>
 <span id="Chat.Options"></span>    <span class="comment">// Options configures the browser stream.</span>
     Options <a href="#ChatOptions">ChatOptions</a>
 <span id="Chat.Finished"></span>    <span class="comment">// Finished can persist conversation state or report the detailed error.</span>
-    Finished func(<a href="a3.html">a3</a>.<a href="a3.html#Result">Result</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)
+    Finished func(<a href="index.html">a3</a>.<a href="index.html#Result">Result</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)
 }
 </pre>
 
@@ -316,7 +316,7 @@ called after ServeChat returns with its settled result and detailed error.
 		
 			
 			
-			<h2 id="ChatOptions">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/serve.go?s=1012:1741#L29">ChatOptions</a>
+			<h2 id="ChatOptions">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/serve.go?s=1005:1734#L29">ChatOptions</a>
 				<a class="permalink" href="#ChatOptions">&#xb6;</a>
 				
 				
@@ -358,7 +358,7 @@ ServeChat.
 		
 			
 			
-			<h2 id="Chunk">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=344:471#L15">Chunk</a>
+			<h2 id="Chunk">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=337:464#L15">Chunk</a>
 				<a class="permalink" href="#Chunk">&#xb6;</a>
 				
 				
@@ -381,7 +381,7 @@ NamedData, Finish, or Abort.
 
 			
 				
-				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1322:1353#L44">Abort</a>
+				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1315:1346#L44">Abort</a>
 					<a class="permalink" href="#Abort">&#xb6;</a>
 					
 					
@@ -393,12 +393,12 @@ NamedData, Finish, or Abort.
 				
 			
 				
-				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=663:701#L27">Event</a>
+				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=656:694#L27">Event</a>
 					<a class="permalink" href="#Event">&#xb6;</a>
 					
 					
 				</h3>
-				<pre>func Event(event <a href="a3.html">a3</a>.<a href="a3.html#StreamEvent">StreamEvent</a>) <a href="#Chunk">Chunk</a></pre>
+				<pre>func Event(event <a href="index.html">a3</a>.<a href="index.html#StreamEvent">StreamEvent</a>) <a href="#Chunk">Chunk</a></pre>
 				<p>Event projects one captured A3 stream event. Process and activity snapshots
 become persistent data-process and data-activity state. Text becomes an
 incremental assistant text part.
@@ -407,12 +407,12 @@ incremental assistant text part.
 				
 			
 				
-				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1129:1175#L39">Finish</a>
+				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1122:1168#L39">Finish</a>
 					<a class="permalink" href="#Finish">&#xb6;</a>
 					
 					
 				</h3>
-				<pre>func Finish(result <a href="a3.html">a3</a>.<a href="a3.html#Result">Result</a>, err <a href="https://pkg.go.dev/builtin#error">error</a>) <a href="#Chunk">Chunk</a></pre>
+				<pre>func Finish(result <a href="index.html">a3</a>.<a href="index.html#Result">Result</a>, err <a href="https://pkg.go.dev/builtin#error">error</a>) <a href="#Chunk">Chunk</a></pre>
 				<p>Finish settles a stream with the provider result and detailed server-side
 error. PipeStream sends only ChatOptions.PublicError to the browser.
 
@@ -420,7 +420,7 @@ error. PipeStream sends only ChatOptions.PublicError to the browser.
 				
 			
 				
-				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=898:929#L33">NamedData</a>
+				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=891:922#L33">NamedData</a>
 					<a class="permalink" href="#NamedData">&#xb6;</a>
 					
 					
@@ -472,7 +472,7 @@ NamedData.
 		
 			
 			
-			<h2 id="DisconnectPolicy">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/serve.go?s=413:438#L12">DisconnectPolicy</a>
+			<h2 id="DisconnectPolicy">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/serve.go?s=406:431#L12">DisconnectPolicy</a>
 				<a class="permalink" href="#DisconnectPolicy">&#xb6;</a>
 				
 				

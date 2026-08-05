@@ -17,17 +17,17 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 )
 
 func TestServeChatStreamsA3ProcessAsUIMessage(t *testing.T) {
 	t.Parallel()
 
-	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()))
-	defer cleanup()
+	client := a3.New(a3.WithStateDir(t.TempDir()))
+	defer client.Close()
 	response := httptest.NewRecorder()
 	result, err := ServeChat(context.Background(), response, client, a3.Request{
-		Provider:    a3.ProviderTestEcho,
+		Provider:    a3.TestEcho,
 		CommandPath: testEchoBinary(t),
 		ExtraArgs:   []string{"slow"},
 	}, ChatOptions{
@@ -68,11 +68,11 @@ func TestServeChatStreamsA3ProcessAsUIMessage(t *testing.T) {
 func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 	t.Parallel()
 
-	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()))
-	defer cleanup()
+	client := a3.New(a3.WithStateDir(t.TempDir()))
+	defer client.Close()
 	response := httptest.NewRecorder()
 	result, err := ServeChat(context.Background(), response, client, a3.Request{
-		Provider:    a3.ProviderTestEcho,
+		Provider:    a3.TestEcho,
 		CommandPath: testEchoBinary(t),
 		ExtraArgs:   []string{"error"},
 	}, ChatOptions{MessageID: "assistant-1", TextPartID: "text-1", PublicError: "Agent unavailable"})
@@ -101,8 +101,8 @@ func TestServeChatReturnsDetailedErrorAndStreamsSafeError(t *testing.T) {
 func TestServeChatStreamsSafeEnqueueError(t *testing.T) {
 	t.Parallel()
 
-	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()))
-	defer cleanup()
+	client := a3.New(a3.WithStateDir(t.TempDir()))
+	defer client.Close()
 	ids := make(map[string]struct{})
 	for range 2 {
 		response := httptest.NewRecorder()
@@ -150,12 +150,12 @@ func TestServeChatStreamsSafeEnqueueError(t *testing.T) {
 func TestServeChatRepresentsCancellationSeparatelyFromFailure(t *testing.T) {
 	t.Parallel()
 
-	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()))
-	defer cleanup()
+	client := a3.New(a3.WithStateDir(t.TempDir()))
+	defer client.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	response := newCancelingResponse(cancel, 4)
 	result, err := ServeChat(ctx, response, client, a3.Request{
-		Provider:    a3.ProviderTestEcho,
+		Provider:    a3.TestEcho,
 		CommandPath: testEchoBinary(t),
 		ExtraArgs:   []string{"hang"},
 	}, ChatOptions{MessageID: "assistant-1", TextPartID: "text-1", DisconnectPolicy: CancelProcess})
@@ -179,12 +179,12 @@ func TestServeChatRepresentsCancellationSeparatelyFromFailure(t *testing.T) {
 func TestContinueProcessCapturesResultAfterBrowserCancellation(t *testing.T) {
 	t.Parallel()
 
-	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()))
-	defer cleanup()
+	client := a3.New(a3.WithStateDir(t.TempDir()))
+	defer client.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	response := newCancelingResponse(cancel, 4)
 	result, err := ServeChat(ctx, response, client, a3.Request{
-		Provider:    a3.ProviderTestEcho,
+		Provider:    a3.TestEcho,
 		CommandPath: testEchoBinary(t),
 		ExtraArgs:   []string{"slow"},
 	}, ChatOptions{DisconnectPolicy: ContinueProcess})
@@ -315,7 +315,7 @@ func assertSuccessfulProcessFrames(t *testing.T, frames []projectedProcessFrame,
 	wantStates := []a3.ProcessState{a3.ProcessStateQueued, a3.ProcessStateRunning, a3.ProcessStateCompleted}
 	wantSupports := processSupportData{Input: true}
 	for i, frame := range frames {
-		if frame.ID != result.ID || frame.Data.Provider != a3.ProviderTestEcho || frame.Data.State != wantStates[i] || frame.Data.Supports != wantSupports || frame.Data.Time.IsZero() {
+		if frame.ID != result.ID || frame.Data.Provider != a3.TestEcho || frame.Data.State != wantStates[i] || frame.Data.Supports != wantSupports || frame.Data.Time.IsZero() {
 			t.Fatalf("process frame %d = %#v", i, frame)
 		}
 	}

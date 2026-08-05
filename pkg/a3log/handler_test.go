@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 	"github.com/grafana/a3/pkg/a3log"
 )
 
@@ -35,14 +35,14 @@ func TestHandlerLogsProcessLifecycle(t *testing.T) {
 	var _ a3.ProcessHandler = handler
 
 	bin := buildTestEcho(t)
-	c, cleanup := a3.NewClient(
+	c := a3.New(
 		a3.WithStateDir(t.TempDir()),
 		a3.WithHandler(handler),
 	)
-	defer cleanup()
+	defer c.Close()
 
 	result, err := c.Ask(context.Background(), a3.Request{
-		Provider:    a3.ProviderTestEcho,
+		Provider:    a3.TestEcho,
 		CommandPath: bin,
 		Prompt:      "hello",
 	})
@@ -53,23 +53,23 @@ func TestHandlerLogsProcessLifecycle(t *testing.T) {
 	records := decodeRecords(t, logs.String())
 	assertRecord(t, records, "a3 process started", map[string]any{
 		"id":       result.ID,
-		"provider": string(a3.ProviderTestEcho),
+		"provider": string(a3.TestEcho),
 		"status":   "running",
 	})
 	assertRecord(t, records, "a3 process event", map[string]any{
 		"id":          result.ID,
-		"provider":    string(a3.ProviderTestEcho),
+		"provider":    string(a3.TestEcho),
 		"event_type":  string(a3.EventStdout),
 		"event_bytes": float64(len("echo: hello")),
 	})
 	assertRecord(t, records, "a3 process event", map[string]any{
 		"id":         result.ID,
-		"provider":   string(a3.ProviderTestEcho),
+		"provider":   string(a3.TestEcho),
 		"event_type": string(a3.EventExit),
 	})
 	assertRecord(t, records, "a3 process finished", map[string]any{
 		"id":           result.ID,
-		"provider":     string(a3.ProviderTestEcho),
+		"provider":     string(a3.TestEcho),
 		"status":       "succeeded",
 		"exit_code":    float64(0),
 		"stdout_bytes": float64(len(result.Output)),
@@ -86,15 +86,15 @@ func TestHandlerDoesNotLogPromptOrStreamContentByDefault(t *testing.T) {
 	}))
 
 	bin := buildTestEcho(t)
-	c, cleanup := a3.NewClient(
+	c := a3.New(
 		a3.WithStateDir(t.TempDir()),
 		a3.WithHandler(a3log.NewHandler(logger)),
 	)
-	defer cleanup()
+	defer c.Close()
 
 	const secret = "classified-token"
 	if _, err := c.Ask(context.Background(), a3.Request{
-		Provider:    a3.ProviderTestEcho,
+		Provider:    a3.TestEcho,
 		CommandPath: bin,
 		Prompt:      secret,
 	}); err != nil {
@@ -119,7 +119,7 @@ func TestHandlerLogsRunFinishedTiming(t *testing.T) {
 	finished := started.Add(2*time.Second + 345*time.Millisecond)
 	handler.Finished(context.Background(), a3.Result{
 		ID:         "process_timing",
-		Provider:   a3.ProviderClaude,
+		Provider:   a3.Claude,
 		ExitCode:   0,
 		StartedAt:  started,
 		FinishedAt: finished,
@@ -129,7 +129,7 @@ func TestHandlerLogsRunFinishedTiming(t *testing.T) {
 	records := decodeRecords(t, logs.String())
 	assertRecord(t, records, "a3 process finished", map[string]any{
 		"id":          "process_timing",
-		"provider":    string(a3.ProviderClaude),
+		"provider":    string(a3.Claude),
 		"started_at":  started.Format(time.RFC3339Nano),
 		"finished_at": finished.Format(time.RFC3339Nano),
 		"duration_ms": float64(2345),

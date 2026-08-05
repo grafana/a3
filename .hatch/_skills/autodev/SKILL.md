@@ -219,7 +219,7 @@ only when the PR fully resolves them:
 
 ## Code Tour
 - [cmd/a3/main.go](cmd/a3/main.go): wires the new CLI behavior
-- [pkg/a3/process_lifecycle.go](pkg/a3/process_lifecycle.go): updates process lifecycle handling
+- [process_lifecycle.go](process_lifecycle.go): updates process lifecycle handling
 
 ## Tests
 - `go test ./...`

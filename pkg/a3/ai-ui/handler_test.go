@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 )
 
 func TestHandlerDecodesAndServesChat(t *testing.T) {
 	t.Parallel()
 
-	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()))
-	defer cleanup()
+	client := a3.New(a3.WithStateDir(t.TempDir()))
+	defer client.Close()
 	finished := make(chan a3.Result, 1)
 	handler := NewHandler(client, func(_ *http.Request, message Message) (Chat, error) {
 		if message.ChatID() != "chat-1" || message.UserText() != "hello" {
@@ -29,7 +29,7 @@ func TestHandlerDecodesAndServesChat(t *testing.T) {
 		}
 		return Chat{
 			Request: a3.Request{
-				Provider:    a3.ProviderTestEcho,
+				Provider:    a3.TestEcho,
 				CommandPath: testEchoBinary(t),
 				ExtraArgs:   []string{"slow"},
 			},
@@ -114,8 +114,8 @@ func TestHandlerReturnsHTTPErrorBeforeStreaming(t *testing.T) {
 func TestHandlerFinishedReceivesServeError(t *testing.T) {
 	t.Parallel()
 
-	client, cleanup := a3.NewClient(a3.WithStateDir(t.TempDir()))
-	defer cleanup()
+	client := a3.New(a3.WithStateDir(t.TempDir()))
+	defer client.Close()
 	finished := make(chan error, 1)
 	handler := NewHandler(client, func(*http.Request, Message) (Chat, error) {
 		return Chat{

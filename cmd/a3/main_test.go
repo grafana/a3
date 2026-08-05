@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 	"github.com/grafana/a3/pkg/mockproc"
 )
 
@@ -184,7 +184,7 @@ func TestRunAskBatchPipelinesPromptFilesWhenQueueIsFull(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.ProviderCodex}, prompts, &stdout, &stderr, false)
+	code := runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.Codex}, prompts, &stdout, &stderr, false)
 	if code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -213,7 +213,7 @@ func TestRunAskBatchPrintsPromptFilesAsTheyFinish(t *testing.T) {
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.ProviderCodex}, prompts, stdout, &stderr, false)
+		done <- runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.Codex}, prompts, stdout, &stderr, false)
 	}()
 
 	first := queue.nextProcess(t)
@@ -253,7 +253,7 @@ func TestRunAskBatchPrintsNormalizedProviderMessages(t *testing.T) {
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.ProviderGemini}, []promptValue{{Source: "one.md", Text: "one"}}, stdout, &stderr, false)
+		done <- runAskBatchProcesses(context.Background(), queue, a3.Request{Provider: a3.Gemini}, []promptValue{{Source: "one.md", Text: "one"}}, stdout, &stderr, false)
 	}()
 
 	process := queue.nextProcess(t)
@@ -698,15 +698,15 @@ func TestCLIAskWritesProcessLifecycleLogWithOutputLogDir(t *testing.T) {
 
 	records := decodeCLILogRecords(t, data)
 	assertCLILogRecord(t, records, "a3 process started", map[string]any{
-		"provider": string(a3.ProviderTestEcho),
+		"provider": string(a3.TestEcho),
 		"status":   "running",
 	})
 	assertCLILogRecord(t, records, "a3 process event", map[string]any{
-		"provider":   string(a3.ProviderTestEcho),
+		"provider":   string(a3.TestEcho),
 		"event_type": string(a3.EventStdout),
 	})
 	assertCLILogRecord(t, records, "a3 process finished", map[string]any{
-		"provider":  string(a3.ProviderTestEcho),
+		"provider":  string(a3.TestEcho),
 		"status":    "succeeded",
 		"exit_code": float64(0),
 	})
@@ -1113,9 +1113,9 @@ func TestCLIKillKnownRun(t *testing.T) {
 	cfg := runConfig{stateDir: stateDir, testEchoBin: bin}
 
 	eventTap := newCLIProcessEventTap()
-	client, cleanup := a3.NewClient(a3.WithStateDir(stateDir), a3.WithHandler(eventTap))
-	defer cleanup()
-	run, err := client.Enqueue(t.Context(), a3.Request{Provider: a3.ProviderTestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
+	client := a3.New(a3.WithStateDir(stateDir), a3.WithHandler(eventTap))
+	defer client.Close()
+	run, err := client.Enqueue(t.Context(), a3.Request{Provider: a3.TestEcho, CommandPath: bin, ExtraArgs: []string{"hang"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1204,67 +1204,67 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 		{
 			name: "codex known value",
 			args: []string{"--provider", "codex", "--codex-model", "gpt-5.5", "prompt"},
-			want: a3.Request{Provider: a3.ProviderCodex, Model: "gpt-5.5"},
+			want: a3.Request{Provider: a3.Codex, Model: "gpt-5.5"},
 		},
 		{
 			name: "codex sandbox",
 			args: []string{"--provider", "codex", "--codex-sandbox", "read-only", "prompt"},
-			want: a3.Request{Provider: a3.ProviderCodex, Sandbox: "read-only"},
+			want: a3.Request{Provider: a3.Codex, Sandbox: "read-only"},
 		},
 		{
 			name: "codex equals form",
 			args: []string{"--provider", "codex", "--codex-model=gpt-5.5"},
-			want: a3.Request{Provider: a3.ProviderCodex, Model: "gpt-5.5"},
+			want: a3.Request{Provider: a3.Codex, Model: "gpt-5.5"},
 		},
 		{
 			name: "codex known value without trailing prompt",
 			args: []string{"--provider", "codex", "--codex-model", "gpt-5.5"},
-			want: a3.Request{Provider: a3.ProviderCodex, Model: "gpt-5.5"},
+			want: a3.Request{Provider: a3.Codex, Model: "gpt-5.5"},
 		},
 		{
 			name: "claude known value without trailing prompt",
 			args: []string{"--provider", "claude", "--claude-model", "sonnet"},
-			want: a3.Request{Provider: a3.ProviderClaude, Model: "sonnet"},
+			want: a3.Request{Provider: a3.Claude, Model: "sonnet"},
 		},
 		{
 			name: "claude model",
 			args: []string{"--provider", "claude", "--claude-model", "sonnet", "prompt"},
-			want: a3.Request{Provider: a3.ProviderClaude, Model: "sonnet"},
+			want: a3.Request{Provider: a3.Claude, Model: "sonnet"},
 		},
 		{
 			name: "opencode unknown value",
 			args: []string{"--provider", "opencode", "--opencode-session-mode", "continue", "prompt"},
-			want: a3.Request{Provider: a3.ProviderOpencode, ExtraArgs: []string{"--session-mode", "continue"}},
+			want: a3.Request{Provider: a3.Opencode, ExtraArgs: []string{"--session-mode", "continue"}},
 		},
 		{
 			name: "gemini model",
 			args: []string{"--provider", "gemini", "--gemini-model", "gemini-2.5-pro", "prompt"},
-			want: a3.Request{Provider: a3.ProviderGemini, Model: "gemini-2.5-pro"},
+			want: a3.Request{Provider: a3.Gemini, Model: "gemini-2.5-pro"},
 		},
 		{
 			name: "cursor model",
 			args: []string{"--provider", "cursor", "--cursor-model", "gpt-5", "prompt"},
-			want: a3.Request{Provider: a3.ProviderCursor, Model: "gpt-5"},
+			want: a3.Request{Provider: a3.Cursor, Model: "gpt-5"},
 		},
 		{
 			name: "qwen equals form",
 			args: []string{"--provider", "qwen", "--qwen-model=qwen3-coder-plus"},
-			want: a3.Request{Provider: a3.ProviderQwen, Model: "qwen3-coder-plus"},
+			want: a3.Request{Provider: a3.Qwen, Model: "qwen3-coder-plus"},
 		},
 		{
 			name: "pi provider and model",
 			args: []string{"--provider", "pi", "--pi-provider", "anthropic", "--pi-model", "claude-sonnet-4-5", "prompt"},
-			want: a3.Request{Provider: a3.ProviderPi, Model: "claude-sonnet-4-5", ExtraArgs: []string{"--provider", "anthropic"}},
+			want: a3.Request{Provider: a3.Pi, Model: "claude-sonnet-4-5", ExtraArgs: []string{"--provider", "anthropic"}},
 		},
 		{
 			name: "pi session value without trailing prompt",
 			args: []string{"--provider", "pi", "--pi-session", "session-123"},
-			want: a3.Request{Provider: a3.ProviderPi, ExtraArgs: []string{"--session", "session-123"}},
+			want: a3.Request{Provider: a3.Pi, ExtraArgs: []string{"--session", "session-123"}},
 		},
 		{
 			name: "pi system prompt value without trailing prompt",
 			args: []string{"--provider", "pi", "--pi-system-prompt", "Be concise."},
-			want: a3.Request{Provider: a3.ProviderPi, ExtraArgs: []string{"--system-prompt", "Be concise."}},
+			want: a3.Request{Provider: a3.Pi, ExtraArgs: []string{"--system-prompt", "Be concise."}},
 		},
 	}
 	for _, tt := range tests {
@@ -1294,7 +1294,7 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Provider != a3.ProviderCodex || req.Conversation != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
+	if req.Provider != a3.Codex || req.Conversation != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
 		t.Fatalf("request = %#v", req)
 	}
 	if req.Model != "gpt-5.5" || len(req.ExtraArgs) != 0 {

@@ -5,7 +5,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 )
 
 var _ a3.ProcessHandler = (*Handler)(nil)

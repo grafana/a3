@@ -1,6 +1,7 @@
 # a3
 
-`github.com/grafana/a3/pkg/a3` is the public Go package behind a3. It runs CLI
+`github.com/grafana/a3/pkg/a3` is the compatibility implementation package
+behind the primary `github.com/grafana/a3` API. It runs CLI
 coding agents — Claude, Codex, Gemini, Cursor, Qwen, opencode, and Pi — as child processes
 and gives you one small, uniform API to enqueue them, stream their output, manage
 their lifecycle, and run batches of them concurrently.

@@ -16,7 +16,7 @@ a3 runs coding agents from GitHub Actions, a local CLI, or a Go API.
   workflow.
 - [CLI](docs/cli-usage.md) — run and manage coding agents from your terminal.
 - [Go API](docs/go-api.md) — add coding agents to Go programs with
-  `github.com/grafana/a3/pkg/a3` and Vercel AI SDK UIs.
+  `github.com/grafana/a3` and Vercel AI SDK UIs.
 
 The most common setup is issue-driven: add an `AGENT` label to an issue, let the
 GitHub Action start a provider such as Claude or Codex, and review the pull

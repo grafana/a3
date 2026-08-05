@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#375EAB">
 
-  <title>/src/github.com/grafana/a3/pkg - Go Documentation Server</title>
+  <title>a3 - Go Documentation Server</title>
 
 <link type="text/css" rel="stylesheet" href="assets/style.css">
 
@@ -38,7 +38,7 @@
 
 
   <h1>
-    Directory /src/github.com/grafana/a3/pkg
+    Package a3
     <span class="text-muted"></span>
   </h1>
 
@@ -63,11 +63,1071 @@
 	correspond to Go identifiers).
 -->
 
+	<script>
+	document.ANALYSIS_DATA = null;
+	document.CALLGRAPH = null;
+	</script>
+
+	
+		
+		<div id="short-nav">
+			<dl>
+			<dd><code>import "github.com/grafana/a3"</code></dd>
+			</dl>
+			<dl>
+			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
+			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
+			
+			
+				<dd><a href="#pkg-subdirectories">Subdirectories</a></dd>
+			
+			</dl>
+		</div>
+		<!-- The package's Name is printed as title by the top-level template -->
+		<div id="pkg-overview" class="toggleVisible">
+			<div class="collapsed">
+				<h2 class="toggleButton" title="Click to show Overview section">Overview ▹</h2>
+			</div>
+			<div class="expanded">
+				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
+				<p>Package a3 runs CLI coding agents behind one provider-neutral Go API.
+<p>Create a <a href="#Client">Client</a> with <a href="#New">New</a>, describe work with a <a href="#Request">Request</a>, and use
+[Client.Ask] for a settled response or [Client.Enqueue] for ordered process,
+text, and activity events.
+
+				
+			</div>
+		</div>
+
+		<div id="pkg-index" class="toggleVisible">
+		<div class="collapsed">
+			<h2 class="toggleButton" title="Click to show Index section">Index ▹</h2>
+		</div>
+		<div class="expanded">
+			<h2 class="toggleButton" title="Click to hide Index section">Index ▾</h2>
+
+		<!-- Table of contents for API; must be named manual-nav to turn off auto nav. -->
+			<div id="manual-nav">
+			<dl>
+			
+				<dd><a href="#pkg-constants">Constants</a></dd>
+			
+			
+				<dd><a href="#pkg-variables">Variables</a></dd>
+			
+			
+				
+				<dd><a href="#SignalProcess">func SignalProcess(stateDir, id string, hard bool) error</a></dd>
+			
+			
+				
+				<dd><a href="#ActivityEvent">type ActivityEvent</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ActivityKind">type ActivityKind</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ActivityStatus">type ActivityStatus</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Client">type Client</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#New">func New(opts ...Option) *Client</a></dd>
+				
+				
+			
+				
+				<dd><a href="#CommandSpec">type CommandSpec</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ConversationID">type ConversationID</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#EncodeConversation">func EncodeConversation(values map[string]string) ConversationID</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Event">type Event</a></dd>
+				
+				
+			
+				
+				<dd><a href="#EventType">type EventType</a></dd>
+				
+				
+			
+				
+				<dd><a href="#O11y">type O11y</a></dd>
+				
+				
+			
+				
+				<dd><a href="#O11yBackend">type O11yBackend</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Option">type Option</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#WithHandler">func WithHandler(handler ProcessHandler) Option</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#WithMaxConcurrent">func WithMaxConcurrent(n int) Option</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#WithStateDir">func WithStateDir(dir string) Option</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Process">type Process</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ProcessEvent">type ProcessEvent</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ProcessHandler">type ProcessHandler</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ProcessInfo">type ProcessInfo</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#ListProcesses">func ListProcesses(stateDir string) ([]ProcessInfo, error)</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ProcessState">type ProcessState</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ProcessSupport">type ProcessSupport</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Provider">type Provider</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ProviderInfo">type ProviderInfo</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#DiscoverProviders">func DiscoverProviders(ctx context.Context) ([]ProviderInfo, error)</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Request">type Request</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#LoadTaskFile">func LoadTaskFile(path string) (Request, error)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#LoadTaskFileWithDefaults">func LoadTaskFileWithDefaults(path string, defaults TaskFileDefaults) (Request, error)</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Result">type Result</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Sandbox">type Sandbox</a></dd>
+				
+				
+			
+				
+				<dd><a href="#StreamEvent">type StreamEvent</a></dd>
+				
+				
+			
+				
+				<dd><a href="#TaskFileDefaults">type TaskFileDefaults</a></dd>
+				
+				
+			
+				
+				<dd><a href="#TextEvent">type TextEvent</a></dd>
+				
+				
+			
+			
+			</dl>
+			</div><!-- #manual-nav -->
+
+		
+
+		
+			<h3>Package files</h3>
+			<p>
+			<span style="font-size:90%">
+			
+				<a href="https://github.com/grafana/a3/blob/main/a3.go">a3.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/doc.go">doc.go</a>
+			
+			</span>
+			</p>
+		
+		</div><!-- .expanded -->
+		</div><!-- #pkg-index -->
+
+		
+
+		
+			<h2 id="pkg-constants">Constants</h2>
+			
+				
+				<pre>const (
+    <span id="SandboxReadOnly">SandboxReadOnly</span>         = <a href="a3.html">core</a>.<a href="a3.html#SandboxReadOnly">SandboxReadOnly</a>
+    <span id="SandboxWorkspaceWrite">SandboxWorkspaceWrite</span>   = <a href="a3.html">core</a>.<a href="a3.html#SandboxWorkspaceWrite">SandboxWorkspaceWrite</a>
+    <span id="SandboxDangerFullAccess">SandboxDangerFullAccess</span> = <a href="a3.html">core</a>.<a href="a3.html#SandboxDangerFullAccess">SandboxDangerFullAccess</a>
+
+    <span id="O11yGrafanaAgent">O11yGrafanaAgent</span> = <a href="a3.html">core</a>.<a href="a3.html#O11yGrafanaAgent">O11yGrafanaAgent</a>
+
+    <span id="EventStarted">EventStarted</span> = <a href="a3.html">core</a>.<a href="a3.html#EventStarted">EventStarted</a>
+    <span id="EventStdout">EventStdout</span>  = <a href="a3.html">core</a>.<a href="a3.html#EventStdout">EventStdout</a>
+    <span id="EventStderr">EventStderr</span>  = <a href="a3.html">core</a>.<a href="a3.html#EventStderr">EventStderr</a>
+    <span id="EventExit">EventExit</span>    = <a href="a3.html">core</a>.<a href="a3.html#EventExit">EventExit</a>
+
+    <span id="ProcessStateQueued">ProcessStateQueued</span>    = <a href="a3.html">core</a>.<a href="a3.html#ProcessStateQueued">ProcessStateQueued</a>
+    <span id="ProcessStateRunning">ProcessStateRunning</span>   = <a href="a3.html">core</a>.<a href="a3.html#ProcessStateRunning">ProcessStateRunning</a>
+    <span id="ProcessStateCompleted">ProcessStateCompleted</span> = <a href="a3.html">core</a>.<a href="a3.html#ProcessStateCompleted">ProcessStateCompleted</a>
+    <span id="ProcessStateFailed">ProcessStateFailed</span>    = <a href="a3.html">core</a>.<a href="a3.html#ProcessStateFailed">ProcessStateFailed</a>
+    <span id="ProcessStateStopped">ProcessStateStopped</span>   = <a href="a3.html">core</a>.<a href="a3.html#ProcessStateStopped">ProcessStateStopped</a>
+
+    <span id="ActivityKindReasoning">ActivityKindReasoning</span>      = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindReasoning">ActivityKindReasoning</a>
+    <span id="ActivityKindPlan">ActivityKindPlan</span>           = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindPlan">ActivityKindPlan</a>
+    <span id="ActivityKindCommand">ActivityKindCommand</span>        = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindCommand">ActivityKindCommand</a>
+    <span id="ActivityKindFileChange">ActivityKindFileChange</span>     = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindFileChange">ActivityKindFileChange</a>
+    <span id="ActivityKindTool">ActivityKindTool</span>           = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindTool">ActivityKindTool</a>
+    <span id="ActivityKindWebSearch">ActivityKindWebSearch</span>      = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindWebSearch">ActivityKindWebSearch</a>
+    <span id="ActivityKindImage">ActivityKindImage</span>          = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindImage">ActivityKindImage</a>
+    <span id="ActivityKindWaiting">ActivityKindWaiting</span>        = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindWaiting">ActivityKindWaiting</a>
+    <span id="ActivityKindContext">ActivityKindContext</span>        = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindContext">ActivityKindContext</a>
+    <span id="ActivityKindDelegatedAgent">ActivityKindDelegatedAgent</span> = <a href="a3.html">core</a>.<a href="a3.html#ActivityKindDelegatedAgent">ActivityKindDelegatedAgent</a>
+
+    <span id="ActivityStatusRunning">ActivityStatusRunning</span>   = <a href="a3.html">core</a>.<a href="a3.html#ActivityStatusRunning">ActivityStatusRunning</a>
+    <span id="ActivityStatusCompleted">ActivityStatusCompleted</span> = <a href="a3.html">core</a>.<a href="a3.html#ActivityStatusCompleted">ActivityStatusCompleted</a>
+    <span id="ActivityStatusFailed">ActivityStatusFailed</span>    = <a href="a3.html">core</a>.<a href="a3.html#ActivityStatusFailed">ActivityStatusFailed</a>
+    <span id="ActivityStatusStopped">ActivityStatusStopped</span>   = <a href="a3.html">core</a>.<a href="a3.html#ActivityStatusStopped">ActivityStatusStopped</a>
+)</pre>
+			
+		
+		
+			<h2 id="pkg-variables">Variables</h2>
+			
+				
+				<pre>var (
+    <span id="ErrUnknownProvider">ErrUnknownProvider</span>         = <a href="a3.html">core</a>.<a href="a3.html#ErrUnknownProvider">ErrUnknownProvider</a>
+    <span id="ErrUnknownO11yBackend">ErrUnknownO11yBackend</span>      = <a href="a3.html">core</a>.<a href="a3.html#ErrUnknownO11yBackend">ErrUnknownO11yBackend</a>
+    <span id="ErrO11yUnsupportedProvider">ErrO11yUnsupportedProvider</span> = <a href="a3.html">core</a>.<a href="a3.html#ErrO11yUnsupportedProvider">ErrO11yUnsupportedProvider</a>
+    <span id="ErrO11yInvalidTag">ErrO11yInvalidTag</span>          = <a href="a3.html">core</a>.<a href="a3.html#ErrO11yInvalidTag">ErrO11yInvalidTag</a>
+    <span id="ErrO11yTagsWithoutWrap">ErrO11yTagsWithoutWrap</span>     = <a href="a3.html">core</a>.<a href="a3.html#ErrO11yTagsWithoutWrap">ErrO11yTagsWithoutWrap</a>
+    <span id="ErrInvalidConversationID">ErrInvalidConversationID</span>   = <a href="a3.html">core</a>.<a href="a3.html#ErrInvalidConversationID">ErrInvalidConversationID</a>
+    <span id="ErrClientClosed">ErrClientClosed</span>            = <a href="a3.html">core</a>.<a href="a3.html#ErrClientClosed">ErrClientClosed</a>
+    <span id="ErrQueueFull">ErrQueueFull</span>               = <a href="a3.html">core</a>.<a href="a3.html#ErrQueueFull">ErrQueueFull</a>
+    <span id="ErrStopped">ErrStopped</span>                 = <a href="a3.html">core</a>.<a href="a3.html#ErrStopped">ErrStopped</a>
+    <span id="ErrInterruptUnsupported">ErrInterruptUnsupported</span>    = <a href="a3.html">core</a>.<a href="a3.html#ErrInterruptUnsupported">ErrInterruptUnsupported</a>
+    <span id="ErrInterruptUnavailable">ErrInterruptUnavailable</span>    = <a href="a3.html">core</a>.<a href="a3.html#ErrInterruptUnavailable">ErrInterruptUnavailable</a>
+)</pre>
+			
+		
+		
+			
+			
+			<h2 id="SignalProcess">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=4872:4928#L129">SignalProcess</a>
+				<a class="permalink" href="#SignalProcess">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func SignalProcess(stateDir, id <a href="https://pkg.go.dev/builtin#string">string</a>, hard <a href="https://pkg.go.dev/builtin#bool">bool</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+			<p>SignalProcess sends a graceful or forceful signal to a persisted process.
+
+			
+			
+
+		
+		
+			
+			
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=295:332#L3">ActivityEvent</a>
+				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ActivityEvent = <a href="a3.html">core</a>.<a href="a3.html#ActivityEvent">ActivityEvent</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=334:370#L4">ActivityKind</a>
+				<a class="permalink" href="#ActivityKind">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ActivityKind = <a href="a3.html">core</a>.<a href="a3.html#ActivityKind">ActivityKind</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=372:410#L5">ActivityStatus</a>
+				<a class="permalink" href="#ActivityStatus">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ActivityStatus = <a href="a3.html">core</a>.<a href="a3.html#ActivityStatus">ActivityStatus</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=412:442#L6">Client</a>
+				<a class="permalink" href="#Client">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type Client = <a href="a3.html">core</a>.<a href="a3.html#Client">Client</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=3733:3765#L93">New</a>
+					<a class="permalink" href="#New">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func New(opts ...<a href="#Option">Option</a>) *<a href="#Client">Client</a></pre>
+				<p>New returns a client with the supplied options. Call Close on the returned
+client when it is no longer needed to stop and release owned processes.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=444:479#L7">CommandSpec</a>
+				<a class="permalink" href="#CommandSpec">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type CommandSpec = <a href="a3.html">core</a>.<a href="a3.html#CommandSpec">CommandSpec</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ConversationID">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=481:519#L8">ConversationID</a>
+				<a class="permalink" href="#ConversationID">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ConversationID = <a href="a3.html">core</a>.<a href="a3.html#ConversationID">ConversationID</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="EncodeConversation">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=4346:4410#L114">EncodeConversation</a>
+					<a class="permalink" href="#EncodeConversation">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func EncodeConversation(values map[<a href="https://pkg.go.dev/builtin#string">string</a>]<a href="https://pkg.go.dev/builtin#string">string</a>) <a href="#ConversationID">ConversationID</a></pre>
+				<p>EncodeConversation combines provider continuation tokens into one ID.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=521:550#L9">Event</a>
+				<a class="permalink" href="#Event">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type Event = <a href="a3.html">core</a>.<a href="a3.html#Event">Event</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=552:585#L10">EventType</a>
+				<a class="permalink" href="#EventType">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type EventType = <a href="a3.html">core</a>.<a href="a3.html#EventType">EventType</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="O11y">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=587:615#L11">O11y</a>
+				<a class="permalink" href="#O11y">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type O11y = <a href="a3.html">core</a>.<a href="a3.html#O11y">O11y</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="O11yBackend">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=617:652#L12">O11yBackend</a>
+				<a class="permalink" href="#O11yBackend">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type O11yBackend = <a href="a3.html">core</a>.<a href="a3.html#O11yBackend">O11yBackend</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=654:684#L13">Option</a>
+				<a class="permalink" href="#Option">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type Option = <a href="a3.html">core</a>.<a href="a3.html#Option">Option</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="WithHandler">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=3890:3937#L99">WithHandler</a>
+					<a class="permalink" href="#WithHandler">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func WithHandler(handler <a href="#ProcessHandler">ProcessHandler</a>) <a href="#Option">Option</a></pre>
+				<p>WithHandler registers a best-effort process lifecycle handler.
+
+				
+				
+			
+				
+				<h3 id="WithMaxConcurrent">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=4046:4082#L104">WithMaxConcurrent</a>
+					<a class="permalink" href="#WithMaxConcurrent">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func WithMaxConcurrent(n <a href="https://pkg.go.dev/builtin#int">int</a>) <a href="#Option">Option</a></pre>
+				<p>WithMaxConcurrent limits how many provider processes run at once.
+
+				
+				
+			
+				
+				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=4200:4236#L109">WithStateDir</a>
+					<a class="permalink" href="#WithStateDir">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func WithStateDir(dir <a href="https://pkg.go.dev/builtin#string">string</a>) <a href="#Option">Option</a></pre>
+				<p>WithStateDir stores process state in dir instead of the default directory.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="Process">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=686:717#L14">Process</a>
+				<a class="permalink" href="#Process">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type Process = <a href="a3.html">core</a>.<a href="a3.html#Process">Process</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ProcessEvent">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=719:755#L15">ProcessEvent</a>
+				<a class="permalink" href="#ProcessEvent">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ProcessEvent = <a href="a3.html">core</a>.<a href="a3.html#ProcessEvent">ProcessEvent</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ProcessHandler">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=757:795#L16">ProcessHandler</a>
+				<a class="permalink" href="#ProcessHandler">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ProcessHandler = <a href="a3.html">core</a>.<a href="a3.html#ProcessHandler">ProcessHandler</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ProcessInfo">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=797:832#L17">ProcessInfo</a>
+				<a class="permalink" href="#ProcessInfo">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ProcessInfo = <a href="a3.html">core</a>.<a href="a3.html#ProcessInfo">ProcessInfo</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="ListProcesses">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=4694:4752#L124">ListProcesses</a>
+					<a class="permalink" href="#ListProcesses">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func ListProcesses(stateDir <a href="https://pkg.go.dev/builtin#string">string</a>) ([]<a href="#ProcessInfo">ProcessInfo</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>ListProcesses reads persisted process state from stateDir.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="ProcessState">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=834:870#L18">ProcessState</a>
+				<a class="permalink" href="#ProcessState">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ProcessState = <a href="a3.html">core</a>.<a href="a3.html#ProcessState">ProcessState</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ProcessSupport">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=872:910#L19">ProcessSupport</a>
+				<a class="permalink" href="#ProcessSupport">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ProcessSupport = <a href="a3.html">core</a>.<a href="a3.html#ProcessSupport">ProcessSupport</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Provider">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=912:944#L20">Provider</a>
+				<a class="permalink" href="#Provider">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type Provider = <a href="a3.html">core</a>.<a href="a3.html#Provider">Provider</a></pre>
+
+			
+				<p>Provider names keep the primary request surface concise.
+
+				<pre>const (
+    <span id="Claude">Claude</span>   <a href="#Provider">Provider</a> = <a href="a3.html">core</a>.<a href="a3.html#ProviderClaude">ProviderClaude</a>
+    <span id="Codex">Codex</span>    <a href="#Provider">Provider</a> = <a href="a3.html">core</a>.<a href="a3.html#ProviderCodex">ProviderCodex</a>
+    <span id="Gemini">Gemini</span>   <a href="#Provider">Provider</a> = <a href="a3.html">core</a>.<a href="a3.html#ProviderGemini">ProviderGemini</a>
+    <span id="Cursor">Cursor</span>   <a href="#Provider">Provider</a> = <a href="a3.html">core</a>.<a href="a3.html#ProviderCursor">ProviderCursor</a>
+    <span id="Qwen">Qwen</span>     <a href="#Provider">Provider</a> = <a href="a3.html">core</a>.<a href="a3.html#ProviderQwen">ProviderQwen</a>
+    <span id="Opencode">Opencode</span> <a href="#Provider">Provider</a> = <a href="a3.html">core</a>.<a href="a3.html#ProviderOpencode">ProviderOpencode</a>
+    <span id="Pi">Pi</span>       <a href="#Provider">Provider</a> = <a href="a3.html">core</a>.<a href="a3.html#ProviderPi">ProviderPi</a>
+    <span id="TestEcho">TestEcho</span> <a href="#Provider">Provider</a> = <a href="a3.html">core</a>.<a href="a3.html#ProviderTestEcho">ProviderTestEcho</a>
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ProviderInfo">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=946:982#L21">ProviderInfo</a>
+				<a class="permalink" href="#ProviderInfo">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type ProviderInfo = <a href="a3.html">core</a>.<a href="a3.html#ProviderInfo">ProviderInfo</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="DiscoverProviders">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=4523:4590#L119">DiscoverProviders</a>
+					<a class="permalink" href="#DiscoverProviders">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func DiscoverProviders(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>) ([]<a href="#ProviderInfo">ProviderInfo</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>DiscoverProviders reports production provider CLI availability.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=984:1015#L22">Request</a>
+				<a class="permalink" href="#Request">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type Request = <a href="a3.html">core</a>.<a href="a3.html#Request">Request</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="LoadTaskFile">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=5036:5083#L134">LoadTaskFile</a>
+					<a class="permalink" href="#LoadTaskFile">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func LoadTaskFile(path <a href="https://pkg.go.dev/builtin#string">string</a>) (<a href="#Request">Request</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>LoadTaskFile reads a YAML task file into a request.
+
+				
+				
+			
+				
+				<h3 id="LoadTaskFileWithDefaults">func <a href="https://github.com/grafana/a3/blob/main/a3.go?s=5201:5287#L139">LoadTaskFileWithDefaults</a>
+					<a class="permalink" href="#LoadTaskFileWithDefaults">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func LoadTaskFileWithDefaults(path <a href="https://pkg.go.dev/builtin#string">string</a>, defaults <a href="#TaskFileDefaults">TaskFileDefaults</a>) (<a href="#Request">Request</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>LoadTaskFileWithDefaults reads a YAML task file and applies fallback values.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=1017:1047#L23">Result</a>
+				<a class="permalink" href="#Result">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type Result = <a href="a3.html">core</a>.<a href="a3.html#Result">Result</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=1049:1080#L24">Sandbox</a>
+				<a class="permalink" href="#Sandbox">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type Sandbox = <a href="a3.html">core</a>.<a href="a3.html#Sandbox">Sandbox</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=1082:1117#L25">StreamEvent</a>
+				<a class="permalink" href="#StreamEvent">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type StreamEvent = <a href="a3.html">core</a>.<a href="a3.html#StreamEvent">StreamEvent</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="TaskFileDefaults">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=1119:1159#L26">TaskFileDefaults</a>
+				<a class="permalink" href="#TaskFileDefaults">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type TaskFileDefaults = <a href="a3.html">core</a>.<a href="a3.html#TaskFileDefaults">TaskFileDefaults</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/a3.go?s=1161:1194#L27">TextEvent</a>
+				<a class="permalink" href="#TextEvent">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Public data and lifecycle types are aliases of the implementation package,
+so callers use one model whether they enter through the primary package or a
+compatibility integration that still imports pkg/a3.
+
+			<pre>type TextEvent = <a href="a3.html">core</a>.<a href="a3.html#TextEvent">TextEvent</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+	
+
+	
+
 
 
 
 
 	
+	
+		<h2 id="pkg-subdirectories">Subdirectories</h2>
 	
 	<div class="pkg-dir">
 		<table>
@@ -86,7 +1146,128 @@
 				<tr>
 				
 					<td class="pkg-name" style="padding-left: 0px;">
-						<a href="a3.html">a3</a>
+						<a href="cmd/">cmd</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="cmd/a3/">a3</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="cmd/a3-logo/">a3-logo</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						a3-logo regenerates the a3 mark PNGs used by the README, the docs site, and anywhere else the project needs an icon.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="cmd/a3-testecho/">a3-testecho</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="exp/">exp</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="exp/examples/">examples</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 40px;">
+						<a href="exp/examples/ai-ui/">ai-ui</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Command ai-ui demonstrates an A3 HTTP backend used directly by Vercel&#39;s DefaultChatTransport and @ai-sdk/react in a no-build browser page.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 40px;">
+						<a href="exp/examples/tui/">tui</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Command tui is an EXPERIMENTAL example that renders a live termview inside another terminal using Bubble Tea.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 40px;">
+						<a href="exp/examples/web/">web</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Command web is an EXPERIMENTAL example that renders a live termview in a web browser.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="exp/termview/">termview</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package termview is an EXPERIMENTAL, interactive &#34;terminal view&#34; API.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="pkg/">pkg</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="pkg/a3/">a3</a>
 					</td>
 				
 					<td class="pkg-synopsis">
@@ -96,8 +1277,8 @@
 			
 				<tr>
 				
-					<td class="pkg-name" style="padding-left: 20px;">
-						<a href="a3-ai-ui.html">ai-ui</a>
+					<td class="pkg-name" style="padding-left: 40px;">
+						<a href="pkg/a3/ai-ui/">ai-ui</a>
 					</td>
 				
 					<td class="pkg-synopsis">
@@ -107,8 +1288,8 @@
 			
 				<tr>
 				
-					<td class="pkg-name" style="padding-left: 0px;">
-						<a href="a3log.html">a3log</a>
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="pkg/a3log/">a3log</a>
 					</td>
 				
 					<td class="pkg-synopsis">
@@ -118,8 +1299,8 @@
 			
 				<tr>
 				
-					<td class="pkg-name" style="padding-left: 0px;">
-						<a href="a3logo.html">a3logo</a>
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="pkg/a3logo/">a3logo</a>
 					</td>
 				
 					<td class="pkg-synopsis">
@@ -129,8 +1310,8 @@
 			
 				<tr>
 				
-					<td class="pkg-name" style="padding-left: 0px;">
-						<a href="mockproc.html">mockproc</a>
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="pkg/mockproc/">mockproc</a>
 					</td>
 				
 					<td class="pkg-synopsis">
@@ -140,8 +1321,8 @@
 			
 				<tr>
 				
-					<td class="pkg-name" style="padding-left: 0px;">
-						<a href="proc.html">proc</a>
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="pkg/proc/">proc</a>
 					</td>
 				
 					<td class="pkg-synopsis">
@@ -151,8 +1332,8 @@
 			
 				<tr>
 				
-					<td class="pkg-name" style="padding-left: 0px;">
-						<a href="proclog.html">proclog</a>
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="pkg/proclog/">proclog</a>
 					</td>
 				
 					<td class="pkg-synopsis">

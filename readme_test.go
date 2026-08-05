@@ -33,32 +33,7 @@ const (
 	goAPIPage  = "docs/go-api.md"
 )
 
-func TestGitHubPagesPublishesGeneratedGoDocs(t *testing.T) {
-	config := readFile(t, "docs/_config.yml")
-	if !strings.Contains(config, "  - go/index.html") {
-		t.Fatal("GitHub Pages header should link to the generated Go API reference")
-	}
-
-	index := readFile(t, "docs/go/index.html")
-	for _, want := range []string{"Go Documentation Server", "Package a3", "a3.html", "proc.html"} {
-		if !strings.Contains(index, want) {
-			t.Fatalf("rendered Go API index missing %q", want)
-		}
-	}
-
-	a3Docs := readFile(t, "docs/go/a3.html")
-	for _, want := range []string{
-		`<link type="text/css" rel="stylesheet" href="assets/style.css">`,
-		`id="pkg-overview"`,
-		`id="pkg-index"`,
-		`id="Client"`,
-		`href="#Client.Enqueue"`,
-	} {
-		if !strings.Contains(a3Docs, want) {
-			t.Fatalf("rendered a3 package documentation missing %q", want)
-		}
-	}
-
+func TestGeneratedGoDocsAreCurrent(t *testing.T) {
 	cmd := exec.Command("./scripts/gen-go-docs.sh", "--check")
 	cmd.Env = append(os.Environ(), "GOCACHE=/tmp/a3-godoc-test-cache")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -761,10 +736,6 @@ func TestRepositoryReferencesUseRenamedModulePath(t *testing.T) {
 		t.Fatalf("go.mod missing renamed module path")
 	}
 
-	readme := readFile(t, "README.md")
-	if !strings.Contains(readme, "github.com/grafana/a3/pkg/a3") {
-		t.Fatalf("README missing renamed package path")
-	}
 }
 
 func TestClientQueueDocsCoverBatchUsage(t *testing.T) {
@@ -944,7 +915,6 @@ func TestDocsIndexGoAPICoversCoreFeatures(t *testing.T) {
 	section := goAPISection(t, content)
 
 	required := []string{
-		"go get github.com/grafana/a3/pkg/a3",
 		"client.Ask",
 		"Client.Enqueue",
 		"Stream(ctx)",
@@ -957,43 +927,6 @@ func TestDocsIndexGoAPICoversCoreFeatures(t *testing.T) {
 	for _, want := range required {
 		if !strings.Contains(section, want) {
 			t.Fatalf("docs index Go API section missing %q", want)
-		}
-	}
-}
-
-func TestDocsIndexLeadsWithSimpleTableOfContents(t *testing.T) {
-	// Issue #279: the GitHub Pages home page should read as a simple explainer
-	// plus a table of contents that links out to the detail pages, instead of
-	// inlining every long code block. A short "## Contents" section must come
-	// before the detailed sections and link to each focused subpage, and the
-	// home page must no longer duplicate the full Action workflow YAML or the
-	// full Go example that already live on the README and detail pages.
-	content := readFile(t, "docs/index.md")
-
-	contents := indexOrFatal(t, content, "## Contents")
-	install := indexOrFatal(t, content, "## Install The GitHub Action")
-	if contents > install {
-		t.Fatalf("docs index should lead with the table of contents before the detail sections")
-	}
-
-	end := strings.Index(content[contents:], "\n## ")
-	if end < 0 {
-		t.Fatalf("docs index table of contents should be followed by a detail section")
-	}
-	toc := content[contents : contents+end]
-	for _, page := range []string{"api-lifecycle.md", "task-actions.md", "development.md"} {
-		if !strings.Contains(toc, page) {
-			t.Fatalf("docs index table of contents missing link to %q", page)
-		}
-	}
-
-	inlined := map[string]string{
-		"the full Action workflow YAML": "on:\n  issues:\n    types: [labeled]",
-		"the full Go client example":    "result, err := client.Ask",
-	}
-	for what, marker := range inlined {
-		if strings.Contains(content, marker) {
-			t.Fatalf("docs index should link out instead of inlining %s", what)
 		}
 	}
 }
@@ -1404,16 +1337,6 @@ func TestAIUIReadmeDocumentsProcessData(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatalf("ai-ui README missing process data detail %q", want)
 		}
-	}
-}
-
-func TestDocsHomePageLinksToPackageReadmeNearTop(t *testing.T) {
-	content := readFile(t, "docs/index.md")
-
-	link := indexOrFatal(t, content, "pkg/a3/README.md")
-	contents := indexOrFatal(t, content, "## Contents")
-	if link > contents {
-		t.Fatalf("docs home page should link to the pkg/a3 README near the top, before the table of contents")
 	}
 }
 

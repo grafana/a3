@@ -4,6 +4,11 @@ Always use TDD. Start implementation work by writing or updating the failing
 test that describes the intended behavior, then make the smallest change needed
 to pass it, and keep the relevant test suite passing as the work evolves.
 
+Documentation and README content changes are exempt from TDD. Do not add or
+update tests merely to assert prose, headings, links, examples, or other content
+in documentation or README files. Review those changes directly and use
+rendering, formatting, or link checks when they are useful.
+
 Isolate project work on its own git branch, and reach for a git worktree when it
 keeps parallel work apart. When you share one local checkout across several
 tasks, create a task-specific worktree outside the repository so feature, fix,

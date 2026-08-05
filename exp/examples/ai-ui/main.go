@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 	aiui "github.com/grafana/a3/pkg/a3/ai-ui"
 )
 
@@ -18,13 +18,13 @@ var indexHTML string
 
 func main() {
 	addr := flag.String("addr", ":8080", "HTTP listen address")
-	provider := flag.String("provider", string(a3.ProviderCodex), "A3 provider")
+	provider := flag.String("provider", string(a3.Codex), "A3 provider")
 	workdir := flag.String("workdir", "", "agent working directory")
 	flag.Parse()
 
-	client, cleanup := a3.NewClient()
+	client := a3.New()
 	defer func() {
-		if err := cleanup(); err != nil {
+		if err := client.Close(); err != nil {
 			log.Printf("clean up A3: %v", err)
 		}
 	}()

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/grafana/a3/pkg/a3"
+	"github.com/grafana/a3"
 	"gopkg.in/yaml.v3"
 )
 
@@ -497,7 +497,7 @@ func TestAutodevExampleTaskDocumentsGitHubIssueWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load autodev example task: %v", err)
 	}
-	if req.Provider != a3.ProviderCodex {
+	if req.Provider != a3.Codex {
 		t.Fatalf("Provider = %q, want codex", req.Provider)
 	}
 

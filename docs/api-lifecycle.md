@@ -2,36 +2,36 @@
 title: API And Lifecycle
 ---
 
-The public package is `github.com/grafana/a3/pkg/a3`. Its central model is an
+The public package is `github.com/grafana/a3`. Its central model is an
 independent `Process` started by a `Client`.
 
 ## Client
 
-`a3.NewClient` returns the client and a cleanup function. The client owns the
-lifecycle of every subprocess it starts; calling cleanup tears down any runs it
-is still tracking and permanently closes the client. The cleanup function is
-idempotent, so `defer cleanup()` is the usual pattern. Any later `Enqueue`,
+`a3.New` returns a client. The client owns the lifecycle of every subprocess it
+starts; `Close` tears down any runs it is still tracking and permanently closes
+the client. `Close` is idempotent, so `defer client.Close()` is the usual
+pattern. Any later `Enqueue`,
 `EnqueueCommand` or `Ask` call returns `a3.ErrClientClosed`.
 
 Create a client with defaults:
 
 ```go
-client, cleanup := a3.NewClient()
-defer cleanup()
+client := a3.New()
+defer client.Close()
 ```
 
 Set an explicit state directory:
 
 ```go
-client, cleanup := a3.NewClient(a3.WithStateDir("/tmp/a3-state"))
-defer cleanup()
+client := a3.New(a3.WithStateDir("/tmp/a3-state"))
+defer client.Close()
 ```
 
 Attach lifecycle consumers with `a3.WithHandler`:
 
 ```go
-client, cleanup := a3.NewClient(a3.WithHandler(handler))
-defer cleanup()
+client := a3.New(a3.WithHandler(handler))
+defer client.Close()
 ```
 
 `ProcessHandler` is a small provider-neutral hook for best-effort consumers such as
@@ -48,7 +48,7 @@ process lifecycle is also available through `Process.Stream` as described below.
 
 ```go
 req := a3.Request{
-	Provider:     a3.ProviderCodex,
+	Provider:     a3.Codex,
 	Model:        "gpt-5.5",
 	Sandbox:      a3.SandboxWorkspaceWrite,
 	Prompt:       "Summarize this repository.",
@@ -105,7 +105,7 @@ Use `Enqueue` for streaming assistant text or interactive input:
 
 ```go
 process, err := client.Enqueue(ctx, a3.Request{
-	Provider: a3.ProviderPi,
+	Provider: a3.Pi,
 	Prompt:   "Summarize this repository.",
 })
 if err != nil {
@@ -240,7 +240,7 @@ parsing and do not select a provider's managed native runtime:
 
 ```go
 process, err := client.EnqueueCommand(ctx, a3.Request{
-	Provider: a3.ProviderGemini,
+	Provider: a3.Gemini,
 	Prompt:   "Summarize this repository.",
 }, a3.CommandSpec{
 	Path:    "/opt/custom-agent",
@@ -277,7 +277,7 @@ Use `Ask` for a one-shot request:
 
 ```go
 result, err := client.Ask(ctx, a3.Request{
-	Provider: a3.ProviderCodex,
+	Provider: a3.Codex,
 	Prompt:   "Summarize this repository.",
 })
 if err != nil {
@@ -301,13 +301,13 @@ authentication comes from that backing provider.
 Every `Enqueue` and `EnqueueCommand` call uses the same client-owned FIFO queue. `WithMaxConcurrent` controls active provider processes; the default is 3 and a value of 0 allows unlimited concurrency. Enqueue returns a durable `Process` immediately, including while it waits for a slot.
 
 ```go
-client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
-defer cleanup()
+client := a3.New(a3.WithMaxConcurrent(4))
+defer client.Close()
 
 processes := make([]*a3.Process, 0, len(paths))
 for _, path := range paths {
 	process, err := client.Enqueue(ctx, a3.Request{
-		Provider: a3.ProviderCodex,
+		Provider: a3.Codex,
 		Workdir: repoDir,
 		Prompt: "Review " + path,
 	})
@@ -408,11 +408,11 @@ id := a3.EncodeConversation(map[string]string{
 	"codex": "codex-session-id",
 })
 
-codexID, err := id.Get(a3.ProviderCodex)
+codexID, err := id.Get(a3.Codex)
 ```
 
 `WithProvider` updates one provider value while preserving the others:
 
 ```go
-next, err := id.WithProvider(a3.ProviderClaude, "claude-session-id")
+next, err := id.WithProvider(a3.Claude, "claude-session-id")
 ```

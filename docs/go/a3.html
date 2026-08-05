@@ -159,6 +159,9 @@ full list of types and options.
 					<dd>&nbsp; &nbsp; <a href="#Client.Ask">func (c *Client) Ask(ctx context.Context, req Request) (Result, error)</a></dd>
 				
 					
+					<dd>&nbsp; &nbsp; <a href="#Client.Close">func (c *Client) Close() error</a></dd>
+				
+					
 					<dd>&nbsp; &nbsp; <a href="#Client.Enqueue">func (c *Client) Enqueue(ctx context.Context, req Request) (*Process, error)</a></dd>
 				
 					
@@ -400,8 +403,8 @@ full list of types and options.
 			
 				
 				<pre>var (
-    <span class="comment">// ErrClientClosed is returned when a process is enqueued after the cleanup</span>
-    <span class="comment">// function returned by NewClient has closed the client.</span>
+    <span class="comment">// ErrClientClosed is returned when a process is enqueued after the client is</span>
+    <span class="comment">// closed.</span>
     <span id="ErrClientClosed">ErrClientClosed</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: client closed&#34;)
     <span class="comment">// ErrQueueFull is returned when all client slots are active and 1000</span>
     <span class="comment">// processes are already waiting to start.</span>
@@ -545,14 +548,14 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12649:12961#L322">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=12568:12880#L322">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
 			</h2>
 			<p>Client starts and tracks coding-agent subprocesses.
 <p>A Client is safe for concurrent use. It owns every Process it starts until the
-process finishes or the cleanup function returned by NewClient is called.
+process finishes or Close is called.
 
 			<pre>type Client struct {
     <span class="comment">// contains filtered or unexported fields</span>
@@ -569,7 +572,7 @@ process finishes or the cleanup function returned by NewClient is called.
 
 			
 				
-				<h3 id="NewClient">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=13239:13293#L342">NewClient</a>
+				<h3 id="NewClient">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=13158:13212#L342">NewClient</a>
 					<a class="permalink" href="#NewClient">&#xb6;</a>
 					
 					
@@ -586,7 +589,7 @@ idempotent no-op on subsequent calls.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=15424:15494#L419">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=15521:15591#L425">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -595,6 +598,20 @@ idempotent no-op on subsequent calls.
 				<p>Ask runs one request to completion and returns the final result.
 <p>Use Enqueue when the caller needs streaming output, interactive input, or
 explicit stopping. Ask closes provider input after submitting the request.
+
+				
+				
+				
+			
+				
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=13541:13571#L358">Close</a>
+					<a class="permalink" href="#Client.Close">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (c *<a href="#Client">Client</a>) Close() <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+				<p>Close stops every process the client still owns and permanently closes the
+client. It is safe to call more than once.
 
 				
 				
@@ -896,7 +913,7 @@ key=value labels attached to the captured process.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=14319:14344#L388">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=14416:14441#L394">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -915,7 +932,7 @@ key=value labels attached to the captured process.
 
 			
 				
-				<h3 id="WithHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=14779:14826#L402">WithHandler</a>
+				<h3 id="WithHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=14876:14923#L408">WithHandler</a>
 					<a class="permalink" href="#WithHandler">&#xb6;</a>
 					
 					
@@ -928,7 +945,7 @@ additive; pass it more than once to call multiple handlers for every process.
 				
 			
 				
-				<h3 id="WithMaxConcurrent">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=15108:15144#L411">WithMaxConcurrent</a>
+				<h3 id="WithMaxConcurrent">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=15205:15241#L417">WithMaxConcurrent</a>
 					<a class="permalink" href="#WithMaxConcurrent">&#xb6;</a>
 					
 					
@@ -942,7 +959,7 @@ the limit (unlimited). The default is 3.
 				
 			
 				
-				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=14438:14474#L392">WithStateDir</a>
+				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/types.go?s=14535:14571#L398">WithStateDir</a>
 					<a class="permalink" href="#WithStateDir">&#xb6;</a>
 					
 					

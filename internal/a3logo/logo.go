@@ -1,10 +1,11 @@
-// Package a3logo draws the internal a3 mark assets: three overlapping A-shaped
-// arrowheads followed by a 3. The fading As make the name readable while
-// retaining the original three-A motif.
+// Package a3logo draws the internal A3 Signal Echo mark.
 //
-// The mark is generated rather than hand-drawn so the README logo, the docs
-// site logo, and every icon size stay in step. Regenerate the PNGs in
-// docs/assets with:
+// A clear foreground A3 is preceded by two restrained outline echoes. The
+// layers suggest several agents converging on one result without weakening the
+// literal project name at icon sizes.
+//
+// The mark is generated rather than hand-drawn so the README logo, docs site,
+// and every icon size stay in step. Regenerate the PNGs in docs/assets with:
 //
 //	mise run logo
 package a3logo
@@ -16,100 +17,63 @@ import (
 	"math"
 )
 
-// Theme selects how the mark is drawn for the background behind it.
+// Theme selects colors tuned for the background behind the transparent mark.
 type Theme int
 
 const (
-	// ThemeDark draws dark background-coloured separation around the arrowheads,
-	// which reads well on GitHub dark backgrounds and at icon sizes.
+	// ThemeDark uses bright colors that hold their contrast on dark surfaces.
 	ThemeDark Theme = iota
-	// ThemeLight draws white separation around the arrowheads so the mark keeps
-	// its overlapping shape against light backgrounds such as the README on
-	// github.com.
+	// ThemeLight uses slightly deeper colors that hold their contrast on white.
 	ThemeLight
 )
 
-// Letter is one A-shaped arrowhead in the mark, positioned in letter units where
-// an A is one unit tall.
-type Letter struct {
-	// Left is the x position in letter units.
-	Left float64
-	// Top is the y position in letter units.
-	Top float64
-	// Width is the arrowhead width in letter units.
-	Width float64
-	// Height is the arrowhead height in letter units.
-	Height float64
-	// Start is the colour at the top of the arrowhead.
-	Start color.RGBA
-	// End is the colour at the foot of the arrowhead.
-	End color.RGBA
+// Echo describes one outline layer preceding the foreground A3.
+type Echo struct {
+	OffsetX float64
+	OffsetY float64
+	Color   color.RGBA
 }
 
 const (
-	// These proportions match docs/assets/logo-options/a3-option-05-folded-ribbon.svg:
-	// each arrowhead is 80x162px, with the next one starting 64px to the right.
-	arrowheadWidth       = 80.0 / 162.0
-	arrowheadHeight      = 1.0
-	arrowheadStep        = 64.0 / 162.0
-	arrowheadStrokeWidth = 19.0 / 162.0
-	separatorStrokeWidth = 31.0 / 162.0
+	markWidth  = 1.30
+	markHeight = 1.08
 
-	// threeGap separates the A motif from the trailing numeral. threeWidth
-	// deliberately keeps the numeral narrow enough to read as one compact mark.
-	threeGap   = 0.16
-	threeWidth = 0.31
-
-	// canvasMargin is the share of the canvas kept clear around the mark.
-	canvasMargin = 0.08
-
-	// logoSize is the pixel size of the full logo assets.
-	logoSize = 1024
+	foregroundStroke = 0.155
+	echoStroke       = 0.032
+	canvasMargin     = 0.07
+	logoSize         = 1024
 )
 
 var (
-	darkSeparator  = color.RGBA{R: 0x0D, G: 0x11, B: 0x17, A: 0xFF}
-	lightSeparator = color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+	darkForeground  = color.RGBA{R: 0xF4, G: 0x68, B: 0x00, A: 0xFF}
+	darkRedEcho     = color.RGBA{R: 0xF2, G: 0x3D, B: 0x3D, A: 0xFF}
+	darkPurpleEcho  = color.RGBA{R: 0x8B, G: 0x5C, B: 0xF6, A: 0xFF}
+	lightForeground = color.RGBA{R: 0xD9, G: 0x4F, B: 0x00, A: 0xFF}
+	lightRedEcho    = color.RGBA{R: 0xC7, G: 0x2F, B: 0x3A, A: 0xFF}
+	lightPurpleEcho = color.RGBA{R: 0x63, G: 0x43, B: 0xD1, A: 0xFF}
 )
 
-// Letters returns the three As from left to right. The first two use lighter,
-// warmer orange tones so they recede behind the strongest final A. Later
-// letters are painted on top so their background-coloured separators keep the
-// overlaps readable.
-func Letters() []Letter {
-	colors := []color.RGBA{
-		{R: 0xFF, G: 0xD3, B: 0xAC, A: 0xFF},
-		{R: 0xFB, G: 0xA9, B: 0x5C, A: 0xFF},
-		{R: 0xF4, G: 0x77, B: 0x21, A: 0xFF},
+// Echoes returns the outline layers from furthest to nearest the foreground.
+func Echoes(theme Theme) []Echo {
+	purple, red := darkPurpleEcho, darkRedEcho
+	if theme == ThemeLight {
+		purple, red = lightPurpleEcho, lightRedEcho
 	}
-
-	letters := make([]Letter, 0, len(colors))
-	for i, c := range colors {
-		letters = append(letters, Letter{
-			Left:   float64(i) * arrowheadStep,
-			Top:    0,
-			Width:  arrowheadWidth,
-			Height: arrowheadHeight,
-			Start:  c,
-			End:    c,
-		})
-	}
-	return letters
-}
-
-// Three returns the trailing numeral in the same coordinate system as Letters.
-func Three() Letter {
-	return Letter{
-		Left:   arrowheadWidth + 2*arrowheadStep + threeGap,
-		Top:    0,
-		Width:  threeWidth,
-		Height: arrowheadHeight,
-		Start:  color.RGBA{R: 0xD3, G: 0x4B, B: 0x11, A: 0xFF},
-		End:    color.RGBA{R: 0xD3, G: 0x4B, B: 0x11, A: 0xFF},
+	return []Echo{
+		{OffsetX: -0.11, OffsetY: -0.13, Color: purple},
+		{OffsetX: -0.055, OffsetY: -0.065, Color: red},
 	}
 }
 
-// Render draws the mark centred on a transparent square canvas of size pixels.
+// Foreground returns the color of the literal A3 layer.
+func Foreground(theme Theme) color.RGBA {
+	if theme == ThemeLight {
+		return lightForeground
+	}
+	return darkForeground
+}
+
+// Render draws the mark centered on a transparent square canvas of size pixels.
 func Render(size int, theme Theme) (*image.RGBA, error) {
 	if size < 1 {
 		return nil, fmt.Errorf("logo size must be at least 1 pixel, got %d", size)
@@ -117,14 +81,13 @@ func Render(size int, theme Theme) (*image.RGBA, error) {
 
 	canvas := image.NewRGBA(image.Rect(0, 0, size, size))
 	view := newViewport(size)
-	for _, letter := range Letters() {
-		drawLetter(canvas, letter, theme, view)
+	for _, echo := range Echoes(theme) {
+		drawGlyphs(canvas, view, echo.OffsetX, echo.OffsetY, echoStroke, echo.Color)
 	}
-	drawThree(canvas, Three(), theme, view)
+	drawGlyphs(canvas, view, 0, 0, foregroundStroke, Foreground(theme))
 	return canvas, nil
 }
 
-// viewport maps letter units onto pixels on a square canvas.
 type viewport struct {
 	size    int
 	scale   float64
@@ -133,8 +96,6 @@ type viewport struct {
 }
 
 func newViewport(size int) viewport {
-	markWidth := Three().Left + threeWidth
-	markHeight := arrowheadHeight
 	scale := float64(size) * (1 - 2*canvasMargin) / math.Max(markWidth, markHeight)
 	return viewport{
 		size:    size,
@@ -148,50 +109,36 @@ func (v viewport) pixel(p point) point {
 	return point{x: v.originX + p.x*v.scale, y: v.originY + p.y*v.scale}
 }
 
-func drawLetter(canvas *image.RGBA, letter Letter, theme Theme, view viewport) {
-	drawStroke(canvas, arrowheadPath(letter), letter.Start, theme, view)
+func drawGlyphs(canvas *image.RGBA, view viewport, offsetX, offsetY, width float64, stroke color.RGBA) {
+	paths := glyphPaths()
+	for _, path := range paths {
+		shifted := make([]point, 0, len(path))
+		for _, p := range path {
+			shifted = append(shifted, view.pixel(point{x: p.x + offsetX, y: p.y + offsetY}))
+		}
+		drawStroke(canvas, shifted, math.Max(width*view.scale, 1), stroke)
+	}
 }
 
-func drawThree(canvas *image.RGBA, three Letter, theme Theme, view viewport) {
-	// A continuous path gives the 3 the same rounded, folded-ribbon character
-	// as the A strokes while leaving its left side open and unmistakable.
-	path := []point{
-		{x: three.Left, y: three.Top},
-		{x: three.Left + three.Width, y: three.Top},
-		{x: three.Left + three.Width, y: three.Top + three.Height/2},
-		{x: three.Left, y: three.Top + three.Height/2},
-		{x: three.Left + three.Width, y: three.Top + three.Height/2},
-		{x: three.Left + three.Width, y: three.Top + three.Height},
-		{x: three.Left, y: three.Top + three.Height},
+// glyphPaths returns a deliberately small set of open strokes. The heavy
+// foreground reads as solid custom lettering, while the same paths stay clear
+// as thin echo outlines.
+func glyphPaths() [][]point {
+	return [][]point{
+		// A legs and crossbar.
+		{{x: 0.22, y: 0.94}, {x: 0.47, y: 0.28}, {x: 0.72, y: 0.94}},
+		{{x: 0.34, y: 0.70}, {x: 0.60, y: 0.70}},
+		// The 3 is one continuous open path through two rounded lobes.
+		{{x: 0.82, y: 0.34}, {x: 1.05, y: 0.34}, {x: 1.15, y: 0.37}, {x: 1.20, y: 0.43}, {x: 1.21, y: 0.49}, {x: 1.17, y: 0.55}, {x: 1.08, y: 0.60}, {x: 0.92, y: 0.60}, {x: 1.08, y: 0.60}, {x: 1.18, y: 0.65}, {x: 1.22, y: 0.72}, {x: 1.22, y: 0.79}, {x: 1.17, y: 0.87}, {x: 1.06, y: 0.92}, {x: 0.82, y: 0.92}},
 	}
-	drawStroke(canvas, path, three.Start, theme, view)
 }
 
-func drawStroke(canvas *image.RGBA, path []point, stroke color.RGBA, theme Theme, view viewport) {
-	pixels := make([]point, 0, len(path))
-	for _, p := range path {
-		pixels = append(pixels, view.pixel(p))
-	}
-
-	separator := shape{
-		contours: strokeOpenPolyline(pixels, math.Max(separatorStrokeWidth*view.scale, 1)),
+func drawStroke(canvas *image.RGBA, path []point, width float64, stroke color.RGBA) {
+	mark := shape{
+		contours: strokeOpenPolyline(path, width),
 		rule:     fillNonZero,
 	}
-	paint(canvas, rasterize(separator, view.size, view.size), solidPaint(separatorColor(theme)))
-
-	fold := shape{
-		contours: strokeOpenPolyline(pixels, math.Max(arrowheadStrokeWidth*view.scale, 1)),
-		rule:     fillNonZero,
-	}
-	paint(canvas, rasterize(fold, view.size, view.size), solidPaint(stroke))
-}
-
-func arrowheadPath(letter Letter) []point {
-	return []point{
-		{x: letter.Left, y: letter.Top + letter.Height},
-		{x: letter.Left + letter.Width/2, y: letter.Top},
-		{x: letter.Left + letter.Width, y: letter.Top + letter.Height},
-	}
+	paint(canvas, rasterize(mark, canvas.Bounds().Dx(), canvas.Bounds().Dy()), solidPaint(stroke))
 }
 
 // strokeOpenPolyline turns an open path into filled quads and round caps so the
@@ -238,14 +185,5 @@ func joinDisc(center point, radius float64, steps int) []point {
 }
 
 func solidPaint(c color.RGBA) func(int, int) color.RGBA {
-	return func(int, int) color.RGBA {
-		return c
-	}
-}
-
-func separatorColor(theme Theme) color.RGBA {
-	if theme == ThemeLight {
-		return lightSeparator
-	}
-	return darkSeparator
+	return func(int, int) color.RGBA { return c }
 }

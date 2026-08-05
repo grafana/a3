@@ -1,10 +1,10 @@
 # a3 Logo Options
 
-These are the proposal assets used to choose the project mark. Option 05
-Arrowhead Ribbon evolved into the selected production logo: three fading
-A-shaped arrowheads followed by a visible 3. The generated PNG logo and icon
-assets in `docs/assets/` are rendered from the same geometry in
-`internal/a3logo`.
+These are the original proposal assets used to choose the project's first mark.
+The current production mark is Signal Echo: a literal orange A3 preceded by two
+outline echoes. Its selected generated reference lives in
+`docs/assets/logo-concepts`, while the canonical PNG logo and icon assets are
+rendered from deterministic geometry in `internal/a3logo`.
 
 | Option | Preview | Rationale |
 | --- | --- | --- |

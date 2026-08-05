@@ -390,7 +390,7 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
-	conversation := EncodeContinuation(map[string]string{"codex": "keep-codex"})
+	conversation := Continuation("old-pi-session")
 	run, err := client.Start(context.Background(), Request{
 		Provider:     Pi,
 		Prompt:       "first prompt",
@@ -442,13 +442,8 @@ func TestPiRPCProcessLifecycle(t *testing.T) {
 	if result.Message != "completed" {
 		t.Fatalf("message = %q, want completed", result.Message)
 	}
-	values, err := result.Continuation.Values()
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantValues := map[string]string{"codex": "keep-codex", "pi": "pi-session"}
-	if !reflect.DeepEqual(values, wantValues) {
-		t.Fatalf("conversation = %#v, want %#v", values, wantValues)
+	if result.Continuation != "pi-session" {
+		t.Fatalf("continuation = %q, want pi-session", result.Continuation)
 	}
 }
 

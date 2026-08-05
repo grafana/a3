@@ -4,17 +4,18 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	codexoptions "github.com/grafana/a3/codex"
-	providercmd "github.com/grafana/a3/internal/providers"
-	"github.com/grafana/a3/internal/providers/claude"
-	"github.com/grafana/a3/internal/providers/codex"
-	"github.com/grafana/a3/internal/providers/cursor"
-	"github.com/grafana/a3/internal/providers/gemini"
-	"github.com/grafana/a3/internal/providers/opencode"
-	"github.com/grafana/a3/internal/providers/pi"
-	"github.com/grafana/a3/internal/providers/qwen"
-	"github.com/grafana/a3/internal/providers/testecho"
+	providercmd "github.com/grafana/a3/providers"
+	"github.com/grafana/a3/providers/claude"
+	"github.com/grafana/a3/providers/codex"
+	"github.com/grafana/a3/providers/cursor"
+	"github.com/grafana/a3/providers/gemini"
+	"github.com/grafana/a3/providers/opencode"
+	"github.com/grafana/a3/providers/pi"
+	"github.com/grafana/a3/providers/qwen"
+	"github.com/grafana/a3/providers/testecho"
 )
 
 // CommandSpec is an exact process command supplied to StartCommand.
@@ -93,7 +94,7 @@ func internalProviderRequest(req Request) providercmd.Request {
 		CommandPath:  req.CommandPath,
 		Prompt:       req.Prompt,
 		Workdir:      req.Workdir,
-		Conversation: func(provider string) (string, error) { return req.Continuation.Get(Provider(provider)) },
+		Continuation: string(req.Continuation),
 		ExtraArgs:    extraArgs,
 		Env:          req.Env,
 	}
@@ -101,11 +102,11 @@ func internalProviderRequest(req Request) providercmd.Request {
 
 func validateRequestRuntimeOptions(req Request) error {
 	if req.Provider != Pi {
-		if err := providercmd.RejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
+		if err := rejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
 			return err
 		}
 	} else if req.Model != "" {
-		if err := providercmd.RejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
+		if err := rejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
 			return fmt.Errorf("Pi model set by both Request.Model and ExtraArgs: %w", err)
 		}
 	}
@@ -121,6 +122,17 @@ func validateRequestRuntimeOptions(req Request) error {
 	default:
 		return fmt.Errorf("unsupported codex sandbox %q", req.Codex.Sandbox)
 	}
+}
+
+func rejectManagedArgs(args []string, names ...string) error {
+	for _, arg := range args {
+		for _, name := range names {
+			if arg == name || strings.HasPrefix(arg, name+"=") {
+				return fmt.Errorf("provider transport flag %q is managed by a3", arg)
+			}
+		}
+	}
+	return nil
 }
 
 func publicCommandSpec(spec providercmd.CommandSpec, err error) (CommandSpec, error) {

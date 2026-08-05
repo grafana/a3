@@ -76,6 +76,34 @@ func TestPipeStreamProjectsTextAndReconcilesActivity(t *testing.T) {
 	}
 }
 
+func TestPipeStreamProjectsContinuation(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	result := a3.Result{Continuation: "thread-1"}
+	got, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.ContinuationEvent{Continuation: "thread-1"}),
+		Finish(result, nil),
+	), ChatOptions{MessageID: "assistant-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, result) {
+		t.Fatalf("result = %#v, want %#v", got, result)
+	}
+	want := []string{
+		`{"type":"start","messageId":"assistant-1"}`,
+		`{"type":"start-step"}`,
+		`{"type":"data-continuation","data":{"continuation":"thread-1"}}`,
+		`{"type":"finish-step"}`,
+		`{"type":"finish","finishReason":"stop"}`,
+		`[DONE]`,
+	}
+	if frames := sseData(response.Body.String()); !equalStrings(frames, want) {
+		t.Fatalf("frames = %#v, want %#v", frames, want)
+	}
+}
+
 func TestPipeStreamProjectsAndReconcilesConversationLifecycle(t *testing.T) {
 	t.Parallel()
 
@@ -241,6 +269,7 @@ func TestPipeStreamRejectsInvalidNamedDataWithoutLeakingDetails(t *testing.T) {
 
 	for name, data := range map[string]Data{
 		"reserved activity":     {Name: "activity", Value: "spoofed"},
+		"reserved continuation": {Name: "continuation", Value: "spoofed"},
 		"reserved conversation": {Name: "conversation", Value: "spoofed"},
 		"invalid name":          {Name: "not valid", Value: "value"},
 		"invalid JSON":          {Name: "lane-status", Value: func() {}},

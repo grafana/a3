@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#375EAB">
+
+  <title>providers - Go Documentation Server</title>
+
+<link type="text/css" rel="stylesheet" href="assets/style.css">
+
+<script>window.initFuncs = [];</script>
+<script src="assets/jquery.js" defer></script>
+
+
+
+<script>var goVersion = "";</script>
+<script src="assets/godocs.js" defer></script>
+</head>
+<body>
+
+<div id='lowframe' style="position: fixed; bottom: 0; left: 0; height: 0; width: 100%; border-top: thin solid grey; background-color: white; overflow: auto;">
+...
+</div><!-- #lowframe -->
+
+<div id="topbar" class="wide"><div class="container">
+<div class="top-heading" id="heading-wide"><a href="../">A3 documentation</a> / Go API reference</div>
+<div class="top-heading" id="heading-narrow"><a href="../">A3 docs</a></div>
+<a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
+
+
+</div></div>
+
+
+
+<div id="page" class="wide">
+<div class="container">
+
+
+  <h1>
+    Package providers
+    <span class="text-muted"></span>
+  </h1>
+
+
+
+
+
+
+
+<div id="nav"></div>
+
+
+<!--
+	Copyright 2009 The Go Authors. All rights reserved.
+	Use of this source code is governed by a BSD-style
+	license that can be found in the LICENSE file.
+-->
+<!--
+	Note: Static (i.e., not template-generated) href and id
+	attributes start with "pkg-" to make it impossible for
+	them to conflict with generated attributes (some of which
+	correspond to Go identifiers).
+-->
+
+	<script>
+	document.ANALYSIS_DATA = null;
+	document.CALLGRAPH = null;
+	</script>
+
+	
+		
+		<div id="short-nav">
+			<dl>
+			<dd><code>import "github.com/grafana/a3/providers"</code></dd>
+			</dl>
+			<dl>
+			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
+			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
+			
+			
+				<dd><a href="#pkg-subdirectories">Subdirectories</a></dd>
+			
+			</dl>
+		</div>
+		<!-- The package's Name is printed as title by the top-level template -->
+		<div id="pkg-overview" class="toggleVisible">
+			<div class="collapsed">
+				<h2 class="toggleButton" title="Click to show Overview section">Overview ▹</h2>
+			</div>
+			<div class="expanded">
+				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
+				<p>Package providers contains the shared value contracts used by A3&apos;s public
+provider integrations. Provider-specific command and stream behavior lives in
+subpackages such as providers/claude and providers/codex.
+
+				
+			</div>
+		</div>
+
+		<div id="pkg-index" class="toggleVisible">
+		<div class="collapsed">
+			<h2 class="toggleButton" title="Click to show Index section">Index ▹</h2>
+		</div>
+		<div class="expanded">
+			<h2 class="toggleButton" title="Click to hide Index section">Index ▾</h2>
+
+		<!-- Table of contents for API; must be named manual-nav to turn off auto nav. -->
+			<div id="manual-nav">
+			<dl>
+			
+			
+			
+			
+				
+				<dd><a href="#Activity">type Activity</a></dd>
+				
+				
+			
+				
+				<dd><a href="#CommandSpec">type CommandSpec</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Request">type Request</a></dd>
+				
+				
+			
+				
+				<dd><a href="#StreamEvent">type StreamEvent</a></dd>
+				
+				
+			
+				
+				<dd><a href="#TextFragment">type TextFragment</a></dd>
+				
+				
+			
+			
+			</dl>
+			</div><!-- #manual-nav -->
+
+		
+
+		
+			<h3>Package files</h3>
+			<p>
+			<span style="font-size:90%">
+			
+				<a href="https://github.com/grafana/a3/blob/main/providers/doc.go">doc.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/providers/providers.go">providers.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/providers/stream.go">stream.go</a>
+			
+			</span>
+			</p>
+		
+		</div><!-- .expanded -->
+		</div><!-- #pkg-index -->
+
+		
+
+		
+		
+		
+		
+			
+			
+			<h2 id="Activity">type <a href="https://github.com/grafana/a3/blob/main/providers/stream.go?s=1184:1527#L23">Activity</a>
+				<a class="permalink" href="#Activity">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Activity is one provider-normalized tool activity update.
+
+			<pre>type Activity struct {
+<span id="Activity.ID"></span>    <span class="comment">// ID is the provider-prefixed native activity identifier.</span>
+    ID <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Activity.Kind"></span>    <span class="comment">// Kind is the provider-neutral activity kind.</span>
+    Kind <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Activity.Status"></span>    <span class="comment">// Status is the provider-neutral activity status.</span>
+    Status <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Activity.Label"></span>    <span class="comment">// Label is a compact activity description.</span>
+    Label <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Activity.Detail"></span>    <span class="comment">// Detail is bounded provider detail.</span>
+    Detail <a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/providers/providers.go?s=728:1000#L10">CommandSpec</a>
+				<a class="permalink" href="#CommandSpec">&#xb6;</a>
+				
+				
+			</h2>
+			<p>CommandSpec is the process command built by a provider package.
+
+			<pre>type CommandSpec struct {
+<span id="CommandSpec.Path"></span>    <span class="comment">// Path is the provider executable.</span>
+    Path <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="CommandSpec.Args"></span>    <span class="comment">// Args excludes argv[0].</span>
+    Args []<a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="CommandSpec.Env"></span>    <span class="comment">// Env contains KEY=value process environment additions.</span>
+    Env []<a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="CommandSpec.Workdir"></span>    <span class="comment">// Workdir is the provider process working directory.</span>
+    Workdir <a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/providers/providers.go?s=91:659#L1">Request</a>
+				<a class="permalink" href="#Request">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Request is the provider-neutral input needed to build a CLI command.
+
+			<pre>type Request struct {
+<span id="Request.CommandPath"></span>    <span class="comment">// CommandPath overrides the provider&#39;s default executable resolution.</span>
+    CommandPath <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Request.Prompt"></span>    <span class="comment">// Prompt is the initial provider prompt when the CLI accepts it as an argument.</span>
+    Prompt <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Request.Workdir"></span>    <span class="comment">// Workdir is the provider process working directory.</span>
+    Workdir <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Request.Continuation"></span>    <span class="comment">// Continuation is this provider&#39;s native session or thread ID.</span>
+    Continuation <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Request.ExtraArgs"></span>    <span class="comment">// ExtraArgs are provider-native arguments appended after managed arguments.</span>
+    ExtraArgs []<a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Request.Env"></span>    <span class="comment">// Env contains KEY=value additions for the provider process.</span>
+    Env []<a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/providers/stream.go?s=170:692#L1">StreamEvent</a>
+				<a class="permalink" href="#StreamEvent">&#xb6;</a>
+				
+				
+			</h2>
+			<p>StreamEvent is one provider package&apos;s interpretation of a native JSON line.
+The root package projects these strings into its public event types.
+
+			<pre>type StreamEvent struct {
+<span id="StreamEvent.Recognized"></span>    <span class="comment">// Recognized reports whether the line belongs to the provider&#39;s structured protocol.</span>
+    Recognized <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="StreamEvent.Continuation"></span>    <span class="comment">// Continuation is a provider-native session or thread ID revealed by the line.</span>
+    Continuation <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="StreamEvent.Text"></span>    <span class="comment">// Text contains assistant text updates revealed by the line.</span>
+    Text []<a href="#TextFragment">TextFragment</a>
+<span id="StreamEvent.Activities"></span>    <span class="comment">// Activities contains tool activity updates revealed by the line.</span>
+    Activities []<a href="#Activity">Activity</a>
+<span id="StreamEvent.Err"></span>    <span class="comment">// Err is a terminal provider error reported by an otherwise successful process.</span>
+    Err <a href="https://pkg.go.dev/builtin#error">error</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="TextFragment">type <a href="https://github.com/grafana/a3/blob/main/providers/stream.go?s=747:1121#L9">TextFragment</a>
+				<a class="permalink" href="#TextFragment">&#xb6;</a>
+				
+				
+			</h2>
+			<p>TextFragment is one native assistant text update.
+
+			<pre>type TextFragment struct {
+<span id="TextFragment.ID"></span>    <span class="comment">// ID identifies one logical assistant message.</span>
+    ID <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="TextFragment.Delta"></span>    <span class="comment">// Delta is newly streamed text.</span>
+    Delta <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="TextFragment.Text"></span>    <span class="comment">// Text is the complete message text when Complete is true.</span>
+    Text <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="TextFragment.Complete"></span>    <span class="comment">// Complete reports that Text completes the message.</span>
+    Complete <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="TextFragment.Summary"></span>    <span class="comment">// Summary reports that Text repeats a provider terminal summary.</span>
+    Summary <a href="https://pkg.go.dev/builtin#bool">bool</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+	
+
+	
+
+
+
+
+
+	
+	
+		<h2 id="pkg-subdirectories">Subdirectories</h2>
+	
+	<div class="pkg-dir">
+		<table>
+			<tr>
+				<th class="pkg-name">Name</th>
+				<th class="pkg-synopsis">Synopsis</th>
+			</tr>
+
+			
+			<tr>
+				<td colspan="2"><a href="..">..</a></td>
+			</tr>
+			
+
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="claude/">claude</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package claude implements Claude CLI command construction and stream parsing.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="codex.html">codex</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package codex implements Codex CLI command construction, event parsing, and the managed app-server runtime.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="cursor/">cursor</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package cursor implements Cursor Agent command construction and stream parsing.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="gemini/">gemini</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package gemini implements Gemini CLI command construction and stream parsing.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="opencode/">opencode</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package opencode implements OpenCode command construction and JSON parsing.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="pi/">pi</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package pi implements Pi command construction, JSONL parsing, and RPC runtime.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="qwen/">qwen</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package qwen implements Qwen CLI command construction and stream parsing.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 0px;">
+						<a href="testecho/">testecho</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package testecho implements A3&#39;s deterministic local test provider.
+					</td>
+				</tr>
+			
+		</table>
+	</div>
+
+
+
+<div id="footer">
+Build version Go.<br>
+Except as <a href="https://developers.google.com/site-policies#restrictions">noted</a>,
+the content of this page is licensed under the
+Creative Commons Attribution 3.0 License,
+and code is licensed under a <a href="https://github.com/grafana/a3/blob/main/LICENSE">BSD license</a>.<br>
+<a href="https://golang.org/doc/tos.html">Terms of Service</a> |
+<a href="https://www.google.com/intl/en/policies/privacy/">Privacy Policy</a>
+</div>
+
+</div><!-- .container -->
+</div><!-- #page -->
+</body>
+</html>

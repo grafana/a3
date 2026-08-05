@@ -31,9 +31,9 @@ type Chunk struct {
 	reason string
 }
 
-// Event projects one captured A3 stream event. Conversation and activity snapshots
-// become persistent data-conversation and data-activity state. Text becomes an
-// incremental assistant text part.
+// Event projects one captured A3 stream event. Conversation, continuation, and
+// activity updates become persistent data parts. Text becomes an incremental
+// assistant text part.
 func Event(event a3.StreamEvent) Chunk {
 	return Chunk{kind: projectEvent, event: event}
 }
@@ -205,6 +205,15 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			p.textStarted = true
 		}
 		return p.write(chunk{Type: chunkTextDelta, ID: p.textID, Delta: event.Delta})
+	case a3.ContinuationEvent:
+		continuation, err := newDataChunk(Data{
+			Name:  "continuation",
+			Value: continuationData{Continuation: event.Continuation},
+		})
+		if err != nil {
+			return err
+		}
+		return p.write(continuation)
 	case a3.ActivityEvent:
 		if event.ID == "" {
 			return errors.New("ai-ui: activity event has no ID")
@@ -243,6 +252,10 @@ type conversationData struct {
 type conversationCapabilitiesData struct {
 	Interrupt bool `json:"interrupt"`
 	FollowUp  bool `json:"followUp"`
+}
+
+type continuationData struct {
+	Continuation a3.Continuation `json:"continuation"`
 }
 
 type activityData struct {
@@ -326,7 +339,7 @@ func (p *projector) write(value chunk) error {
 }
 
 func newApplicationDataChunk(data Data) (chunk, error) {
-	if data.Name == "activity" || data.Name == "conversation" {
+	if data.Name == "activity" || data.Name == "continuation" || data.Name == "conversation" {
 		return chunk{}, fmt.Errorf("ai-ui: data name %s is reserved for A3 stream events", data.Name)
 	}
 	dataChunk, err := newDataChunk(data)

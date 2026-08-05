@@ -9,7 +9,7 @@ trap 'rm -rf "${generated_dir}"' EXIT
 
 mapfile -t packages < <(
   cd "${repo_root}"
-  go list ./pkg/... | grep -v '/internal/'
+  go list ./codex ./pkg/... ./providers/... | grep -v '/internal/'
 )
 
 render_url() {
@@ -45,8 +45,9 @@ render_url /lib/godoc/godocs.js >"${generated_dir}/assets/godocs.js"
 render_url /pkg/github.com/grafana/a3/ | rewrite_html >"${generated_dir}/index.html"
 
 for package in "${packages[@]}"; do
-  relative="${package#github.com/grafana/a3/pkg/}"
-  slug="${relative//\//-}"
+	relative="${package#github.com/grafana/a3/}"
+	relative="${relative#pkg/}"
+	slug="${relative//\//-}"
   render_url "/pkg/${package}/" | rewrite_html >"${generated_dir}/${slug}.html"
 done
 
@@ -60,11 +61,12 @@ find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
     -e 's|href="instrumentation/agento11y/"|href="instrumentation-agento11y.html"|g; s|href="https://pkg.go.dev/github.com/grafana/a3/instrumentation/agento11y"|href="instrumentation-agento11y.html"|g' {} +
 
 for package in "${packages[@]}"; do
-  relative="${package#github.com/grafana/a3/pkg/}"
-  slug="${relative//\//-}"
-  find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
-    perl -pi \
-      -e "s|href=\"pkg/${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
+	relative="${package#github.com/grafana/a3/}"
+	relative="${relative#pkg/}"
+	slug="${relative//\//-}"
+	find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
+		perl -pi \
+			-e "s|href=\"pkg/${relative}/\"|href=\"${slug}.html\"|g; s|href=\"${relative}/\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}\"|href=\"${slug}.html\"|g; s|href=\"https://pkg.go.dev/${package}#|href=\"${slug}.html#|g" {} +
 done
 find "${generated_dir}" -maxdepth 1 -type f -name '*.html' -exec \
   perl -pi \

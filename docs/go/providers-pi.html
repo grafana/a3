@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#375EAB">
+
+  <title>pi - Go Documentation Server</title>
+
+<link type="text/css" rel="stylesheet" href="assets/style.css">
+
+<script>window.initFuncs = [];</script>
+<script src="assets/jquery.js" defer></script>
+
+
+
+<script>var goVersion = "";</script>
+<script src="assets/godocs.js" defer></script>
+</head>
+<body>
+
+<div id='lowframe' style="position: fixed; bottom: 0; left: 0; height: 0; width: 100%; border-top: thin solid grey; background-color: white; overflow: auto;">
+...
+</div><!-- #lowframe -->
+
+<div id="topbar" class="wide"><div class="container">
+<div class="top-heading" id="heading-wide"><a href="../">A3 documentation</a> / Go API reference</div>
+<div class="top-heading" id="heading-narrow"><a href="../">A3 docs</a></div>
+<a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
+
+
+</div></div>
+
+
+
+<div id="page" class="wide">
+<div class="container">
+
+
+  <h1>
+    Package pi
+    <span class="text-muted"></span>
+  </h1>
+
+
+
+
+
+
+
+<div id="nav"></div>
+
+
+<!--
+	Copyright 2009 The Go Authors. All rights reserved.
+	Use of this source code is governed by a BSD-style
+	license that can be found in the LICENSE file.
+-->
+<!--
+	Note: Static (i.e., not template-generated) href and id
+	attributes start with "pkg-" to make it impossible for
+	them to conflict with generated attributes (some of which
+	correspond to Go identifiers).
+-->
+
+	<script>
+	document.ANALYSIS_DATA = null;
+	document.CALLGRAPH = null;
+	</script>
+
+	
+		
+		<div id="short-nav">
+			<dl>
+			<dd><code>import "github.com/grafana/a3/providers/pi"</code></dd>
+			</dl>
+			<dl>
+			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
+			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
+			
+			
+			</dl>
+		</div>
+		<!-- The package's Name is printed as title by the top-level template -->
+		<div id="pkg-overview" class="toggleVisible">
+			<div class="collapsed">
+				<h2 class="toggleButton" title="Click to show Overview section">Overview ▹</h2>
+			</div>
+			<div class="expanded">
+				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
+				<p>Package pi implements Pi command construction, JSONL parsing, and RPC runtime.
+
+				
+			</div>
+		</div>
+
+		<div id="pkg-index" class="toggleVisible">
+		<div class="collapsed">
+			<h2 class="toggleButton" title="Click to show Index section">Index ▹</h2>
+		</div>
+		<div class="expanded">
+			<h2 class="toggleButton" title="Click to hide Index section">Index ▾</h2>
+
+		<!-- Table of contents for API; must be named manual-nav to turn off auto nav. -->
+			<div id="manual-nav">
+			<dl>
+			
+			
+				<dd><a href="#pkg-variables">Variables</a></dd>
+			
+			
+				
+				<dd><a href="#Build">func Build(req providers.Request) (providers.CommandSpec, error)</a></dd>
+			
+				
+				<dd><a href="#Parse">func Parse(data string) providers.StreamEvent</a></dd>
+			
+			
+				
+				<dd><a href="#Runtime">type Runtime</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#NewRuntime">func NewRuntime(stdin io.WriteCloser, callbacks RuntimeCallbacks) *Runtime</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Runtime.Abort">func (p *Runtime) Abort(ctx context.Context) error</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Runtime.Completed">func (p *Runtime) Completed() bool</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Runtime.FinishInput">func (p *Runtime) FinishInput() error</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Runtime.HandleLine">func (p *Runtime) HandleLine(line string)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Runtime.Read">func (p *Runtime) Read(input io.Reader)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Runtime.Send">func (p *Runtime) Send(ctx context.Context, text string) error</a></dd>
+				
+			
+				
+				<dd><a href="#RuntimeCallbacks">type RuntimeCallbacks</a></dd>
+				
+				
+			
+			
+			</dl>
+			</div><!-- #manual-nav -->
+
+		
+
+		
+			<h3>Package files</h3>
+			<p>
+			<span style="font-size:90%">
+			
+				<a href="https://github.com/grafana/a3/blob/main/providers/pi/pi.go">pi.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go">runtime.go</a>
+			
+			</span>
+			</p>
+		
+		</div><!-- .expanded -->
+		</div><!-- #pkg-index -->
+
+		
+
+		
+		
+			<h2 id="pkg-variables">Variables</h2>
+			
+				<p>ErrInputClosed reports a write after the Pi RPC input has begun closing.
+
+				<pre>var <span id="ErrInputClosed">ErrInputClosed</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;pi rpc input is closed&#34;)</pre>
+			
+		
+		
+			
+			
+			<h2 id="Build">func <a href="https://github.com/grafana/a3/blob/main/providers/pi/pi.go?s=279:343#L4">Build</a>
+				<a class="permalink" href="#Build">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func Build(req <a href="providers.html">providers</a>.<a href="providers.html#Request">Request</a>) (<a href="providers.html">providers</a>.<a href="providers.html#CommandSpec">CommandSpec</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+			<p>Build returns the Pi CLI command for req.
+
+			
+			
+
+		
+			
+			
+			<h2 id="Parse">func <a href="https://github.com/grafana/a3/blob/main/providers/pi/pi.go?s=1604:1649#L44">Parse</a>
+				<a class="permalink" href="#Parse">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func Parse(data <a href="https://pkg.go.dev/builtin#string">string</a>) <a href="providers.html">providers</a>.<a href="providers.html#StreamEvent">StreamEvent</a></pre>
+			<p>Parse interprets one Pi JSONL RPC event.
+
+			
+			
+
+		
+		
+			
+			
+			<h2 id="Runtime">type <a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go?s=507:1127#L17">Runtime</a>
+				<a class="permalink" href="#Runtime">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Runtime manages one Pi JSONL RPC session.
+
+			<pre>type Runtime struct {
+    <span class="comment">// contains filtered or unexported fields</span>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="NewRuntime">func <a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go?s=1194:1268#L42">NewRuntime</a>
+					<a class="permalink" href="#NewRuntime">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func NewRuntime(stdin <a href="https://pkg.go.dev/io">io</a>.<a href="https://pkg.go.dev/io#WriteCloser">WriteCloser</a>, callbacks <a href="#RuntimeCallbacks">RuntimeCallbacks</a>) *<a href="#Runtime">Runtime</a></pre>
+				<p>NewRuntime creates a managed Pi JSONL RPC runtime over stdin.
+
+				
+				
+			
+
+			
+				
+				<h3 id="Runtime.Abort">func (*Runtime) <a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go?s=2663:2713#L105">Abort</a>
+					<a class="permalink" href="#Runtime.Abort">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (p *<a href="#Runtime">Runtime</a>) Abort(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+				
+				
+				
+				
+			
+				
+				<h3 id="Runtime.Completed">func (*Runtime) <a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go?s=9884:9918#L410">Completed</a>
+					<a class="permalink" href="#Runtime.Completed">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (p *<a href="#Runtime">Runtime</a>) Completed() <a href="https://pkg.go.dev/builtin#bool">bool</a></pre>
+				
+				
+				
+				
+			
+				
+				<h3 id="Runtime.FinishInput">func (*Runtime) <a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go?s=3390:3427#L142">FinishInput</a>
+					<a class="permalink" href="#Runtime.FinishInput">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (p *<a href="#Runtime">Runtime</a>) FinishInput() <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+				<p>FinishInput requests final session state once active work settles.
+
+				
+				
+				
+			
+				
+				<h3 id="Runtime.HandleLine">func (*Runtime) <a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go?s=4307:4348#L187">HandleLine</a>
+					<a class="permalink" href="#Runtime.HandleLine">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (p *<a href="#Runtime">Runtime</a>) HandleLine(line <a href="https://pkg.go.dev/builtin#string">string</a>)</pre>
+				
+				
+				
+				
+			
+				
+				<h3 id="Runtime.Read">func (*Runtime) <a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go?s=3816:3855#L167">Read</a>
+					<a class="permalink" href="#Runtime.Read">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (p *<a href="#Runtime">Runtime</a>) Read(input <a href="https://pkg.go.dev/io">io</a>.<a href="https://pkg.go.dev/io#Reader">Reader</a>)</pre>
+				
+				
+				
+				
+			
+				
+				<h3 id="Runtime.Send">func (*Runtime) <a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go?s=1833:1895#L65">Send</a>
+					<a class="permalink" href="#Runtime.Send">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (p *<a href="#Runtime">Runtime</a>) Send(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, text <a href="https://pkg.go.dev/builtin#string">string</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+				
+				
+				
+				
+			
+		
+			
+			
+			<h2 id="RuntimeCallbacks">type <a href="https://github.com/grafana/a3/blob/main/providers/pi/runtime.go?s=315:460#L9">RuntimeCallbacks</a>
+				<a class="permalink" href="#RuntimeCallbacks">&#xb6;</a>
+				
+				
+			</h2>
+			<p>RuntimeCallbacks project Pi RPC state into root orchestration.
+
+			<pre>type RuntimeCallbacks struct {
+<span id="RuntimeCallbacks.Text"></span>    Text         func(<a href="https://pkg.go.dev/builtin#string">string</a>)
+<span id="RuntimeCallbacks.Continuation"></span>    Continuation func(<a href="https://pkg.go.dev/builtin#string">string</a>) <a href="https://pkg.go.dev/builtin#error">error</a>
+<span id="RuntimeCallbacks.Error"></span>    Error        func(<a href="https://pkg.go.dev/builtin#error">error</a>)
+<span id="RuntimeCallbacks.Stderr"></span>    Stderr       func(<a href="https://pkg.go.dev/builtin#string">string</a>)
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+	
+
+	
+
+
+
+
+
+
+
+<div id="footer">
+Build version Go.<br>
+Except as <a href="https://developers.google.com/site-policies#restrictions">noted</a>,
+the content of this page is licensed under the
+Creative Commons Attribution 3.0 License,
+and code is licensed under a <a href="https://github.com/grafana/a3/blob/main/LICENSE">BSD license</a>.<br>
+<a href="https://golang.org/doc/tos.html">Terms of Service</a> |
+<a href="https://www.google.com/intl/en/policies/privacy/">Privacy Policy</a>
+</div>
+
+</div><!-- .container -->
+</div><!-- #page -->
+</body>
+</html>

@@ -29,7 +29,7 @@ func TestConversationHooksReceivesLifecycle(t *testing.T) {
 	defer cleanup()
 
 	workdir := t.TempDir()
-	conversation := EncodeContinuation(map[string]string{"claude": "session-123"})
+	conversation := Continuation("session-123")
 	process, err := c.Start(context.Background(), Request{
 		Provider:     TestEcho,
 		Workdir:      workdir,

@@ -124,12 +124,8 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 			if !reflect.DeepEqual(activities, tt.wantEvents) {
 				t.Fatalf("activities = %#v, want %#v", activities, tt.wantEvents)
 			}
-			values, err := process.result.Continuation.Values()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.provider != Pi && values[string(tt.provider)] == "" {
-				t.Fatalf("conversation = %#v, want %s session", values, tt.provider)
+			if tt.provider != Pi && process.result.Continuation == "" {
+				t.Fatalf("continuation is empty, want %s native session", tt.provider)
 			}
 		})
 	}

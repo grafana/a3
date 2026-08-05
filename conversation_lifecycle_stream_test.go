@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/grafana/a3/internal/codexapp"
+	providercodex "github.com/grafana/a3/providers/codex"
 )
 
 func TestProcessLifecycleStreamSuccessAndReplay(t *testing.T) {
@@ -229,7 +229,7 @@ func TestProcessStreamRejectsLateMutationsAfterTerminal(t *testing.T) {
 	before := collectLifecycleStream(process.Stream(context.Background()))
 	process.appendStreamDelta("late", "late text")
 	process.appendActivity(ActivityEvent{ID: "late-tool", Status: ActivityStatusRunning})
-	process.appendCodexActivity(codexapp.Activity{ID: "late-codex", Status: string(ActivityStatusRunning)})
+	process.appendCodexActivity(providercodex.Activity{ID: "late-codex", Status: string(ActivityStatusRunning)})
 	process.settleActivities(ActivityStatusFailed, time.Now())
 	after := collectLifecycleStream(process.Stream(context.Background()))
 	if !reflect.DeepEqual(after, before) {

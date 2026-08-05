@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#375EAB">
+
+  <title>codex - Go Documentation Server</title>
+
+<link type="text/css" rel="stylesheet" href="assets/style.css">
+
+<script>window.initFuncs = [];</script>
+<script src="assets/jquery.js" defer></script>
+
+
+
+<script>var goVersion = "";</script>
+<script src="assets/godocs.js" defer></script>
+</head>
+<body>
+
+<div id='lowframe' style="position: fixed; bottom: 0; left: 0; height: 0; width: 100%; border-top: thin solid grey; background-color: white; overflow: auto;">
+...
+</div><!-- #lowframe -->
+
+<div id="topbar" class="wide"><div class="container">
+<div class="top-heading" id="heading-wide"><a href="../">A3 documentation</a> / Go API reference</div>
+<div class="top-heading" id="heading-narrow"><a href="../">A3 docs</a></div>
+<a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
+
+
+</div></div>
+
+
+
+<div id="page" class="wide">
+<div class="container">
+
+
+  <h1>
+    Package codex
+    <span class="text-muted"></span>
+  </h1>
+
+
+
+
+
+
+
+<div id="nav"></div>
+
+
+<!--
+	Copyright 2009 The Go Authors. All rights reserved.
+	Use of this source code is governed by a BSD-style
+	license that can be found in the LICENSE file.
+-->
+<!--
+	Note: Static (i.e., not template-generated) href and id
+	attributes start with "pkg-" to make it impossible for
+	them to conflict with generated attributes (some of which
+	correspond to Go identifiers).
+-->
+
+	<script>
+	document.ANALYSIS_DATA = null;
+	document.CALLGRAPH = null;
+	</script>
+
+	
+		
+		<div id="short-nav">
+			<dl>
+			<dd><code>import "github.com/grafana/a3/codex"</code></dd>
+			</dl>
+			<dl>
+			<dd><a href="#pkg-overview" class="overviewLink">Overview</a></dd>
+			<dd><a href="#pkg-index" class="indexLink">Index</a></dd>
+			
+			
+			</dl>
+		</div>
+		<!-- The package's Name is printed as title by the top-level template -->
+		<div id="pkg-overview" class="toggleVisible">
+			<div class="collapsed">
+				<h2 class="toggleButton" title="Click to show Overview section">Overview ▹</h2>
+			</div>
+			<div class="expanded">
+				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
+				<p>Package codex contains configuration specific to the Codex provider.
+
+				
+			</div>
+		</div>
+
+		<div id="pkg-index" class="toggleVisible">
+		<div class="collapsed">
+			<h2 class="toggleButton" title="Click to show Index section">Index ▹</h2>
+		</div>
+		<div class="expanded">
+			<h2 class="toggleButton" title="Click to hide Index section">Index ▾</h2>
+
+		<!-- Table of contents for API; must be named manual-nav to turn off auto nav. -->
+			<div id="manual-nav">
+			<dl>
+			
+			
+			
+			
+				
+				<dd><a href="#Options">type Options</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#WithSandbox">func WithSandbox(sandbox Sandbox) Options</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Sandbox">type Sandbox</a></dd>
+				
+				
+			
+			
+			</dl>
+			</div><!-- #manual-nav -->
+
+		
+
+		
+			<h3>Package files</h3>
+			<p>
+			<span style="font-size:90%">
+			
+				<a href="https://github.com/grafana/a3/blob/main/codex/options.go">options.go</a>
+			
+			</span>
+			</p>
+		
+		</div><!-- .expanded -->
+		</div><!-- #pkg-index -->
+
+		
+
+		
+		
+		
+		
+			
+			
+			<h2 id="Options">type <a href="https://github.com/grafana/a3/blob/main/codex/options.go?s=554:690#L7">Options</a>
+				<a class="permalink" href="#Options">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Options configures the Codex provider.
+
+			<pre>type Options struct {
+<span id="Options.Sandbox"></span>    <span class="comment">// Sandbox selects the Codex app-server sandbox policy. Empty uses Codex&#39;s</span>
+    <span class="comment">// default policy.</span>
+    Sandbox <a href="#Sandbox">Sandbox</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="WithSandbox">func <a href="https://github.com/grafana/a3/blob/main/codex/options.go?s=764:805#L14">WithSandbox</a>
+					<a class="permalink" href="#WithSandbox">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func WithSandbox(sandbox <a href="#Sandbox">Sandbox</a>) <a href="#Options">Options</a></pre>
+				<p>WithSandbox returns Codex options with the requested sandbox policy.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/codex/options.go?s=136:155#L1">Sandbox</a>
+				<a class="permalink" href="#Sandbox">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Sandbox is a Codex app-server sandbox policy.
+
+			<pre>type Sandbox <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// SandboxReadOnly permits reads but prevents workspace writes.</span>
+    <span id="SandboxReadOnly">SandboxReadOnly</span> <a href="#Sandbox">Sandbox</a> = &#34;read-only&#34;
+    <span class="comment">// SandboxWorkspaceWrite permits writes within the workspace.</span>
+    <span id="SandboxWorkspaceWrite">SandboxWorkspaceWrite</span> <a href="#Sandbox">Sandbox</a> = &#34;workspace-write&#34;
+    <span class="comment">// SandboxDangerFullAccess disables filesystem sandbox restrictions.</span>
+    <span id="SandboxDangerFullAccess">SandboxDangerFullAccess</span> <a href="#Sandbox">Sandbox</a> = &#34;danger-full-access&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+	
+
+	
+
+
+
+
+
+
+
+<div id="footer">
+Build version Go.<br>
+Except as <a href="https://developers.google.com/site-policies#restrictions">noted</a>,
+the content of this page is licensed under the
+Creative Commons Attribution 3.0 License,
+and code is licensed under a <a href="https://github.com/grafana/a3/blob/main/LICENSE">BSD license</a>.<br>
+<a href="https://golang.org/doc/tos.html">Terms of Service</a> |
+<a href="https://www.google.com/intl/en/policies/privacy/">Privacy Policy</a>
+</div>
+
+</div><!-- .container -->
+</div><!-- #page -->
+</body>
+</html>

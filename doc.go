@@ -56,6 +56,8 @@
 //	}
 //	for event := range conversation.Stream(ctx) {
 //		switch event := event.(type) {
+//		case a3.ContinuationEvent:
+//			// Persist event.Continuation for early recovery or resumption.
 //		case a3.TextEvent:
 //			fmt.Print(event.Delta)
 //		case a3.ActivityEvent:

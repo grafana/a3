@@ -7,8 +7,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/grafana/a3/internal/codexapp"
 	"github.com/grafana/a3/pkg/proc"
+	providercodex "github.com/grafana/a3/providers/codex"
+	providerpi "github.com/grafana/a3/providers/pi"
 )
 
 type processPhase uint8
@@ -192,9 +193,16 @@ func (r *Conversation) launch() error {
 	r.result.StartedAt = startedAt
 	r.mu.Unlock()
 	r.appendProcessEvent(ConversationStateRunning, -1, startedAt)
+	r.captureContinuation(string(r.req.Continuation))
 
 	if r.native && r.req.Provider == Pi {
-		r.piRPC = newPiRPCTransport(subprocess.Stdin(), r.emitPiTransportEvent, r.updatePiConversation, r.setProtocolError)
+		r.piRPC = providerpi.NewRuntime(subprocess.Stdin(), providerpi.RuntimeCallbacks{
+			Continuation: r.updatePiConversation,
+			Error:        r.setProtocolError,
+			Stderr: func(data string) {
+				r.emit(Event{Type: EventStderr, Time: time.Now(), Data: data})
+			},
+		})
 	}
 	if r.native && r.req.Provider == Codex {
 		r.configureCodex(subprocess)
@@ -214,7 +222,7 @@ func (r *Conversation) launch() error {
 
 	if !r.wasStopped() && r.piRPC != nil && r.req.Prompt != "" {
 		if err := r.piRPC.Send(r.runCtx, r.req.Prompt); err != nil {
-			r.piRPC.fail(fmt.Errorf("send initial pi prompt: %w", err))
+			r.setProtocolError(fmt.Errorf("send initial pi prompt: %w", err))
 		}
 	}
 	if !r.wasStopped() && r.codexRPC != nil {
@@ -243,23 +251,18 @@ func (r *Conversation) launch() error {
 }
 
 func (r *Conversation) configureCodex(subprocess proc.Process) {
-	conversation, err := r.req.Continuation.Get(Codex)
-	if err != nil {
-		r.setProtocolError(err)
-		return
-	}
-	r.codexRPC = codexapp.New(subprocess.Stdin(), codexapp.Config{
+	r.codexRPC = providercodex.NewRuntime(subprocess.Stdin(), providercodex.RuntimeConfig{
 		Prompt:       r.req.Prompt,
 		Workdir:      r.spec.Workdir,
-		Conversation: conversation,
+		Continuation: string(r.req.Continuation),
 		Model:        r.req.Model,
 		Sandbox:      string(r.req.Codex.Sandbox),
-	}, codexapp.Callbacks{
-		Text: func(event codexapp.Text) {
+	}, providercodex.RuntimeCallbacks{
+		Text: func(event providercodex.Text) {
 			r.appendStreamDelta(event.ID, event.Delta)
 		},
 		Activity:     r.appendCodexActivity,
-		Conversation: r.updateCodexConversation,
+		Continuation: r.updateCodexConversation,
 		Complete:     r.completeCodex,
 		Error: func(err error) {
 			r.setProtocolError(err)

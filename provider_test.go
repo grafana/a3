@@ -7,7 +7,6 @@
 package a3
 
 import (
-	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -25,7 +24,7 @@ func TestRequestUsesContinuationField(t *testing.T) {
 
 func TestBuildClaudeCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeContinuation(map[string]string{"claude": "abc", "codex": "keep"})
+	conv := Continuation("abc")
 	spec, err := buildCommand(Request{Provider: Claude, CommandPath: "claude", Prompt: "hello", Continuation: conv, Model: "sonnet"})
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +37,7 @@ func TestBuildClaudeCommand(t *testing.T) {
 
 func TestBuildCursorCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeContinuation(map[string]string{"cursor": "cursor-session"})
+	conv := Continuation("cursor-session")
 	spec, err := buildCommand(Request{Provider: Cursor, CommandPath: "cursor-agent", Prompt: "hello", Continuation: conv, Model: "gpt-5", ExtraArgs: []string{"--fullscreen"}})
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +62,7 @@ func TestBuildCursorCommandUsesEnvOverride(t *testing.T) {
 
 func TestBuildCodexCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeContinuation(map[string]string{"codex": "def"})
+	conv := Continuation("def")
 	spec, err := buildCommand(Request{Provider: Codex, CommandPath: "codex", Prompt: "hello", Continuation: conv, ExtraArgs: []string{"-c", `model="gpt-5.5"`, "--enable", "feature"}})
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +75,7 @@ func TestBuildCodexCommand(t *testing.T) {
 
 func TestBuildOpencodeCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeContinuation(map[string]string{"opencode": "ghi"})
+	conv := Continuation("ghi")
 	spec, err := buildCommand(Request{Provider: Opencode, CommandPath: "opencode", Prompt: "hello", Continuation: conv})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +100,7 @@ func TestBuildGeminiCommand(t *testing.T) {
 
 func TestBuildQwenCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeContinuation(map[string]string{"qwen": "jkl"})
+	conv := Continuation("jkl")
 	spec, err := buildCommand(Request{Provider: Qwen, CommandPath: "qwen", Prompt: "hello", Continuation: conv, Model: "qwen3-coder-plus"})
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +113,7 @@ func TestBuildQwenCommand(t *testing.T) {
 
 func TestBuildPiCommand(t *testing.T) {
 	t.Parallel()
-	conv := EncodeContinuation(map[string]string{"pi": "session-123", "codex": "keep"})
+	conv := Continuation("session-123")
 	spec, err := buildCommand(Request{
 		Provider:     Pi,
 		CommandPath:  "pi",
@@ -150,12 +149,16 @@ func TestBuildPiCommandRejectsTransportOverrides(t *testing.T) {
 	}
 }
 
-func TestBuildPiCommandRejectsInvalidContinuation(t *testing.T) {
+func TestBuildPiCommandAcceptsOpaqueNativeContinuation(t *testing.T) {
 	t.Parallel()
 
-	_, err := buildCommand(Request{Provider: Pi, Continuation: "%not-base64"})
-	if !errors.Is(err, ErrInvalidContinuation) {
-		t.Fatalf("err = %v, want ErrInvalidContinuation", err)
+	spec, err := buildCommand(Request{Provider: Pi, Continuation: "session/abc+123=="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--mode", "rpc", "--session", "session/abc+123=="}
+	if !reflect.DeepEqual(spec.Args, want) {
+		t.Fatalf("Args = %#v, want %#v", spec.Args, want)
 	}
 }
 

@@ -60,19 +60,26 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	if !strings.Contains(result.Output, `"method":"item/agentMessage/delta"`) {
 		t.Fatalf("raw Output did not retain app-server JSONL: %q", result.Output)
 	}
-	threadID, err := result.Continuation.Get(Codex)
-	if err != nil || threadID != "thread-1" {
-		t.Fatalf("Conversation = %q, %v", threadID, err)
+	if result.Continuation != "thread-1" {
+		t.Fatalf("Continuation = %q, want thread-1", result.Continuation)
 	}
 
 	var events []StreamEvent
 	var lifecycle []ConversationEvent
+	var continuations []ContinuationEvent
 	for event := range process.Stream(context.Background()) {
 		if processEvent, ok := event.(ConversationEvent); ok {
 			lifecycle = append(lifecycle, processEvent)
 			continue
 		}
+		if continuation, ok := event.(ContinuationEvent); ok {
+			continuations = append(continuations, continuation)
+			continue
+		}
 		events = append(events, event)
+	}
+	if len(continuations) != 1 || continuations[0].Continuation != "thread-1" {
+		t.Fatalf("continuation events = %#v, want thread-1 once", continuations)
 	}
 	if len(lifecycle) != 2 {
 		t.Fatalf("process lifecycle = %#v, want running, completed", lifecycle)

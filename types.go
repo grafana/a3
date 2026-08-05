@@ -57,7 +57,7 @@ type Request struct {
 	Workdir string
 	// CommandPath overrides the provider executable path.
 	CommandPath string
-	// Continuation carries provider-specific continuation references.
+	// Continuation is the selected provider's native session or thread ID.
 	Continuation Continuation
 	// ExtraArgs are provider-native arguments appended after a3-managed args.
 	ExtraArgs []string
@@ -100,12 +100,15 @@ type Event struct {
 // StreamEvent is one ordered provider-neutral conversation stream event.
 //
 // Implementations are closed to this package. Callers consume concrete
-// ConversationEvent, TextEvent, and ActivityEvent values with a type switch:
+// ConversationEvent, ContinuationEvent, TextEvent, and ActivityEvent values
+// with a type switch:
 //
 //	for event := range conversation.Stream(ctx) {
 //		switch event := event.(type) {
 //		case ConversationEvent:
 //			// Observe the conversation lifecycle.
+//		case ContinuationEvent:
+//			// Persist the provider-native session or thread ID.
 //		case TextEvent:
 //			// Render event.Delta.
 //		case ActivityEvent:
@@ -188,6 +191,20 @@ type TextEvent struct {
 
 func (TextEvent) streamEvent() {}
 
+// ContinuationEvent reports the provider-native continuation ID as soon as it
+// becomes known. A conversation emits at most one ContinuationEvent. The event
+// is retained in Stream's replay journal, so late subscribers receive it too.
+//
+// For resumed sessions, Request.Continuation is already known and is emitted
+// promptly after the running lifecycle event. For new sessions, provider timing
+// determines where this event appears relative to text and activities.
+type ContinuationEvent struct {
+	// Continuation is the selected provider's native session or thread ID.
+	Continuation Continuation
+}
+
+func (ContinuationEvent) streamEvent() {}
+
 // ActivityKind classifies provider-neutral coding-agent work.
 type ActivityKind string
 
@@ -252,7 +269,7 @@ type Result struct {
 	Stderr string
 	// ExitCode is the process exit code, or -1 when no process code is available.
 	ExitCode int
-	// Continuation is the provider continuation state after the conversation.
+	// Continuation is the provider's latest native session or thread ID.
 	Continuation Continuation
 	// StartedAt is when the provider process started.
 	StartedAt time.Time
@@ -292,7 +309,7 @@ type ConversationInfo struct {
 	PGID int
 	// Status is the lifecycle status at the time of this snapshot.
 	Status string
-	// Continuation is the provider continuation state at start.
+	// Continuation is the provider-native ID known when the conversation starts.
 	Continuation Continuation
 	// Tags are the provider-neutral labels supplied in Request. Hooks must treat
 	// this snapshot as read-only.

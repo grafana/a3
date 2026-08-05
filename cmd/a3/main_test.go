@@ -130,7 +130,7 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	conversation := a3.EncodeContinuation(map[string]string{"testecho": "old-session"})
+	conversation := a3.Continuation("old-session")
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig(
 		[]string{

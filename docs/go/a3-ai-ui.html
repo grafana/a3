@@ -250,7 +250,7 @@ bodies are limited to 1 MiB.
 		
 			
 			
-			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1670:1790#L52">PipeStream</a>
+			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1652:1772#L52">PipeStream</a>
 				<a class="permalink" href="#PipeStream">&#xb6;</a>
 				
 				
@@ -382,7 +382,7 @@ NamedData, Finish, or Abort.
 
 			
 				
-				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1330:1361#L44">Abort</a>
+				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1312:1343#L44">Abort</a>
 					<a class="permalink" href="#Abort">&#xb6;</a>
 					
 					
@@ -394,21 +394,21 @@ NamedData, Finish, or Abort.
 				
 			
 				
-				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=666:704#L27">Event</a>
+				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=648:686#L27">Event</a>
 					<a class="permalink" href="#Event">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func Event(event <a href="index.html">a3</a>.<a href="index.html#StreamEvent">StreamEvent</a>) <a href="#Chunk">Chunk</a></pre>
-				<p>Event projects one captured A3 stream event. Conversation and activity snapshots
-become persistent data-conversation and data-activity state. Text becomes an
-incremental assistant text part.
+				<p>Event projects one captured A3 stream event. Conversation, continuation, and
+activity updates become persistent data parts. Text becomes an incremental
+assistant text part.
 
 				
 				
 			
 				
-				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1137:1183#L39">Finish</a>
+				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=1119:1165#L39">Finish</a>
 					<a class="permalink" href="#Finish">&#xb6;</a>
 					
 					
@@ -421,7 +421,7 @@ error. PipeStream sends only ChatOptions.PublicError to the browser.
 				
 			
 				
-				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=906:937#L33">NamedData</a>
+				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/pipe.go?s=888:919#L33">NamedData</a>
 					<a class="permalink" href="#NamedData">&#xb6;</a>
 					
 					
@@ -438,7 +438,7 @@ conversation names are reserved for normalized A3 stream events.
 		
 			
 			
-			<h2 id="Data">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/sse.go?s=1087:1478#L39">Data</a>
+			<h2 id="Data">type <a href="https://github.com/grafana/a3/blob/main/pkg/a3/ai-ui/sse.go?s=1087:1495#L39">Data</a>
 				<a class="permalink" href="#Data">&#xb6;</a>
 				
 				
@@ -447,8 +447,8 @@ conversation names are reserved for normalized A3 stream events.
 NamedData.
 
 			<pre>type Data struct {
-<span id="Data.Name"></span>    <span class="comment">// Name becomes the chunk type data-{name}. &#34;activity&#34; and &#34;conversation&#34; are</span>
-    <span class="comment">// reserved for provider-neutral A3 stream events.</span>
+<span id="Data.Name"></span>    <span class="comment">// Name becomes the chunk type data-{name}. &#34;activity&#34;, &#34;continuation&#34;, and</span>
+    <span class="comment">// &#34;conversation&#34; are reserved for provider-neutral A3 stream events.</span>
     Name <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Data.ID"></span>    <span class="comment">// ID optionally identifies stateful data that later chunks can reconcile.</span>
     ID <a href="https://pkg.go.dev/builtin#string">string</a>

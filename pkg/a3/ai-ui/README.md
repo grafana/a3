@@ -6,9 +6,10 @@ SDK `UIMessage` protocol. It accepts the request body produced by
 `@ai-sdk/react` or `@ai-sdk/svelte`.
 
 The package projects A3's ordered provider-neutral stream, including conversation
-lifecycle, live assistant text, and coding activity, without exposing provider
-protocol types. Conversation and activity updates use stable IDs so the Vercel
-client reconciles lifecycle changes such as running to completed in place.
+lifecycle, native continuation discovery, live assistant text, and coding
+activity, without exposing provider protocol types. Conversation and activity
+updates use stable IDs so the Vercel client reconciles lifecycle changes such as
+running to completed in place.
 Authentication, persistence, and fan-out remain in the application.
 
 ## Start and serve a conversation
@@ -32,7 +33,7 @@ http.Handle("/api/chat", aiui.NewHandler(client,
 `NewHandler` validates POST requests up to 1 MiB, decodes the message, sets the
 A3 prompt from its latest user text, and calls `ServeChat`. `ServeChat` works
 with every A3 provider through the same `Conversation.Stream` contract. Set
-`Chat.Finished` when the application needs to persist `result.Conversation` or
+`Chat.Finished` when the application needs to persist `result.Continuation` or
 log the detailed backend error. Use `DecodeMessage` and `ServeChat` directly
 when an application needs to control the HTTP lifecycle itself.
 
@@ -89,10 +90,11 @@ result, err := aiui.PipeStream(r.Context(), w, chunks, aiui.ChatOptions{
 
 `Chunk` is opaque: construct it with `Event`, `NamedData`, `Finish`, or `Abort`.
 `Event` accepts A3's closed provider-neutral stream interface and preserves
-event order. A `ConversationEvent` becomes persistent `data-conversation`, while an
-`ActivityEvent` becomes persistent `data-activity` with its stable ID, kind,
-status, label, detail, Unicode text offset, and timestamp. `NamedData` emits
-application-owned `data-{name}` updates but reserves `conversation` and `activity`
+event order. A `ConversationEvent` becomes persistent `data-conversation`, a
+`ContinuationEvent` becomes `data-continuation`, and an `ActivityEvent` becomes
+persistent `data-activity` with its stable ID, kind, status, label, detail,
+Unicode text offset, and timestamp. `NamedData` emits application-owned
+`data-{name}` updates but reserves `conversation`, `continuation`, and `activity`
 for A3's normalized schemas. `FinishMetadata` lets a durable stream replace
 partial message metadata with settled metadata on the final chunk.
 `PipeStream` returns when it receives a terminal `Finish` or `Abort`; a source

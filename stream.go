@@ -2,7 +2,6 @@ package a3
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
@@ -11,14 +10,6 @@ import (
 )
 
 const defaultStreamID = "agent"
-
-type streamFragment struct {
-	id       string
-	delta    string
-	text     string
-	complete bool
-	summary  bool
-}
 
 // Stream returns ordered provider-neutral lifecycle, text, and activity events.
 //
@@ -67,35 +58,33 @@ func (r *Conversation) appendStreamFromEvent(ev Event) {
 	if ev.Type != EventStdout {
 		return
 	}
-	if conversation := conversationFromProviderEvent(ev.Data); conversation != "" {
-		if err := r.updateProviderConversation(r.req.Provider, conversation); err != nil {
-			r.setProtocolError(err)
-		}
+	parsed := parseProviderStreamEvent(r.req.Provider, ev.Data)
+	if parsed.Continuation != "" {
+		r.captureContinuation(parsed.Continuation)
 	}
-	if err := providerTerminalError(r.req.Provider, ev.Data); err != nil {
-		r.setProtocolError(err)
+	if parsed.Err != nil {
+		r.setProtocolError(parsed.Err)
 		return
 	}
-	fragments, ok := parseStreamFragments(r.req.Provider, ev.Data)
-	if !ok {
+	if !parsed.Recognized {
 		r.appendStreamDelta("stdout", ev.Data+"\n")
 		return
 	}
-	for _, fragment := range fragments {
-		id := fragment.id
+	for _, fragment := range parsed.Text {
+		id := fragment.ID
 		if id == "" {
 			id = defaultStreamID
 		}
-		if fragment.complete {
-			r.appendStreamText(id, fragment.text, fragment.summary)
+		if fragment.Complete {
+			r.appendStreamText(id, fragment.Text, fragment.Summary)
 			continue
 		}
-		r.appendStreamDelta(id, fragment.delta)
+		r.appendStreamDelta(id, fragment.Delta)
 	}
-	for _, activity := range parseProviderActivities(r.req.Provider, ev.Data) {
+	for _, activity := range parsed.Activities {
 		r.appendActivityAtCurrentText(ActivityEvent{
-			ID: activity.id, Kind: activity.kind, Status: activity.status,
-			Label: activity.label, Detail: activity.detail, Time: ev.Time,
+			ID: activity.ID, Kind: ActivityKind(activity.Kind), Status: ActivityStatus(activity.Status),
+			Label: activity.Label, Detail: activity.Detail, Time: ev.Time,
 		})
 	}
 }
@@ -277,14 +266,14 @@ func (r *Conversation) processEvent(state ConversationState, exitCode int, at ti
 		pgid = subprocess.PGID()
 	}
 	return ConversationEvent{
-		ID:       r.id,
-		Provider: r.req.Provider,
+		ID:           r.id,
+		Provider:     r.req.Provider,
 		Capabilities: r.capabilities,
-		State:    state,
-		PID:      pid,
-		PGID:     pgid,
-		ExitCode: exitCode,
-		Time:     at,
+		State:        state,
+		PID:          pid,
+		PGID:         pgid,
+		ExitCode:     exitCode,
+		Time:         at,
 	}
 }
 
@@ -314,229 +303,4 @@ func (r *Conversation) streamMessage() string {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	return r.streamText
-}
-
-func parseStreamFragments(provider Provider, data string) ([]streamFragment, bool) {
-	trimmed := strings.TrimSpace(data)
-	if trimmed == "" || trimmed[0] != '{' {
-		return nil, false
-	}
-	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(trimmed), &envelope); err != nil {
-		return nil, false
-	}
-	method := jsonString(envelope["method"])
-	if method != "" {
-		return parseAppServerNotification(method, envelope["params"])
-	}
-	typ := jsonString(envelope["type"])
-	if typ == "" {
-		return nil, false
-	}
-
-	switch typ {
-	case "stream_event":
-		return parseClaudeTextEvent(envelope["event"]), true
-	case "assistant":
-		if text := assistantMessageText(envelope["message"]); text != "" {
-			if provider == Cursor {
-				return []streamFragment{{id: defaultStreamID, delta: text}}, true
-			}
-			return []streamFragment{{id: defaultStreamID, text: text, complete: true}}, true
-		}
-		return nil, true
-	case "result":
-		if text := jsonString(envelope["result"]); text != "" {
-			return []streamFragment{{id: defaultStreamID, text: text, complete: true, summary: true}}, true
-		}
-		return nil, true
-	case "message":
-		return parseMessageEvent(envelope), true
-	case "text":
-		return parseTextEvent(envelope), true
-	case "message_update":
-		return parsePiMessageUpdate(envelope), true
-	case "message_end":
-		if text := assistantMessageText(envelope["message"]); text != "" {
-			return []streamFragment{{id: defaultStreamID, text: text, complete: true}}, true
-		}
-		return nil, true
-	default:
-		return nil, true
-	}
-}
-
-func parseAppServerNotification(method string, params json.RawMessage) ([]streamFragment, bool) {
-	switch method {
-	case "item/agentMessage/delta":
-		var value struct {
-			ItemID string `json:"itemId"`
-			Delta  string `json:"delta"`
-		}
-		if err := json.Unmarshal(params, &value); err != nil || value.Delta == "" {
-			return nil, true
-		}
-		return []streamFragment{{id: value.ItemID, delta: value.Delta}}, true
-	case "item/completed":
-		var value struct {
-			Item struct {
-				ID      string          `json:"id"`
-				Type    string          `json:"type"`
-				Message json.RawMessage `json:"message"`
-				Content json.RawMessage `json:"content"`
-				Text    string          `json:"text"`
-			} `json:"item"`
-		}
-		if err := json.Unmarshal(params, &value); err != nil || value.Item.Type != "agentMessage" {
-			return nil, true
-		}
-		text := value.Item.Text
-		if text == "" {
-			text = assistantMessageText(value.Item.Message)
-		}
-		if text == "" {
-			text = contentText(value.Item.Content)
-		}
-		if text == "" {
-			return nil, true
-		}
-		return []streamFragment{{id: value.Item.ID, text: text, complete: true}}, true
-	default:
-		return nil, true
-	}
-}
-
-func parseClaudeTextEvent(raw json.RawMessage) []streamFragment {
-	var value struct {
-		Type  string `json:"type"`
-		Delta struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"delta"`
-	}
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return nil
-	}
-	if value.Type != "content_block_delta" || value.Delta.Type != "text_delta" || value.Delta.Text == "" {
-		return nil
-	}
-	return []streamFragment{{id: defaultStreamID, delta: value.Delta.Text}}
-}
-
-func parseMessageEvent(envelope map[string]json.RawMessage) []streamFragment {
-	var value struct {
-		Role    string          `json:"role"`
-		Content json.RawMessage `json:"content"`
-		Delta   bool            `json:"delta"`
-	}
-	if err := json.Unmarshal(mustMarshal(envelope), &value); err != nil {
-		return nil
-	}
-	if value.Role != "assistant" {
-		return nil
-	}
-	text := contentText(value.Content)
-	if text == "" {
-		return nil
-	}
-	if value.Delta {
-		return []streamFragment{{id: defaultStreamID, delta: text}}
-	}
-	return []streamFragment{{id: defaultStreamID, text: text, complete: true}}
-}
-
-func parseTextEvent(envelope map[string]json.RawMessage) []streamFragment {
-	var value struct {
-		Text string `json:"text"`
-		Part struct {
-			ID   string `json:"id"`
-			Text string `json:"text"`
-		} `json:"part"`
-	}
-	if err := json.Unmarshal(mustMarshal(envelope), &value); err != nil {
-		return nil
-	}
-	text := value.Text
-	if text == "" {
-		text = value.Part.Text
-	}
-	if text == "" {
-		return nil
-	}
-	return []streamFragment{{id: value.Part.ID, text: text, complete: true}}
-}
-
-func parsePiMessageUpdate(envelope map[string]json.RawMessage) []streamFragment {
-	raw := envelope["assistantMessageEvent"]
-	if len(raw) == 0 {
-		raw = envelope["message"]
-	}
-	var value struct {
-		Type  string `json:"type"`
-		Text  string `json:"text"`
-		Delta string `json:"delta"`
-	}
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return nil
-	}
-	text := value.Text
-	if text == "" {
-		text = value.Delta
-	}
-	if text == "" || (value.Type != "text_delta" && value.Type != "text_start") {
-		return nil
-	}
-	return []streamFragment{{id: defaultStreamID, delta: text}}
-}
-
-func assistantMessageText(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var value struct {
-		Role    string          `json:"role"`
-		Content json.RawMessage `json:"content"`
-	}
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return ""
-	}
-	if value.Role != "" && value.Role != "assistant" {
-		return ""
-	}
-	return contentText(value.Content)
-}
-
-func contentText(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		return s
-	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if err := json.Unmarshal(raw, &blocks); err != nil {
-		return ""
-	}
-	var b strings.Builder
-	for _, block := range blocks {
-		if block.Type == "" || block.Type == "text" {
-			b.WriteString(block.Text)
-		}
-	}
-	return b.String()
-}
-
-func jsonString(raw json.RawMessage) string {
-	var s string
-	_ = json.Unmarshal(raw, &s)
-	return s
-}
-
-func mustMarshal(value any) []byte {
-	data, _ := json.Marshal(value)
-	return data
 }

@@ -60,7 +60,7 @@ func (r *streamRenderer) Stream(event a3.StreamEvent) {
 		if event.ParentID != "" {
 			label += " (parent " + string(event.ParentID) + ")"
 		}
-		r.write(r.paint(activityStyle(a3.ActivityStatus(event.Status)), fmt.Sprintf("[thread %s] %s", event.Status, label)))
+		r.write(r.paint(activityStyle(event.Status), fmt.Sprintf("[thread %s] %s", event.Status, label)))
 	case a3.TextEvent:
 		if event.Delta == "" {
 			return
@@ -133,11 +133,11 @@ func (r *streamRenderer) paint(code, text string) string {
 	return code + text + ansiReset
 }
 
-func activityStyle(status a3.ActivityStatus) string {
+func activityStyle(status a3.Status) string {
 	switch status {
-	case a3.ActivityStatusFailed, a3.ActivityStatusStopped:
+	case a3.StatusFailed, a3.StatusStopped:
 		return ansiRed
-	case a3.ActivityStatusCompleted:
+	case a3.StatusCompleted:
 		return ansiDim
 	default:
 		return ansiYellow

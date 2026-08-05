@@ -11,13 +11,13 @@ func TestThreadsReplayUpdatesAndAttributeOutput(t *testing.T) {
 	t.Parallel()
 
 	conversation := newActivityTestProcess()
-	running := ThreadEvent{ID: "child-1", Status: ThreadStatusRunning}
-	completed := ThreadEvent{ID: "child-1", Status: ThreadStatusCompleted}
+	running := ThreadEvent{ID: "child-1", Status: StatusRunning}
+	completed := ThreadEvent{ID: "child-1", Status: StatusCompleted}
 	conversation.appendThread(running)
 	conversation.appendThread(running)
 	conversation.appendStreamDeltaForThread("message-1", "child text", "child-1")
 	conversation.appendActivityAtCurrentText(ActivityEvent{
-		ID: "tool-1", ThreadID: "child-1", Kind: ActivityKindTool, Status: ActivityStatusRunning,
+		ID: "tool-1", ThreadID: "child-1", Kind: ActivityKindTool, Status: StatusRunning,
 	})
 	conversation.appendThread(completed)
 	conversation.closeStream()
@@ -29,7 +29,7 @@ func TestThreadsReplayUpdatesAndAttributeOutput(t *testing.T) {
 	want := []StreamEvent{
 		running,
 		TextEvent{ID: "message-1", ThreadID: "child-1", Text: "child text", Delta: "child text"},
-		ActivityEvent{ID: "tool-1", ThreadID: "child-1", Kind: ActivityKindTool, Status: ActivityStatusRunning, TextOffset: 10},
+		ActivityEvent{ID: "tool-1", ThreadID: "child-1", Kind: ActivityKindTool, Status: StatusRunning, TextOffset: 10},
 		completed,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -41,7 +41,7 @@ func TestThreadParentCanBeAnotherChild(t *testing.T) {
 	t.Parallel()
 
 	conversation := newActivityTestProcess()
-	want := ThreadEvent{ID: "grandchild", ParentID: "child", Status: ThreadStatusRunning}
+	want := ThreadEvent{ID: "grandchild", ParentID: "child", Status: StatusRunning}
 	conversation.appendThread(want)
 	conversation.closeStream()
 
@@ -59,8 +59,8 @@ func TestActiveThreadsSettleWhenConversationEnds(t *testing.T) {
 	t.Parallel()
 
 	conversation := newActivityTestProcess()
-	conversation.appendThread(ThreadEvent{ID: "child", Status: ThreadStatusRunning})
-	conversation.settleThreads(ThreadStatusFailed)
+	conversation.appendThread(ThreadEvent{ID: "child", Status: StatusRunning})
+	conversation.settleThreads(StatusFailed)
 	conversation.closeStream()
 
 	var got []ThreadEvent
@@ -70,8 +70,8 @@ func TestActiveThreadsSettleWhenConversationEnds(t *testing.T) {
 		}
 	}
 	want := []ThreadEvent{
-		{ID: "child", Status: ThreadStatusRunning},
-		{ID: "child", Status: ThreadStatusFailed},
+		{ID: "child", Status: StatusRunning},
+		{ID: "child", Status: StatusFailed},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("threads = %#v, want %#v", got, want)

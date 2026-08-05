@@ -273,18 +273,18 @@ type continuationData struct {
 }
 
 type threadData struct {
-	ParentID a3.ThreadID     `json:"parentId"`
-	Status   a3.ThreadStatus `json:"status"`
+	ParentID a3.ThreadID `json:"parentId"`
+	Status   a3.Status   `json:"status"`
 }
 
 type activityData struct {
-	ThreadID   a3.ThreadID       `json:"threadId,omitempty"`
-	Kind       a3.ActivityKind   `json:"kind"`
-	Status     a3.ActivityStatus `json:"status"`
-	Label      string            `json:"label"`
-	Detail     string            `json:"detail"`
-	TextOffset int               `json:"textOffset"`
-	Time       time.Time         `json:"time"`
+	ThreadID   a3.ThreadID     `json:"threadId,omitempty"`
+	Kind       a3.ActivityKind `json:"kind"`
+	Status     a3.Status       `json:"status"`
+	Label      string          `json:"label"`
+	Detail     string          `json:"detail"`
+	TextOffset int             `json:"textOffset"`
+	Time       time.Time       `json:"time"`
 }
 
 func (p *projector) finish(backendErr error) error {

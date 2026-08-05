@@ -83,7 +83,7 @@ func (r *Conversation) appendStreamFromEvent(ev Event) {
 	}
 	for _, activity := range parsed.Activities {
 		r.appendActivityAtCurrentText(ActivityEvent{
-			ID: activity.ID, Kind: ActivityKind(activity.Kind), Status: ActivityStatus(activity.Status),
+			ID: activity.ID, Kind: ActivityKind(activity.Kind), Status: Status(activity.Status),
 			Label: activity.Label, Detail: activity.Detail, Time: ev.Time,
 		})
 	}
@@ -193,16 +193,16 @@ func (r *Conversation) appendThread(event ThreadEvent) {
 	r.appendStreamLocked(event)
 }
 
-func (r *Conversation) settleThreads(status ThreadStatus) {
+func (r *Conversation) settleThreads(status Status) {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	r.settleThreadsLocked(status)
 }
 
-func (r *Conversation) settleThreadsLocked(status ThreadStatus) {
+func (r *Conversation) settleThreadsLocked(status Status) {
 	ids := make([]string, 0, len(r.streamThreads))
 	for id, event := range r.streamThreads {
-		if event.Status == ThreadStatusRunning {
+		if event.Status == StatusRunning {
 			ids = append(ids, string(id))
 		}
 	}
@@ -246,7 +246,7 @@ func (r *Conversation) appendActivityLocked(event ActivityEvent) {
 	if r.streamActive == nil {
 		r.streamActive = make(map[string]ActivityEvent)
 	}
-	if event.Status == ActivityStatusRunning {
+	if event.Status == StatusRunning {
 		r.streamActive[event.ID] = event
 	} else {
 		if previous, ok := r.streamActive[event.ID]; ok {
@@ -265,7 +265,7 @@ func (r *Conversation) appendActivityLocked(event ActivityEvent) {
 	r.appendStreamLocked(event)
 }
 
-func (r *Conversation) settleActivities(status ActivityStatus, at time.Time) {
+func (r *Conversation) settleActivities(status Status, at time.Time) {
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
 	if r.streamClosed {
@@ -308,14 +308,14 @@ func (r *Conversation) finishProcessStream(waitErr error, exitCode int, at time.
 	close(notify)
 }
 
-func threadStatusForError(err error) ThreadStatus {
+func threadStatusForError(err error) Status {
 	if errors.Is(err, ErrStopped) {
-		return ThreadStatusStopped
+		return StatusStopped
 	}
 	if err != nil {
-		return ThreadStatusFailed
+		return StatusFailed
 	}
-	return ThreadStatusCompleted
+	return StatusCompleted
 }
 
 func (r *Conversation) processEvent(state ConversationState, exitCode int, at time.Time) ConversationEvent {

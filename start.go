@@ -260,7 +260,7 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 	}, providercodex.RuntimeCallbacks{
 		Thread: func(event providercodex.Thread) {
 			r.appendThread(ThreadEvent{
-				ID: ThreadID(event.ID), ParentID: ThreadID(event.ParentID), Status: ThreadStatus(event.Status),
+				ID: ThreadID(event.ID), ParentID: ThreadID(event.ParentID), Status: Status(event.Status),
 			})
 		},
 		Text: func(event providercodex.Text) {
@@ -291,11 +291,11 @@ func (r *Conversation) finishBeforeStart(err error) {
 	r.finishLifecycle()
 }
 
-func activityStatusForError(err error) ActivityStatus {
+func activityStatusForError(err error) Status {
 	if errors.Is(err, ErrStopped) {
-		return ActivityStatusStopped
+		return StatusStopped
 	}
-	return ActivityStatusFailed
+	return StatusFailed
 }
 
 func (r *Conversation) markReady() {

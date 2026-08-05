@@ -52,8 +52,7 @@ type Snapshot struct {
 ## API
 
 ```go
-// Start a child under a PTY. Returns the view and a cleanup function in the
-// repo's NewClient style.
+// Start a child under a PTY. Returns the view and a cleanup function.
 v, cleanup, err := termview.New(ctx, termview.Config{
     Command:    "/bin/sh",
     Args:       []string{"-c", "top"},

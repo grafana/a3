@@ -40,7 +40,7 @@ render_url /lib/godoc/style.css >"${generated_dir}/assets/style.css"
 render_url /lib/godoc/jquery.js >"${generated_dir}/assets/jquery.js"
 render_url /lib/godoc/godocs.js >"${generated_dir}/assets/godocs.js"
 
-render_url /pkg/github.com/grafana/a3/pkg/ | rewrite_html >"${generated_dir}/index.html"
+render_url /pkg/github.com/grafana/a3/ | rewrite_html >"${generated_dir}/index.html"
 
 for package in "${packages[@]}"; do
   relative="${package#github.com/grafana/a3/pkg/}"

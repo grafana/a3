@@ -12,13 +12,13 @@ execute task files, or wire up GitHub Actions so a repository picks up issues
 and opens reviewable pull requests.
 
 Supported providers: Claude, Codex, Gemini, Cursor, Qwen, opencode, Pi, and a test-only
-`testecho` provider. The public Go packages are the core
-`github.com/grafana/a3/pkg/a3` package and the Vercel AI SDK adapter
+`testecho` provider. The primary Go package is `github.com/grafana/a3`; the
+Vercel AI SDK adapter remains
 `github.com/grafana/a3/pkg/a3/ai-ui`; the CLI entry point is `cmd/a3`.
 
-New to the Go API? Start with the [`pkg/a3` package README](../pkg/a3/README.md)
-for a high-level tour of `Client`, `Request`, and `Process` before the
-detailed reference pages below. For browser chat, start with the
+New to the Go API? Start with the [Go API guide](go-api.md) for a high-level
+tour of `Client`, `Request`, and `Process` before the detailed reference pages
+below. For browser chat, start with the
 [`pkg/a3/ai-ui` package README](../pkg/a3/ai-ui/README.md) and its
 [complete React example](../exp/examples/ai-ui/).
 
@@ -56,12 +56,22 @@ reference, the autodev example, and optional agent o11y capture.
 ## Go API
 
 ```sh
-go get github.com/grafana/a3/pkg/a3
+go get github.com/grafana/a3
 go get github.com/grafana/a3/pkg/a3/ai-ui
 ```
 
-The core package is `github.com/grafana/a3/pkg/a3`. Its main types are
-`Client`, `Request`, `Process`, `Result`, and `StreamEvent`. Start with
+```go
+client := a3.New()
+defer client.Close()
+
+result, err := client.Ask(ctx, a3.Request{
+	Provider: a3.Codex,
+	Prompt:   "Summarize this repository.",
+})
+```
+
+The primary package is `github.com/grafana/a3`. Its main types are `Client`,
+`Request`, `Process`, `Result`, and `StreamEvent`. Start with
 `client.Ask` for one-shot prompts, use `Client.Enqueue`
 when you need `Stream(ctx)`, `Input()` writes, or `Stop(ctx, force)`, and use
 `Client.EnqueueCommand` when another integration supplies the exact command but

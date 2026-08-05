@@ -81,8 +81,7 @@ func PTYAvailable() bool {
 
 // New starts cfg.Command under a PTY and returns a live View plus a cleanup
 // function. The cleanup function tears down the PTY and the child process; it
-// is safe to call exactly once and is an idempotent no-op afterwards. Mirrors
-// the repo's NewClient cleanup style.
+// is safe to call exactly once and is an idempotent no-op afterwards.
 func New(ctx context.Context, cfg Config) (*View, func() error, error) {
 	if cfg.Command == "" {
 		return nil, nil, fmt.Errorf("termview: Command is required")

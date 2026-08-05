@@ -308,8 +308,8 @@ type ProcessHandler interface {
 }
 
 var (
-	// ErrClientClosed is returned when a process is enqueued after the cleanup
-	// function returned by NewClient has closed the client.
+	// ErrClientClosed is returned when a process is enqueued after the client is
+	// closed.
 	ErrClientClosed = errors.New("a3: client closed")
 	// ErrQueueFull is returned when all client slots are active and 1000
 	// processes are already waiting to start.
@@ -328,7 +328,7 @@ var (
 // Client starts and tracks coding-agent subprocesses.
 //
 // A Client is safe for concurrent use. It owns every Process it starts until the
-// process finishes or the cleanup function returned by NewClient is called.
+// process finishes or Close is called.
 type Client struct {
 	stateDir string
 	runner   processRunner
@@ -360,7 +360,13 @@ func NewClient(opts ...Option) (*Client, func() error) {
 	if c.runner == nil {
 		c.runner = osProcessRunner{}
 	}
-	return c, c.cleanup
+	return c, c.Close
+}
+
+// Close stops every process the client still owns and permanently closes the
+// client. It is safe to call more than once.
+func (c *Client) Close() error {
+	return c.cleanup()
 }
 
 // trackedCount reports how many processes the client is still tracking.

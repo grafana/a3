@@ -5,6 +5,27 @@ title: Migration Guide
 This guide covers the breaking Go API and task configuration changes after `v0.2.1`.
 The current development API intentionally does not preserve the old entry points.
 
+## Primary import and client lifecycle
+
+The primary package now uses the module root, and its constructor, cleanup, and
+provider names are shorter:
+
+```go
+import "github.com/grafana/a3"
+
+client := a3.New()
+defer client.Close()
+
+result, err := client.Ask(ctx, a3.Request{
+	Provider: a3.Codex,
+	Prompt:   "Summarize this repository.",
+})
+```
+
+The former `github.com/grafana/a3/pkg/a3` import remains compatible for
+existing callers. Its data types are shared with the primary package, so this
+change does not introduce a second request or result model.
+
 ## One client-owned queue
 
 `Client.Enqueue` replaces `Client.Start`.
@@ -21,11 +42,11 @@ human-readable name. The task-file and CI use case remains:
 `a3 task run` remains supported and uses the same client queue.
 
 ```go
-client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
-defer cleanup()
+client := a3.New(a3.WithMaxConcurrent(4))
+defer client.Close()
 
 process, err := client.Enqueue(ctx, a3.Request{
-	Provider: a3.ProviderCodex,
+	Provider: a3.Codex,
 	Prompt:   "Summarize this repository.",
 })
 if err != nil {
@@ -88,7 +109,7 @@ return the updated identifier:
 
 ```go
 result, err := client.Ask(ctx, a3.Request{
-	Provider:     a3.ProviderPi,
+	Provider:     a3.Pi,
 	Prompt:       "Continue the review.",
 	Conversation: previous.Conversation,
 })

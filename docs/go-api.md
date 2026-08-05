@@ -2,8 +2,7 @@
 title: Go API
 ---
 
-The core package is
-[`github.com/grafana/a3/pkg/a3`](../pkg/a3/README.md). For a browser chat built
+Import the primary package as `github.com/grafana/a3`. For a browser chat built
 with the Vercel AI SDK, use
 [`github.com/grafana/a3/pkg/a3/ai-ui`](../pkg/a3/ai-ui/README.md); it accepts
 `DefaultChatTransport` requests and streams the `UIMessage` protocol. The
@@ -13,8 +12,11 @@ step.
 ## Stream One Process
 
 ```go
+client := a3.New()
+defer client.Close()
+
 process, err := client.Enqueue(ctx, a3.Request{
-	Provider: a3.ProviderPi,
+	Provider: a3.Pi,
 	Prompt:   "Summarize this repository.",
 })
 if err != nil {
@@ -93,13 +95,13 @@ For batch work, configure concurrency on the client and enqueue each prompt as
 its own independent agent call:
 
 ```go
-client, cleanup := a3.NewClient(a3.WithMaxConcurrent(4))
-defer cleanup()
+client := a3.New(a3.WithMaxConcurrent(4))
+defer client.Close()
 
 processes := make([]*a3.Process, 0, len(files))
 for _, path := range files {
 	process, err := client.Enqueue(ctx, a3.Request{
-		Provider: a3.ProviderCodex,
+		Provider: a3.Codex,
 		Workdir:  repoDir,
 		Prompt:   "Review " + path,
 	})
@@ -133,8 +135,9 @@ batch sessions.
 
 ## Related Documentation
 
-- [`pkg/a3` package README](../pkg/a3/README.md): a high-level tour of `Client`,
-  `Request`, and `Process`.
+- [Generated primary package reference](go/index.html): the complete root API.
+- [`pkg/a3` compatibility package README](../pkg/a3/README.md): the legacy
+  import path retained for existing callers.
 - [API and lifecycle](api-lifecycle.md): streams, input, results, lifecycle
   hooks, conversations, and cancellation.
 - [Generated Go API reference](go/index.html): package documentation for every

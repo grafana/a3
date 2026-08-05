@@ -180,7 +180,7 @@ a3 ask --provider codex --prompt-file prompts/one.md --prompt-file prompts/two.m
 ```
 
 Repeated prompt files are independent agent calls. The CLI prints each result
-when it finishes, so output order is not guaranteed. `Request.ConversationRefs` is
+when it finishes, so output order is not guaranteed. `Request.Refs` is
 preserved; leave it empty for independent batch sessions.
 
 ## Related Documentation

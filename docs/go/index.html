@@ -229,32 +229,7 @@ API, CLI, and GitHub Action guides.
 				
 			
 				
-				<dd><a href="#ConversationRefs">type ConversationRefs</a></dd>
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#EncodeConversationRefs">func EncodeConversationRefs(values map[string]string) ConversationRefs</a></dd>
-				
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#ConversationRefs.Get">func (id ConversationRefs) Get(provider Provider) (string, error)</a></dd>
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#ConversationRefs.String">func (id ConversationRefs) String() string</a></dd>
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#ConversationRefs.Values">func (id ConversationRefs) Values() (map[string]string, error)</a></dd>
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#ConversationRefs.WithProvider">func (id ConversationRefs) WithProvider(provider Provider, value string) (ConversationRefs, error)</a></dd>
-				
-			
-				
 				<dd><a href="#ConversationState">type ConversationState</a></dd>
-				
-				
-			
-				
-				<dd><a href="#ConversationSupport">type ConversationSupport</a></dd>
 				
 				
 			
@@ -293,6 +268,26 @@ API, CLI, and GitHub Action guides.
 				
 			
 				
+				<dd><a href="#Refs">type Refs</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#EncodeRefs">func EncodeRefs(values map[string]string) Refs</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Refs.Get">func (id Refs) Get(provider Provider) (string, error)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Refs.String">func (id Refs) String() string</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Refs.Values">func (id Refs) Values() (map[string]string, error)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Refs.WithProvider">func (id Refs) WithProvider(provider Provider, value string) (Refs, error)</a></dd>
+				
+			
+				
 				<dd><a href="#Request">type Request</a></dd>
 				
 					
@@ -315,6 +310,11 @@ API, CLI, and GitHub Action guides.
 			
 				
 				<dd><a href="#StreamEvent">type StreamEvent</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Support">type Support</a></dd>
 				
 				
 			
@@ -343,8 +343,6 @@ API, CLI, and GitHub Action guides.
 			
 				<a href="https://github.com/grafana/a3/blob/main/conversation_hooks.go">conversation_hooks.go</a>
 			
-				<a href="https://github.com/grafana/a3/blob/main/conversation_refs.go">conversation_refs.go</a>
-			
 				<a href="https://github.com/grafana/a3/blob/main/doc.go">doc.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/id.go">id.go</a>
@@ -358,6 +356,8 @@ API, CLI, and GitHub Action guides.
 				<a href="https://github.com/grafana/a3/blob/main/provider_discovery.go">provider_discovery.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/provider_stream.go">provider_stream.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/refs.go">refs.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/signal_unix.go">signal_unix.go</a>
 			
@@ -399,9 +399,9 @@ API, CLI, and GitHub Action guides.
     <span id="ErrInterruptUnavailable">ErrInterruptUnavailable</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: agent interrupt unavailable&#34;)
 )</pre>
 			
-				<p>ErrInvalidConversationRefs reports malformed encoded conversation state.
+				<p>ErrInvalidRefs reports malformed encoded conversation state.
 
-				<pre>var <span id="ErrInvalidConversationRefs">ErrInvalidConversationRefs</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;invalid conversation refs&#34;)</pre>
+				<pre>var <span id="ErrInvalidRefs">ErrInvalidRefs</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;invalid conversation refs&#34;)</pre>
 			
 				
 				<pre>var (
@@ -414,7 +414,7 @@ API, CLI, and GitHub Action guides.
 		
 			
 			
-			<h2 id="StopConversation">func <a href="https://github.com/grafana/a3/blob/main/state.go?s=3239:3299#L81">StopConversation</a>
+			<h2 id="StopConversation">func <a href="https://github.com/grafana/a3/blob/main/state.go?s=3190:3250#L81">StopConversation</a>
 				<a class="permalink" href="#StopConversation">&#xb6;</a>
 				
 				
@@ -431,7 +431,7 @@ it kills the process group. os.ErrNotExist is returned when id is unknown.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8647:8823#L221">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8575:8751#L221">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -466,7 +466,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7459:7483#L191">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7387:7411#L191">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -503,7 +503,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8099:8125#L207">ActivityStatus</a>
+			<h2 id="ActivityStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8027:8053#L207">ActivityStatus</a>
 				<a class="permalink" href="#ActivityStatus">&#xb6;</a>
 				
 				
@@ -534,7 +534,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12560:12724#L316">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12452:12616#L316">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -558,7 +558,7 @@ until the conversation finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=12883:12915#L328">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=12775:12807#L328">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -573,7 +573,7 @@ client when it is no longer needed to stop and release owned conversations.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=14974:15044#L406">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=14866:14936#L406">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -588,7 +588,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=13219:13249#L343">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=13111:13141#L343">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -669,7 +669,7 @@ process working directory.
 		
 			
 			
-			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=578:2001#L14">Conversation</a>
+			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=578:1977#L14">Conversation</a>
 				<a class="permalink" href="#Conversation">&#xb6;</a>
 				
 				
@@ -684,7 +684,7 @@ transport documents otherwise.
 			<pre>type Conversation struct {
 <span id="Conversation.Supports"></span>    <span class="comment">// Supports is the conversation capability snapshot. Callers should treat it as</span>
     <span class="comment">// read-only and use operation errors as authoritative.</span>
-    Supports <a href="#ConversationSupport">ConversationSupport</a> `json:&#34;-&#34;`
+    Supports <a href="#Support">Support</a> `json:&#34;-&#34;`
     <span class="comment">// contains filtered or unexported fields</span>
 }
 </pre>
@@ -701,7 +701,7 @@ transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=2540:2574#L87">ID</a>
+				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=2516:2550#L87">ID</a>
 					<a class="permalink" href="#Conversation.ID">&#xb6;</a>
 					
 					
@@ -716,7 +716,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3364:3409#L120">Input</a>
+				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3340:3385#L120">Input</a>
 					<a class="permalink" href="#Conversation.Input">&#xb6;</a>
 					
 					
@@ -734,7 +734,7 @@ writes because their initial prompt and protocol input are owned by A3.
 				
 			
 				
-				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3923:3987#L132">InterruptAgent</a>
+				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3899:3963#L132">InterruptAgent</a>
 					<a class="permalink" href="#Conversation.InterruptAgent">&#xb6;</a>
 					
 					
@@ -753,7 +753,7 @@ Exact commands and other providers return ErrInterruptUnsupported.
 				
 			
 				
-				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=7967:8033#L324">Stop</a>
+				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=7943:8009#L324">Stop</a>
 					<a class="permalink" href="#Conversation.Stop">&#xb6;</a>
 					
 					
@@ -784,7 +784,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=7547:7611#L312">Wait</a>
+				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=7523:7587#L312">Wait</a>
 					<a class="permalink" href="#Conversation.Wait">&#xb6;</a>
 					
 					
@@ -802,7 +802,7 @@ message when the process completes.
 		
 			
 			
-			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6047:6685#L152">ConversationEvent</a>
+			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5987:6613#L152">ConversationEvent</a>
 				<a class="permalink" href="#ConversationEvent">&#xb6;</a>
 				
 				
@@ -819,7 +819,7 @@ for a successful managed shutdown.
 <span id="ConversationEvent.Provider"></span>    <span class="comment">// Provider is the provider used by the conversation.</span>
     Provider <a href="#Provider">Provider</a>
 <span id="ConversationEvent.Supports"></span>    <span class="comment">// Supports is the conversation capability snapshot.</span>
-    Supports <a href="#ConversationSupport">ConversationSupport</a>
+    Supports <a href="#Support">Support</a>
 <span id="ConversationEvent.State"></span>    <span class="comment">// State is the lifecycle state represented by this snapshot.</span>
     State <a href="#ConversationState">ConversationState</a>
 <span id="ConversationEvent.PID"></span>    <span class="comment">// PID is the provider process ID, or zero if no child started.</span>
@@ -847,7 +847,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationHooks">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11586:11674#L295">ConversationHooks</a>
+			<h2 id="ConversationHooks">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11478:11566#L295">ConversationHooks</a>
 				<a class="permalink" href="#ConversationHooks">&#xb6;</a>
 				
 				
@@ -874,7 +874,7 @@ the next event in the conversation. Returning nil keeps the incoming context.
 		
 			
 			
-			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/state.go?s=403:2128#L8">ConversationInfo</a>
+			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/state.go?s=403:2079#L8">ConversationInfo</a>
 				<a class="permalink" href="#ConversationInfo">&#xb6;</a>
 				
 				
@@ -917,8 +917,8 @@ prompt content or local logging policy.
     PGID <a href="https://pkg.go.dev/builtin#int">int</a> `json:&#34;pgid&#34;`
 <span id="ConversationInfo.Status"></span>    <span class="comment">// Status is the persisted lifecycle status, such as running or exited.</span>
     Status <a href="https://pkg.go.dev/builtin#string">string</a> `json:&#34;status&#34;`
-<span id="ConversationInfo.ConversationRefs"></span>    <span class="comment">// ConversationRefs is the provider continuation state recorded for the conversation.</span>
-    ConversationRefs <a href="#ConversationRefs">ConversationRefs</a> `json:&#34;conversation_refs&#34;`
+<span id="ConversationInfo.Refs"></span>    <span class="comment">// Refs is the provider continuation state recorded for the conversation.</span>
+    Refs <a href="#Refs">Refs</a> `json:&#34;refs&#34;`
 }
 </pre>
 
@@ -932,7 +932,7 @@ prompt content or local logging policy.
 
 			
 				
-				<h3 id="ListConversations">func <a href="https://github.com/grafana/a3/blob/main/state.go?s=2333:2400#L48">ListConversations</a>
+				<h3 id="ListConversations">func <a href="https://github.com/grafana/a3/blob/main/state.go?s=2284:2351#L48">ListConversations</a>
 					<a class="permalink" href="#ListConversations">&#xb6;</a>
 					
 					
@@ -950,7 +950,7 @@ directories are treated as an empty conversation list.
 		
 			
 			
-			<h2 id="ConversationLifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11082:11225#L282">ConversationLifecycleEvent</a>
+			<h2 id="ConversationLifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10974:11117#L282">ConversationLifecycleEvent</a>
 				<a class="permalink" href="#ConversationLifecycleEvent">&#xb6;</a>
 				
 				
@@ -980,7 +980,7 @@ directories are treated as an empty conversation list.
 		
 			
 			
-			<h2 id="ConversationLifecycleEventKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10408:10450#L268">ConversationLifecycleEventKind</a>
+			<h2 id="ConversationLifecycleEventKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10300:10342#L268">ConversationLifecycleEventKind</a>
 				<a class="permalink" href="#ConversationLifecycleEventKind">&#xb6;</a>
 				
 				
@@ -1014,101 +1014,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="ConversationRefs">type <a href="https://github.com/grafana/a3/blob/main/conversation_refs.go?s=374:402#L6">ConversationRefs</a>
-				<a class="permalink" href="#ConversationRefs">&#xb6;</a>
-				
-				
-			</h2>
-			<p>ConversationRefs stores provider-specific continuation tokens in one portable
-value.
-<p>The encoded form is safe to pass through CLI flags, task files, and JSON
-state. Each provider owns only its own entry, so a conversation can update one
-provider&apos;s token without discarding the others.
-
-			<pre>type ConversationRefs <a href="https://pkg.go.dev/builtin#string">string</a></pre>
-
-			
-
-			
-
-			
-			
-			
-
-			
-				
-				<h3 id="EncodeConversationRefs">func <a href="https://github.com/grafana/a3/blob/main/conversation_refs.go?s=789:859#L15">EncodeConversationRefs</a>
-					<a class="permalink" href="#EncodeConversationRefs">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func EncodeConversationRefs(values map[<a href="https://pkg.go.dev/builtin#string">string</a>]<a href="https://pkg.go.dev/builtin#string">string</a>) <a href="#ConversationRefs">ConversationRefs</a></pre>
-				<p>EncodeConversationRefs encodes provider continuation tokens into one value.
-<p>Empty provider names and empty values are omitted. The returned value is
-raw-URL-base64 encoded so it can be passed through flags and JSON safely.
-
-				
-				
-			
-
-			
-				
-				<h3 id="ConversationRefs.Get">func (ConversationRefs) <a href="https://github.com/grafana/a3/blob/main/conversation_refs.go?s=2086:2151#L58">Get</a>
-					<a class="permalink" href="#ConversationRefs.Get">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (id <a href="#ConversationRefs">ConversationRefs</a>) Get(provider <a href="#Provider">Provider</a>) (<a href="https://pkg.go.dev/builtin#string">string</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
-				<p>Get returns the continuation token for provider, if present.
-
-				
-				
-				
-			
-				
-				<h3 id="ConversationRefs.String">func (ConversationRefs) <a href="https://github.com/grafana/a3/blob/main/conversation_refs.go?s=2745:2787#L83">String</a>
-					<a class="permalink" href="#ConversationRefs.String">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (id <a href="#ConversationRefs">ConversationRefs</a>) String() <a href="https://pkg.go.dev/builtin#string">string</a></pre>
-				<p>String returns the encoded conversation refs.
-
-				
-				
-				
-			
-				
-				<h3 id="ConversationRefs.Values">func (ConversationRefs) <a href="https://github.com/grafana/a3/blob/main/conversation_refs.go?s=1912:1974#L53">Values</a>
-					<a class="permalink" href="#ConversationRefs.Values">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (id <a href="#ConversationRefs">ConversationRefs</a>) Values() (map[<a href="https://pkg.go.dev/builtin#string">string</a>]<a href="https://pkg.go.dev/builtin#string">string</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
-				<p>Values returns all provider continuation tokens stored in id.
-
-				
-				
-				
-			
-				
-				<h3 id="ConversationRefs.WithProvider">func (ConversationRefs) <a href="https://github.com/grafana/a3/blob/main/conversation_refs.go?s=2382:2480#L69">WithProvider</a>
-					<a class="permalink" href="#ConversationRefs.WithProvider">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (id <a href="#ConversationRefs">ConversationRefs</a>) WithProvider(provider <a href="#Provider">Provider</a>, value <a href="https://pkg.go.dev/builtin#string">string</a>) (<a href="#ConversationRefs">ConversationRefs</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
-				<p>WithProvider returns a copy of id with provider set to value.
-<p>Passing an empty value removes the provider token.
-
-				
-				
-				
-			
-		
-			
-			
-			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4535:4564#L120">ConversationState</a>
+			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4499:4528#L120">ConversationState</a>
 				<a class="permalink" href="#ConversationState">&#xb6;</a>
 				
 				
@@ -1143,40 +1049,7 @@ raw-URL-base64 encoded so it can be passed through flags and JSON safely.
 		
 			
 			
-			<h2 id="ConversationSupport">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5424:5682#L138">ConversationSupport</a>
-				<a class="permalink" href="#ConversationSupport">&#xb6;</a>
-				
-				
-			</h2>
-			<p>ConversationSupport describes the operations supported by one Conversation.
-<p>Values are fixed when the conversation starts. Callers should treat the
-exported Conversation.Supports snapshot as read-only. Operation errors remain
-authoritative because conversation state can change after a capability check.
-
-			<pre>type ConversationSupport struct {
-<span id="ConversationSupport.Interrupt"></span>    <span class="comment">// Interrupt reports whether InterruptAgent can interrupt the active agent</span>
-    <span class="comment">// through a provider-native protocol.</span>
-    Interrupt <a href="https://pkg.go.dev/builtin#bool">bool</a>
-<span id="ConversationSupport.Input"></span>    <span class="comment">// Input reports whether Input can deliver caller writes to the conversation.</span>
-    Input <a href="https://pkg.go.dev/builtin#bool">bool</a>
-}
-</pre>
-
-			
-
-			
-
-			
-			
-			
-
-			
-
-			
-		
-			
-			
-			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3944:4172#L102">Event</a>
+			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3908:4136#L102">Event</a>
 				<a class="permalink" href="#Event">&#xb6;</a>
 				
 				
@@ -1211,7 +1084,7 @@ ConversationHooks receives these values in ConversationLifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3229:3250#L83">EventType</a>
+			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3193:3214#L83">EventType</a>
 				<a class="permalink" href="#EventType">&#xb6;</a>
 				
 				
@@ -1246,7 +1119,7 @@ ConversationHooks receives these values in ConversationLifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14102:14127#L379">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13994:14019#L379">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -1265,7 +1138,7 @@ ConversationHooks receives these values in ConversationLifecycleEvent.Activity.
 
 			
 				
-				<h3 id="WithConversationHooks">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=14597:14655#L394">WithConversationHooks</a>
+				<h3 id="WithConversationHooks">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=14489:14547#L394">WithConversationHooks</a>
 					<a class="permalink" href="#WithConversationHooks">&#xb6;</a>
 					
 					
@@ -1279,7 +1152,7 @@ every conversation.
 				
 			
 				
-				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=14226:14262#L383">WithStateDir</a>
+				<h3 id="WithStateDir">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=14118:14154#L383">WithStateDir</a>
 					<a class="permalink" href="#WithStateDir">&#xb6;</a>
 					
 					
@@ -1390,7 +1263,101 @@ reported as unavailable entries instead of errors.
 		
 			
 			
-			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1860:3161#L51">Request</a>
+			<h2 id="Refs">type <a href="https://github.com/grafana/a3/blob/main/refs.go?s=362:378#L6">Refs</a>
+				<a class="permalink" href="#Refs">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Refs stores provider-specific continuation tokens in one portable
+value.
+<p>The encoded form is safe to pass through CLI flags, task files, and JSON
+state. Each provider owns only its own entry, so a conversation can update one
+provider&apos;s token without discarding the others.
+
+			<pre>type Refs <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="EncodeRefs">func <a href="https://github.com/grafana/a3/blob/main/refs.go?s=729:775#L15">EncodeRefs</a>
+					<a class="permalink" href="#EncodeRefs">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func EncodeRefs(values map[<a href="https://pkg.go.dev/builtin#string">string</a>]<a href="https://pkg.go.dev/builtin#string">string</a>) <a href="#Refs">Refs</a></pre>
+				<p>EncodeRefs encodes provider continuation tokens into one value.
+<p>Empty provider names and empty values are omitted. The returned value is
+raw-URL-base64 encoded so it can be passed through flags and JSON safely.
+
+				
+				
+			
+
+			
+				
+				<h3 id="Refs.Get">func (Refs) <a href="https://github.com/grafana/a3/blob/main/refs.go?s=1894:1947#L58">Get</a>
+					<a class="permalink" href="#Refs.Get">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (id <a href="#Refs">Refs</a>) Get(provider <a href="#Provider">Provider</a>) (<a href="https://pkg.go.dev/builtin#string">string</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>Get returns the continuation token for provider, if present.
+
+				
+				
+				
+			
+				
+				<h3 id="Refs.String">func (Refs) <a href="https://github.com/grafana/a3/blob/main/refs.go?s=2505:2535#L83">String</a>
+					<a class="permalink" href="#Refs.String">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (id <a href="#Refs">Refs</a>) String() <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+				<p>String returns the encoded conversation refs.
+
+				
+				
+				
+			
+				
+				<h3 id="Refs.Values">func (Refs) <a href="https://github.com/grafana/a3/blob/main/refs.go?s=1744:1794#L53">Values</a>
+					<a class="permalink" href="#Refs.Values">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (id <a href="#Refs">Refs</a>) Values() (map[<a href="https://pkg.go.dev/builtin#string">string</a>]<a href="https://pkg.go.dev/builtin#string">string</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>Values returns all provider continuation tokens stored in id.
+
+				
+				
+				
+			
+				
+				<h3 id="Refs.WithProvider">func (Refs) <a href="https://github.com/grafana/a3/blob/main/refs.go?s=2178:2252#L69">WithProvider</a>
+					<a class="permalink" href="#Refs.WithProvider">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (id <a href="#Refs">Refs</a>) WithProvider(provider <a href="#Provider">Provider</a>, value <a href="https://pkg.go.dev/builtin#string">string</a>) (<a href="#Refs">Refs</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>WithProvider returns a copy of id with provider set to value.
+<p>Passing an empty value removes the provider token.
+
+				
+				
+				
+			
+		
+			
+			
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1860:3125#L51">Request</a>
 				<a class="permalink" href="#Request">&#xb6;</a>
 				
 				
@@ -1420,8 +1387,8 @@ the arguments managed by a3.
     Workdir <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Request.CommandPath"></span>    <span class="comment">// CommandPath overrides the provider executable path.</span>
     CommandPath <a href="https://pkg.go.dev/builtin#string">string</a>
-<span id="Request.ConversationRefs"></span>    <span class="comment">// ConversationRefs carries provider-specific continuation references.</span>
-    ConversationRefs <a href="#ConversationRefs">ConversationRefs</a>
+<span id="Request.Refs"></span>    <span class="comment">// Refs carries provider-specific continuation references.</span>
+    Refs <a href="#Refs">Refs</a>
 <span id="Request.ExtraArgs"></span>    <span class="comment">// ExtraArgs are provider-native arguments appended after a3-managed args.</span>
     ExtraArgs []<a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Request.Env"></span>    <span class="comment">// Env contains KEY=value additions for the provider subprocess environment.</span>
@@ -1444,7 +1411,7 @@ the arguments managed by a3.
 
 			
 				
-				<h3 id="LoadTaskFile">func <a href="https://github.com/grafana/a3/blob/main/taskfile.go?s=1008:1055#L24">LoadTaskFile</a>
+				<h3 id="LoadTaskFile">func <a href="https://github.com/grafana/a3/blob/main/taskfile.go?s=955:1002#L24">LoadTaskFile</a>
 					<a class="permalink" href="#LoadTaskFile">&#xb6;</a>
 					
 					
@@ -1456,7 +1423,7 @@ the arguments managed by a3.
 				
 			
 				
-				<h3 id="LoadTaskFileWithDefaults">func <a href="https://github.com/grafana/a3/blob/main/taskfile.go?s=1200:1286#L29">LoadTaskFileWithDefaults</a>
+				<h3 id="LoadTaskFileWithDefaults">func <a href="https://github.com/grafana/a3/blob/main/taskfile.go?s=1147:1233#L29">LoadTaskFileWithDefaults</a>
 					<a class="permalink" href="#LoadTaskFileWithDefaults">&#xb6;</a>
 					
 					
@@ -1472,7 +1439,7 @@ the arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9155:10302#L238">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9083:10194#L238">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
@@ -1498,8 +1465,8 @@ always populated once Wait returns, even when the returned error is non-nil.
     Stderr <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Result.ExitCode"></span>    <span class="comment">// ExitCode is the process exit code, or -1 when no process code is available.</span>
     ExitCode <a href="https://pkg.go.dev/builtin#int">int</a>
-<span id="Result.ConversationRefs"></span>    <span class="comment">// ConversationRefs is the provider continuation state after the conversation.</span>
-    ConversationRefs <a href="#ConversationRefs">ConversationRefs</a>
+<span id="Result.Refs"></span>    <span class="comment">// Refs is the provider continuation state after the conversation.</span>
+    Refs <a href="#Refs">Refs</a>
 <span id="Result.StartedAt"></span>    <span class="comment">// StartedAt is when the provider process started.</span>
     StartedAt <a href="https://pkg.go.dev/time">time</a>.<a href="https://pkg.go.dev/time#Time">Time</a>
 <span id="Result.FinishedAt"></span>    <span class="comment">// FinishedAt is when the provider subprocess and stream capture finished.</span>
@@ -1560,7 +1527,7 @@ value leaves policy selection to Codex.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4401:4446#L115">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4365:4410#L115">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
@@ -1572,6 +1539,39 @@ ConversationEvent, TextEvent, and ActivityEvent values with a type switch.
 			<pre>type StreamEvent interface {
     <span class="comment">// contains filtered or unexported methods</span>
 }</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Support">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5376:5622#L138">Support</a>
+				<a class="permalink" href="#Support">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Support describes the operations supported by one Conversation.
+<p>Values are fixed when the conversation starts. Callers should treat the
+exported Conversation.Supports snapshot as read-only. Operation errors remain
+authoritative because conversation state can change after a capability check.
+
+			<pre>type Support struct {
+<span id="Support.Interrupt"></span>    <span class="comment">// Interrupt reports whether InterruptAgent can interrupt the active agent</span>
+    <span class="comment">// through a provider-native protocol.</span>
+    Interrupt <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="Support.Input"></span>    <span class="comment">// Input reports whether Input can deliver caller writes to the conversation.</span>
+    Input <a href="https://pkg.go.dev/builtin#bool">bool</a>
+}
+</pre>
 
 			
 
@@ -1615,7 +1615,7 @@ fields. Explicit task-file values always win over defaults.
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7102:7359#L179">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7030:7287#L179">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				

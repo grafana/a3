@@ -99,10 +99,10 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		streamNotify: make(chan struct{}),
 		streamActive: make(map[string]ActivityEvent),
 		result: Result{
-			ID:               "",
-			Provider:         req.Provider,
-			ConversationRefs: req.ConversationRefs,
-			ExitCode:         -1,
+			ID:       "",
+			Provider: req.Provider,
+			Refs:     req.Refs,
+			ExitCode: -1,
 		},
 	}
 	process.result.ID = process.id
@@ -132,11 +132,11 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 	return process, nil
 }
 
-func processSupport(provider Provider, native bool) ConversationSupport {
+func processSupport(provider Provider, native bool) Support {
 	if !native {
-		return ConversationSupport{Input: true}
+		return Support{Input: true}
 	}
-	return ConversationSupport{
+	return Support{
 		Interrupt: provider == Codex || provider == Pi,
 		Input:     provider != Codex,
 	}
@@ -277,7 +277,7 @@ func (r *Conversation) launch() error {
 }
 
 func (r *Conversation) configureCodex(subprocess proc.Process) {
-	conversation, err := r.req.ConversationRefs.Get(Codex)
+	conversation, err := r.req.Refs.Get(Codex)
 	if err != nil {
 		r.setProtocolError(err)
 		return

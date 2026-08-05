@@ -124,7 +124,7 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 			if !reflect.DeepEqual(activities, tt.wantEvents) {
 				t.Fatalf("activities = %#v, want %#v", activities, tt.wantEvents)
 			}
-			values, err := process.result.ConversationRefs.Values()
+			values, err := process.result.Refs.Values()
 			if err != nil {
 				t.Fatal(err)
 			}

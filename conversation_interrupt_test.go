@@ -20,16 +20,16 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 
 	tests := []struct {
 		provider Provider
-		want     ConversationSupport
+		want     Support
 	}{
-		{provider: Claude, want: ConversationSupport{Input: true}},
-		{provider: Codex, want: ConversationSupport{Interrupt: true}},
-		{provider: Gemini, want: ConversationSupport{Input: true}},
-		{provider: Cursor, want: ConversationSupport{Input: true}},
-		{provider: Qwen, want: ConversationSupport{Input: true}},
-		{provider: Opencode, want: ConversationSupport{Input: true}},
-		{provider: Pi, want: ConversationSupport{Interrupt: true, Input: true}},
-		{provider: TestEcho, want: ConversationSupport{Input: true}},
+		{provider: Claude, want: Support{Input: true}},
+		{provider: Codex, want: Support{Interrupt: true}},
+		{provider: Gemini, want: Support{Input: true}},
+		{provider: Cursor, want: Support{Input: true}},
+		{provider: Qwen, want: Support{Input: true}},
+		{provider: Opencode, want: Support{Input: true}},
+		{provider: Pi, want: Support{Interrupt: true, Input: true}},
+		{provider: TestEcho, want: Support{Input: true}},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.provider), func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestStartCommandDoesNotClaimAgentInterruptSupport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ConversationSupport{Input: true}
+	want := Support{Input: true}
 	if process.Supports != want {
 		t.Fatalf("Supports = %#v, want %#v", process.Supports, want)
 	}

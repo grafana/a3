@@ -132,13 +132,13 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 	}
 
 	stateDir := t.TempDir()
-	conversation := a3.EncodeConversationRefs(map[string]string{"testecho": "old-session"})
+	conversation := a3.EncodeRefs(map[string]string{"testecho": "old-session"})
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig(
 		[]string{
 			"ask",
 			"--provider", "testecho",
-			"--conversation-refs", conversation.String(),
+			"--refs", conversation.String(),
 			"--no-stream-output",
 			"--prompt-file", first,
 			"--prompt-file", second,
@@ -166,8 +166,8 @@ func TestCLIAskBatchesMultiplePromptFiles(t *testing.T) {
 		t.Fatalf("len(runs) = %d, want 2", len(runs))
 	}
 	for _, run := range runs {
-		if run.ConversationRefs != conversation {
-			t.Fatalf("run %s Conversation = %q, want preserved %q", run.ID, run.ConversationRefs, conversation)
+		if run.Refs != conversation {
+			t.Fatalf("run %s Conversation = %q, want preserved %q", run.ID, run.Refs, conversation)
 		}
 	}
 }
@@ -1298,7 +1298,7 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 	t.Parallel()
 	req, err := parseRequestForTest([]string{
 		"--provider", "codex",
-		"--conversation-refs", "abc",
+		"--refs", "abc",
 		"--workdir", "/tmp/work",
 		"--output-log-dir", "/tmp/a3-test-logs",
 		"--codex-model", "gpt-5.5",
@@ -1307,7 +1307,7 @@ func TestRequestFlagsPreserveExplicitA3Flags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Provider != a3.Codex || req.ConversationRefs != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
+	if req.Provider != a3.Codex || req.Refs != "abc" || req.Workdir != "/tmp/work" || req.OutputLogDir != "/tmp/a3-test-logs" {
 		t.Fatalf("request = %#v", req)
 	}
 	if req.Model != "gpt-5.5" || len(req.ExtraArgs) != 0 {

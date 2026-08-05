@@ -61,15 +61,25 @@ func TestPrimaryAPIUsesVendorNeutralInstrumentation(t *testing.T) {
 	}
 }
 
-func TestPrimaryAPIUsesConversationType(t *testing.T) {
+func TestPrimaryAPIUsesRefsType(t *testing.T) {
 	t.Parallel()
 
-	conversation := a3.EncodeConversationRefs(map[string]string{"codex": "thread-1"})
-	var typed a3.ConversationRefs = conversation
+	refs := a3.EncodeRefs(map[string]string{"codex": "thread-1"})
+	var typed a3.Refs = refs
 
-	request := a3.Request{ConversationRefs: typed}
-	if request.ConversationRefs != conversation {
-		t.Fatalf("ConversationRefs = %q, want %q", request.ConversationRefs, conversation)
+	request := a3.Request{Refs: typed}
+	if request.Refs != refs {
+		t.Fatalf("Refs = %q, want %q", request.Refs, refs)
+	}
+}
+
+func TestPrimaryAPIUsesSupportType(t *testing.T) {
+	t.Parallel()
+
+	var support a3.Support
+	event := a3.ConversationEvent{Supports: support}
+	if event.Supports != support {
+		t.Fatalf("Supports = %#v, want %#v", event.Supports, support)
 	}
 }
 

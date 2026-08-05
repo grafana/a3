@@ -92,7 +92,7 @@ func internalProviderRequest(req Request) providercmd.Request {
 		CommandPath:  req.CommandPath,
 		Prompt:       req.Prompt,
 		Workdir:      req.Workdir,
-		Conversation: func(provider string) (string, error) { return req.ConversationRefs.Get(Provider(provider)) },
+		Conversation: func(provider string) (string, error) { return req.Refs.Get(Provider(provider)) },
 		ExtraArgs:    extraArgs,
 		Env:          req.Env,
 	}

@@ -60,7 +60,7 @@ func TestCodexAppServerStreamsAndSettles(t *testing.T) {
 	if !strings.Contains(result.Output, `"method":"item/agentMessage/delta"`) {
 		t.Fatalf("raw Output did not retain app-server JSONL: %q", result.Output)
 	}
-	threadID, err := result.ConversationRefs.Get(Codex)
+	threadID, err := result.Refs.Get(Codex)
 	if err != nil || threadID != "thread-1" {
 		t.Fatalf("Conversation = %q, %v", threadID, err)
 	}

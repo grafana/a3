@@ -67,7 +67,7 @@ Supported fields:
   relative to the task file, so `.a3/tasks/autodev.yaml` can reference
   `.a3/prompts/autodev.md` as `../prompts/autodev.md`.
 * `workdir` (string) - the working directory the provider runs in.
-* `conversation_refs` (string) - encoded per-provider references used to continue existing sessions.
+* `refs` (string) - encoded per-provider references used to continue existing sessions.
 * `output_log_dir` (string) - the directory to write provider output logs to.
 * `args` (list of strings) - extra native arguments not represented by a
   managed task field.

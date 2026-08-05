@@ -47,8 +47,8 @@ type ConversationInfo struct {
 	PGID int `json:"pgid"`
 	// Status is the persisted lifecycle status, such as running or exited.
 	Status string `json:"status"`
-	// ConversationRefs is the provider continuation state recorded for the conversation.
-	ConversationRefs ConversationRefs `json:"conversation_refs"`
+	// Refs is the provider continuation state recorded for the conversation.
+	Refs Refs `json:"refs"`
 }
 
 // ListConversations reads persisted conversation state from stateDir.
@@ -125,19 +125,19 @@ func writeConversationState(stateDir string, r *Conversation, status string) err
 		}
 	}
 	info := ConversationInfo{
-		ID:               r.id,
-		Name:             r.req.Name,
-		Provider:         r.req.Provider,
-		ModelName:        r.modelName(),
-		Workdir:          r.spec.Workdir,
-		CommandPath:      r.spec.Path,
-		CommandArgCount:  len(r.spec.Args),
-		StartedAt:        started,
-		UpdatedAt:        now,
-		PID:              r.pid(),
-		PGID:             r.pgid(),
-		Status:           status,
-		ConversationRefs: r.stateConversationRefs(),
+		ID:              r.id,
+		Name:            r.req.Name,
+		Provider:        r.req.Provider,
+		ModelName:       r.modelName(),
+		Workdir:         r.spec.Workdir,
+		CommandPath:     r.spec.Path,
+		CommandArgCount: len(r.spec.Args),
+		StartedAt:       started,
+		UpdatedAt:       now,
+		PID:             r.pid(),
+		PGID:            r.pgid(),
+		Status:          status,
+		Refs:            r.stateRefs(),
 	}
 	b, err := json.MarshalIndent(info, "", "  ")
 	if err != nil {
@@ -146,10 +146,10 @@ func writeConversationState(stateDir string, r *Conversation, status string) err
 	return os.WriteFile(path, b, 0o644)
 }
 
-func (r *Conversation) stateConversationRefs() ConversationRefs {
+func (r *Conversation) stateRefs() Refs {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.result.ConversationRefs
+	return r.result.Refs
 }
 
 func (r *Conversation) modelName() string {

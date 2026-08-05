@@ -771,7 +771,7 @@ func runConversations(stateDir string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
 			run.ID, run.Provider, run.Workdir,
 			run.StartedAt.Format(time.RFC3339), run.UpdatedAt.Format(time.RFC3339),
-			run.PID, run.PGID, run.Status, run.ConversationRefs)
+			run.PID, run.PGID, run.Status, run.Refs)
 	}
 	return 0
 }
@@ -795,22 +795,22 @@ func runStop(stateDir string, args []string, stderr io.Writer) int {
 }
 
 type requestFlagValues struct {
-	provider         string
-	model            string
-	sandbox          string
-	conversationRefs string
-	workdir          string
-	mode             string
-	logOutput        bool
-	streamOutput     bool
-	rawOutput        bool
-	outputLogDir     string
-	promptFiles      []string
-	extraArgs        []string
-	testEchoBin      string
-	o11y             bool
-	o11yBackend      string
-	o11yTags         []string
+	provider     string
+	model        string
+	sandbox      string
+	refs         string
+	workdir      string
+	mode         string
+	logOutput    bool
+	streamOutput bool
+	rawOutput    bool
+	outputLogDir string
+	promptFiles  []string
+	extraArgs    []string
+	testEchoBin  string
+	o11y         bool
+	o11yBackend  string
+	o11yTags     []string
 }
 
 func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
@@ -820,7 +820,7 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	}
 	values := &requestFlagValues{workdir: workdir, testEchoBin: cfg.testEchoBin}
 	fs.StringVar(&values.provider, "provider", "", "provider")
-	fs.StringVar(&values.conversationRefs, "conversation-refs", "", "encoded provider continuation references")
+	fs.StringVar(&values.refs, "refs", "", "encoded provider continuation references")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
 	fs.BoolVar(&values.o11y, "o11y", false, "wrap the provider CLI with an agent o11y launcher")
@@ -865,13 +865,13 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 		return a3.Request{}, err
 	}
 	req := a3.Request{
-		Provider:         a3.Provider(v.provider),
-		Model:            v.model,
-		Sandbox:          a3.Sandbox(v.sandbox),
-		ConversationRefs: a3.ConversationRefs(v.conversationRefs),
-		Workdir:          v.workdir,
-		ExtraArgs:        extraArgs,
-		Instrumenter:     instrumenter,
+		Provider:     a3.Provider(v.provider),
+		Model:        v.model,
+		Sandbox:      a3.Sandbox(v.sandbox),
+		Refs:         a3.Refs(v.refs),
+		Workdir:      v.workdir,
+		ExtraArgs:    extraArgs,
+		Instrumenter: instrumenter,
 	}
 	if v.outputLogDir != "" {
 		req.OutputLogDir = v.outputLogDir
@@ -1211,8 +1211,8 @@ func forwardInput(ctx context.Context, stdin io.Reader, run *a3.Conversation) {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--conversation-refs refs] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--conversation-refs refs] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
+  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--refs refs] [--workdir dir] [--log-output|--output-log-dir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--refs refs] [--workdir dir] [--log-output|--output-log-dir dir] [--prompt-file path] ["prompt"]
   a3 task run [--output-log-dir dir] [--no-stream-output] [--raw] <task-file>
   a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]

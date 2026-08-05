@@ -112,8 +112,8 @@ func startAttrs(info a3.ConversationInfo) []slog.Attr {
 	if info.Name != "" {
 		attrs = append(attrs, slog.String("name", info.Name))
 	}
-	if info.ConversationRefs != "" {
-		attrs = append(attrs, slog.String("conversation_refs", info.ConversationRefs.String()))
+	if info.Refs != "" {
+		attrs = append(attrs, slog.String("refs", info.Refs.String()))
 	}
 	return attrs
 }

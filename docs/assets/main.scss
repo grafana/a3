@@ -192,6 +192,14 @@ a:hover { color: #ffb66d; }
   margin: 0;
 }
 
+code {
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: #ffd4b8;
+  padding: 0.1em 0.35em;
+}
+
 pre,
 pre code {
   background: transparent;

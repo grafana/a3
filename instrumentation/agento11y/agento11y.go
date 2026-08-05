@@ -1,4 +1,4 @@
-// Package agento11y records A3 conversation lifecycle telemetry with Grafana
+// Package agento11y records a3 conversation lifecycle telemetry with Grafana
 // Agent Observability.
 package agento11y
 
@@ -21,13 +21,13 @@ type hook struct {
 	client *sdk.Client
 }
 
-// New returns an A3 Hook that records one Agent Observability generation for
-// each A3 conversation. It records provider, selected model, timing, outcome,
+// New returns an a3 Hook that records one Agent Observability generation for
+// each a3 conversation. It records provider, selected model, timing, outcome,
 // and configured tags. It does not record prompts, raw process output, stderr,
 // or provider event data.
 //
 // Register the returned hook with a3.WithHook. The caller owns client and must
-// shut it down after all A3 conversations finish so buffered telemetry is
+// shut it down after all a3 conversations finish so buffered telemetry is
 // flushed. Configure process-level tags on the SDK client; Request.Tags are
 // applied per conversation and override matching client tags.
 func New(client *sdk.Client) (a3.Hook, error) {

@@ -1,7 +1,7 @@
 # Provider marks
 
 The README uses these 96-pixel local copies of public avatars from the official
-GitHub organizations that maintain A3's supported provider CLIs. They are kept
+GitHub organizations that maintain a3's supported provider CLIs. They are kept
 local so the README does not depend on third-party hotlinks.
 
 | Asset | Official source |

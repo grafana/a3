@@ -1,4 +1,4 @@
-// Command ai-ui demonstrates an A3 HTTP backend used directly by Vercel's
+// Command ai-ui demonstrates an a3 HTTP backend used directly by Vercel's
 // DefaultChatTransport and @ai-sdk/react in a no-build browser page.
 package main
 

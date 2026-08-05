@@ -15,17 +15,17 @@ import (
 )
 
 // ErrAborted reports that the HTTP request or projected stream ended before
-// the A3 conversation completed normally.
+// the a3 conversation completed normally.
 var ErrAborted = errors.New("ai-ui: chat aborted")
 
-// DisconnectPolicy controls what happens to A3 when the HTTP request ends.
+// DisconnectPolicy controls what happens to a3 when the HTTP request ends.
 type DisconnectPolicy int
 
 const (
-	// ContinueConversation keeps A3 running to capture a settled result. This is the
-	// default and prevents a browser connection from implicitly owning A3.
+	// ContinueConversation keeps a3 running to capture a settled result. This is the
+	// default and prevents a browser connection from implicitly owning a3.
 	ContinueConversation DisconnectPolicy = iota
-	// CancelConversation gracefully stops A3, escalating to a kill after a timeout.
+	// CancelConversation gracefully stops a3, escalating to a kill after a timeout.
 	CancelConversation
 )
 
@@ -49,13 +49,13 @@ type ChatOptions struct {
 	InitialData []Data
 	// PublicError replaces detailed backend errors in the browser stream.
 	PublicError string
-	// DisconnectPolicy determines whether a disconnected browser stops A3.
+	// DisconnectPolicy determines whether a disconnected browser stops a3.
 	// PipeStream does not own a conversation and does not act on this field.
 	DisconnectPolicy DisconnectPolicy
 }
 
-// ServeChat starts A3 and projects its ordered provider-neutral stream into
-// Vercel's UIMessage format. It always returns a settled A3 Result after a
+// ServeChat starts a3 and projects its ordered provider-neutral stream into
+// Vercel's UIMessage format. It always returns a settled a3 Result after a
 // successful start, including when the browser disconnects.
 func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, request a3.Request, options ChatOptions) (a3.Result, error) {
 	if err := validateOptions(options); err != nil {
@@ -72,7 +72,7 @@ func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, re
 	}
 
 	// Conversation lifetime is deliberately detached from HTTP cancellation. The
-	// selected DisconnectPolicy below is the only place a disconnect stops A3.
+	// selected DisconnectPolicy below is the only place a disconnect stops a3.
 	conversation, err := client.Start(context.WithoutCancel(ctx), request)
 	if err != nil {
 		return PipeStream(context.Background(), w, oneChunk(Finish(a3.Result{}, err)), options)

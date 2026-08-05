@@ -1,12 +1,12 @@
 ---
-title: A3
+title: a3
 layout: home
 ---
 
 <section class="hero" aria-labelledby="hero-title">
-  <img class="hero-logo" src="{{ '/assets/a3-logo-transparent.png' | relative_url }}" alt="A3 Signal Echo logo" width="400" height="400">
+  <img class="hero-logo" src="{{ '/assets/a3-logo-transparent.png' | relative_url }}" alt="a3 Signal Echo logo" width="400" height="282">
   <h1 id="hero-title">One Go API for coding agents.</h1>
-  <p class="hero-copy">A3 runs local coding-agent CLIs as managed subprocesses; for direct cloud model APIs, use <a href="https://github.com/grafana/ai-sdk">grafana/ai-sdk</a>.</p>
+  <p class="hero-copy">a3 runs local coding-agent CLIs as managed subprocesses; for direct cloud model APIs, use <a href="https://github.com/grafana/ai-sdk">grafana/ai-sdk</a>.</p>
   <div class="hero-actions">
     <a class="button button-primary" href="#start">Get started</a>
     <a class="button" href="{{ '/go/' | relative_url }}">Go API reference</a>
@@ -72,7 +72,7 @@ fmt.Println(result.Message){% endhighlight %}
 </section>
 
 <section class="uses" aria-labelledby="uses-title">
-  <h2 id="uses-title">Use A3 to</h2>
+  <h2 id="uses-title">Use a3 to</h2>
   <div class="use-grid">
     <article><h3>Switch agents</h3><p>Keep one request and lifecycle model across supported CLIs.</p></article>
     <article><h3>Build interfaces</h3><p>Stream text and activity into terminals, web apps, or review tools.</p></article>
@@ -85,7 +85,7 @@ fmt.Println(result.Message){% endhighlight %}
     <p class="eyebrow">Optional instrumentation</p>
     <h2 id="observability-title">Record Agent Observability telemetry</h2>
   </div>
-  <p>The separate <code>github.com/grafana/a3/instrumentation/agento11y</code> module adapts an application-owned Grafana Agent Observability SDK client into an A3 lifecycle hook. Keeping it optional means the root A3 module does not depend on the SDK or OpenTelemetry.</p>
+  <p>The separate <code>github.com/grafana/a3/instrumentation/agento11y</code> module adapts an application-owned Grafana Agent Observability SDK client into an a3 lifecycle hook. Keeping it optional means the root a3 module does not depend on the SDK or OpenTelemetry.</p>
   <pre><code>telemetry := sdk.NewClient(sdk.Config{
     AgentName: "reviewer",
     Tags:      map[string]string{"service": "reviewer"},

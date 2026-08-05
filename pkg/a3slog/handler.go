@@ -12,7 +12,7 @@ type conversationLogger struct {
 	logger *slog.Logger
 }
 
-// NewConversationHook returns dependency-light A3 conversation lifecycle
+// NewConversationHook returns dependency-light a3 conversation lifecycle
 // callbacks that write structured logs. Prompt, stdout, and stderr content are
 // not logged by default.
 func NewConversationHook(logger *slog.Logger) a3.Hook {

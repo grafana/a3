@@ -3,7 +3,7 @@
 // System under test: the exact-command Client entry point.
 // These tests exercise command fidelity, request metadata, input, hooks,
 // stopping, waiting, and immediate concurrent starts.
-// The suite protects callers that need A3 lifecycle ownership around a command
+// The suite protects callers that need a3 lifecycle ownership around a command
 // whose argv must not be rebuilt by a provider adapter.
 
 package a3

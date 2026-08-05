@@ -24,8 +24,8 @@
 </div><!-- #lowframe -->
 
 <div id="topbar" class="wide"><div class="container">
-<div class="top-heading" id="heading-wide"><a href="../">A3 documentation</a> / Go API reference</div>
-<div class="top-heading" id="heading-narrow"><a href="../">A3 docs</a></div>
+<div class="top-heading" id="heading-wide"><a href="../">a3 documentation</a> / Go API reference</div>
+<div class="top-heading" id="heading-narrow"><a href="../">a3 docs</a></div>
 <a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
 
 
@@ -88,7 +88,7 @@
 			</div>
 			<div class="expanded">
 				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
-				<p>Package aiui connects A3&apos;s ordered provider-neutral conversation stream to the
+				<p>Package aiui connects a3&apos;s ordered provider-neutral conversation stream to the
 Vercel AI SDK UIMessage protocol. ServeChat starts and owns a conversation for
 one HTTP chat response; PipeStream projects application-captured Event,
 NamedData, Finish, and Abort chunks without taking conversation ownership.
@@ -221,7 +221,7 @@ identifiers.
 			<h2 id="pkg-variables">Variables</h2>
 			
 				<p>ErrAborted reports that the HTTP request or projected stream ended before
-the A3 conversation completed normally.
+the a3 conversation completed normally.
 
 				<pre>var <span id="ErrAborted">ErrAborted</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;ai-ui: chat aborted&#34;)</pre>
 			
@@ -240,7 +240,7 @@ the A3 conversation completed normally.
 			</h2>
 			<pre>func NewHandler(client *<a href="index.html">a3</a>.<a href="index.html#Client">Client</a>, prepare func(*<a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Request">Request</a>, <a href="#Message">Message</a>) (<a href="#Chat">Chat</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)) <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Handler">Handler</a></pre>
 			<p>NewHandler returns an HTTP handler for Vercel&apos;s DefaultChatTransport.
-Prepare supplies application-owned A3 settings and optional completion work
+Prepare supplies application-owned a3 settings and optional completion work
 after the handler has decoded and validated the incoming UIMessage. Request
 bodies are limited to 1 MiB.
 
@@ -257,7 +257,7 @@ bodies are limited to 1 MiB.
 			</h2>
 			<pre>func PipeStream(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, w <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#ResponseWriter">ResponseWriter</a>, chunks &lt;-chan <a href="#Chunk">Chunk</a>, options <a href="#ChatOptions">ChatOptions</a>) (<a href="index.html">a3</a>.<a href="index.html#Result">Result</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
 			<p>PipeStream projects captured provider-neutral chunks into Vercel&apos;s UIMessage
-SSE protocol. It is intended for applications that persist or fan out A3
+SSE protocol. It is intended for applications that persist or fan out a3
 events independently of an HTTP request. The source must end with a Finish or
 Abort chunk.
 
@@ -273,8 +273,8 @@ Abort chunk.
 				
 			</h2>
 			<pre>func ServeChat(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, w <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#ResponseWriter">ResponseWriter</a>, client *<a href="index.html">a3</a>.<a href="index.html#Client">Client</a>, request <a href="index.html">a3</a>.<a href="index.html#Request">Request</a>, options <a href="#ChatOptions">ChatOptions</a>) (<a href="index.html">a3</a>.<a href="index.html#Result">Result</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
-			<p>ServeChat starts A3 and projects its ordered provider-neutral stream into
-Vercel&apos;s UIMessage format. It always returns a settled A3 Result after a
+			<p>ServeChat starts a3 and projects its ordered provider-neutral stream into
+Vercel&apos;s UIMessage format. It always returns a settled a3 Result after a
 successful start, including when the browser disconnects.
 
 			
@@ -293,7 +293,7 @@ successful start, including when the browser disconnects.
 called after ServeChat returns with its settled result and detailed error.
 
 			<pre>type Chat struct {
-<span id="Chat.Request"></span>    <span class="comment">// Request configures the A3 conversation. NewHandler always replaces Prompt with</span>
+<span id="Chat.Request"></span>    <span class="comment">// Request configures the a3 conversation. NewHandler always replaces Prompt with</span>
     <span class="comment">// the decoded user text.</span>
     Request <a href="index.html">a3</a>.<a href="index.html#Request">Request</a>
 <span id="Chat.Options"></span>    <span class="comment">// Options configures the browser stream.</span>
@@ -339,7 +339,7 @@ ServeChat.
     InitialData []<a href="#Data">Data</a>
 <span id="ChatOptions.PublicError"></span>    <span class="comment">// PublicError replaces detailed backend errors in the browser stream.</span>
     PublicError <a href="https://pkg.go.dev/builtin#string">string</a>
-<span id="ChatOptions.DisconnectPolicy"></span>    <span class="comment">// DisconnectPolicy determines whether a disconnected browser stops A3.</span>
+<span id="ChatOptions.DisconnectPolicy"></span>    <span class="comment">// DisconnectPolicy determines whether a disconnected browser stops a3.</span>
     <span class="comment">// PipeStream does not own a conversation and does not act on this field.</span>
     DisconnectPolicy <a href="#DisconnectPolicy">DisconnectPolicy</a>
 }
@@ -400,7 +400,7 @@ NamedData, Finish, or Abort.
 					
 				</h3>
 				<pre>func Event(event <a href="index.html">a3</a>.<a href="index.html#StreamEvent">StreamEvent</a>) <a href="#Chunk">Chunk</a></pre>
-				<p>Event projects one captured A3 stream event. Conversation, continuation, and
+				<p>Event projects one captured a3 stream event. Conversation, continuation, and
 activity updates become persistent data parts. Text becomes an incremental
 assistant text part.
 
@@ -428,7 +428,7 @@ error. PipeStream sends only ChatOptions.PublicError to the browser.
 				</h3>
 				<pre>func NamedData(data <a href="#Data">Data</a>) <a href="#Chunk">Chunk</a></pre>
 				<p>NamedData projects one application-owned named data update. The activity and
-conversation names are reserved for normalized A3 stream events.
+conversation names are reserved for normalized a3 stream events.
 
 				
 				
@@ -448,7 +448,7 @@ NamedData.
 
 			<pre>type Data struct {
 <span id="Data.Name"></span>    <span class="comment">// Name becomes the chunk type data-{name}. &#34;activity&#34;, &#34;continuation&#34;, and</span>
-    <span class="comment">// &#34;conversation&#34; are reserved for provider-neutral A3 stream events.</span>
+    <span class="comment">// &#34;conversation&#34; are reserved for provider-neutral a3 stream events.</span>
     Name <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Data.ID"></span>    <span class="comment">// ID optionally identifies stateful data that later chunks can reconcile.</span>
     ID <a href="https://pkg.go.dev/builtin#string">string</a>
@@ -478,17 +478,17 @@ NamedData.
 				
 				
 			</h2>
-			<p>DisconnectPolicy controls what happens to A3 when the HTTP request ends.
+			<p>DisconnectPolicy controls what happens to a3 when the HTTP request ends.
 
 			<pre>type DisconnectPolicy <a href="https://pkg.go.dev/builtin#int">int</a></pre>
 
 			
 				
 				<pre>const (
-    <span class="comment">// ContinueConversation keeps A3 running to capture a settled result. This is the</span>
-    <span class="comment">// default and prevents a browser connection from implicitly owning A3.</span>
+    <span class="comment">// ContinueConversation keeps a3 running to capture a settled result. This is the</span>
+    <span class="comment">// default and prevents a browser connection from implicitly owning a3.</span>
     <span id="ContinueConversation">ContinueConversation</span> <a href="#DisconnectPolicy">DisconnectPolicy</a> = <a href="https://pkg.go.dev/builtin#iota">iota</a>
-    <span class="comment">// CancelConversation gracefully stops A3, escalating to a kill after a timeout.</span>
+    <span class="comment">// CancelConversation gracefully stops a3, escalating to a kill after a timeout.</span>
     <span id="CancelConversation">CancelConversation</span>
 )</pre>
 			
@@ -512,7 +512,7 @@ NamedData.
 			</h2>
 			<p>Message is a validated request sent by Vercel&apos;s DefaultChatTransport.
 Its wire representation is private so this text-focused API does not expose
-every upstream UIMessage field as part of A3&apos;s compatibility promise.
+every upstream UIMessage field as part of a3&apos;s compatibility promise.
 
 			<pre>type Message struct {
     <span class="comment">// contains filtered or unexported fields</span>

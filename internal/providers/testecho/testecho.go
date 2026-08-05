@@ -1,4 +1,4 @@
-// Package testecho implements A3's deterministic local test provider.
+// Package testecho implements a3's deterministic local test provider.
 package testecho
 
 import (

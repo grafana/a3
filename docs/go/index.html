@@ -24,8 +24,8 @@
 </div><!-- #lowframe -->
 
 <div id="topbar" class="wide"><div class="container">
-<div class="top-heading" id="heading-wide"><a href="../">A3 documentation</a> / Go API reference</div>
-<div class="top-heading" id="heading-narrow"><a href="../">A3 docs</a></div>
+<div class="top-heading" id="heading-wide"><a href="../">a3 documentation</a> / Go API reference</div>
+<div class="top-heading" id="heading-narrow"><a href="../">a3 docs</a></div>
 <a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
 
 
@@ -125,10 +125,10 @@ if err != nil {
 }
 fmt.Println(result.Message)
 </pre>
-<p>A3 can continue a conversation that was started directly with a provider.
+<p>a3 can continue a conversation that was started directly with a provider.
 <a href="#Continuation">Continuation</a> is intentionally the selected provider&apos;s opaque native
-session or thread ID, not an A3-only token. Set Request.Provider to the
-provider that created the ID; A3 passes it through that provider&apos;s native
+session or thread ID, not an a3-only token. Set Request.Provider to the
+provider that created the ID; a3 passes it through that provider&apos;s native
 resume mechanism:
 <pre>nativeThreadID := &quot;thread-started-outside-a3&quot;
 conversation, err := client.Start(ctx, a3.Request{
@@ -881,7 +881,7 @@ automatic input closure first, later writes fail because input is closed.
 For stdin-based providers, each write is normalized to end with a newline.
 Pi uses its JSONL RPC transport and sends each write as a steering prompt.
 Managed Codex app-server processes reject writes because their initial prompt
-and protocol input are owned by A3.
+and protocol input are owned by a3.
 
 				
 				
@@ -1007,7 +1007,7 @@ authoritative outcome; ExitCode may be zero for a non-process failure or -1
 for a successful managed shutdown.
 
 			<pre>type ConversationEvent struct {
-<span id="ConversationEvent.ID"></span>    <span class="comment">// ID is the durable A3 conversation identifier.</span>
+<span id="ConversationEvent.ID"></span>    <span class="comment">// ID is the durable a3 conversation identifier.</span>
     ID <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="ConversationEvent.Provider"></span>    <span class="comment">// Provider is the provider used by the conversation.</span>
     Provider <a href="#Provider">Provider</a>
@@ -1210,7 +1210,7 @@ Hook receives these values in LifecycleEvent.Activity.
 			<p>Hook receives conversation lifecycle events without owning or
 controlling the conversation. A Hook is a best-effort consumer such as a
 logging, metrics, or telemetry callbacks.
-<p>A3 passes the context returned from each callback to that same callback for
+<p>a3 passes the context returned from each callback to that same callback for
 the next event in the conversation. Returning nil keeps the incoming context.
 
 			<pre>type Hook func(<a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, <a href="#LifecycleEvent">LifecycleEvent</a>) <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a></pre>
@@ -1790,7 +1790,7 @@ An empty ThreadID always means the root conversation.
 					</td>
 				
 					<td class="pkg-synopsis">
-						Command ai-ui demonstrates an A3 HTTP backend used directly by Vercel&#39;s DefaultChatTransport and @ai-sdk/react in a no-build browser page.
+						Command ai-ui demonstrates an a3 HTTP backend used directly by Vercel&#39;s DefaultChatTransport and @ai-sdk/react in a no-build browser page.
 					</td>
 				</tr>
 			
@@ -1845,7 +1845,7 @@ An empty ThreadID always means the root conversation.
 					</td>
 				
 					<td class="pkg-synopsis">
-						Package agento11y records A3 conversation lifecycle telemetry with Grafana Agent Observability.
+						Package agento11y records a3 conversation lifecycle telemetry with Grafana Agent Observability.
 					</td>
 				</tr>
 			
@@ -1878,7 +1878,7 @@ An empty ThreadID always means the root conversation.
 					</td>
 				
 					<td class="pkg-synopsis">
-						Package aiui connects A3&#39;s ordered provider-neutral conversation stream to the Vercel AI SDK UIMessage protocol.
+						Package aiui connects a3&#39;s ordered provider-neutral conversation stream to the Vercel AI SDK UIMessage protocol.
 					</td>
 				</tr>
 			

@@ -1,7 +1,7 @@
 # a3 Logo Options
 
 These are the original proposal assets used to choose the project's first mark.
-The current production mark is Signal Echo: a literal orange A3 preceded by two
+The current production mark is Signal Echo: a literal orange a3 preceded by two
 outline echoes. Its selected generated reference lives in
 `docs/assets/logo-concepts`, while the polished static logo and icon variants
 live at their canonical paths directly under `docs/assets`.

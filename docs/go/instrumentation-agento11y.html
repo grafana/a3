@@ -24,8 +24,8 @@
 </div><!-- #lowframe -->
 
 <div id="topbar" class="wide"><div class="container">
-<div class="top-heading" id="heading-wide"><a href="../">A3 documentation</a> / Go API reference</div>
-<div class="top-heading" id="heading-narrow"><a href="../">A3 docs</a></div>
+<div class="top-heading" id="heading-wide"><a href="../">a3 documentation</a> / Go API reference</div>
+<div class="top-heading" id="heading-narrow"><a href="../">a3 docs</a></div>
 <a href="#" id="menu-button"><span id="menu-button-arrow">&#9661;</span></a>
 
 
@@ -90,7 +90,7 @@
 			</div>
 			<div class="expanded">
 				<h2 class="toggleButton" title="Click to hide Overview section">Overview ▾</h2>
-				<p>Package agento11y records A3 conversation lifecycle telemetry with Grafana
+				<p>Package agento11y records a3 conversation lifecycle telemetry with Grafana
 Agent Observability.
 
 				
@@ -166,12 +166,12 @@ client.
 				
 			</h2>
 			<pre>func New(client *<a href="https://pkg.go.dev/github.com/grafana/agento11y/go/agento11y">sdk</a>.<a href="https://pkg.go.dev/github.com/grafana/agento11y/go/agento11y#Client">Client</a>) (<a href="index.html">a3</a>.<a href="index.html#Hook">Hook</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
-			<p>New returns an A3 Hook that records one Agent Observability generation for
-each A3 conversation. It records provider, selected model, timing, outcome,
+			<p>New returns an a3 Hook that records one Agent Observability generation for
+each a3 conversation. It records provider, selected model, timing, outcome,
 and configured tags. It does not record prompts, raw process output, stderr,
 or provider event data.
 <p>Register the returned hook with a3.WithHook. The caller owns client and must
-shut it down after all A3 conversations finish so buffered telemetry is
+shut it down after all a3 conversations finish so buffered telemetry is
 flushed. Configure process-level tags on the SDK client; Request.Tags are
 applied per conversation and override matching client tags.
 

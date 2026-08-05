@@ -31,7 +31,7 @@ type Chunk struct {
 	reason string
 }
 
-// Event projects one captured A3 stream event. Conversation, continuation, and
+// Event projects one captured a3 stream event. Conversation, continuation, and
 // activity updates become persistent data parts. Text becomes an incremental
 // assistant text part.
 func Event(event a3.StreamEvent) Chunk {
@@ -39,7 +39,7 @@ func Event(event a3.StreamEvent) Chunk {
 }
 
 // NamedData projects one application-owned named data update. The activity and
-// conversation names are reserved for normalized A3 stream events.
+// conversation names are reserved for normalized a3 stream events.
 func NamedData(data Data) Chunk {
 	return Chunk{kind: projectData, data: data}
 }
@@ -56,7 +56,7 @@ func Abort(reason string) Chunk {
 }
 
 // PipeStream projects captured provider-neutral chunks into Vercel's UIMessage
-// SSE protocol. It is intended for applications that persist or fan out A3
+// SSE protocol. It is intended for applications that persist or fan out a3
 // events independently of an HTTP request. The source must end with a Finish or
 // Abort chunk.
 func PipeStream(ctx context.Context, w http.ResponseWriter, chunks <-chan Chunk, options ChatOptions) (a3.Result, error) {

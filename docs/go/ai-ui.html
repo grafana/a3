@@ -94,7 +94,9 @@ one HTTP chat response; PipeStream projects application-captured Event,
 NamedData, Finish, and Abort chunks without taking conversation ownership.
 Conversation lifecycle snapshots are persistent data-conversation parts whose
 data includes operation capabilities and host-local process and process-group
-identifiers.
+identifiers. Provider prompts are persistent data-interaction parts; a
+Handler&apos;s separately mounted InteractionReplies endpoint routes authenticated,
+application-authorized responses back to its live conversations.
 
 				
 			</div>
@@ -114,9 +116,6 @@ identifiers.
 			
 				<dd><a href="#pkg-variables">Variables</a></dd>
 			
-			
-				
-				<dd><a href="#NewHandler">func NewHandler(client *a3.Client, prepare func(*http.Request, Message) (Chat, error)) http.Handler</a></dd>
 			
 				
 				<dd><a href="#PipeStream">func PipeStream(ctx context.Context, w http.ResponseWriter, chunks &lt;-chan Chunk, options ChatOptions) (a3.Result, error)</a></dd>
@@ -159,6 +158,25 @@ identifiers.
 			
 				
 				<dd><a href="#DisconnectPolicy">type DisconnectPolicy</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Handler">type Handler</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#NewHandler">func NewHandler(client *a3.Client, prepare func(*http.Request, Message) (Chat, error)) *Handler</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Handler.InteractionReplies">func (h *Handler) InteractionReplies(authorize InteractionReplyAuthorizer) http.Handler</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Handler.ServeHTTP">func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request)</a></dd>
+				
+			
+				
+				<dd><a href="#InteractionReplyAuthorizer">type InteractionReplyAuthorizer</a></dd>
 				
 				
 			
@@ -233,24 +251,7 @@ the a3 conversation completed normally.
 		
 			
 			
-			<h2 id="NewHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/handler.go?s=839:938#L17">NewHandler</a>
-				<a class="permalink" href="#NewHandler">&#xb6;</a>
-				
-				
-			</h2>
-			<pre>func NewHandler(client *<a href="index.html">a3</a>.<a href="index.html#Client">Client</a>, prepare func(*<a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Request">Request</a>, <a href="#Message">Message</a>) (<a href="#Chat">Chat</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)) <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Handler">Handler</a></pre>
-			<p>NewHandler returns an HTTP handler for Vercel&apos;s DefaultChatTransport.
-Prepare supplies application-owned a3 settings and optional completion work
-after the handler has decoded and validated the incoming UIMessage. Request
-bodies are limited to 1 MiB.
-
-			
-			
-
-		
-			
-			
-			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1652:1772#L52">PipeStream</a>
+			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1704:1824#L53">PipeStream</a>
 				<a class="permalink" href="#PipeStream">&#xb6;</a>
 				
 				
@@ -267,7 +268,7 @@ Abort chunk.
 		
 			
 			
-			<h2 id="ServeChat">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/serve.go?s=1985:2122#L50">ServeChat</a>
+			<h2 id="ServeChat">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/serve.go?s=2101:2238#L52">ServeChat</a>
 				<a class="permalink" href="#ServeChat">&#xb6;</a>
 				
 				
@@ -284,7 +285,7 @@ successful start, including when the browser disconnects.
 		
 			
 			
-			<h2 id="Chat">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/handler.go?s=253:574#L3">Chat</a>
+			<h2 id="Chat">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/handler.go?s=348:669#L10">Chat</a>
 				<a class="permalink" href="#Chat">&#xb6;</a>
 				
 				
@@ -317,7 +318,7 @@ called after ServeChat returns with its settled result and detailed error.
 		
 			
 			
-			<h2 id="ChatOptions">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/serve.go?s=1035:1769#L29">ChatOptions</a>
+			<h2 id="ChatOptions">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/serve.go?s=1151:1885#L31">ChatOptions</a>
 				<a class="permalink" href="#ChatOptions">&#xb6;</a>
 				
 				
@@ -382,7 +383,7 @@ NamedData, Finish, or Abort.
 
 			
 				
-				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1312:1343#L44">Abort</a>
+				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1364:1395#L45">Abort</a>
 					<a class="permalink" href="#Abort">&#xb6;</a>
 					
 					
@@ -394,21 +395,21 @@ NamedData, Finish, or Abort.
 				
 			
 				
-				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=648:686#L27">Event</a>
+				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=669:707#L27">Event</a>
 					<a class="permalink" href="#Event">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func Event(event <a href="index.html">a3</a>.<a href="index.html#StreamEvent">StreamEvent</a>) <a href="#Chunk">Chunk</a></pre>
-				<p>Event projects one captured a3 stream event. Conversation, continuation, and
-activity updates become persistent data parts. Text becomes an incremental
-assistant text part.
+				<p>Event projects one captured a3 stream event. Conversation, continuation,
+thread, activity, and interaction updates become persistent data parts. Text
+becomes an incremental assistant text part.
 
 				
 				
 			
 				
-				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1119:1165#L39">Finish</a>
+				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1171:1217#L40">Finish</a>
 					<a class="permalink" href="#Finish">&#xb6;</a>
 					
 					
@@ -421,14 +422,15 @@ error. PipeStream sends only ChatOptions.PublicError to the browser.
 				
 			
 				
-				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=888:919#L33">NamedData</a>
+				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=940:971#L34">NamedData</a>
 					<a class="permalink" href="#NamedData">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func NamedData(data <a href="#Data">Data</a>) <a href="#Chunk">Chunk</a></pre>
-				<p>NamedData projects one application-owned named data update. The activity and
-conversation names are reserved for normalized a3 stream events.
+				<p>NamedData projects one application-owned named data update. The activity,
+continuation, conversation, and interaction names are reserved for
+normalized a3 stream events.
 
 				
 				
@@ -438,7 +440,7 @@ conversation names are reserved for normalized a3 stream events.
 		
 			
 			
-			<h2 id="Data">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/sse.go?s=1087:1495#L39">Data</a>
+			<h2 id="Data">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/sse.go?s=1087:1514#L39">Data</a>
 				<a class="permalink" href="#Data">&#xb6;</a>
 				
 				
@@ -447,8 +449,9 @@ conversation names are reserved for normalized a3 stream events.
 NamedData.
 
 			<pre>type Data struct {
-<span id="Data.Name"></span>    <span class="comment">// Name becomes the chunk type data-{name}. &#34;activity&#34;, &#34;continuation&#34;, and</span>
-    <span class="comment">// &#34;conversation&#34; are reserved for provider-neutral a3 stream events.</span>
+<span id="Data.Name"></span>    <span class="comment">// Name becomes the chunk type data-{name}. &#34;activity&#34;, &#34;continuation&#34;,</span>
+    <span class="comment">// &#34;conversation&#34;, and &#34;interaction&#34; are reserved for provider-neutral a3</span>
+    <span class="comment">// stream events.</span>
     Name <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Data.ID"></span>    <span class="comment">// ID optionally identifies stateful data that later chunks can reconcile.</span>
     ID <a href="https://pkg.go.dev/builtin#string">string</a>
@@ -485,12 +488,115 @@ NamedData.
 			
 				
 				<pre>const (
-    <span class="comment">// ContinueConversation keeps a3 running to capture a settled result. This is the</span>
-    <span class="comment">// default and prevents a browser connection from implicitly owning a3.</span>
+    <span class="comment">// ContinueConversation keeps a3 running to capture a settled result. This is</span>
+    <span class="comment">// the default and prevents a browser connection from implicitly owning a3.</span>
+    <span class="comment">// After a disconnect, pending and future interactions are canceled because</span>
+    <span class="comment">// no browser remains to answer them.</span>
     <span id="ContinueConversation">ContinueConversation</span> <a href="#DisconnectPolicy">DisconnectPolicy</a> = <a href="https://pkg.go.dev/builtin#iota">iota</a>
     <span class="comment">// CancelConversation gracefully stops a3, escalating to a kill after a timeout.</span>
     <span id="CancelConversation">CancelConversation</span>
 )</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Handler">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/handler.go?s=828:1006#L22">Handler</a>
+				<a class="permalink" href="#Handler">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Handler serves Vercel chat requests and tracks their live conversations so
+authenticated interaction replies can be routed through InteractionReplies.
+
+			<pre>type Handler struct {
+    <span class="comment">// contains filtered or unexported fields</span>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="NewHandler">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/handler.go?s=2030:2125#L53">NewHandler</a>
+					<a class="permalink" href="#NewHandler">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func NewHandler(client *<a href="index.html">a3</a>.<a href="index.html#Client">Client</a>, prepare func(*<a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Request">Request</a>, <a href="#Message">Message</a>) (<a href="#Chat">Chat</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)) *<a href="#Handler">Handler</a></pre>
+				<p>NewHandler returns a Handler for Vercel&apos;s DefaultChatTransport.
+The prepare callback supplies application-owned a3 settings and optional
+completion work after the handler has decoded and validated the incoming
+UIMessage. Request bodies are limited to 1 MiB.
+
+				
+				
+			
+
+			
+				
+				<h3 id="Handler.InteractionReplies">func (*Handler) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/handler.go?s=4111:4198#L108">InteractionReplies</a>
+					<a class="permalink" href="#Handler.InteractionReplies">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (h *<a href="#Handler">Handler</a>) InteractionReplies(authorize <a href="#InteractionReplyAuthorizer">InteractionReplyAuthorizer</a>) <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Handler">Handler</a></pre>
+				<p>InteractionReplies returns an authenticated POST endpoint for replying to
+running interactions emitted by conversations owned by this Handler. A nil
+authorizer rejects every request. Applications should also protect the
+endpoint with their normal authentication middleware. The JSON body contains
+conversationId, interactionId, and response. Success returns 204; malformed
+or invalid requests return 400, rejected authorization 403, unknown or
+expired IDs 404, completed interactions 409, transport failures 502, and
+unexpected failures 500. Error bodies never contain response values or
+provider details.
+
+				
+				
+				
+			
+				
+				<h3 id="Handler.ServeHTTP">func (*Handler) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/handler.go?s=2329:2396#L62">ServeHTTP</a>
+					<a class="permalink" href="#Handler.ServeHTTP">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (h *<a href="#Handler">Handler</a>) ServeHTTP(w <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#ResponseWriter">ResponseWriter</a>, r *<a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Request">Request</a>)</pre>
+				<p>ServeHTTP serves one Vercel DefaultChatTransport request.
+
+				
+				
+				
+			
+		
+			
+			
+			<h2 id="InteractionReplyAuthorizer">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/handler.go?s=1453:1535#L41">InteractionReplyAuthorizer</a>
+				<a class="permalink" href="#InteractionReplyAuthorizer">&#xb6;</a>
+				
+				
+			</h2>
+			<p>InteractionReplyAuthorizer authenticates and authorizes one reply request.
+The callback must verify that the HTTP caller may control conversationID.
+Returning an error rejects the request without looking up the conversation.
+
+			<pre>type InteractionReplyAuthorizer func(r *<a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#Request">Request</a>, conversationID <a href="https://pkg.go.dev/builtin#string">string</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+
 			
 
 			

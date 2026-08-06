@@ -8,6 +8,7 @@ package codexapp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -43,7 +44,7 @@ func TestRuntimeHandshakeStartsNewThreadAndTurn(t *testing.T) {
 	}
 	assertRPC(t, lines[2], "thread/start", map[string]any{
 		"cwd":            "/workspace",
-		"approvalPolicy": "never",
+		"approvalPolicy": "on-request",
 		"sandbox":        "read-only",
 	})
 
@@ -72,7 +73,7 @@ func TestRuntimeResumesConversation(t *testing.T) {
 	assertRPC(t, lines[2], "thread/resume", map[string]any{
 		"threadId":       "thread-old",
 		"cwd":            "/workspace",
-		"approvalPolicy": "never",
+		"approvalPolicy": "on-request",
 		"sandbox":        "danger-full-access",
 	})
 }
@@ -101,7 +102,66 @@ func TestRuntimeSetsProcessLocalExtraRootsBeforeStartingThread(t *testing.T) {
 	lines = rpcLines(t, stdin.String())
 	assertRPC(t, lines[3], "thread/start", map[string]any{
 		"cwd":            "/workspace",
-		"approvalPolicy": "never",
+		"approvalPolicy": "on-request",
+	})
+}
+
+func TestRuntimeRoutesInteractionWhileExtraRootsRequestIsPending(t *testing.T) {
+	t.Parallel()
+
+	var stdin bytes.Buffer
+	var interaction Interaction
+	runtime := New(&stdin, Config{
+		Prompt:     "hello",
+		Workdir:    "/workspace",
+		ExtraRoots: []string{"/skills"},
+	}, Callbacks{
+		Interaction: func(event Interaction) { interaction = event },
+	})
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.HandleLine(`{"id":1,"result":{}}`)
+
+	lines := rpcLines(t, stdin.String())
+	if len(lines) != 3 {
+		t.Fatalf("messages = %#v, want initialize, initialized, and extraRoots", lines)
+	}
+	extraRootsID := lines[2]["id"]
+	assertRPC(t, lines[2], "skills/extraRoots/set", map[string]any{
+		"extraRoots": []any{"/skills"},
+	})
+
+	runtime.HandleLine(`{"id":"approval-rpc","method":"item/commandExecution/requestApproval","params":{"threadId":"thread-1","itemId":"cmd-1","command":"go test ./..."}}`)
+	if interaction.ID != "cmd-1" || interaction.Kind != "permission" {
+		t.Fatalf("interaction = %#v", interaction)
+	}
+	if got := rpcLines(t, stdin.String()); len(got) != 3 {
+		t.Fatalf("messages before interaction reply = %#v, want extraRoots request still pending", got)
+	}
+	if err := interaction.Respond(context.Background(), Response{ChoiceIDs: []string{"decline"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	lines = rpcLines(t, stdin.String())
+	wantReply := map[string]any{
+		"id": "approval-rpc",
+		"result": map[string]any{
+			"decision": "decline",
+		},
+	}
+	if len(lines) != 4 || !reflect.DeepEqual(lines[3], wantReply) {
+		t.Fatalf("messages after interaction reply = %#v, want reply %#v", lines, wantReply)
+	}
+
+	runtime.HandleLine(fmt.Sprintf(`{"id":%v,"result":{}}`, extraRootsID))
+	lines = rpcLines(t, stdin.String())
+	if len(lines) != 5 {
+		t.Fatalf("messages after extraRoots response = %#v, want thread/start", lines)
+	}
+	assertRPC(t, lines[4], "thread/start", map[string]any{
+		"cwd":            "/workspace",
+		"approvalPolicy": "on-request",
 	})
 }
 
@@ -149,8 +209,8 @@ func TestRuntimeRejectsUnsupportedServerRequests(t *testing.T) {
 	var stdin bytes.Buffer
 	var gotErr error
 	runtime := New(&stdin, Config{}, Callbacks{Error: func(err error) { gotErr = err }})
-	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"method":"item/tool/requestUserInput","params":{}}`)
-	if gotErr == nil || gotErr.Error() != `unsupported codex app-server request "item/tool/requestUserInput"` {
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"method":"item/tool/call","params":{}}`)
+	if gotErr == nil || gotErr.Error() != `unsupported codex app-server request "item/tool/call"` {
 		t.Fatalf("error = %v", gotErr)
 	}
 	if !runtime.Completed() {

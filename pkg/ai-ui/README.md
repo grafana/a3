@@ -6,16 +6,16 @@ SDK `UIMessage` protocol. It accepts the request body produced by
 `@ai-sdk/react` or `@ai-sdk/svelte`.
 
 The package projects a3's ordered provider-neutral stream, including conversation
-lifecycle, native continuation discovery, live assistant text, and coding
-activity, without exposing provider protocol types. Conversation and activity
-updates use stable IDs so the Vercel client reconciles lifecycle changes such as
-running to completed in place.
+lifecycle, native continuation discovery, live assistant text, coding activity,
+and provider-initiated interactions, without exposing provider protocol types.
+Conversation, activity, and interaction updates use stable IDs so the Vercel
+client can reconcile lifecycle changes in place.
 Authentication, persistence, and fan-out remain in the application.
 
 ## Start and serve a conversation
 
 ```go
-http.Handle("/api/chat", aiui.NewHandler(client,
+handler := aiui.NewHandler(client,
 	func(r *http.Request, message aiui.Message) (aiui.Chat, error) {
 		return aiui.Chat{
 			Request: a3.Request{
@@ -27,7 +27,10 @@ http.Handle("/api/chat", aiui.NewHandler(client,
 			},
 		}, nil
 	},
-))
+)
+
+http.Handle("/api/chat", handler)
+http.Handle("/api/interactions/reply", handler.InteractionReplies(authorizeInteractionReply))
 ```
 
 `NewHandler` validates POST requests up to 1 MiB, decodes the message, sets the
@@ -35,11 +38,44 @@ a3 prompt from its latest user text, and calls `ServeChat`. `ServeChat` works
 with every a3 provider through the same `Conversation.Stream` contract. Set
 `Chat.Finished` when the application needs to persist `result.Continuation` or
 log the detailed backend error. Use `DecodeMessage` and `ServeChat` directly
-when an application needs to control the HTTP lifecycle itself.
+when an application needs to control the HTTP lifecycle itself. Direct
+`ServeChat` calls are not registered with a `Handler`, so applications using
+that lower-level path must also own interaction reply routing; use `NewHandler`
+for the built-in authenticated reply endpoint.
+
+`InteractionReplies` is a separate POST endpoint for conversations started by
+that `Handler`. Its `InteractionReplyAuthorizer` receives the request and the
+submitted conversation ID; it must authenticate the caller and verify that the
+caller may control that conversation. Authorization happens before live
+conversation lookup, and a nil authorizer rejects every request. Keep the
+endpoint behind the application's normal authentication middleware as well.
+
+The browser submits the stable IDs from `data-conversation` and
+`data-interaction` with one normalized response:
+
+```json
+{
+  "conversationId": "a3-conversation-...",
+  "interactionId": "permission-1",
+  "response": {
+    "choiceIds": ["allow"],
+    "text": "",
+    "cancel": false
+  }
+}
+```
+
+A successful reply returns `204 No Content`. Invalid responses return 400,
+unknown or expired conversations/interactions return 404, completed prompts
+return 409, and provider transport failures return 502. Response bodies use
+generic HTTP text and never include submitted values or provider error detail.
+The live-conversation registration is removed when the chat handler settles.
 
 `ContinueConversation`, the default disconnect policy, lets a3 settle independently
-of the HTTP request. `CancelConversation` gracefully stops a3 when the request ends.
-In either case, `ServeChat` returns only after the a3 result has settled.
+of the HTTP request. Once the browser is gone, it safely cancels pending and
+future interactions rather than leaving the provider waiting.
+`CancelConversation` gracefully stops a3 when the request ends. In either case,
+`ServeChat` returns only after the a3 result has settled.
 
 The preparation callback receives a validated, deliberately small `Message`.
 Use `ChatID` to load conversation state, `ID` for the triggering message,
@@ -91,12 +127,14 @@ result, err := aiui.PipeStream(r.Context(), w, chunks, aiui.ChatOptions{
 `Chunk` is opaque: construct it with `Event`, `NamedData`, `Finish`, or `Abort`.
 `Event` accepts a3's closed provider-neutral stream interface and preserves
 event order. A `ConversationEvent` becomes persistent `data-conversation`, a
-`ContinuationEvent` becomes `data-continuation`, and an `ActivityEvent` becomes
-persistent `data-activity` with its stable ID, kind, status, label, detail,
-Unicode text offset, and timestamp. `NamedData` emits application-owned
-`data-{name}` updates but reserves `conversation`, `continuation`, and `activity`
-for a3's normalized schemas. `FinishMetadata` lets a durable stream replace
-partial message metadata with settled metadata on the final chunk.
+`ContinuationEvent` becomes `data-continuation`, an `ActivityEvent` becomes
+persistent `data-activity`, and an `InteractionEvent` becomes persistent
+`data-interaction`. Interaction parts carry the prompt shape and stable ID used
+by `InteractionReplies`; terminal response data is omitted whenever `secret` is
+true. `NamedData` emits application-owned `data-{name}` updates but reserves
+`conversation`, `continuation`, `activity`, and `interaction` for a3's
+normalized schemas. `FinishMetadata` lets a durable stream replace partial
+message metadata with settled metadata on the final chunk.
 `PipeStream` returns when it receives a terminal `Finish` or `Abort`; a source
 that closes without one returns an error. Detailed errors remain in the return
 value while only `PublicError` is sent to the browser.
@@ -116,7 +154,8 @@ full wire shape is:
     "provider": "codex",
     "capabilities": {
       "interrupt": true,
-      "followUp": false
+      "followUp": false,
+      "interactions": true
     },
     "pid": 43122,
     "pgid": 43122,
@@ -138,6 +177,33 @@ They are host-local, short-lived values and must not be used as
 browser-supplied control identifiers; use the durable a3 conversation ID for stop or
 lookup operations. Applications that expose this stream beyond a trusted local
 environment should account for that disclosure.
+
+### Interaction data
+
+Running provider prompts use their interaction ID as the persistent part ID:
+
+```json
+{
+  "type": "data-interaction",
+  "id": "permission-1",
+  "data": {
+    "kind": "permission",
+    "status": "running",
+    "title": "Run tests",
+    "prompt": "Allow go test?",
+    "choices": [
+      {"id": "allow", "label": "Allow", "description": "Run once"}
+    ],
+    "allowText": false,
+    "multiple": false,
+    "secret": false
+  }
+}
+```
+
+Render only the response forms described by `choices`, `allowText`, and
+`multiple`. A secret terminal interaction reports its status but never includes
+the response field.
 
 The AI SDK's `finishReason: "stop"` means normal generation completion. It is
 separate from a3's `ConversationStateStopped`, which means the conversation was deliberately

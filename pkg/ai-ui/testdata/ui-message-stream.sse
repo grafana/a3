@@ -4,7 +4,9 @@ data: {"type":"start-step"}
 
 data: {"type":"data-lane-status","id":"lane-1","data":{"phase":"queued"}}
 
-data: {"type":"data-conversation","id":"a3-conversation-1","data":{"state":"running","provider":"codex","capabilities":{"interrupt":true,"followUp":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}
+data: {"type":"data-conversation","id":"a3-conversation-1","data":{"state":"running","provider":"codex","capabilities":{"interrupt":true,"followUp":false,"interactions":true},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}
+
+data: {"type":"data-interaction","id":"permission-1","data":{"kind":"permission","status":"running","title":"Run tests","prompt":"Allow go test?","choices":[{"id":"allow","label":"Allow","description":"Run once"}],"allowText":false,"multiple":false,"secret":false}}
 
 data: {"type":"text-start","id":"text-1"}
 
@@ -16,7 +18,9 @@ data: {"type":"text-delta","id":"text-1","delta":"world"}
 
 data: {"type":"data-activity","id":"command-1","data":{"kind":"command","status":"completed","label":"go test ./...","detail":"tests passed","textOffset":6,"time":"2026-08-02T21:30:01Z"}}
 
-data: {"type":"data-conversation","id":"a3-conversation-1","data":{"state":"completed","provider":"codex","capabilities":{"interrupt":true,"followUp":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}
+data: {"type":"data-interaction","id":"permission-1","data":{"kind":"permission","status":"completed","title":"Run tests","prompt":"Allow go test?","choices":[{"id":"allow","label":"Allow","description":"Run once"}],"allowText":false,"multiple":false,"secret":false,"response":{"choiceIds":["allow"]}}}
+
+data: {"type":"data-conversation","id":"a3-conversation-1","data":{"state":"completed","provider":"codex","capabilities":{"interrupt":true,"followUp":false,"interactions":true},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}
 
 data: {"type":"text-end","id":"text-1"}
 

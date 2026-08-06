@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -159,6 +158,7 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliConversationEve
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	req.InteractionHandler = unattendedInteractionHandler
 	if len(prompts) > 1 {
 		return runAskBatch(ctx, client, req, prompts, stdout, stderr, flags.rawOutput)
 	}
@@ -481,32 +481,38 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 	}
 
 	renderer := newStreamRenderer(stdout, flags.rawOutput, !flags.rawOutput && cfg.color)
+	inputCtx, cancelInput := context.WithCancel(ctx)
+	defer cancelInput()
+	interactions := make(chan a3.InteractionEvent, 64)
+	stream := run.Stream(context.Background())
 	eventsDone := make(chan struct{})
 	go func() {
 		defer close(eventsDone)
-		if flags.rawOutput {
-			for event := range eventTap.Subscribe(run.ID()) {
-				switch event.Type {
-				case a3.EventStdout:
-					renderer.Line(event)
-				case a3.EventStderr:
-					fmt.Fprintln(stderr, event.Data)
-				}
-			}
-			_ = renderer.Close()
-			return
-		}
 		var wg sync.WaitGroup
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			for event := range run.Stream(context.Background()) {
-				renderer.Stream(event)
+			defer close(interactions)
+			for event := range stream {
+				if !flags.rawOutput {
+					renderer.Stream(event)
+				}
+				interaction, ok := event.(a3.InteractionEvent)
+				if !ok || interaction.Status != a3.StatusRunning {
+					continue
+				}
+				select {
+				case interactions <- interaction:
+				case <-inputCtx.Done():
+				}
 			}
 		}()
 		go func() {
 			defer wg.Done()
 			for event := range eventTap.Subscribe(run.ID()) {
+				if flags.rawOutput && event.Type == a3.EventStdout {
+					renderer.Line(event)
+				}
 				if event.Type == a3.EventStderr {
 					fmt.Fprintln(stderr, event.Data)
 				}
@@ -516,13 +522,11 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 		_ = renderer.Close()
 	}()
 
-	inputCtx, cancelInput := context.WithCancel(ctx)
-	defer cancelInput()
 	// Claim the input stream before Wait. Wait closes input automatically when
 	// no caller has requested it; doing this inside the goroutine races that
 	// automatic close against the first stdin line.
 	input := run.Input()
-	go forwardInput(inputCtx, stdin, input)
+	go forwardInteractiveInput(inputCtx, stdin, input, run, interactions, stderr)
 
 	waitDone := make(chan struct{})
 	handleInteractiveSignals(run, waitDone, cancelInput)
@@ -1266,23 +1270,6 @@ var providerValueFlags = map[a3.Provider]map[string]bool{
 // take a separate value token.
 func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 	return providerValueFlags[provider][name]
-}
-
-func forwardInput(ctx context.Context, stdin io.Reader, input io.WriteCloser) {
-	sc := bufio.NewScanner(stdin)
-	for sc.Scan() {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-		if _, err := io.WriteString(input, sc.Text()); err != nil {
-			return
-		}
-	}
-	if err := input.Close(); err != nil {
-		return
-	}
 }
 
 func usage(w io.Writer) {

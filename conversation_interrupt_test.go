@@ -22,14 +22,14 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 		provider Provider
 		want     Capabilities
 	}{
-		{provider: Claude, want: Capabilities{FollowUp: true}},
-		{provider: Codex, want: Capabilities{Interrupt: true}},
+		{provider: Claude, want: Capabilities{FollowUp: true, Interactions: true}},
+		{provider: Codex, want: Capabilities{Interrupt: true, Interactions: true}},
 		{provider: Gemini, want: Capabilities{FollowUp: true}},
 		{provider: Cursor, want: Capabilities{FollowUp: true}},
 		{provider: Qwen, want: Capabilities{FollowUp: true}},
 		{provider: Opencode, want: Capabilities{FollowUp: true}},
-		{provider: Pi, want: Capabilities{Interrupt: true, FollowUp: true}},
-		{provider: TestEcho, want: Capabilities{FollowUp: true}},
+		{provider: Pi, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
+		{provider: TestEcho, want: Capabilities{FollowUp: true, Interactions: true}},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.provider), func(t *testing.T) {

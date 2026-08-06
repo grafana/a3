@@ -61,6 +61,7 @@ type Callbacks struct {
 	Thread       func(Thread)
 	Text         func(Text)
 	Activity     func(Activity)
+	Interaction  func(Interaction)
 	Conversation func(string) error
 	Complete     func(Completion)
 	Error        func(error)
@@ -78,6 +79,7 @@ type Runtime struct {
 	turnID           string
 	active           map[string]Activity
 	threads          map[string]Thread
+	serverRequests   map[string]serverRequestLifecycle
 	settled          bool
 	interruptPending bool
 }
@@ -86,13 +88,15 @@ type Runtime struct {
 func New(stdin io.Writer, config Config, callbacks Callbacks) *Runtime {
 	config.ExtraRoots = append([]string(nil), config.ExtraRoots...)
 	runtime := &Runtime{
-		config:    config,
-		callbacks: callbacks,
-		active:    make(map[string]Activity),
-		threads:   make(map[string]Thread),
+		config:         config,
+		callbacks:      callbacks,
+		active:         make(map[string]Activity),
+		threads:        make(map[string]Thread),
+		serverRequests: make(map[string]serverRequestLifecycle),
 	}
 	runtime.connection = newRPCConnection(stdin, rpcConnectionCallbacks{
 		Notification: runtime.handleNotification,
+		Request:      runtime.handleInteractionRequest,
 		Error:        runtime.fail,
 	})
 	return runtime
@@ -184,7 +188,7 @@ func (r *Runtime) handleExtraRootsResponse(response rpcResponse) error {
 
 func (r *Runtime) startThread() error {
 	method := "thread/start"
-	params := map[string]any{"approvalPolicy": "never"}
+	params := map[string]any{"approvalPolicy": "on-request"}
 	if r.config.Workdir != "" {
 		params["cwd"] = r.config.Workdir
 	}
@@ -281,6 +285,13 @@ func validateSandbox(sandbox string) error {
 
 func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 	switch method {
+	case "serverRequest/resolved":
+		var event struct {
+			RequestID json.RawMessage `json:"requestId"`
+		}
+		if json.Unmarshal(params, &event) == nil && hasRPCID(event.RequestID) {
+			r.resolveServerRequest(event.RequestID)
+		}
 	case "item/agentMessage/delta":
 		var event struct {
 			ThreadID string `json:"threadId"`

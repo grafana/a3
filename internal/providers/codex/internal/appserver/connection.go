@@ -10,6 +10,7 @@ import (
 
 type rpcConnectionCallbacks struct {
 	Notification func(string, json.RawMessage)
+	Request      func(json.RawMessage, string, json.RawMessage) bool
 	Error        func(error)
 }
 
@@ -86,6 +87,9 @@ func (c *rpcConnection) handleLine(line string) {
 	}
 	if message.Method != "" {
 		if hasRPCID(message.ID) {
+			if c.callbacks.Request != nil && c.callbacks.Request(message.ID, message.Method, message.Params) {
+				return
+			}
 			c.fail(fmt.Errorf("unsupported codex app-server request %q", message.Method))
 			return
 		}

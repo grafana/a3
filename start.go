@@ -9,8 +9,10 @@ import (
 	"time"
 
 	providerinternal "github.com/grafana/a3/internal/providers"
+	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
+	providertestecho "github.com/grafana/a3/internal/providers/testecho"
 	"github.com/grafana/a3/pkg/proc"
 )
 
@@ -123,24 +125,30 @@ func (c *Client) start(
 	}
 	runCtx, runCancel := context.WithCancel(context.WithoutCancel(ctx))
 	capabilities := processCapabilities(req.Provider, native)
+	interactionHandler := req.InteractionHandler
+	if interactionHandler == nil {
+		interactionHandler = c.interactionHandler
+	}
 	process := &Conversation{
-		Capabilities: capabilities,
-		id:           newConversationID(),
-		req:          req,
-		spec:         spec,
-		native:       native,
-		capabilities: capabilities,
-		client:       c,
-		hooks:        append([]Hook(nil), c.hooks...),
-		ownerCtx:     ctx,
-		runCtx:       runCtx,
-		runCancel:    runCancel,
-		cleanup:      cleanup,
-		ready:        make(chan struct{}),
-		events:       make(chan Event, 64),
-		done:         make(chan struct{}),
-		streamNotify: make(chan struct{}),
-		streamActive: make(map[string]ActivityEvent),
+		Capabilities:       capabilities,
+		id:                 newConversationID(),
+		req:                req,
+		spec:               spec,
+		native:             native,
+		capabilities:       capabilities,
+		client:             c,
+		hooks:              append([]Hook(nil), c.hooks...),
+		ownerCtx:           ctx,
+		runCtx:             runCtx,
+		runCancel:          runCancel,
+		cleanup:            cleanup,
+		ready:              make(chan struct{}),
+		events:             make(chan Event, 64),
+		done:               make(chan struct{}),
+		streamNotify:       make(chan struct{}),
+		streamActive:       make(map[string]ActivityEvent),
+		interactionHandler: interactionHandler,
+		interactions:       make(map[string]*conversationInteraction),
 		result: Result{
 			ID:           "",
 			Provider:     req.Provider,
@@ -194,13 +202,15 @@ func processCapabilities(provider Provider, native bool) Capabilities {
 		return Capabilities{FollowUp: true}
 	}
 	return Capabilities{
-		Interrupt: provider == Codex || provider == Pi,
-		FollowUp:  provider != Codex,
+		Interrupt:    provider == Codex || provider == Pi,
+		FollowUp:     provider != Codex,
+		Interactions: provider == Claude || provider == Codex || provider == Pi || provider == TestEcho,
 	}
 }
 
 func (r *Conversation) cancelOwner() {
 	r.markStopped()
+	r.cancelInteractions()
 	r.runCancel()
 	if err := r.client.stopProcess(r, true); err != nil {
 		r.setProtocolError(fmt.Errorf("cancel process owner: %w", err))
@@ -273,6 +283,9 @@ func (r *Conversation) launch() error {
 
 	if r.native && r.req.Provider == Pi {
 		r.piRPC = providerpi.NewRuntime(subprocess.Stdin(), providerpi.RuntimeCallbacks{
+			Interaction: func(event providerpi.Interaction) {
+				r.handleProviderInteraction(piProviderInteraction(event))
+			},
 			Continuation: r.updatePiConversation,
 			Error:        r.setProtocolError,
 			Stderr: func(data string) {
@@ -283,6 +296,16 @@ func (r *Conversation) launch() error {
 	if r.native && r.req.Provider == Codex {
 		r.configureCodex(subprocess)
 	}
+	if r.native && r.req.Provider == Claude {
+		r.configureClaude(subprocess)
+	}
+	if r.native && r.req.Provider == TestEcho && usesTestEchoInteractionRuntime(r.req) {
+		r.testEchoRPC = providertestecho.NewRuntime(subprocess.Stdin(), providertestecho.RuntimeCallbacks{
+			Interaction: func(event providertestecho.Interaction) {
+				r.handleProviderInteraction(testEchoProviderInteraction(event))
+			},
+		})
+	}
 
 	r.startHooks(r.ownerCtx, startedAt)
 	r.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
@@ -290,7 +313,11 @@ func (r *Conversation) launch() error {
 	if r.piRPC != nil {
 		go r.capturePiRPC(subprocess.Stdout())
 	} else if r.codexRPC != nil {
-		go r.captureCodexRPC(subprocess.Stdout())
+		go r.captureRPC(subprocess.Stdout(), r.codexRPC.HandleLine)
+	} else if r.claudeRPC != nil {
+		go r.captureRPC(subprocess.Stdout(), r.claudeRPC.HandleLine)
+	} else if r.testEchoRPC != nil {
+		go r.captureRPC(subprocess.Stdout(), r.testEchoRPC.HandleLine)
 	} else {
 		go r.capture(subprocess.Stdout(), EventStdout)
 	}
@@ -323,6 +350,11 @@ func (r *Conversation) launch() error {
 		if err := r.codexRPC.Start(); err != nil {
 			r.setProtocolError(fmt.Errorf("start codex app-server protocol: %w", err))
 			r.shutdownCodex()
+		}
+	}
+	if !r.wasStopped() && r.claudeRPC != nil {
+		if err := r.claudeRPC.Start(); err != nil {
+			r.setProtocolError(fmt.Errorf("start claude stream-json protocol: %w", err))
 		}
 	}
 	r.finishInputStartup()
@@ -386,7 +418,10 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 		Text: func(event providercodex.Text) {
 			r.appendStreamDeltaForThread(event.ID, event.Delta, ThreadID(event.ThreadID))
 		},
-		Activity:     r.appendCodexActivity,
+		Activity: r.appendCodexActivity,
+		Interaction: func(event providercodex.Interaction) {
+			r.handleProviderInteraction(codexProviderInteraction(event))
+		},
 		Continuation: r.updateCodexConversation,
 		Complete:     r.completeCodex,
 		Error: func(err error) {
@@ -394,6 +429,24 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 			r.shutdownCodex()
 		},
 	})
+}
+
+func (r *Conversation) configureClaude(subprocess proc.Process) {
+	r.claudeRPC = providerclaude.NewRuntime(subprocess.Stdin(), providerclaude.RuntimeConfig{
+		Prompt: r.req.Prompt,
+	}, providerclaude.RuntimeCallbacks{
+		Interaction: func(event providerclaude.Interaction) {
+			r.handleProviderInteraction(claudeProviderInteraction(event))
+		},
+		Error: r.setProtocolError,
+	})
+}
+
+func usesTestEchoInteractionRuntime(req Request) bool {
+	if len(req.ExtraArgs) == 0 {
+		return false
+	}
+	return req.ExtraArgs[0] == "interaction" || req.ExtraArgs[0] == "interaction-secret"
 }
 
 func (r *Conversation) finishBeforeStart(err error) {

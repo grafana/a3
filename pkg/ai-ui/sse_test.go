@@ -54,7 +54,7 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		ID:   "a3-conversation-1",
 		Value: conversationData{
 			State: a3.ConversationStateRunning, Provider: a3.Codex,
-			Capabilities: conversationCapabilitiesData{Interrupt: true},
+			Capabilities: conversationCapabilitiesData{Interrupt: true, Interactions: true},
 			PID:          43122, PGID: 43122, ExitCode: -1,
 			Time: time.Date(2026, time.August, 4, 22, 0, 1, 0, time.UTC),
 		},
@@ -67,9 +67,34 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		ID:   "a3-conversation-1",
 		Value: conversationData{
 			State: a3.ConversationStateCompleted, Provider: a3.Codex,
-			Capabilities: conversationCapabilitiesData{Interrupt: true},
+			Capabilities: conversationCapabilitiesData{Interrupt: true, Interactions: true},
 			PID:          43122, PGID: 43122, ExitCode: 0,
 			Time: time.Date(2026, time.August, 4, 22, 0, 2, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runningInteraction, err := newDataChunk(Data{
+		Name: "interaction",
+		ID:   "permission-1",
+		Value: interactionData{
+			Kind: a3.InteractionKindPermission, Status: a3.StatusRunning,
+			Title: "Run tests", Prompt: "Allow go test?",
+			Choices: []interactionChoiceData{{ID: "allow", Label: "Allow", Description: "Run once"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	completedInteraction, err := newDataChunk(Data{
+		Name: "interaction",
+		ID:   "permission-1",
+		Value: interactionData{
+			Kind: a3.InteractionKindPermission, Status: a3.StatusCompleted,
+			Title: "Run tests", Prompt: "Allow go test?",
+			Choices:  []interactionChoiceData{{ID: "allow", Label: "Allow", Description: "Run once"}},
+			Response: &interactionResponseData{ChoiceIDs: []string{"allow"}},
 		},
 	})
 	if err != nil {
@@ -86,11 +111,13 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		{Type: chunkStartStep},
 		lane,
 		runningConversation,
+		runningInteraction,
 		{Type: chunkTextStart, ID: "text-1"},
 		{Type: chunkTextDelta, ID: "text-1", Delta: "hello "},
 		running,
 		{Type: chunkTextDelta, ID: "text-1", Delta: "world"},
 		completed,
+		completedInteraction,
 		completedConversation,
 		{Type: chunkTextEnd, ID: "text-1"},
 		{Type: chunkFinishStep},

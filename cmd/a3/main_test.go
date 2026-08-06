@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,29 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 	if stdout.String() != "> hello\necho: hello\n" {
 		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
+func TestCLIAskCancelsProviderInteractionWithoutPrompting(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig(
+		[]string{"ask", "--provider", "testecho", "--testecho-mode", "interaction", "hello"},
+		&stdout,
+		&stderr,
+		strings.NewReader("must not be read\n"),
+		runConfig{testEchoBin: bin},
+	)
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "interaction cancelled\n") {
+		t.Fatalf("stdout = %q, want fail-closed provider cancellation", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "Reply with") {
+		t.Fatalf("unattended ask prompted for input: %q", stdout.String())
 	}
 }
 
@@ -304,6 +328,54 @@ func TestCLIRunSupportsPiRPCMultiTurn(t *testing.T) {
 	}
 	if stdout.String() != "rpc: first\nrpc: second\n" {
 		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
+func TestCLIRunRepliesToStreamedProviderInteraction(t *testing.T) {
+	t.Parallel()
+
+	bin := buildTestEcho(t)
+	stdin, input := io.Pipe()
+	defer stdin.Close()
+	stdout := newStreamCapture()
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runWithConfig(
+			[]string{"run", "--provider", "testecho", "--testecho-mode", "interaction", "hello"},
+			stdout,
+			&stderr,
+			stdin,
+			runConfig{testEchoBin: bin},
+		)
+	}()
+
+	for {
+		if line := stdout.nextLine(t); strings.Contains(line, "[selection running] TestEcho interaction") {
+			break
+		}
+	}
+	if _, err := io.WriteString(input, "1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	code := <-done
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+	for _, want := range []string{
+		"[selection running] TestEcho interaction\n",
+		"  1) Continue — Finish successfully. [continue]\n",
+		"interaction answered\n",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+		}
+	}
+	if stderr.String() != "" {
+		t.Fatalf("stderr = %q", stderr.String())
 	}
 }
 
@@ -702,11 +774,14 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	defer cleanup()
 	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
 	mockClaude.On(
-		mockproc.Flags("-p", "hello"),
+		mockproc.Flags("--print"),
 		mockproc.Flags("--output-format", "stream-json"),
 		mockproc.Flags("--verbose"),
 		mockproc.Flags("--include-partial-messages"),
-	).Reply("{\"type\":\"system\",\"subtype\":\"init\"}\n")
+		mockproc.Flags("--input-format", "stream-json"),
+		mockproc.Flags("--permission-prompt-tool", "stdio"),
+	).Reply("{\"type\":\"system\",\"subtype\":\"init\"}\n" +
+		"{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}\n")
 
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"ask", "--provider", "claude", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
@@ -726,7 +801,7 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("len(calls) = %d, want 1", len(calls))
 	}
-	want := []string{"-p", "hello", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
+	want := []string{"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json", "--permission-prompt-tool", "stdio"}
 	if !reflect.DeepEqual(calls[0].Args, want) {
 		t.Fatalf("claude args = %#v, want %#v", calls[0].Args, want)
 	}
@@ -738,10 +813,13 @@ func TestCLIAskRawEmitsRawJSONStream(t *testing.T) {
 	t.Setenv("A3_CLAUDE_BIN", mockClaude.Command)
 
 	reply := `{"type":"system","subtype":"init"}` + "\n" +
-		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello back"}]}}` + "\n"
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello back"}]}}` + "\n" +
+		`{"type":"result","subtype":"success","is_error":false}` + "\n"
 	mockClaude.On(
-		mockproc.Flags("-p", "hello"),
+		mockproc.Flags("--print"),
 		mockproc.Flags("--output-format", "stream-json"),
+		mockproc.Flags("--input-format", "stream-json"),
+		mockproc.Flags("--permission-prompt-tool", "stdio"),
 	).Reply(reply)
 
 	var stdout, stderr bytes.Buffer

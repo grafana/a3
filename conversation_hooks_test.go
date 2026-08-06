@@ -176,8 +176,8 @@ func TestConversationHooksReceivesSafeCapturePayload(t *testing.T) {
 	if start.CommandPath != "/opt/a3/bin/claude" {
 		t.Fatalf("start CommandPath = %q, want command path", start.CommandPath)
 	}
-	if start.CommandArgCount != 10 {
-		t.Fatalf("start CommandArgCount = %d, want 10", start.CommandArgCount)
+	if start.CommandArgCount != 13 {
+		t.Fatalf("start CommandArgCount = %d, want 13", start.CommandArgCount)
 	}
 	if start.ModelName != "claude-sonnet" {
 		t.Fatalf("start ModelName = %q, want claude-sonnet", start.ModelName)
@@ -186,6 +186,7 @@ func TestConversationHooksReceivesSafeCapturePayload(t *testing.T) {
 		t.Fatalf("start Tags[project] = %q, want a3", got)
 	}
 
+	subprocess.stdout.WriteString(`{"type":"result","subtype":"success","is_error":false}` + "\n")
 	subprocess.finish(nil)
 	if _, err := process.Wait(context.Background()); err != nil {
 		t.Fatal(err)

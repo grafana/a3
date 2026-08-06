@@ -22,8 +22,10 @@ var ErrAborted = errors.New("ai-ui: chat aborted")
 type DisconnectPolicy int
 
 const (
-	// ContinueConversation keeps a3 running to capture a settled result. This is the
-	// default and prevents a browser connection from implicitly owning a3.
+	// ContinueConversation keeps a3 running to capture a settled result. This is
+	// the default and prevents a browser connection from implicitly owning a3.
+	// After a disconnect, pending and future interactions are canceled because
+	// no browser remains to answer them.
 	ContinueConversation DisconnectPolicy = iota
 	// CancelConversation gracefully stops a3, escalating to a kill after a timeout.
 	CancelConversation
@@ -58,6 +60,17 @@ type ChatOptions struct {
 // Vercel's UIMessage format. It always returns a settled a3 Result after a
 // successful start, including when the browser disconnects.
 func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, request a3.Request, options ChatOptions) (a3.Result, error) {
+	return serveChat(ctx, w, client, request, options, nil)
+}
+
+func serveChat(
+	ctx context.Context,
+	w http.ResponseWriter,
+	client *a3.Client,
+	request a3.Request,
+	options ChatOptions,
+	register func(*a3.Conversation) func(),
+) (a3.Result, error) {
 	if err := validateOptions(options); err != nil {
 		return a3.Result{}, err
 	}
@@ -76,6 +89,12 @@ func ServeChat(ctx context.Context, w http.ResponseWriter, client *a3.Client, re
 	conversation, err := client.Start(context.WithoutCancel(ctx), request)
 	if err != nil {
 		return PipeStream(context.Background(), w, oneChunk(Finish(a3.Result{}, err)), options)
+	}
+	if register != nil {
+		release := register(conversation)
+		if release != nil {
+			defer release()
+		}
 	}
 	if options.MessageID == "" {
 		options.MessageID = conversation.ID()
@@ -149,7 +168,34 @@ func settleConversation(conversation *a3.Conversation, options ChatOptions) (a3.
 		result, waitErr := conversation.Wait(context.Background())
 		return result, errors.Join(stopErr, waitErr)
 	}
-	return conversation.Wait(context.Background())
+
+	stream := conversation.Stream(context.Background())
+	type outcome struct {
+		result a3.Result
+		err    error
+	}
+	settled := make(chan outcome, 1)
+	go func() {
+		result, err := conversation.Wait(context.Background())
+		settled <- outcome{result: result, err: err}
+	}()
+	var interactionErr error
+	for event := range stream {
+		interaction, ok := event.(a3.InteractionEvent)
+		if !ok || interaction.Status != a3.StatusRunning {
+			continue
+		}
+		err := conversation.InteractionReply(context.Background(), interaction.ID, a3.InteractionResponse{Cancel: true})
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, a3.ErrInteractionUnknown) || errors.Is(err, a3.ErrInteractionCompleted) {
+			continue
+		}
+		interactionErr = errors.Join(interactionErr, err)
+	}
+	result := <-settled
+	return result.result, errors.Join(result.err, interactionErr)
 }
 
 func oneChunk(value Chunk) <-chan Chunk {

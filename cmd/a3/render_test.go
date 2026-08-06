@@ -54,6 +54,28 @@ func TestRendererShowsChildThreadLifecycleAndAttributedOutput(t *testing.T) {
 	}
 }
 
+func TestRendererShowsRunningInteractionWithoutResponseMaterial(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	renderer := newStreamRenderer(&buf, false, false)
+	renderer.Stream(a3.InteractionEvent{
+		ID: "permission-1", Kind: a3.InteractionKind("permission"), Status: a3.StatusRunning,
+		Title: "Run command", Prompt: "Allow go test?", Secret: true,
+		Choices: []a3.InteractionChoice{
+			{ID: "allow", Label: "Allow", Description: "Run once"},
+			{ID: "deny", Label: "Deny"},
+		},
+	})
+	if err := renderer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := "[permission running] Run command\nAllow go test?\n  1) Allow — Run once [allow]\n  2) Deny [deny]\nReply with a choice number or ID; /cancel cancels.\n"
+	if got := buf.String(); got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
 func TestRendererRawLinePassesProviderOutputThrough(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer

@@ -104,6 +104,51 @@ func TestPipeStreamProjectsContinuation(t *testing.T) {
 	}
 }
 
+func TestPipeStreamProjectsInteractionAsReconciledData(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	_, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.InteractionEvent{
+			ID: "permission-1", ThreadID: "child-1", Kind: a3.InteractionKind("permission"),
+			Status: a3.StatusRunning, Title: "Run command", Prompt: "Allow go test?",
+			Choices:   []a3.InteractionChoice{{ID: "allow", Label: "Allow", Description: "Run once"}},
+			AllowText: true,
+		}),
+		Finish(a3.Result{}, nil),
+	), ChatOptions{MessageID: "assistant-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"data-interaction","id":"permission-1","data":{"threadId":"child-1","kind":"permission","status":"running","title":"Run command","prompt":"Allow go test?","choices":[{"id":"allow","label":"Allow","description":"Run once"}],"allowText":true,"multiple":false,"secret":false}}`
+	if !containsString(sseData(response.Body.String()), want) {
+		t.Fatalf("response does not contain interaction frame %s: %s", want, response.Body.String())
+	}
+}
+
+func TestPipeStreamDoesNotProjectSecretInteractionResponse(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	_, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.InteractionEvent{
+			ID: "secret-1", Kind: a3.InteractionKind("input"), Status: a3.StatusCompleted,
+			Secret: true, Response: &a3.InteractionResponse{ChoiceIDs: []string{"private"}, Text: "token abc123"},
+		}),
+		Finish(a3.Result{}, nil),
+	), ChatOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(response.Body.String(), "token abc123") || strings.Contains(response.Body.String(), "private") {
+		t.Fatalf("response leaked secret reply: %s", response.Body.String())
+	}
+	want := `"data":{"kind":"input","status":"completed","title":"","prompt":"","choices":null,"allowText":false,"multiple":false,"secret":true}`
+	if !strings.Contains(response.Body.String(), want) {
+		t.Fatalf("response does not contain completion-only secret interaction: %s", response.Body.String())
+	}
+}
+
 func TestPipeStreamProjectsChildThreadAndActivityAttribution(t *testing.T) {
 	t.Parallel()
 
@@ -172,8 +217,8 @@ func TestPipeStreamProjectsAndReconcilesConversationLifecycle(t *testing.T) {
 	wantFrames := []string{
 		`{"type":"start","messageId":"assistant-1"}`,
 		`{"type":"start-step"}`,
-		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"running","provider":"codex","capabilities":{"interrupt":true,"followUp":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
-		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"completed","provider":"codex","capabilities":{"interrupt":true,"followUp":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
+		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"running","provider":"codex","capabilities":{"interrupt":true,"followUp":false,"interactions":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
+		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"completed","provider":"codex","capabilities":{"interrupt":true,"followUp":false,"interactions":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
 		`{"type":"finish-step"}`,
 		`{"type":"finish","finishReason":"stop"}`,
 		`[DONE]`,
@@ -241,7 +286,7 @@ func TestPipeStreamProjectsFailedAndStoppedConversationStatesBeforeTransportTerm
 			}
 
 			frames := sseData(response.Body.String())
-			wantConversation := `{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"` + string(test.state) + `","provider":"codex","capabilities":{"interrupt":false,"followUp":false},"pid":43122,"pgid":43122,"exitCode":` + fmt.Sprint(test.exitCode) + `,"time":"2026-08-04T22:00:00Z"}}`
+			wantConversation := `{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"` + string(test.state) + `","provider":"codex","capabilities":{"interrupt":false,"followUp":false,"interactions":false},"pid":43122,"pgid":43122,"exitCode":` + fmt.Sprint(test.exitCode) + `,"time":"2026-08-04T22:00:00Z"}}`
 			if len(frames) < 3 || frames[2] != wantConversation {
 				t.Fatalf("conversation frame = %#v, want %q", frames, wantConversation)
 			}
@@ -300,6 +345,7 @@ func TestPipeStreamRejectsInvalidNamedDataWithoutLeakingDetails(t *testing.T) {
 		"reserved activity":     {Name: "activity", Value: "spoofed"},
 		"reserved continuation": {Name: "continuation", Value: "spoofed"},
 		"reserved conversation": {Name: "conversation", Value: "spoofed"},
+		"reserved interaction":  {Name: "interaction", Value: "spoofed"},
 		"invalid name":          {Name: "not valid", Value: "value"},
 		"invalid JSON":          {Name: "lane-status", Value: func() {}},
 	} {

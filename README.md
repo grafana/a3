@@ -31,6 +31,44 @@ if err != nil {
 fmt.Println(result.Message)
 ```
 
+For a live conversation, consume the same ordered stream for text, activity,
+and provider-initiated prompts, then wait for the final result:
+
+```go
+conversation, err := client.Start(ctx, a3.Request{
+	Provider: a3.Codex,
+	Prompt:   "Review the open changes.",
+})
+if err != nil {
+	return err
+}
+
+for event := range conversation.Stream(ctx) {
+	switch event := event.(type) {
+	case a3.TextEvent:
+		fmt.Print(event.Delta)
+	case a3.InteractionEvent:
+		if event.Status == a3.StatusRunning {
+			// Replace cancellation with a validated choice or text response.
+			response := a3.InteractionResponse{Cancel: true}
+			if err := conversation.InteractionReply(ctx, event.ID, response); err != nil {
+				return err
+			}
+		}
+	}
+}
+result, err := conversation.Wait(ctx)
+if err != nil {
+	return err
+}
+fmt.Println(result.Message)
+```
+
+Applications can instead install a default handler with
+`a3.WithInteractionHandler`; `Request.InteractionHandler` overrides it for one
+conversation. If neither a handler nor a public stream owns interactions,
+`Wait` cancels pending prompts rather than hanging or approving them.
+
 ## Skills
 
 `InspectSkills` performs a fresh, structured probe of one installed provider;
@@ -77,7 +115,22 @@ a3 ask --provider pi --skills only --skill review "Review these changes."
 See [provider skill compatibility](docs/providers.md#skill-compatibility) for
 enforcement levels and version-specific limitations.
 
-Provider-neutral conversations · Structured skill inspection and policy · Streamed events · [Child threads](docs/providers.md#child-thread-compatibility) · [Continuation](docs/providers.md#continuation-compatibility) · Lifecycle hooks · Exact-command execution · Capability-aware follow-ups · Agent interruption
+Provider-neutral conversations · Structured skill inspection and policy · Streamed events · [Provider interactions](docs/providers.md#interaction-compatibility) · [Child threads](docs/providers.md#child-thread-compatibility) · [Continuation](docs/providers.md#continuation-compatibility) · Lifecycle hooks · Exact-command execution · Capability-aware follow-ups · Agent interruption
 
 - [Documentation](https://fuzzy-carnival-p3vw26j.pages.github.io/)
 - [Go API reference](https://fuzzy-carnival-p3vw26j.pages.github.io/go/)
+
+## Provider compatibility
+
+| Provider | Continuation | Child threads | Interrupt | Follow-up | Interactions |
+| --- | --- | --- | --- | --- | --- |
+| Claude | Yes | — | — | Yes | Permission |
+| Codex | Yes | Yes | Yes | — | Permission, selection, text |
+| Gemini | Yes | — | — | Yes | — |
+| Cursor | Yes | — | — | Yes | — |
+| Qwen | Yes | — | — | Yes | — |
+| OpenCode | Yes | — | — | Yes | — |
+| Pi | Yes | — | Yes | Yes | Permission, selection, text, editor |
+
+See [provider compatibility](docs/providers.md) for the native mappings and
+event timing behind this summary.

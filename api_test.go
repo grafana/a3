@@ -80,6 +80,40 @@ func TestPrimaryAPIUsesSupportType(t *testing.T) {
 	}
 }
 
+func TestPrimaryAPIExposesInteractionContract(t *testing.T) {
+	t.Parallel()
+
+	handler := a3.InteractionHandler(func(context.Context, a3.InteractionEvent) (a3.InteractionResponse, error) {
+		return a3.InteractionResponse{ChoiceIDs: []string{"allow"}}, nil
+	})
+	client := a3.New(a3.WithInteractionHandler(handler))
+	defer client.Close()
+
+	req := a3.Request{InteractionHandler: handler}
+	event := a3.InteractionEvent{
+		ID: "permission-1", ThreadID: "child-1", Kind: a3.InteractionKindPermission,
+		Status: a3.StatusRunning, Title: "Run command", Prompt: "Run go test?",
+		Choices: []a3.InteractionChoice{{ID: "allow", Label: "Allow"}},
+	}
+	if req.InteractionHandler == nil || event.Choices[0].ID != "allow" {
+		t.Fatalf("interaction API = %#v", event)
+	}
+
+	for _, target := range []struct {
+		value error
+		want  error
+	}{
+		{value: &a3.InteractionUnknownError{ID: "missing"}, want: a3.ErrInteractionUnknown},
+		{value: &a3.InteractionCompletedError{ID: "done"}, want: a3.ErrInteractionCompleted},
+		{value: &a3.InteractionInvalidError{ID: "bad"}, want: a3.ErrInteractionInvalid},
+		{value: &a3.InteractionTransportError{ID: "broken"}, want: a3.ErrInteractionTransport},
+	} {
+		if !errors.Is(target.value, target.want) {
+			t.Fatalf("errors.Is(%T, %v) = false", target.value, target.want)
+		}
+	}
+}
+
 // primaryAPIExample is deliberately compile-only. It mirrors the documented
 // one-shot and streaming API without starting a real coding-agent process.
 func primaryAPIExample(ctx context.Context, prompt string) error {

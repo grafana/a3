@@ -70,6 +70,64 @@ func TestPiRPCTransportGetsStructuredCommands(t *testing.T) {
 	}
 }
 
+func TestPiRPCTransportInterleavesCommandsAndUIInteraction(t *testing.T) {
+	t.Parallel()
+
+	stdin := &recordingWriteCloser{}
+	var interaction Interaction
+	transport := NewRuntime(stdin, RuntimeCallbacks{
+		Interaction: func(event Interaction) { interaction = event },
+	})
+	type result struct {
+		commands []Command
+		err      error
+	}
+	commandResult := make(chan result, 1)
+	go func() {
+		commands, err := transport.GetCommands(context.Background())
+		commandResult <- result{commands: commands, err: err}
+	}()
+	waitForRuntimeInput(t, stdin, `"type":"get_commands"`)
+	getCommandsID, _ := decodeJSONLines(t, stdin.String())[0]["id"].(string)
+
+	transport.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"confirm","title":"Continue?","message":"Load skills?"}`)
+	if interaction.ID != "dialog-1" || interaction.Kind != "permission" {
+		t.Fatalf("interaction = %#v", interaction)
+	}
+	select {
+	case got := <-commandResult:
+		t.Fatalf("GetCommands settled before its response: %#v", got)
+	default:
+	}
+	if err := interaction.Respond(context.Background(), Response{ChoiceIDs: []string{"yes"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	lines := decodeJSONLines(t, stdin.String())
+	wantUIResponse := map[string]any{
+		"type":      "extension_ui_response",
+		"id":        "dialog-1",
+		"confirmed": true,
+	}
+	if len(lines) != 2 || !reflect.DeepEqual(lines[1], wantUIResponse) {
+		t.Fatalf("commands after UI reply = %#v, want second command %#v", lines, wantUIResponse)
+	}
+
+	transport.HandleLine(`{"id":"` + getCommandsID + `","type":"response","command":"get_commands","success":true,"data":{"commands":[{"name":"skill:review","source":"skill"}]}}`)
+	select {
+	case got := <-commandResult:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		want := []Command{{Name: "skill:review", Source: "skill"}}
+		if !reflect.DeepEqual(got.commands, want) {
+			t.Fatalf("commands = %#v, want %#v", got.commands, want)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("GetCommands remained blocked after its response")
+	}
+}
+
 func TestPiRPCTransportFailsPendingCommandsOnEOF(t *testing.T) {
 	t.Parallel()
 
@@ -382,21 +440,16 @@ func TestPiRPCTransportCompletedAbortDoesNotHideLaterFailure(t *testing.T) {
 	}
 }
 
-func TestPiRPCTransportCancelsDialogRequests(t *testing.T) {
+func TestPiRPCTransportLeavesFireAndForgetUIRequestsUnanswered(t *testing.T) {
 	t.Parallel()
 
 	stdin := &recordingWriteCloser{}
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
-	transport.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"confirm","title":"Continue?"}`)
 	transport.HandleLine(`{"type":"extension_ui_request","id":"status-1","method":"setStatus"}`)
 
 	lines := decodeJSONLines(t, stdin.String())
-	if len(lines) != 1 {
-		t.Fatalf("commands = %#v, want one dialog response", lines)
-	}
-	want := map[string]any{"type": "extension_ui_response", "id": "dialog-1", "cancelled": true}
-	if !reflect.DeepEqual(lines[0], want) {
-		t.Fatalf("response = %#v, want %#v", lines[0], want)
+	if len(lines) != 0 {
+		t.Fatalf("commands = %#v, want no response", lines)
 	}
 }
 

@@ -9,17 +9,12 @@ import (
 // public a3 sentinel at the root dispatch seam.
 var ErrSkillPolicyUnsupported = errors.New("skill policy unsupported")
 
-// SkillRef identifies a selected native skill without importing public API
-// types into provider packages.
-type SkillRef struct {
-	Name     string
-	Location string
-}
-
 // SkillPolicy is the validated internal form of one conversation policy.
+// Skills lists provider-visible skill names; names are unique within a
+// provider's effective registry, so no location is carried here.
 type SkillPolicy struct {
 	Mode           string
-	Skills         []SkillRef
+	Skills         []string
 	ExtraRoots     []string
 	AllowModelOnly bool
 }

@@ -94,14 +94,17 @@ filesystem sandbox. Providers that can only hide or deny skills to the model
 require the explicit `AllowModelOnly` opt-in. a3 never persists these policies
 to user, project, or provider configuration.
 
+The `github.com/grafana/a3/pkg/skills` package builds the policy for each
+mode: `skills.Allow` keeps only the named skills, `skills.Deny` keeps
+everything except them, `skills.None` empties the registry, and
+`skills.Default` (or leaving `Request.Skills` unset) preserves provider
+defaults.
+
 ```go
 result, err := client.Ask(ctx, a3.Request{
 	Provider: a3.Pi,
 	Prompt:   "Review these changes.",
-	Skills: a3.SkillPolicy{
-		Mode:   a3.SkillModeOnly,
-		Skills: []a3.SkillRef{{Name: "review"}},
-	},
+	Skills:   skills.Allow("review"),
 })
 ```
 

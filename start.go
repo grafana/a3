@@ -8,7 +8,6 @@ import (
 	"syscall"
 	"time"
 
-	providerinternal "github.com/grafana/a3/internal/providers"
 	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
@@ -328,11 +327,7 @@ func (r *Conversation) launch() error {
 		if err != nil {
 			return r.failAfterProcessStart(r.piRegistryRequestError(err))
 		}
-		expected := make([]providerinternal.Skill, 0, len(r.req.skillExpected))
-		for _, skill := range r.req.skillExpected {
-			expected = append(expected, providerinternal.Skill{Name: skill.Name, Location: skill.Location})
-		}
-		if err := providerpi.VerifySkillRegistry(commands, expected); err != nil {
+		if err := providerpi.VerifySkillRegistry(commands, r.req.skillExpected); err != nil {
 			err := unsupportedSkillPolicyError(
 				r.req.Provider,
 				r.req.Skills.Mode,

@@ -73,8 +73,11 @@ Set `Request.Skills` on `Client.Start` or `Client.Ask` to apply a policy to one
 conversation and all child work inside its provider process. `StartCommand`
 ignores the policy because it executes the caller's `CommandSpec` exactly. The
 policy's zero value preserves the provider's current behavior. `SkillModeNone`
-requests an empty registry, `SkillModeOnly` selects a set, and
-`SkillModeExcept` excludes a set. Additional process-local roots use
+requests an empty registry, `SkillModeOnly` selects a set of skill names, and
+`SkillModeExcept` excludes a set of skill names. The
+`github.com/grafana/a3/pkg/skills` package builds one policy per mode:
+`skills.Allow(names...)`, `skills.Deny(names...)`, `skills.None()`, and
+`skills.Default()`. Additional process-local roots use
 `SkillPolicy.ExtraRoots` where inspection reports support; supported
 combinations may depend on the selected mode and are validated at startup.
 
@@ -91,10 +94,7 @@ before a3 submits the initial prompt or model turn.
 conversation, err := client.Start(ctx, a3.Request{
 	Provider: a3.Pi,
 	Prompt:   "Review the change.",
-	Skills: a3.SkillPolicy{
-		Mode:   a3.SkillModeOnly,
-		Skills: []a3.SkillRef{{Name: "review"}},
-	},
+	Skills:   skills.Allow("review"),
 })
 if err != nil {
 	return err

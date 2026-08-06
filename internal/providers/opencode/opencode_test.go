@@ -157,8 +157,8 @@ func TestApplySkillPolicyInjectsProcessLocalModelPermissions(t *testing.T) {
 		want   string
 	}{
 		{name: "none", policy: providers.SkillPolicy{Mode: "none", AllowModelOnly: true}, want: `"skill":"deny"`},
-		{name: "only", policy: providers.SkillPolicy{Mode: "only", Skills: []providers.SkillRef{{Location: "/skills/review/SKILL.md"}}, AllowModelOnly: true}, want: `"skill":{"*":"deny","review":"allow"}`},
-		{name: "except", policy: providers.SkillPolicy{Mode: "except", Skills: []providers.SkillRef{{Name: "test"}}, AllowModelOnly: true}, want: `"skill":{"*":"allow","test":"deny"}`},
+		{name: "only", policy: providers.SkillPolicy{Mode: "only", Skills: []string{"review"}, AllowModelOnly: true}, want: `"skill":{"*":"deny","review":"allow"}`},
+		{name: "except", policy: providers.SkillPolicy{Mode: "except", Skills: []string{"test"}, AllowModelOnly: true}, want: `"skill":{"*":"allow","test":"deny"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -176,7 +176,7 @@ func TestApplySkillPolicyInjectsProcessLocalModelPermissions(t *testing.T) {
 	}
 }
 
-func TestApplySkillPolicyRejectsPartialDuplicateNameSelection(t *testing.T) {
+func TestApplySkillPolicyRejectsDuplicateSkillNames(t *testing.T) {
 	t.Parallel()
 
 	catalog := []providers.Skill{
@@ -188,26 +188,14 @@ func TestApplySkillPolicyRejectsPartialDuplicateNameSelection(t *testing.T) {
 			t.Parallel()
 			_, err := ApplySkillPolicy(providers.CommandSpec{}, providers.SkillPolicy{
 				Mode:           mode,
-				Skills:         []providers.SkillRef{{Location: "/one/review/SKILL.md"}},
+				Skills:         []string{"review"},
 				AllowModelOnly: true,
 			}, catalog)
 			if !errors.Is(err, providers.ErrSkillPolicyUnsupported) ||
-				!strings.Contains(err.Error(), `duplicate skill name "review"`) {
-				t.Fatalf("ApplySkillPolicy error = %v, want duplicate-name policy error", err)
+				!strings.Contains(err.Error(), "ambiguous") {
+				t.Fatalf("ApplySkillPolicy error = %v, want ambiguous duplicate-name error", err)
 			}
 		})
-	}
-
-	_, err := ApplySkillPolicy(providers.CommandSpec{}, providers.SkillPolicy{
-		Mode: "only",
-		Skills: []providers.SkillRef{
-			{Location: "/one/review/SKILL.md"},
-			{Location: "/two/review/SKILL.md"},
-		},
-		AllowModelOnly: true,
-	}, catalog)
-	if err != nil {
-		t.Fatalf("selecting every duplicate-name skill failed: %v", err)
 	}
 }
 

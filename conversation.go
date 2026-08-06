@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	providerinternal "github.com/grafana/a3/internal/providers"
 	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
@@ -101,9 +102,9 @@ type Conversation struct {
 func requestSnapshot(req Request) Request {
 	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
 	req.Env = append([]string(nil), req.Env...)
-	req.Skills.Skills = append([]SkillRef(nil), req.Skills.Skills...)
+	req.Skills.Skills = append([]string(nil), req.Skills.Skills...)
 	req.Skills.ExtraRoots = append([]string(nil), req.Skills.ExtraRoots...)
-	req.skillExpected = append([]SkillRef(nil), req.skillExpected...)
+	req.skillExpected = append([]providerinternal.Skill(nil), req.skillExpected...)
 	req.Tags = cloneStringMap(req.Tags)
 	return req
 }

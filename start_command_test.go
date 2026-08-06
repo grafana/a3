@@ -114,7 +114,7 @@ func TestStartCommandIgnoresSkillPolicy(t *testing.T) {
 		Provider: Codex,
 		Skills: SkillPolicy{
 			Mode:       SkillModeNone,
-			Skills:     []SkillRef{{Name: "contradictory"}},
+			Skills:     []string{"contradictory"},
 			ExtraRoots: []string{"/also/contradictory"},
 		},
 	}, want)

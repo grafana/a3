@@ -187,9 +187,6 @@ func ApplySkillPolicy(
 		if err != nil {
 			return providers.CommandSpec{}, err
 		}
-		if err := validateNamePermissions(resolved, catalog); err != nil {
-			return providers.CommandSpec{}, err
-		}
 		permission := make(map[string]string, len(resolved)+1)
 		if policy.Mode == "only" {
 			permission["*"] = "deny"
@@ -264,28 +261,24 @@ func replaceEnv(env []string, key, value string) []string {
 }
 
 func resolvePolicySkills(
-	refs []providers.SkillRef,
+	names []string,
 	catalog []providers.Skill,
 ) ([]providers.Skill, error) {
-	resolved := make([]providers.Skill, 0, len(refs))
+	resolved := make([]providers.Skill, 0, len(names))
 	seen := make(map[string]struct{})
-	for index, ref := range refs {
+	for _, name := range names {
 		var matches []providers.Skill
 		for _, skill := range catalog {
-			if ref.Name != "" && skill.Name != ref.Name {
-				continue
+			if skill.Name == name {
+				matches = append(matches, skill)
 			}
-			if ref.Location != "" && skill.Location != ref.Location {
-				continue
-			}
-			matches = append(matches, skill)
 		}
 		if len(matches) != 1 {
 			reason := "missing"
 			if len(matches) > 1 {
 				reason = "ambiguous"
 			}
-			return nil, fmt.Errorf("%w: OpenCode skill reference %d is %s", providers.ErrSkillPolicyUnsupported, index, reason)
+			return nil, fmt.Errorf("%w: OpenCode skill %q is %s", providers.ErrSkillPolicyUnsupported, name, reason)
 		}
 		identity := matches[0].Name + "\x00" + matches[0].Location
 		if _, exists := seen[identity]; exists {
@@ -295,41 +288,6 @@ func resolvePolicySkills(
 		resolved = append(resolved, matches[0])
 	}
 	return resolved, nil
-}
-
-func validateNamePermissions(resolved, catalog []providers.Skill) error {
-	selected := make(map[string]struct{}, len(resolved))
-	for _, skill := range resolved {
-		selected[skill.Name+"\x00"+skill.Location] = struct{}{}
-	}
-
-	checkedNames := make(map[string]struct{}, len(resolved))
-	for _, skill := range resolved {
-		if _, checked := checkedNames[skill.Name]; checked {
-			continue
-		}
-		checkedNames[skill.Name] = struct{}{}
-
-		total := 0
-		selectedCount := 0
-		for _, candidate := range catalog {
-			if candidate.Name != skill.Name {
-				continue
-			}
-			total++
-			if _, ok := selected[candidate.Name+"\x00"+candidate.Location]; ok {
-				selectedCount++
-			}
-		}
-		if selectedCount != total {
-			return fmt.Errorf(
-				"%w: OpenCode permissions cannot distinguish duplicate skill name %q by location",
-				providers.ErrSkillPolicyUnsupported,
-				skill.Name,
-			)
-		}
-	}
-	return nil
 }
 
 var _ providers.SkillInspector = providers.SkillInspectorFunc(InspectSkills)

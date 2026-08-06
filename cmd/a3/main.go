@@ -782,7 +782,6 @@ type requestFlagValues struct {
 	o11yTags             []string
 	skillMode            string
 	skillNames           []string
-	skillPaths           []string
 	skillRoots           []string
 	allowModelOnlySkills bool
 }
@@ -804,7 +803,6 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.Var(stringListFlag{values: &values.o11yTags}, "o11y-tag", "key=value static telemetry tag; repeat for multiple tags")
 	fs.StringVar(&values.skillMode, "skills", "default", "skill policy: default, none, only, or except")
 	fs.Var(stringListFlag{values: &values.skillNames}, "skill", "provider-visible skill name; repeat for multiple skills")
-	fs.Var(stringListFlag{values: &values.skillPaths}, "skill-path", "provider-visible skill location; repeat for multiple skills")
 	fs.Var(stringListFlag{values: &values.skillRoots}, "skill-root", "process-local additional skill root; repeat for multiple roots")
 	fs.BoolVar(&values.allowModelOnlySkills, "allow-model-only-skills", false, "allow model-only skill enforcement")
 	registerStreamOutputFlags(fs, &values.streamOutput, &values.rawOutput)
@@ -879,13 +877,7 @@ func (v *requestFlagValues) skillPolicy(extraArgs []string) (a3.SkillPolicy, err
 		if strings.TrimSpace(name) == "" {
 			return a3.SkillPolicy{}, errors.New("--skill requires a value")
 		}
-		policy.Skills = append(policy.Skills, a3.SkillRef{Name: name})
-	}
-	for _, path := range v.skillPaths {
-		if strings.TrimSpace(path) == "" {
-			return a3.SkillPolicy{}, errors.New("--skill-path requires a value")
-		}
-		policy.Skills = append(policy.Skills, a3.SkillRef{Location: path})
+		policy.Skills = append(policy.Skills, name)
 	}
 	for _, root := range policy.ExtraRoots {
 		if strings.TrimSpace(root) == "" {
@@ -1274,8 +1266,8 @@ func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--skills default|none|only|except] [--skill name] [--skill-path location] [--skill-root path] [--allow-model-only-skills] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--skills default|none|only|except] [--skill name] [--skill-path location] [--skill-root path] [--allow-model-only-skills] [--prompt-file path] ["prompt"]
+  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--skills default|none|only|except] [--skill name] [--skill-root path] [--allow-model-only-skills] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--skills default|none|only|except] [--skill name] [--skill-root path] [--allow-model-only-skills] [--prompt-file path] ["prompt"]
   a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"

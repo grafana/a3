@@ -91,11 +91,11 @@ func TestApplySkillPolicyCreatesAndCleansProcessLocalPolicy(t *testing.T) {
 			want: []string{`toolName = "activate_skill"`, `decision = "deny"`},
 		},
 		{
-			name: "only", policy: providers.SkillPolicy{Mode: "only", Skills: []providers.SkillRef{{Name: "review"}}, AllowModelOnly: true},
+			name: "only", policy: providers.SkillPolicy{Mode: "only", Skills: []string{"review"}, AllowModelOnly: true},
 			want: []string{`toolName = "activate_skill"`, `argsPattern = '^\{"name":"(?!(?:review)"\}$).+"\}$'`, `decision = "deny"`},
 		},
 		{
-			name: "except", policy: providers.SkillPolicy{Mode: "except", Skills: []providers.SkillRef{{Name: "review"}}, AllowModelOnly: true},
+			name: "except", policy: providers.SkillPolicy{Mode: "except", Skills: []string{"review"}, AllowModelOnly: true},
 			want: []string{`toolName = "activate_skill"`, `argsPattern = '^\{"name":"(?:review)"\}$'`, `decision = "deny"`},
 		},
 	}
@@ -143,7 +143,7 @@ func TestGeminiSkillPolicyMatchesNamesExactly(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			spec, cleanup, err := ApplySkillPolicy(providers.CommandSpec{}, providers.SkillPolicy{
-				Mode: tt.mode, Skills: []providers.SkillRef{{Name: "review"}}, AllowModelOnly: true,
+				Mode: tt.mode, Skills: []string{"review"}, AllowModelOnly: true,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -196,11 +196,11 @@ func geminiPatternMatches(t *testing.T, pattern, input string) bool {
 	return compiled.MatchString(input)
 }
 
-func TestApplySkillPolicyRejectsLocationOnlyGeminiReference(t *testing.T) {
+func TestApplySkillPolicyRejectsBlankGeminiSkillName(t *testing.T) {
 	t.Parallel()
 
 	_, cleanup, err := ApplySkillPolicy(providers.CommandSpec{}, providers.SkillPolicy{
-		Mode: "only", Skills: []providers.SkillRef{{Location: "/skills/review/SKILL.md"}}, AllowModelOnly: true,
+		Mode: "only", Skills: []string{"   "}, AllowModelOnly: true,
 	})
 	if cleanup != nil || !errors.Is(err, providers.ErrSkillPolicyUnsupported) || !strings.Contains(err.Error(), "name") {
 		t.Fatalf("cleanup present = %t, error = %v", cleanup != nil, err)

@@ -23,17 +23,18 @@ func TestSkillPublicAPI(t *testing.T) {
 	}
 
 	policy := a3.SkillPolicy{
-		Mode: a3.SkillModeOnly,
-		Skills: []a3.SkillRef{{
-			Name:     "review",
-			Location: "/skills/review/SKILL.md",
-		}},
+		Mode:           a3.SkillModeOnly,
+		Skills:         []string{"review"},
 		ExtraRoots:     []string{"/skills/extra"},
 		AllowModelOnly: true,
 	}
 	req := a3.Request{Skills: policy}
-	if req.Skills.Mode != a3.SkillModeOnly || req.Skills.Skills[0].Name != "review" {
+	if req.Skills.Mode != a3.SkillModeOnly || req.Skills.Skills[0] != "review" {
 		t.Fatalf("Request.Skills = %#v, want public skill policy", req.Skills)
+	}
+	var zeroMode a3.SkillMode
+	if zeroMode != a3.SkillModeDefault {
+		t.Fatalf("zero SkillMode = %v, want SkillModeDefault", zeroMode)
 	}
 
 	inspection := a3.SkillInspection{
@@ -64,7 +65,17 @@ func TestSkillPublicAPI(t *testing.T) {
 		t.Fatalf("Catalog support = %q", inspection.Support.Catalog)
 	}
 
-	_ = []a3.SkillMode{a3.SkillModeDefault, a3.SkillModeNone, a3.SkillModeOnly, a3.SkillModeExcept}
+	modeLabels := map[a3.SkillMode]string{
+		a3.SkillModeDefault: "default",
+		a3.SkillModeNone:    "none",
+		a3.SkillModeOnly:    "only",
+		a3.SkillModeExcept:  "except",
+	}
+	for mode, label := range modeLabels {
+		if mode.String() != label {
+			t.Fatalf("SkillMode(%d).String() = %q, want %q", int(mode), mode.String(), label)
+		}
+	}
 	_ = []a3.SkillCatalogSupport{a3.SkillCatalogUnsupported, a3.SkillCatalogPartial, a3.SkillCatalogComplete}
 	_ = []a3.SkillEnforcement{a3.SkillEnforcementUnsupported, a3.SkillEnforcementModelOnly, a3.SkillEnforcementExact}
 	_ = []a3.SkillActivitySupport{a3.SkillActivityUnsupported, a3.SkillActivityNative}

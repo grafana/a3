@@ -75,13 +75,13 @@ func ApplySkillPolicy(
 	return spec, cleanup, nil
 }
 
-func geminiSkillNames(refs []providers.SkillRef) ([]string, error) {
-	names := make([]string, 0, len(refs))
-	seen := make(map[string]struct{}, len(refs))
-	for index, ref := range refs {
-		name := strings.TrimSpace(ref.Name)
+func geminiSkillNames(policyNames []string) ([]string, error) {
+	names := make([]string, 0, len(policyNames))
+	seen := make(map[string]struct{}, len(policyNames))
+	for index, policyName := range policyNames {
+		name := strings.TrimSpace(policyName)
 		if name == "" {
-			return nil, fmt.Errorf("%w: Gemini skill reference %d requires a name because no structured catalog is available", providers.ErrSkillPolicyUnsupported, index)
+			return nil, fmt.Errorf("%w: Gemini skill %d requires a non-blank name", providers.ErrSkillPolicyUnsupported, index)
 		}
 		if strings.ContainsRune(name, '\'') {
 			return nil, fmt.Errorf("%w: Gemini skill name %q cannot be represented safely", providers.ErrSkillPolicyUnsupported, name)

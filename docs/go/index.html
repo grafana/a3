@@ -516,6 +516,9 @@ package reference for every exported type and method.
 				<dd><a href="#SkillMode">type SkillMode</a></dd>
 				
 				
+					
+					<dd>&nbsp; &nbsp; <a href="#SkillMode.String">func (m SkillMode) String() string</a></dd>
+				
 			
 				
 				<dd><a href="#SkillOrigin">type SkillOrigin</a></dd>
@@ -524,11 +527,6 @@ package reference for every exported type and method.
 			
 				
 				<dd><a href="#SkillPolicy">type SkillPolicy</a></dd>
-				
-				
-			
-				
-				<dd><a href="#SkillRef">type SkillRef</a></dd>
 				
 				
 			
@@ -682,7 +680,7 @@ the provider, mode, and reason.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14730:15052#L365">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14805:15127#L366">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -720,7 +718,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13739:13763#L343">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13814:13838#L344">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -759,7 +757,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5567:6019#L145">Capabilities</a>
+			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5642:6094#L146">Capabilities</a>
 				<a class="permalink" href="#Capabilities">&#xb6;</a>
 				
 				
@@ -796,7 +794,7 @@ authoritative because conversation state can change after a capability check.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19702:20035#L498">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19777:20110#L499">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -820,7 +818,7 @@ until the conversation finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=20458:20490#L522">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=20533:20565#L523">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -840,7 +838,7 @@ client when it is no longer needed to stop and release owned conversations.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=23292:23362#L624">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=23367:23437#L625">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -855,7 +853,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=20916:20946#L541">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=20991:21021#L542">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -869,7 +867,7 @@ client. It is safe to call more than once.
 				
 			
 				
-				<h3 id="Client.Start">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=669:748#L19">Start</a>
+				<h3 id="Client.Start">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=608:687#L18">Start</a>
 					<a class="permalink" href="#Client.Start">&#xb6;</a>
 					
 					
@@ -883,7 +881,7 @@ conversation. Startup failures are returned directly.
 				
 			
 				
-				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=2531:2635#L89">StartCommand</a>
+				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=2470:2574#L88">StartCommand</a>
 					<a class="permalink" href="#Client.StartCommand">&#xb6;</a>
 					
 					
@@ -996,7 +994,7 @@ opaque string is a legacy bundle or a valid native ID.
 		
 			
 			
-			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8362:8495#L211">ContinuationEvent</a>
+			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8437:8570#L212">ContinuationEvent</a>
 				<a class="permalink" href="#ContinuationEvent">&#xb6;</a>
 				
 				
@@ -1028,7 +1026,7 @@ determines where this event appears relative to text and activities.
 		
 			
 			
-			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=844:2832#L19">Conversation</a>
+			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=905:2893#L20">Conversation</a>
 				<a class="permalink" href="#Conversation">&#xb6;</a>
 				
 				
@@ -1060,7 +1058,7 @@ goroutines unless a provider-specific transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3820:3854#L122">ID</a>
+				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3893:3927#L123">ID</a>
 					<a class="permalink" href="#Conversation.ID">&#xb6;</a>
 					
 					
@@ -1075,7 +1073,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4916:4961#L159">Input</a>
+				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4989:5034#L160">Input</a>
 					<a class="permalink" href="#Conversation.Input">&#xb6;</a>
 					
 					
@@ -1117,7 +1115,7 @@ ErrInteractionTransport and never expose response material.
 				
 			
 				
-				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=5538:5602#L174">InterruptAgent</a>
+				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=5611:5675#L175">InterruptAgent</a>
 					<a class="permalink" href="#Conversation.InterruptAgent">&#xb6;</a>
 					
 					
@@ -1174,7 +1172,7 @@ false
 				
 			
 				
-				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=11021:11087#L419">Stop</a>
+				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=11094:11160#L420">Stop</a>
 					<a class="permalink" href="#Conversation.Stop">&#xb6;</a>
 					
 					
@@ -1206,7 +1204,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=10159:10223#L397">Wait</a>
+				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=10232:10296#L398">Wait</a>
 					<a class="permalink" href="#Conversation.Wait">&#xb6;</a>
 					
 					
@@ -1227,7 +1225,7 @@ completes.
 		
 			
 			
-			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6384:7023#L163">ConversationEvent</a>
+			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6459:7098#L164">ConversationEvent</a>
 				<a class="permalink" href="#ConversationEvent">&#xb6;</a>
 				
 				
@@ -1272,7 +1270,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16521:17701#L414">ConversationInfo</a>
+			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16596:17776#L415">ConversationInfo</a>
 				<a class="permalink" href="#ConversationInfo">&#xb6;</a>
 				
 				
@@ -1329,7 +1327,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4681:4710#L127">ConversationState</a>
+			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4756:4785#L128">ConversationState</a>
 				<a class="permalink" href="#ConversationState">&#xb6;</a>
 				
 				
@@ -1364,7 +1362,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3501:3729#L91">Event</a>
+			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3576:3804#L92">Event</a>
 				<a class="permalink" href="#Event">&#xb6;</a>
 				
 				
@@ -1399,7 +1397,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=2811:2832#L72">EventType</a>
+			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=2886:2907#L73">EventType</a>
 				<a class="permalink" href="#EventType">&#xb6;</a>
 				
 				
@@ -1434,7 +1432,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18753:18816#L477">Hook</a>
+			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18828:18891#L478">Hook</a>
 				<a class="permalink" href="#Hook">&#xb6;</a>
 				
 				
@@ -1461,7 +1459,7 @@ the next event in the conversation. Returning nil keeps the incoming context.
 		
 			
 			
-			<h2 id="InteractionChoice">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11520:11817#L292">InteractionChoice</a>
+			<h2 id="InteractionChoice">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11595:11892#L293">InteractionChoice</a>
 				<a class="permalink" href="#InteractionChoice">&#xb6;</a>
 				
 				
@@ -1548,7 +1546,7 @@ ErrInteractionCompleted.
 		
 			
 			
-			<h2 id="InteractionEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10262:11400#L259">InteractionEvent</a>
+			<h2 id="InteractionEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10337:11475#L260">InteractionEvent</a>
 				<a class="permalink" href="#InteractionEvent">&#xb6;</a>
 				
 				
@@ -1602,7 +1600,7 @@ applies only to selected choice IDs.
 		
 			
 			
-			<h2 id="InteractionHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12908:13000#L323">InteractionHandler</a>
+			<h2 id="InteractionHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12983:13075#L324">InteractionHandler</a>
 				<a class="permalink" href="#InteractionHandler">&#xb6;</a>
 				
 				
@@ -1689,7 +1687,7 @@ interaction.
 		
 			
 			
-			<h2 id="InteractionKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9533:9560#L243">InteractionKind</a>
+			<h2 id="InteractionKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9608:9635#L244">InteractionKind</a>
 				<a class="permalink" href="#InteractionKind">&#xb6;</a>
 				
 				
@@ -1725,7 +1723,7 @@ payload.
 		
 			
 			
-			<h2 id="InteractionResponse">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11989:12318#L305">InteractionResponse</a>
+			<h2 id="InteractionResponse">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12064:12393#L306">InteractionResponse</a>
 				<a class="permalink" href="#InteractionResponse">&#xb6;</a>
 				
 				
@@ -1869,7 +1867,7 @@ interaction ID.
 		
 			
 			
-			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17786:17807#L450">Lifecycle</a>
+			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17861:17882#L451">Lifecycle</a>
 				<a class="permalink" href="#Lifecycle">&#xb6;</a>
 				
 				
@@ -1903,7 +1901,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18292:18402#L464">LifecycleEvent</a>
+			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18367:18477#L465">LifecycleEvent</a>
 				<a class="permalink" href="#LifecycleEvent">&#xb6;</a>
 				
 				
@@ -1933,7 +1931,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=22146:22171#L588">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=22221:22246#L589">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -1952,7 +1950,7 @@ lifecycle callback.
 
 			
 				
-				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=22623:22654#L603">WithHook</a>
+				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=22698:22729#L604">WithHook</a>
 					<a class="permalink" href="#WithHook">&#xb6;</a>
 					
 					
@@ -1966,7 +1964,7 @@ every conversation.
 				
 			
 				
-				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=22938:23000#L614">WithInteractionHandler</a>
+				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=23013:23075#L615">WithInteractionHandler</a>
 					<a class="permalink" href="#WithInteractionHandler">&#xb6;</a>
 					
 					
@@ -1984,7 +1982,7 @@ Request.InteractionHandler overrides it.
 		
 			
 			
-			<h2 id="Provider">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=355:375#L8">Provider</a>
+			<h2 id="Provider">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=416:436#L9">Provider</a>
 				<a class="permalink" href="#Provider">&#xb6;</a>
 				
 				
@@ -2078,7 +2076,7 @@ reported as unavailable entries instead of errors.
 		
 			
 			
-			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1205:2743#L34">Request</a>
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1266:2818#L35">Request</a>
 				<a class="permalink" href="#Request">&#xb6;</a>
 				
 				
@@ -2138,7 +2136,7 @@ are native provider arguments and are passed after the arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15384:16399#L385">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15459:16474#L386">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
@@ -2189,7 +2187,7 @@ always populated once Wait returns, even when the returned error is non-nil.
 		
 			
 			
-			<h2 id="Skill">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=9887:10476#L211">Skill</a>
+			<h2 id="Skill">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=10064:10653#L222">Skill</a>
 				<a class="permalink" href="#Skill">&#xb6;</a>
 				
 				
@@ -2229,7 +2227,7 @@ names are preserved when their locations differ.
 		
 			
 			
-			<h2 id="SkillActivitySupport">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=7932:7964#L165">SkillActivitySupport</a>
+			<h2 id="SkillActivitySupport">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=8109:8141#L176">SkillActivitySupport</a>
 				<a class="permalink" href="#SkillActivitySupport">&#xb6;</a>
 				
 				
@@ -2263,7 +2261,7 @@ skill activation evidence.
 		
 			
 			
-			<h2 id="SkillCatalogSupport">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=6404:6435#L132">SkillCatalogSupport</a>
+			<h2 id="SkillCatalogSupport">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=6581:6612#L143">SkillCatalogSupport</a>
 				<a class="permalink" href="#SkillCatalogSupport">&#xb6;</a>
 				
 				
@@ -2300,7 +2298,7 @@ skill catalog.
 		
 			
 			
-			<h2 id="SkillDiagnostic">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=10606:10804#L229">SkillDiagnostic</a>
+			<h2 id="SkillDiagnostic">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=10783:10981#L240">SkillDiagnostic</a>
 				<a class="permalink" href="#SkillDiagnostic">&#xb6;</a>
 				
 				
@@ -2330,7 +2328,7 @@ provider warnings and a3-generated probe status.
 		
 			
 			
-			<h2 id="SkillEnforcement">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=7141:7169#L148">SkillEnforcement</a>
+			<h2 id="SkillEnforcement">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=7318:7346#L159">SkillEnforcement</a>
 				<a class="permalink" href="#SkillEnforcement">&#xb6;</a>
 				
 				
@@ -2368,7 +2366,7 @@ operation for its process and descendants.
 		
 			
 			
-			<h2 id="SkillInspection">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=4409:5174#L88">SkillInspection</a>
+			<h2 id="SkillInspection">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=4586:5351#L99">SkillInspection</a>
 				<a class="permalink" href="#SkillInspection">&#xb6;</a>
 				
 				
@@ -2411,7 +2409,7 @@ skill instructions or native identifiers.
 
 			
 				
-				<h3 id="InspectSkills">func <a href="https://github.com/grafana/a3/blob/main/skills.go?s=11351:11448#L245">InspectSkills</a>
+				<h3 id="InspectSkills">func <a href="https://github.com/grafana/a3/blob/main/skills.go?s=11528:11625#L256">InspectSkills</a>
 					<a class="permalink" href="#InspectSkills">&#xb6;</a>
 					
 					
@@ -2433,7 +2431,7 @@ malformed-protocol failures are returned as errors.
 		
 			
 			
-			<h2 id="SkillInspectionRequest">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=3330:3898#L67">SkillInspectionRequest</a>
+			<h2 id="SkillInspectionRequest">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=3507:4075#L78">SkillInspectionRequest</a>
 				<a class="permalink" href="#SkillInspectionRequest">&#xb6;</a>
 				
 				
@@ -2471,7 +2469,7 @@ sources, and does not mutate persistent provider configuration.
 		
 			
 			
-			<h2 id="SkillMode">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=730:751#L12">SkillMode</a>
+			<h2 id="SkillMode">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=730:748#L12">SkillMode</a>
 				<a class="permalink" href="#SkillMode">&#xb6;</a>
 				
 				
@@ -2479,7 +2477,7 @@ sources, and does not mutate persistent provider configuration.
 			<p>SkillMode selects how a conversation&apos;s native skill registry is constrained.
 The zero value preserves the provider&apos;s default skill behavior.
 
-			<pre>type SkillMode <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+			<pre>type SkillMode <a href="https://pkg.go.dev/builtin#int">int</a></pre>
 
 			
 				
@@ -2487,16 +2485,16 @@ The zero value preserves the provider&apos;s default skill behavior.
     <span class="comment">// SkillModeDefault preserves the provider&#39;s default skill selection. It may</span>
     <span class="comment">// still add process-local roots through SkillPolicy.ExtraRoots, but requires</span>
     <span class="comment">// SkillPolicy.Skills to be empty.</span>
-    <span id="SkillModeDefault">SkillModeDefault</span> <a href="#SkillMode">SkillMode</a> = &#34;&#34;
+    <span id="SkillModeDefault">SkillModeDefault</span> <a href="#SkillMode">SkillMode</a> = <a href="https://pkg.go.dev/builtin#iota">iota</a>
     <span class="comment">// SkillModeNone requests an empty native skill registry and requires both</span>
     <span class="comment">// SkillPolicy.Skills and SkillPolicy.ExtraRoots to be empty.</span>
-    <span id="SkillModeNone">SkillModeNone</span> <a href="#SkillMode">SkillMode</a> = &#34;none&#34;
+    <span id="SkillModeNone">SkillModeNone</span>
     <span class="comment">// SkillModeOnly requests that only the non-empty SkillPolicy.Skills set is</span>
     <span class="comment">// available through the provider&#39;s native skill registry.</span>
-    <span id="SkillModeOnly">SkillModeOnly</span> <a href="#SkillMode">SkillMode</a> = &#34;only&#34;
+    <span id="SkillModeOnly">SkillModeOnly</span>
     <span class="comment">// SkillModeExcept requests that every native skill except the non-empty</span>
     <span class="comment">// SkillPolicy.Skills set remains available.</span>
-    <span id="SkillModeExcept">SkillModeExcept</span> <a href="#SkillMode">SkillMode</a> = &#34;except&#34;
+    <span id="SkillModeExcept">SkillModeExcept</span>
 )</pre>
 			
 
@@ -2509,10 +2507,23 @@ The zero value preserves the provider&apos;s default skill behavior.
 			
 
 			
+				
+				<h3 id="SkillMode.String">func (SkillMode) <a href="https://github.com/grafana/a3/blob/main/skills.go?s=1504:1538#L31">String</a>
+					<a class="permalink" href="#SkillMode.String">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (m <a href="#SkillMode">SkillMode</a>) String() <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+				<p>String returns the stable mode label used in errors and diagnostics.
+
+				
+				
+				
+			
 		
 			
 			
-			<h2 id="SkillOrigin">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=8941:8964#L190">SkillOrigin</a>
+			<h2 id="SkillOrigin">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=9118:9141#L201">SkillOrigin</a>
 				<a class="permalink" href="#SkillOrigin">&#xb6;</a>
 				
 				
@@ -2552,7 +2563,7 @@ The zero value preserves the provider&apos;s default skill behavior.
 		
 			
 			
-			<h2 id="SkillPolicy">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=2649:3101#L52">SkillPolicy</a>
+			<h2 id="SkillPolicy">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=2723:3278#L61">SkillPolicy</a>
 				<a class="permalink" href="#SkillPolicy">&#xb6;</a>
 				
 				
@@ -2568,12 +2579,16 @@ require exact native-registry enforcement by default; AllowModelOnly opts in
 to weaker enforcement when that is all an installed provider supports. a3
 rejects unsupported guarantees before submitting the initial prompt and
 never persists this policy to user, project, or provider configuration.
+<p>The github.com/grafana/a3/pkg/skills package provides one constructor per
+mode: skills.Allow, skills.Deny, skills.None, and skills.Default.
 
 			<pre>type SkillPolicy struct {
 <span id="SkillPolicy.Mode"></span>    <span class="comment">// Mode selects the requested skill-set operation.</span>
     Mode <a href="#SkillMode">SkillMode</a>
-<span id="SkillPolicy.Skills"></span>    <span class="comment">// Skills identifies the selected or excluded skills for Only or Except.</span>
-    Skills []<a href="#SkillRef">SkillRef</a>
+<span id="SkillPolicy.Skills"></span>    <span class="comment">// Skills lists the provider-visible skill names selected by SkillModeOnly</span>
+    <span class="comment">// or excluded by SkillModeExcept. Skill names are unique within a</span>
+    <span class="comment">// provider&#39;s effective registry.</span>
+    Skills []<a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="SkillPolicy.ExtraRoots"></span>    <span class="comment">// ExtraRoots adds process-local native skill roots where supported.</span>
     ExtraRoots []<a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="SkillPolicy.AllowModelOnly"></span>    <span class="comment">// AllowModelOnly permits enforcement which hides or denies skills to the</span>
@@ -2596,38 +2611,7 @@ never persists this policy to user, project, or provider configuration.
 		
 			
 			
-			<h2 id="SkillRef">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=1672:1844#L33">SkillRef</a>
-				<a class="permalink" href="#SkillRef">&#xb6;</a>
-				
-				
-			</h2>
-			<p>SkillRef identifies a native skill by provider-visible name, location, or
-both. A provider resolves a name to a location only through an authoritative
-structured catalog.
-
-			<pre>type SkillRef struct {
-<span id="SkillRef.Name"></span>    <span class="comment">// Name is the provider-visible skill name.</span>
-    Name <a href="https://pkg.go.dev/builtin#string">string</a>
-<span id="SkillRef.Location"></span>    <span class="comment">// Location is the provider-visible skill location, typically SKILL.md.</span>
-    Location <a href="https://pkg.go.dev/builtin#string">string</a>
-}
-</pre>
-
-			
-
-			
-
-			
-			
-			
-
-			
-
-			
-		
-			
-			
-			<h2 id="SkillState">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=8486:8508#L178">SkillState</a>
+			<h2 id="SkillState">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=8663:8685#L189">SkillState</a>
 				<a class="permalink" href="#SkillState">&#xb6;</a>
 				
 				
@@ -2661,7 +2645,7 @@ used when the structured native source does not report that property.
 		
 			
 			
-			<h2 id="SkillSupport">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=5470:6307#L111">SkillSupport</a>
+			<h2 id="SkillSupport">type <a href="https://github.com/grafana/a3/blob/main/skills.go?s=5647:6484#L122">SkillSupport</a>
 				<a class="permalink" href="#SkillSupport">&#xb6;</a>
 				
 				
@@ -2705,7 +2689,7 @@ requested mode and option combination before submitting a prompt.
 		
 			
 			
-			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8936:8954#L227">Status</a>
+			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9011:9029#L228">Status</a>
 				<a class="permalink" href="#Status">&#xb6;</a>
 				
 				
@@ -2742,7 +2726,7 @@ interaction.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4547:4592#L122">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4622:4667#L123">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
@@ -2787,7 +2771,7 @@ and InteractionEvent values with a type switch:
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7440:7853#L190">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7515:7928#L191">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				
@@ -2825,7 +2809,7 @@ message, so callers can use the same API either way.
 		
 			
 			
-			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13318:13637#L330">ThreadEvent</a>
+			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13393:13712#L331">ThreadEvent</a>
 				<a class="permalink" href="#ThreadEvent">&#xb6;</a>
 				
 				
@@ -2860,7 +2844,7 @@ not duplicated here; TextEvent and ActivityEvent use ThreadID to attribute it.
 		
 			
 			
-			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8826:8846#L223">ThreadID</a>
+			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8901:8921#L224">ThreadID</a>
 				<a class="permalink" href="#ThreadID">&#xb6;</a>
 				
 				
@@ -3094,6 +3078,17 @@ An empty ThreadID always means the root conversation.
 				
 					<td class="pkg-synopsis">
 						Package mockproc creates temporary subprocess test doubles.
+					</td>
+				</tr>
+			
+				<tr>
+				
+					<td class="pkg-name" style="padding-left: 20px;">
+						<a href="skills.html">skills</a>
+					</td>
+				
+					<td class="pkg-synopsis">
+						Package skills builds skill policies for a3 requests.
 					</td>
 				</tr>
 			

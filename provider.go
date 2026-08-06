@@ -86,14 +86,10 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 		return CommandSpec{}, fmt.Errorf("%w: %s", ErrUnknownProvider, req.Provider)
 	}
 	if errors.Is(err, providercmd.ErrSkillPolicyUnsupported) {
-		mode := string(req.Skills.Mode)
-		if mode == "" {
-			mode = "default"
-		}
 		return CommandSpec{}, fmt.Errorf(
 			"%s skill policy mode %s: %w: %v",
 			req.Provider,
-			mode,
+			req.Skills.Mode,
 			ErrSkillPolicyUnsupported,
 			err,
 		)
@@ -115,16 +111,22 @@ func internalProviderRequest(req Request) providercmd.Request {
 		Env:          req.Env,
 	}
 	providerReq.Skills = providercmd.SkillPolicy{
-		Mode:           string(req.Skills.Mode),
+		Mode:           internalSkillMode(req.Skills.Mode),
+		Skills:         append([]string(nil), req.Skills.Skills...),
 		ExtraRoots:     append([]string(nil), req.Skills.ExtraRoots...),
 		AllowModelOnly: req.Skills.AllowModelOnly,
 	}
-	for _, skill := range req.Skills.Skills {
-		providerReq.Skills.Skills = append(providerReq.Skills.Skills, providercmd.SkillRef{
-			Name: skill.Name, Location: skill.Location,
-		})
-	}
 	return providerReq
+}
+
+// internalSkillMode maps the public mode to the internal DTO label. Default
+// stays the empty string so the internal policy zero value keeps meaning
+// "preserve provider behavior".
+func internalSkillMode(mode SkillMode) string {
+	if mode == SkillModeDefault {
+		return ""
+	}
+	return mode.String()
 }
 
 func validateRequestRuntimeOptions(req Request) error {

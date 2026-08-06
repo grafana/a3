@@ -65,7 +65,7 @@ func TestStartAppliesOpenCodeModelOnlyPolicyToProcessEnvironment(t *testing.T) {
 		Provider: Opencode,
 		Prompt:   "review",
 		Skills: SkillPolicy{
-			Mode: SkillModeOnly, Skills: []SkillRef{{Location: "/skills/review/SKILL.md"}}, AllowModelOnly: true,
+			Mode: SkillModeOnly, Skills: []string{"review"}, AllowModelOnly: true,
 		},
 		Env: []string{`OPENCODE_CONFIG_CONTENT={"theme":"dark"}`},
 	})
@@ -103,7 +103,7 @@ func TestStartVerifiesExactPiRegistryBeforeInitialPrompt(t *testing.T) {
 	go func() {
 		conversation, err := client.Start(context.Background(), Request{
 			Provider: Pi, Prompt: "review this",
-			Skills: SkillPolicy{Mode: SkillModeOnly, Skills: []SkillRef{{Name: "review"}}},
+			Skills: SkillPolicy{Mode: SkillModeOnly, Skills: []string{"review"}},
 		})
 		started <- conversation
 		startErr <- err
@@ -408,14 +408,14 @@ func TestRequestSnapshotClonesSkillPolicySlices(t *testing.T) {
 
 	req := Request{Skills: SkillPolicy{
 		Mode:       SkillModeOnly,
-		Skills:     []SkillRef{{Name: "review", Location: "/skills/review/SKILL.md"}},
+		Skills:     []string{"review"},
 		ExtraRoots: []string{"/skills/extra"},
 	}}
 	snapshot := requestSnapshot(req)
 
-	req.Skills.Skills[0].Name = "mutated"
+	req.Skills.Skills[0] = "mutated"
 	req.Skills.ExtraRoots[0] = "/mutated"
-	if got := snapshot.Skills.Skills[0].Name; got != "review" {
+	if got := snapshot.Skills.Skills[0]; got != "review" {
 		t.Fatalf("snapshot skill name = %q, want review", got)
 	}
 	if got := snapshot.Skills.ExtraRoots[0]; got != "/skills/extra" {
@@ -704,18 +704,17 @@ func TestValidateSkillPolicy(t *testing.T) {
 		{name: "zero value"},
 		{name: "default with extra roots", policy: SkillPolicy{ExtraRoots: []string{"/skills"}}},
 		{name: "none", policy: SkillPolicy{Mode: SkillModeNone}},
-		{name: "only by name", policy: SkillPolicy{Mode: SkillModeOnly, Skills: []SkillRef{{Name: "review"}}}},
-		{name: "only by location", policy: SkillPolicy{Mode: SkillModeOnly, Skills: []SkillRef{{Location: "/skills/review/SKILL.md"}}}},
-		{name: "except by name and location", policy: SkillPolicy{Mode: SkillModeExcept, Skills: []SkillRef{{Name: "review", Location: "/skills/review/SKILL.md"}}}},
+		{name: "only by name", policy: SkillPolicy{Mode: SkillModeOnly, Skills: []string{"review"}}},
+		{name: "except by name", policy: SkillPolicy{Mode: SkillModeExcept, Skills: []string{"review"}}},
 		{name: "model-only allowance", policy: SkillPolicy{AllowModelOnly: true}},
-		{name: "unknown mode", policy: SkillPolicy{Mode: "sometimes"}, wantErr: "mode"},
-		{name: "default selects named skills", policy: SkillPolicy{Skills: []SkillRef{{Name: "review"}}}, wantErr: "default"},
-		{name: "none selects named skills", policy: SkillPolicy{Mode: SkillModeNone, Skills: []SkillRef{{Name: "review"}}}, wantErr: "none"},
+		{name: "unknown mode", policy: SkillPolicy{Mode: SkillMode(42)}, wantErr: "mode"},
+		{name: "default selects named skills", policy: SkillPolicy{Skills: []string{"review"}}, wantErr: "default"},
+		{name: "none selects named skills", policy: SkillPolicy{Mode: SkillModeNone, Skills: []string{"review"}}, wantErr: "none"},
 		{name: "none adds roots", policy: SkillPolicy{Mode: SkillModeNone, ExtraRoots: []string{"/skills"}}, wantErr: "none"},
 		{name: "only requires a skill", policy: SkillPolicy{Mode: SkillModeOnly}, wantErr: "only"},
 		{name: "except requires a skill", policy: SkillPolicy{Mode: SkillModeExcept}, wantErr: "except"},
-		{name: "skill requires identity", policy: SkillPolicy{Mode: SkillModeOnly, Skills: []SkillRef{{}}}, wantErr: "skill 0"},
-		{name: "whitespace is not identity", policy: SkillPolicy{Mode: SkillModeOnly, Skills: []SkillRef{{Name: " ", Location: "\t"}}}, wantErr: "skill 0"},
+		{name: "skill requires a name", policy: SkillPolicy{Mode: SkillModeOnly, Skills: []string{""}}, wantErr: "skill 0"},
+		{name: "whitespace is not a name", policy: SkillPolicy{Mode: SkillModeOnly, Skills: []string{" \t"}}, wantErr: "skill 0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -210,12 +210,12 @@ func TestApplySkillPolicyBuildsExactPiRegistry(t *testing.T) {
 			wantArgs: []string{"--mode", "rpc", "--no-skills"}, wantExpected: []providers.Skill{},
 		},
 		{
-			name: "only resolves name", policy: providers.SkillPolicy{Mode: "only", Skills: []providers.SkillRef{{Name: "review"}}},
+			name: "only resolves name", policy: providers.SkillPolicy{Mode: "only", Skills: []string{"review"}},
 			wantArgs:     []string{"--mode", "rpc", "--no-skills", "--skill", "/skills/review/SKILL.md"},
 			wantExpected: []providers.Skill{{Name: "review", Location: "/skills/review/SKILL.md"}},
 		},
 		{
-			name: "except resolves location", policy: providers.SkillPolicy{Mode: "except", Skills: []providers.SkillRef{{Location: "/skills/review/SKILL.md"}}},
+			name: "except excludes name", policy: providers.SkillPolicy{Mode: "except", Skills: []string{"review"}},
 			wantArgs:     []string{"--mode", "rpc", "--no-skills", "--skill", "/skills/test/SKILL.md"},
 			wantExpected: []providers.Skill{{Name: "test", Location: "/skills/test/SKILL.md"}},
 		},
@@ -247,13 +247,13 @@ func TestApplyAndVerifySkillPolicyRejectsWeakenedGuarantees(t *testing.T) {
 		{Name: "review", Location: "/two/review/SKILL.md"},
 	}
 	_, _, err := ApplySkillPolicy(providers.CommandSpec{}, providers.SkillPolicy{
-		Mode: "only", Skills: []providers.SkillRef{{Name: "review"}},
+		Mode: "only", Skills: []string{"review"},
 	}, catalog)
 	if !errors.Is(err, providers.ErrSkillPolicyUnsupported) || !strings.Contains(err.Error(), "ambiguous") {
 		t.Fatalf("ambiguous error = %v", err)
 	}
 	_, _, err = ApplySkillPolicy(providers.CommandSpec{}, providers.SkillPolicy{
-		Mode: "only", Skills: []providers.SkillRef{{Location: "/one/review/SKILL.md"}}, ExtraRoots: []string{"/extra"},
+		Mode: "only", Skills: []string{"review"}, ExtraRoots: []string{"/extra"},
 	}, catalog)
 	if !errors.Is(err, providers.ErrSkillPolicyUnsupported) || !strings.Contains(err.Error(), "extra roots") {
 		t.Fatalf("extra roots error = %v", err)

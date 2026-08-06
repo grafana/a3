@@ -19,32 +19,38 @@ import (
 
 // SkillMode selects how a conversation's native skill registry is constrained.
 // The zero value preserves the provider's default skill behavior.
-type SkillMode string
+type SkillMode int
 
 const (
 	// SkillModeDefault preserves the provider's default skill selection. It may
 	// still add process-local roots through SkillPolicy.ExtraRoots, but requires
 	// SkillPolicy.Skills to be empty.
-	SkillModeDefault SkillMode = ""
+	SkillModeDefault SkillMode = iota
 	// SkillModeNone requests an empty native skill registry and requires both
 	// SkillPolicy.Skills and SkillPolicy.ExtraRoots to be empty.
-	SkillModeNone SkillMode = "none"
+	SkillModeNone
 	// SkillModeOnly requests that only the non-empty SkillPolicy.Skills set is
 	// available through the provider's native skill registry.
-	SkillModeOnly SkillMode = "only"
+	SkillModeOnly
 	// SkillModeExcept requests that every native skill except the non-empty
 	// SkillPolicy.Skills set remains available.
-	SkillModeExcept SkillMode = "except"
+	SkillModeExcept
 )
 
-// SkillRef identifies a native skill by provider-visible name, location, or
-// both. A provider resolves a name to a location only through an authoritative
-// structured catalog.
-type SkillRef struct {
-	// Name is the provider-visible skill name.
-	Name string
-	// Location is the provider-visible skill location, typically SKILL.md.
-	Location string
+// String returns the stable mode label used in errors and diagnostics.
+func (m SkillMode) String() string {
+	switch m {
+	case SkillModeDefault:
+		return "default"
+	case SkillModeNone:
+		return "none"
+	case SkillModeOnly:
+		return "only"
+	case SkillModeExcept:
+		return "except"
+	default:
+		return fmt.Sprintf("invalid(%d)", int(m))
+	}
 }
 
 // SkillPolicy is a process-local skill policy for one conversation managed by
@@ -59,11 +65,16 @@ type SkillRef struct {
 // to weaker enforcement when that is all an installed provider supports. a3
 // rejects unsupported guarantees before submitting the initial prompt and
 // never persists this policy to user, project, or provider configuration.
+//
+// The github.com/grafana/a3/pkg/skills package provides one constructor per
+// mode: skills.Allow, skills.Deny, skills.None, and skills.Default.
 type SkillPolicy struct {
 	// Mode selects the requested skill-set operation.
 	Mode SkillMode
-	// Skills identifies the selected or excluded skills for Only or Except.
-	Skills []SkillRef
+	// Skills lists the provider-visible skill names selected by SkillModeOnly
+	// or excluded by SkillModeExcept. Skill names are unique within a
+	// provider's effective registry.
+	Skills []string
 	// ExtraRoots adds process-local native skill roots where supported.
 	ExtraRoots []string
 	// AllowModelOnly permits enforcement which hides or denies skills to the
@@ -419,9 +430,7 @@ func applyInspectedSkillPolicy(
 		internalSpec, expected, err = providerpi.ApplySkillPolicy(internalSpec, policy, catalog)
 		if err == nil && req.Skills.Mode != SkillModeDefault {
 			req.verifySkillRegistry = true
-			for _, skill := range expected {
-				req.skillExpected = append(req.skillExpected, SkillRef{Name: skill.Name, Location: skill.Location})
-			}
+			req.skillExpected = append(req.skillExpected, expected...)
 		}
 	case Opencode:
 		internalSpec, err = provideropencode.ApplySkillPolicy(internalSpec, policy, catalog)
@@ -444,11 +453,7 @@ func applyInspectedSkillPolicy(
 }
 
 func unsupportedSkillPolicyError(provider Provider, mode SkillMode, reason string) error {
-	modeLabel := string(mode)
-	if modeLabel == "" {
-		modeLabel = "default"
-	}
-	return fmt.Errorf("%s skill policy mode %s: %w: %s", provider, modeLabel, ErrSkillPolicyUnsupported, reason)
+	return fmt.Errorf("%s skill policy mode %s: %w: %s", provider, mode, ErrSkillPolicyUnsupported, reason)
 }
 
 func validateSkillPolicy(policy SkillPolicy) error {
@@ -469,12 +474,12 @@ func validateSkillPolicy(policy SkillPolicy) error {
 			return fmt.Errorf("%s skill policy requires at least one skill", policy.Mode)
 		}
 	default:
-		return fmt.Errorf("unsupported skill policy mode %q", policy.Mode)
+		return fmt.Errorf("unsupported skill policy mode %s", policy.Mode)
 	}
 
-	for i, skill := range policy.Skills {
-		if strings.TrimSpace(skill.Name) == "" && strings.TrimSpace(skill.Location) == "" {
-			return fmt.Errorf("skill %d requires a name, location, or both", i)
+	for i, name := range policy.Skills {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("skill %d requires a non-blank name", i)
 		}
 	}
 	for i, root := range policy.ExtraRoots {

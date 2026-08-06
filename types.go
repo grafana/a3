@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	providerinternal "github.com/grafana/a3/internal/providers"
 	"github.com/grafana/a3/pkg/codex"
 )
 
@@ -75,7 +76,7 @@ type Request struct {
 	InteractionHandler InteractionHandler
 
 	verifySkillRegistry bool
-	skillExpected       []SkillRef
+	skillExpected       []providerinternal.Skill
 }
 
 // EventType classifies raw provider lifecycle and stream events.

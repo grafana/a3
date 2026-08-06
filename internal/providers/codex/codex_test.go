@@ -69,7 +69,7 @@ func TestBuildRejectsUnsupportedAndConflictingSkillPolicies(t *testing.T) {
 		{
 			name: "named selection is unsupported",
 			req: providers.Request{Skills: providers.SkillPolicy{
-				Mode: "only", Skills: []providers.SkillRef{{Name: "review"}},
+				Mode: "only", Skills: []string{"review"},
 			}},
 			reason: "only",
 		},

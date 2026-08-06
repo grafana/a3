@@ -293,18 +293,15 @@ func TestRequestFlagsBuildSkillPolicy(t *testing.T) {
 		want a3.SkillPolicy
 	}{
 		{
-			name: "only names paths roots and opt-in",
+			name: "only names roots and opt-in",
 			args: []string{
 				"--provider", "pi", "--skills", "only",
 				"--skill", "review", "--skill", "test",
-				"--skill-path", "/skills/a/SKILL.md",
 				"--skill-root", "/extra", "--allow-model-only-skills",
 			},
 			want: a3.SkillPolicy{
-				Mode: a3.SkillModeOnly,
-				Skills: []a3.SkillRef{
-					{Name: "review"}, {Name: "test"}, {Location: "/skills/a/SKILL.md"},
-				},
+				Mode:       a3.SkillModeOnly,
+				Skills:     []string{"review", "test"},
 				ExtraRoots: []string{"/extra"}, AllowModelOnly: true,
 			},
 		},
@@ -349,7 +346,6 @@ func TestRequestFlagsRejectInvalidSkillCombinations(t *testing.T) {
 		{name: "only empty", args: []string{"--provider", "pi", "--skills", "only"}, want: "requires at least one"},
 		{name: "except empty", args: []string{"--provider", "pi", "--skills", "except"}, want: "requires at least one"},
 		{name: "empty name", args: []string{"--provider", "pi", "--skills", "only", "--skill="}, want: "--skill requires a value"},
-		{name: "empty path", args: []string{"--provider", "pi", "--skills", "only", "--skill-path="}, want: "--skill-path requires a value"},
 		{name: "pi skill conflict", args: []string{"--provider", "pi", "--skills", "none", "--pi-skill", "/native"}, want: "conflicts"},
 		{name: "pi skill equals conflict", args: []string{"--provider", "pi", "--skills", "none", "--pi-skill=/native"}, want: "conflicts"},
 		{name: "pi no-skills conflict", args: []string{"--provider", "pi", "--skills", "only", "--skill", "review", "--pi-no-skills"}, want: "conflicts"},

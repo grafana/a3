@@ -461,28 +461,24 @@ func ApplySkillPolicy(
 }
 
 func resolvePolicySkills(
-	refs []providers.SkillRef,
+	names []string,
 	catalog []providers.Skill,
 ) ([]providers.Skill, error) {
-	resolved := make([]providers.Skill, 0, len(refs))
+	resolved := make([]providers.Skill, 0, len(names))
 	seen := make(map[string]struct{})
-	for index, ref := range refs {
+	for _, name := range names {
 		var matches []providers.Skill
 		for _, skill := range catalog {
-			if ref.Name != "" && skill.Name != ref.Name {
-				continue
+			if skill.Name == name {
+				matches = append(matches, skill)
 			}
-			if ref.Location != "" && skill.Location != ref.Location {
-				continue
-			}
-			matches = append(matches, skill)
 		}
 		if len(matches) != 1 {
 			reason := "missing"
 			if len(matches) > 1 {
 				reason = "ambiguous"
 			}
-			return nil, fmt.Errorf("%w: Pi skill reference %d is %s", providers.ErrSkillPolicyUnsupported, index, reason)
+			return nil, fmt.Errorf("%w: Pi skill %q is %s", providers.ErrSkillPolicyUnsupported, name, reason)
 		}
 		identity := skillIdentity(matches[0])
 		if _, exists := seen[identity]; exists {

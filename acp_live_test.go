@@ -261,14 +261,14 @@ func TestACPModelIsAppliedThroughTheProtocol(t *testing.T) {
 	}
 
 	subprocess.stdout.WriteString(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}` + "\n")
-	subprocess.stdout.WriteString(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1"}}` + "\n")
+	subprocess.stdout.WriteString(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1","configOptions":[{"type":"select","id":"model","name":"Model","category":"model","currentValue":"default","options":[{"name":"Claude Haiku","value":"anthropic/claude-haiku-4-5"}]}]}}` + "\n")
 	commands := waitForRPCCommands(t, subprocess.stdin, 3)
-	if commands[2]["method"] != "session/set_model" {
-		t.Fatalf("third command = %#v, want session/set_model", commands[2])
+	if commands[2]["method"] != "session/set_config_option" {
+		t.Fatalf("third command = %#v, want session/set_config_option", commands[2])
 	}
 	params, _ := commands[2]["params"].(map[string]any)
-	if params["modelId"] != "anthropic/claude-haiku-4-5" {
-		t.Fatalf("set_model params = %#v", params)
+	if params["configId"] != "model" || params["value"] != "anthropic/claude-haiku-4-5" {
+		t.Fatalf("set_config_option params = %#v", params)
 	}
 
 	subprocess.stdout.WriteString(`{"jsonrpc":"2.0","id":3,"result":null}` + "\n")

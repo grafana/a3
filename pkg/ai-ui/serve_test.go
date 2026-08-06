@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -279,6 +280,7 @@ func testEchoBinary(t *testing.T) string {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a3-testecho")
 	cmd := exec.Command("go", "build", "-o", path, "../../cmd/a3-testecho")
+	cmd.Env = append(os.Environ(), "GOFLAGS=-buildvcs=false")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build testecho: %v\n%s", err, out)
 	}

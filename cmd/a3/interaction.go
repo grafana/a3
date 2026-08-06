@@ -44,6 +44,7 @@ func forwardInteractiveInput(
 	var pending []a3.InteractionEvent
 	stdinDone := false
 	inputClosed := false
+	var restoreEcho func() error
 
 	closeInput := func() {
 		if inputClosed {
@@ -53,6 +54,36 @@ func forwardInteractiveInput(
 		if err := input.Close(); err != nil {
 			fmt.Fprintf(stderr, "close provider input: %v\n", err)
 		}
+	}
+	restoreTerminalEcho := func() {
+		if restoreEcho == nil {
+			return
+		}
+		if err := restoreEcho(); err != nil {
+			fmt.Fprintf(stderr, "restore terminal echo: %v\n", err)
+		}
+		restoreEcho = nil
+	}
+	defer restoreTerminalEcho()
+	prepareInteractionInput := func() {
+		for len(pending) > 0 && pending[0].Secret {
+			restore, err := suppressTerminalEcho(stdin)
+			if err == nil {
+				restoreEcho = restore
+				return
+			}
+			interaction := pending[0]
+			pending = pending[1:]
+			fmt.Fprintf(stderr, "secure interaction input %s: %v\n", interaction.ID, err)
+			if err := conversation.InteractionReply(ctx, interaction.ID, a3.InteractionResponse{Cancel: true}); err != nil {
+				fmt.Fprintf(stderr, "cancel interaction %s: %v\n", interaction.ID, err)
+			}
+		}
+	}
+	advanceInteraction := func() {
+		restoreTerminalEcho()
+		pending = pending[1:]
+		prepareInteractionInput()
 	}
 
 	for interactions != nil || !stdinDone || len(pending) > 0 {
@@ -67,6 +98,9 @@ func forwardInteractiveInput(
 				}
 				if interaction.Status == a3.StatusRunning {
 					pending = append(pending, interaction)
+					if len(pending) == 1 {
+						prepareInteractionInput()
+					}
 				}
 				continue
 			default:
@@ -75,10 +109,10 @@ func forwardInteractiveInput(
 
 		if stdinDone && len(pending) > 0 {
 			interaction := pending[0]
-			pending = pending[1:]
 			if err := conversation.InteractionReply(ctx, interaction.ID, a3.InteractionResponse{Cancel: true}); err != nil {
 				fmt.Fprintf(stderr, "cancel interaction %s: %v\n", interaction.ID, err)
 			}
+			advanceInteraction()
 			continue
 		}
 
@@ -92,6 +126,9 @@ func forwardInteractiveInput(
 			}
 			if interaction.Status == a3.StatusRunning {
 				pending = append(pending, interaction)
+				if len(pending) == 1 {
+					prepareInteractionInput()
+				}
 			}
 		case next, ok := <-lines:
 			if !ok {
@@ -123,12 +160,12 @@ func forwardInteractiveInput(
 				err = conversation.InteractionReply(ctx, interaction.ID, response)
 			}
 			if err == nil {
-				pending = pending[1:]
+				advanceInteraction()
 				continue
 			}
 			fmt.Fprintf(stderr, "interaction reply: %v\n", err)
 			if !errors.Is(err, a3.ErrInteractionInvalid) {
-				pending = pending[1:]
+				advanceInteraction()
 			}
 		}
 	}

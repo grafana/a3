@@ -4,23 +4,24 @@ go 1.25.7
 
 require (
 	github.com/creack/pty v1.1.24
-	github.com/grafana/a3 v0.4.1-0.20260805171153-b1eef3b9fc36
-	github.com/grafana/a3/instrumentation/agento11y v0.2.1
+	github.com/grafana/a3 v0.6.0
+	github.com/grafana/a3/instrumentation/agento11y v0.0.0-20260806130004-514cfb01629a
 	github.com/grafana/agento11y/go v0.15.1-0.20260805120540-b72ed3e2baf0
+	golang.org/x/sys v0.47.0
 )
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/coder/acp-go-sdk v0.13.5 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel v1.44.0 // indirect
 	go.opentelemetry.io/otel/metric v1.44.0 // indirect
 	go.opentelemetry.io/otel/trace v1.44.0 // indirect
-	golang.org/x/net v0.56.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.39.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20260414002931-afd174a4e478 // indirect
+	golang.org/x/net v0.57.0 // indirect
+	golang.org/x/text v0.40.0 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
 	google.golang.org/grpc v1.83.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )

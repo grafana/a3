@@ -3,13 +3,14 @@ module github.com/grafana/a3/instrumentation/agento11y
 go 1.25.7
 
 require (
-	github.com/grafana/a3 v0.4.1-0.20260805171153-b1eef3b9fc36
+	github.com/grafana/a3 v0.6.0
 	github.com/grafana/agento11y/go v0.15.1-0.20260805120540-b72ed3e2baf0
 	go.opentelemetry.io/otel/sdk v1.44.0
 )
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/coder/acp-go-sdk v0.13.5 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect

@@ -58,13 +58,16 @@ jobs:
           go-version-file: go.mod
 
       - name: Run tests
-        run: go test ./...
+        run: GOWORK=off go test -mod=readonly ./...
 
   agento11y-test:
     name: Agent Observability adapter tests
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: github.com/grafana/a3
+      GONOSUMDB: github.com/grafana/a3
     defaults:
       run:
         working-directory: instrumentation/agento11y
@@ -77,14 +80,22 @@ jobs:
         with:
           go-version-file: instrumentation/agento11y/go.mod
 
+      - name: Configure private module access
+        env:
+          A3_MODULE_TOKEN: ${{ github.token }}
+        run: git config --global url."https://x-access-token:${A3_MODULE_TOKEN}@github.com/".insteadOf "https://github.com/"
+
       - name: Run tests
-        run: go test ./...
+        run: GOWORK=off go test -mod=readonly ./...
 
   cli-test:
     name: CLI tests
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: github.com/grafana/a3
+      GONOSUMDB: github.com/grafana/a3
     defaults:
       run:
         working-directory: cmd/a3
@@ -97,11 +108,16 @@ jobs:
         with:
           go-version-file: cmd/a3/go.mod
 
+      - name: Configure private module access
+        env:
+          A3_MODULE_TOKEN: ${{ github.token }}
+        run: git config --global url."https://x-access-token:${A3_MODULE_TOKEN}@github.com/".insteadOf "https://github.com/"
+
       - name: Run tests
-        run: go test ./...
+        run: GOWORK=off go test -mod=readonly ./...
 
       - name: Verify local installation
-        run: go install .
+        run: GOWORK=off go install -mod=readonly .
 
   ai-ui-client-test:
     name: Vercel AI UI client compatibility

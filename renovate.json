@@ -1,4 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "ignoreDeps": []
+  "ignoreDeps": [
+    "github.com/grafana/a3/instrumentation/agento11y"
+  ]
 }

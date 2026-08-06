@@ -149,6 +149,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go_docs == 'true'
     runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: github.com/grafana/a3
+      GONOSUMDB: github.com/grafana/a3
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -157,6 +160,11 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+
+      - name: Configure private module access
+        env:
+          A3_MODULE_TOKEN: ${{ github.token }}
+        run: git config --global url."https://x-access-token:${A3_MODULE_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - name: Check generated Go API reference
         run: ./scripts/gen-go-docs.sh --check

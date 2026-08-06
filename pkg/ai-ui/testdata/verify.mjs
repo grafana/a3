@@ -26,9 +26,10 @@ for (const data of chunks) {
     throw new Error(`invalid ${chunk.type} chunk: ${result.error}`);
   }
   if (chunk.type === "data-conversation") {
-    assert.deepEqual(Object.keys(chunk.data.capabilities), ["interrupt", "followUp"]);
+    assert.deepEqual(Object.keys(chunk.data.capabilities), ["interrupt", "followUp", "interactions"]);
     assert.equal(typeof chunk.data.capabilities.interrupt, "boolean");
     assert.equal(typeof chunk.data.capabilities.followUp, "boolean");
+    assert.equal(typeof chunk.data.capabilities.interactions, "boolean");
   }
 }
 
@@ -61,6 +62,7 @@ let rendered;
 const renderedText = [];
 const activityStatuses = [];
 const processStates = [];
+const interactionStatuses = [];
 for await (const message of readUIMessageStream({ stream: response })) {
   rendered = message;
   const text = message.parts.find(part => part.type === "text");
@@ -69,6 +71,8 @@ for await (const message of readUIMessageStream({ stream: response })) {
   if (activity) activityStatuses.push(activity.data.status);
   const conversation = message.parts.find(part => part.type === "data-conversation");
   if (conversation) processStates.push(conversation.data.state);
+  const interaction = message.parts.find(part => part.type === "data-interaction");
+  if (interaction) interactionStatuses.push(interaction.data.status);
 }
 assert.equal(requestBody.id, "chat-1");
 assert.deepEqual(requestBody.messages, [userMessage]);
@@ -97,12 +101,19 @@ assert.equal(conversations.length, 1, "same-ID conversation updates should recon
 assert.equal(conversations[0].id, "a3-conversation-1");
 assert.equal(conversations[0].data.state, "completed");
 assert.equal(conversations[0].data.provider, "codex");
-assert.deepEqual(conversations[0].data.capabilities, { interrupt: true, followUp: false });
+assert.deepEqual(conversations[0].data.capabilities, { interrupt: true, followUp: false, interactions: true });
 assert.equal(conversations[0].data.pid, 43122);
 assert.equal(conversations[0].data.pgid, 43122);
 assert.equal(conversations[0].data.exitCode, 0);
 assert.equal(conversations[0].data.time, "2026-08-04T22:00:02Z");
 assert.ok(processStates.includes("running"), "expected the running conversation update");
 assert.equal(processStates.at(-1), "completed");
+const interactions = rendered.parts.filter(part => part.type === "data-interaction");
+assert.equal(interactions.length, 1, "same-ID interactions should reconcile in place");
+assert.equal(interactions[0].id, "permission-1");
+assert.equal(interactions[0].data.status, "completed");
+assert.deepEqual(interactions[0].data.response.choiceIds, ["allow"]);
+assert.ok(interactionStatuses.includes("running"), "expected the running interaction update");
+assert.equal(interactionStatuses.at(-1), "completed");
 
-console.log("Vercel DefaultChatTransport rendered live text, named data, activity, conversation state, and settled metadata");
+console.log("Vercel DefaultChatTransport rendered live text, named data, activity, interactions, conversation state, and settled metadata");

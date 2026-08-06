@@ -15,9 +15,41 @@ import (
 // ErrInputClosed reports a write after the Pi RPC input has begun closing.
 var ErrInputClosed = errors.New("pi rpc input is closed")
 
+var (
+	ErrInteractionResponded       = errors.New("interaction already responded")
+	ErrInvalidInteractionResponse = errors.New("invalid interaction response")
+)
+
+type Choice struct {
+	ID          string
+	Label       string
+	Description string
+}
+
+type Response struct {
+	ChoiceIDs []string
+	Text      string
+	Cancel    bool
+}
+
+type Interaction struct {
+	ID        string
+	ThreadID  string
+	Kind      string
+	Title     string
+	Prompt    string
+	Choices   []Choice
+	AllowText bool
+	Multiple  bool
+	Secret    bool
+	Canceled  <-chan struct{}
+	Respond   func(context.Context, Response) error
+}
+
 // RuntimeCallbacks project Pi RPC state into root orchestration.
 type RuntimeCallbacks struct {
 	Text         func(string)
+	Interaction  func(Interaction)
 	Continuation func(string) error
 	Error        func(error)
 	Stderr       func(string)
@@ -27,6 +59,7 @@ type RuntimeCallbacks struct {
 type Runtime struct {
 	stdin              io.WriteCloser
 	emitText           func(string)
+	emitInteraction    func(Interaction)
 	updateConversation func(string) error
 	setError           func(error)
 	emitStderr         func(string)
@@ -65,6 +98,7 @@ func NewRuntime(stdin io.WriteCloser, callbacks RuntimeCallbacks) *Runtime {
 	return &Runtime{
 		stdin:              stdin,
 		emitText:           callbacks.Text,
+		emitInteraction:    callbacks.Interaction,
 		updateConversation: callbacks.Continuation,
 		setError:           callbacks.Error,
 		emitStderr:         callbacks.Stderr,
@@ -218,7 +252,7 @@ func (p *Runtime) HandleLine(line string) {
 	case "message_end":
 		p.handleMessage(envelope.Message)
 	case "extension_ui_request":
-		p.handleUIRequest(envelope.ID, envelope.Method)
+		p.handleUIRequest([]byte(line))
 	}
 }
 
@@ -377,20 +411,6 @@ func (p *Runtime) finishAbort(id string) {
 		p.pendingAborts[len(p.pendingAborts)-1] = ""
 		p.pendingAborts = p.pendingAborts[:len(p.pendingAborts)-1]
 		return
-	}
-}
-
-func (p *Runtime) handleUIRequest(id, method string) {
-	switch method {
-	case "select", "confirm", "input", "editor":
-		response := struct {
-			Type      string `json:"type"`
-			ID        string `json:"id"`
-			Cancelled bool   `json:"cancelled"`
-		}{Type: "extension_ui_response", ID: id, Cancelled: true}
-		if err := p.writeJSON(response); err != nil {
-			p.fail(fmt.Errorf("cancel pi rpc dialog: %w", err))
-		}
 	}
 }
 

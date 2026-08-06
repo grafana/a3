@@ -272,21 +272,16 @@ func TestPiRPCTransportCompletedAbortDoesNotHideLaterFailure(t *testing.T) {
 	}
 }
 
-func TestPiRPCTransportCancelsDialogRequests(t *testing.T) {
+func TestPiRPCTransportLeavesFireAndForgetUIRequestsUnanswered(t *testing.T) {
 	t.Parallel()
 
 	stdin := &recordingWriteCloser{}
 	transport := newPiRPCTransport(stdin, func(Event) {}, func(string) error { return nil }, func(error) {})
-	transport.HandleLine(`{"type":"extension_ui_request","id":"dialog-1","method":"confirm","title":"Continue?"}`)
 	transport.HandleLine(`{"type":"extension_ui_request","id":"status-1","method":"setStatus"}`)
 
 	lines := decodeJSONLines(t, stdin.String())
-	if len(lines) != 1 {
-		t.Fatalf("commands = %#v, want one dialog response", lines)
-	}
-	want := map[string]any{"type": "extension_ui_response", "id": "dialog-1", "cancelled": true}
-	if !reflect.DeepEqual(lines[0], want) {
-		t.Fatalf("response = %#v, want %#v", lines[0], want)
+	if len(lines) != 0 {
+		t.Fatalf("commands = %#v, want no response", lines)
 	}
 }
 

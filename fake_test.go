@@ -286,7 +286,7 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 		p.stdout.WriteString("answer\n")
 		p.finish(nil)
 	}()
-	result, err := c.Ask(context.Background(), Request{Provider: Claude, Prompt: "question"})
+	result, err := c.Ask(context.Background(), Request{Provider: Gemini, Prompt: "question"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,6 +455,25 @@ func TestProcessIgnoresEventsAfterEventStreamCloses(t *testing.T) {
 	run.emit(Event{Type: EventStderr, Data: "late write failure"})
 	if run.stderr.Len() != 0 {
 		t.Fatalf("stderr = %q, want late event ignored", run.stderr.String())
+	}
+}
+
+func TestClaudeRPCUnexpectedCleanExitFailsRun(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	run, err := client.Start(context.Background(), Request{Provider: Claude, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := fake.waitForProcess(t)
+	process.finish(nil)
+
+	_, err = run.Wait(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "unexpected claude stream-json EOF") {
+		t.Fatalf("error = %v, want unexpected Claude stream-json EOF", err)
 	}
 }
 

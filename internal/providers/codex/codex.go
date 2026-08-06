@@ -167,11 +167,18 @@ type Completion struct {
 	Err    error
 }
 
+type Choice = appserver.Choice
+
+type Response = appserver.Response
+
+type Interaction = appserver.Interaction
+
 // RuntimeCallbacks project Codex protocol events into root orchestration.
 type RuntimeCallbacks struct {
 	Thread       func(Thread)
 	Text         func(Text)
 	Activity     func(Activity)
+	Interaction  func(Interaction)
 	Continuation func(string) error
 	Complete     func(Completion)
 	Error        func(error)
@@ -206,6 +213,7 @@ func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallback
 				})
 			}
 		},
+		Interaction:  callbacks.Interaction,
 		Conversation: callbacks.Continuation,
 		Complete: func(completion appserver.Completion) {
 			if callbacks.Complete != nil {

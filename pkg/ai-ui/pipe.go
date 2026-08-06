@@ -31,15 +31,16 @@ type Chunk struct {
 	reason string
 }
 
-// Event projects one captured a3 stream event. Conversation, continuation, and
-// activity updates become persistent data parts. Text becomes an incremental
-// assistant text part.
+// Event projects one captured a3 stream event. Conversation, continuation,
+// thread, activity, and interaction updates become persistent data parts. Text
+// becomes an incremental assistant text part.
 func Event(event a3.StreamEvent) Chunk {
 	return Chunk{kind: projectEvent, event: event}
 }
 
-// NamedData projects one application-owned named data update. The activity and
-// conversation names are reserved for normalized a3 stream events.
+// NamedData projects one application-owned named data update. The activity,
+// continuation, conversation, and interaction names are reserved for
+// normalized a3 stream events.
 func NamedData(data Data) Chunk {
 	return Chunk{kind: projectData, data: data}
 }
@@ -181,8 +182,9 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 				State:    event.State,
 				Provider: event.Provider,
 				Capabilities: conversationCapabilitiesData{
-					Interrupt: event.Capabilities.Interrupt,
-					FollowUp:  event.Capabilities.FollowUp,
+					Interrupt:    event.Capabilities.Interrupt,
+					FollowUp:     event.Capabilities.FollowUp,
+					Interactions: event.Capabilities.Interactions,
 				},
 				PID:      event.PID,
 				PGID:     event.PGID,
@@ -248,6 +250,41 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			return err
 		}
 		return p.write(activity)
+	case a3.InteractionEvent:
+		if event.ID == "" {
+			return errors.New("ai-ui: interaction event has no ID")
+		}
+		var response *interactionResponseData
+		if event.Response != nil && !event.Secret {
+			response = &interactionResponseData{
+				ChoiceIDs: append([]string(nil), event.Response.ChoiceIDs...),
+				Text:      event.Response.Text,
+				Cancel:    event.Response.Cancel,
+			}
+		}
+		choices := make([]interactionChoiceData, len(event.Choices))
+		for index, choice := range event.Choices {
+			choices[index] = interactionChoiceData{
+				ID: choice.ID, Label: choice.Label, Description: choice.Description,
+			}
+		}
+		if event.Choices == nil {
+			choices = nil
+		}
+		interaction, err := newDataChunk(Data{
+			Name: "interaction",
+			ID:   event.ID,
+			Value: interactionData{
+				ThreadID: event.ThreadID, Kind: event.Kind, Status: event.Status,
+				Title: event.Title, Prompt: event.Prompt, Choices: choices,
+				AllowText: event.AllowText, Multiple: event.Multiple, Secret: event.Secret,
+				Response: response,
+			},
+		})
+		if err != nil {
+			return err
+		}
+		return p.write(interaction)
 	default:
 		return fmt.Errorf("ai-ui: unsupported A3 stream event %T", event)
 	}
@@ -264,8 +301,9 @@ type conversationData struct {
 }
 
 type conversationCapabilitiesData struct {
-	Interrupt bool `json:"interrupt"`
-	FollowUp  bool `json:"followUp"`
+	Interrupt    bool `json:"interrupt"`
+	FollowUp     bool `json:"followUp"`
+	Interactions bool `json:"interactions"`
 }
 
 type continuationData struct {
@@ -285,6 +323,31 @@ type activityData struct {
 	Detail     string          `json:"detail"`
 	TextOffset int             `json:"textOffset"`
 	Time       time.Time       `json:"time"`
+}
+
+type interactionData struct {
+	ThreadID  string                   `json:"threadId,omitempty"`
+	Kind      a3.InteractionKind       `json:"kind"`
+	Status    a3.Status                `json:"status"`
+	Title     string                   `json:"title"`
+	Prompt    string                   `json:"prompt"`
+	Choices   []interactionChoiceData  `json:"choices"`
+	AllowText bool                     `json:"allowText"`
+	Multiple  bool                     `json:"multiple"`
+	Secret    bool                     `json:"secret"`
+	Response  *interactionResponseData `json:"response,omitempty"`
+}
+
+type interactionChoiceData struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+type interactionResponseData struct {
+	ChoiceIDs []string `json:"choiceIds,omitempty"`
+	Text      string   `json:"text,omitempty"`
+	Cancel    bool     `json:"cancel,omitempty"`
 }
 
 func (p *projector) finish(backendErr error) error {
@@ -359,7 +422,7 @@ func (p *projector) write(value chunk) error {
 }
 
 func newApplicationDataChunk(data Data) (chunk, error) {
-	if data.Name == "activity" || data.Name == "continuation" || data.Name == "conversation" {
+	if data.Name == "activity" || data.Name == "continuation" || data.Name == "conversation" || data.Name == "interaction" {
 		return chunk{}, fmt.Errorf("ai-ui: data name %s is reserved for A3 stream events", data.Name)
 	}
 	dataChunk, err := newDataChunk(data)

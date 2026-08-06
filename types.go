@@ -66,6 +66,9 @@ type Request struct {
 	// Tags are provider-neutral labels for this conversation. Hooks may use them
 	// as telemetry dimensions. They are copied when the conversation starts.
 	Tags map[string]string
+	// InteractionHandler handles provider-initiated interactions for this
+	// request. When non-nil, it overrides the client's default handler.
+	InteractionHandler InteractionHandler
 }
 
 // EventType classifies raw provider lifecycle and stream events.
@@ -100,8 +103,8 @@ type Event struct {
 // StreamEvent is one ordered provider-neutral conversation stream event.
 //
 // Implementations are closed to this package. Callers consume concrete
-// ConversationEvent, ContinuationEvent, ThreadEvent, TextEvent, and ActivityEvent values
-// with a type switch:
+// ConversationEvent, ContinuationEvent, ThreadEvent, TextEvent, ActivityEvent,
+// and InteractionEvent values with a type switch:
 //
 //	for event := range conversation.Stream(ctx) {
 //		switch event := event.(type) {
@@ -115,6 +118,8 @@ type Event struct {
 //			// Render event.Delta.
 //		case ActivityEvent:
 //			// Show provider-neutral work activity.
+//		case InteractionEvent:
+//			// Ask the user, then call conversation.InteractionReply.
 //		}
 //	}
 type StreamEvent interface {
@@ -147,6 +152,9 @@ type Capabilities struct {
 	// FollowUp reports whether Input can deliver additional user messages to this
 	// already-running conversation. It does not describe the initial Request.Prompt.
 	FollowUp bool
+	// Interactions reports whether structured provider-initiated interactions are
+	// supported.
+	Interactions bool
 }
 
 // ConversationEvent is one provider-neutral conversation lifecycle snapshot.
@@ -217,19 +225,105 @@ func (ContinuationEvent) streamEvent() {}
 // An empty ThreadID always means the root conversation.
 type ThreadID string
 
-// Status describes the lifecycle state of a child thread or activity.
+// Status describes the lifecycle state of a child thread, activity, or
+// interaction.
 type Status string
 
 const (
-	// StatusRunning means the thread or activity is active.
+	// StatusRunning means the thread, activity, or interaction is active.
 	StatusRunning Status = "running"
-	// StatusCompleted means the thread or activity settled successfully.
+	// StatusCompleted means the thread, activity, or interaction settled successfully.
 	StatusCompleted Status = "completed"
-	// StatusFailed means the thread or activity settled with an error.
+	// StatusFailed means the thread, activity, or interaction settled with an error.
 	StatusFailed Status = "failed"
-	// StatusStopped means the thread or activity was deliberately stopped.
+	// StatusStopped means the thread, activity, or interaction was stopped,
+	// canceled, or expired.
 	StatusStopped Status = "stopped"
 )
+
+// InteractionKind classifies a provider prompt without exposing its native
+// payload.
+type InteractionKind string
+
+const (
+	// InteractionKindPermission asks the caller to approve or deny an action.
+	InteractionKindPermission InteractionKind = "permission"
+	// InteractionKindSelection asks the caller to select from structured choices.
+	InteractionKindSelection InteractionKind = "selection"
+	// InteractionKindText asks the caller for free-form text.
+	InteractionKindText InteractionKind = "text"
+	// InteractionKindEditor asks the caller for text using an editor-like input.
+	InteractionKindEditor InteractionKind = "editor"
+)
+
+// InteractionEvent represents one provider-initiated prompt in the
+// conversation stream. Choices and AllowText are independent, and Multiple
+// applies only to selected choice IDs.
+type InteractionEvent struct {
+	// ID identifies this prompt and correlates a later call to
+	// Conversation.InteractionReply.
+	ID string
+	// ThreadID identifies the thread to which this interaction belongs.
+	ThreadID string
+	// Kind classifies the requested permission, selection, text, or editor
+	// interaction.
+	Kind InteractionKind
+	// Status reports whether the prompt is waiting, completed, stopped, or failed.
+	Status Status
+	// Title is a compact human-readable heading for the prompt.
+	Title string
+	// Prompt is the provider's question or requested decision.
+	Prompt string
+	// Choices contains the structured choices offered by the provider.
+	Choices []InteractionChoice
+	// AllowText reports whether the interaction accepts a free-text response.
+	AllowText bool
+	// Multiple reports whether more than one choice may be selected. It does not
+	// control text.
+	Multiple bool
+	// Secret prevents response material from entering streams, replay, hooks,
+	// logs, or errors.
+	Secret bool
+	// Response records a safe terminal decision. It is nil while running and
+	// never reveals secret answers.
+	Response *InteractionResponse
+}
+
+func (InteractionEvent) streamEvent() {}
+
+// InteractionChoice is one selectable answer offered by a provider prompt.
+type InteractionChoice struct {
+	// ID is the stable value returned in InteractionResponse.ChoiceIDs when
+	// selected.
+	ID string
+	// Label is the concise choice text shown to the user.
+	Label string
+	// Description provides optional context about the choice and its effect.
+	Description string
+}
+
+// InteractionResponse is the caller's answer to one running interaction. Text
+// and ChoiceIDs are mutually exclusive, and a response without either must set
+// Cancel.
+type InteractionResponse struct {
+	// ChoiceIDs contains selected choice IDs, with at most one unless Multiple is
+	// true.
+	ChoiceIDs []string
+	// Text is the free-text answer. Secret text is delivered only to the provider.
+	Text string
+	// Cancel requests cancellation instead of answering or selecting a choice.
+	Cancel bool
+}
+
+// InteractionHandler answers a provider prompt while ordered public stream
+// delivery is paused. Provider protocol reading and buffering continue while
+// the handler runs. If the handler returns an error, a3 ignores its response,
+// sends a safe provider-appropriate cancellation, decline, or error, and emits
+// a failed interaction without exposing handler or response details. Secret
+// response material is sent only to the provider and is never copied into
+// streams, replay, hooks, logs, or errors. The provider decides whether it
+// continues or terminates after the response.
+type InteractionHandler func(context.Context, InteractionEvent) (InteractionResponse, error)
 
 // ThreadEvent is one provider-neutral child-thread lifecycle snapshot.
 //
@@ -403,8 +497,9 @@ var (
 // A Client is safe for concurrent use. It owns every Conversation it starts
 // until the conversation finishes or Close is called.
 type Client struct {
-	runner processRunner
-	hooks  []Hook
+	runner             processRunner
+	hooks              []Hook
+	interactionHandler InteractionHandler
 
 	mu      sync.Mutex
 	tracked map[*Conversation]struct{}
@@ -417,6 +512,7 @@ type Client struct {
 // Available options:
 //
 //   - [WithHook] adds a passive lifecycle callback for every conversation.
+//   - [WithInteractionHandler] configures the default interaction handler.
 func New(opts ...Option) *Client {
 	c := &Client{
 		tracked: make(map[*Conversation]struct{}),
@@ -482,6 +578,15 @@ func WithHook(hook Hook) Option {
 		if hook != nil {
 			c.hooks = append(c.hooks, hook)
 		}
+	}
+}
+
+// WithInteractionHandler configures the default provider-initiated interaction
+// handler for every conversation started by the client. A non-nil
+// Request.InteractionHandler overrides it.
+func WithInteractionHandler(handler InteractionHandler) Option {
+	return func(c *Client) {
+		c.interactionHandler = handler
 	}
 }
 

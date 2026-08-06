@@ -15,17 +15,14 @@ const maxActivityDetailBytes = 2048
 
 // Build returns the Claude CLI command for req.
 func Build(req providers.Request) (providers.CommandSpec, error) {
-	if err := rejectManagedArgs(req.ExtraArgs, "--output-format", "--verbose", "--include-partial-messages"); err != nil {
+	if err := rejectManagedArgs(req.ExtraArgs, "--print", "-p", "--output-format", "--input-format", "--verbose", "--include-partial-messages", "--permission-prompt-tool"); err != nil {
 		return providers.CommandSpec{}, err
 	}
 	args := []string{}
-	if req.Prompt != "" {
-		args = append(args, "-p", req.Prompt)
-	}
 	if req.Continuation != "" {
 		args = append(args, "--resume", req.Continuation)
 	}
-	args = append(args, "--output-format", "stream-json", "--verbose", "--include-partial-messages")
+	args = append(args, "--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json", "--permission-prompt-tool", "stdio")
 	args = append(args, req.ExtraArgs...)
 	return providers.CommandSpec{
 		Path:    commandPath(req, "A3_CLAUDE_BIN", "claude"),

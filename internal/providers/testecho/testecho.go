@@ -2,6 +2,7 @@
 package testecho
 
 import (
+	"encoding/json"
 	"os"
 
 	"github.com/grafana/a3/internal/providers"
@@ -19,6 +20,18 @@ func Build(req providers.Request) (providers.CommandSpec, error) {
 		Env:     req.Env,
 		Workdir: req.Workdir,
 	}, nil
+}
+
+// Parse recognizes deterministic interaction control records emitted by the
+// test provider. They are consumed by Runtime and are not assistant text.
+func Parse(data string) providers.StreamEvent {
+	var envelope struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal([]byte(data), &envelope) != nil || envelope.Type != "a3_interaction" {
+		return providers.StreamEvent{}
+	}
+	return providers.StreamEvent{Recognized: true}
 }
 
 func commandPath(req providers.Request, envKey, fallback string) string {

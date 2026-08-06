@@ -1,7 +1,7 @@
 {"type":"start","messageId":"assistant-1"}
 {"type":"data-status","id":"status-1","data":{"state":"running"},"transient":true}
-{"type":"data-conversation","id":"conversation-failed","data":{"state":"failed","provider":"claude","capabilities":{"interrupt":false,"followUp":false},"pid":43123,"pgid":43123,"exitCode":7,"time":"2026-08-04T22:01:00Z"}}
-{"type":"data-conversation","id":"conversation-stopped","data":{"state":"stopped","provider":"pi","capabilities":{"interrupt":false,"followUp":true},"pid":0,"pgid":0,"exitCode":-1,"time":"2026-08-04T22:02:00Z"}}
+{"type":"data-conversation","id":"conversation-failed","data":{"state":"failed","provider":"claude","capabilities":{"interrupt":false,"followUp":false,"interactions":false},"pid":43123,"pgid":43123,"exitCode":7,"time":"2026-08-04T22:01:00Z"}}
+{"type":"data-conversation","id":"conversation-stopped","data":{"state":"stopped","provider":"pi","capabilities":{"interrupt":false,"followUp":true,"interactions":false},"pid":0,"pgid":0,"exitCode":-1,"time":"2026-08-04T22:02:00Z"}}
 {"type":"start-step"}
 {"type":"text-start","id":"text-1"}
 {"type":"text-delta","id":"text-1","delta":"hello"}

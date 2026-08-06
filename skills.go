@@ -394,8 +394,12 @@ func applyInspectedSkillPolicy(
 	if inspection == nil {
 		return req, spec, nil, nil
 	}
+	path := spec.Path
+	if inspection.Path != "" {
+		path = inspection.Path
+	}
 	internalSpec := providerinternal.CommandSpec{
-		Path: spec.Path, Args: append([]string(nil), spec.Args...),
+		Path: path, Args: append([]string(nil), spec.Args...),
 		Env: append([]string(nil), spec.Env...), Workdir: spec.Workdir,
 	}
 	policy := internalProviderRequest(req).Skills
@@ -471,6 +475,11 @@ func validateSkillPolicy(policy SkillPolicy) error {
 	for i, skill := range policy.Skills {
 		if strings.TrimSpace(skill.Name) == "" && strings.TrimSpace(skill.Location) == "" {
 			return fmt.Errorf("skill %d requires a name, location, or both", i)
+		}
+	}
+	for i, root := range policy.ExtraRoots {
+		if strings.TrimSpace(root) == "" {
+			return fmt.Errorf("skill root %d requires a non-blank path", i)
 		}
 	}
 	return nil

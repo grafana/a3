@@ -569,6 +569,78 @@ func TestStartRejectsUnsupportedCodexExtraRootsBeforeLaunch(t *testing.T) {
 	}
 }
 
+func TestStartLaunchesInspectedExecutable(t *testing.T) {
+	t.Parallel()
+
+	runner := &capturingFailureRunner{}
+	client := New(
+		withProcessRunner(runner),
+		withSkillInspector(func(context.Context, SkillInspectionRequest) (SkillInspection, error) {
+			return SkillInspection{
+				Provider: Codex,
+				Path:     "/resolved/bin/codex",
+				Support:  SkillSupport{ExtraRoots: true},
+			}, nil
+		}),
+	)
+	defer client.Close()
+
+	_, err := client.Start(context.Background(), Request{
+		Provider: Codex,
+		Skills:   SkillPolicy{ExtraRoots: []string{"/skills/extra"}},
+	})
+	if err == nil {
+		t.Fatal("Start succeeded, want captured startup failure")
+	}
+	if got, want := runner.spec.Path, "/resolved/bin/codex"; got != want {
+		t.Fatalf("launched executable = %q, want inspected executable %q", got, want)
+	}
+}
+
+func TestStartRejectsBlankSkillRootsBeforeInspectionOrLaunch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		root string
+	}{
+		{name: "empty", root: ""},
+		{name: "whitespace", root: " \t"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &capturingFailureRunner{}
+			inspected := false
+			client := New(
+				withProcessRunner(runner),
+				withSkillInspector(func(context.Context, SkillInspectionRequest) (SkillInspection, error) {
+					inspected = true
+					return SkillInspection{
+						Provider: Codex,
+						Path:     "/resolved/bin/codex",
+						Support:  SkillSupport{ExtraRoots: true},
+					}, nil
+				}),
+			)
+			defer client.Close()
+
+			_, err := client.Start(context.Background(), Request{
+				Provider: Codex,
+				Skills:   SkillPolicy{ExtraRoots: []string{tt.root}},
+			})
+			if err == nil || !strings.Contains(err.Error(), "skill root 0") {
+				t.Fatalf("Start error = %v, want blank skill root error", err)
+			}
+			if inspected {
+				t.Fatal("inspected provider before rejecting blank skill root")
+			}
+			if runner.spec.Path != "" {
+				t.Fatalf("launched executable %q before rejecting blank skill root", runner.spec.Path)
+			}
+		})
+	}
+}
+
 func TestStartAppliesCodexExtraRootsBeforeStartingThread(t *testing.T) {
 	t.Parallel()
 

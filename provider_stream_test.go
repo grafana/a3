@@ -159,15 +159,15 @@ func TestGeminiNativeSkillToolNormalizesAsSkillActivity(t *testing.T) {
 	process := newActivityTestProcess()
 	process.req.Provider = Gemini
 	for _, line := range []string{
-		`{"type":"tool_use","tool_id":"skill-1","tool_name":"activate_skill","parameters":{"skill_name":"documents"}}`,
+		`{"type":"tool_use","tool_id":"skill-1","tool_name":"activate_skill","parameters":{"name":"documents"}}`,
 		`{"type":"tool_result","tool_id":"skill-1","status":"success"}`,
 	} {
 		process.appendStreamFromEvent(Event{Type: EventStdout, Data: line})
 	}
 
 	want := []ActivityEvent{
-		{ID: "gemini:skill-1", Kind: ActivityKindSkill, Status: StatusRunning, Label: "documents", Detail: `{"skill_name":"documents"}`},
-		{ID: "gemini:skill-1", Kind: ActivityKindSkill, Status: StatusCompleted, Label: "documents", Detail: `{"skill_name":"documents"}`},
+		{ID: "gemini:skill-1", Kind: ActivityKindSkill, Status: StatusRunning, Label: "documents", Detail: `{"name":"documents"}`},
+		{ID: "gemini:skill-1", Kind: ActivityKindSkill, Status: StatusCompleted, Label: "documents", Detail: `{"name":"documents"}`},
 	}
 	got := activityEventsWithoutTime(process.streamEvents)
 	if !reflect.DeepEqual(got, want) {

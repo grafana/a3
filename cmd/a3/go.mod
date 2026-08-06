@@ -3,6 +3,7 @@ module github.com/grafana/a3/cmd/a3
 go 1.25.7
 
 require (
+	github.com/creack/pty v1.1.24
 	github.com/grafana/a3 v0.4.1-0.20260805171153-b1eef3b9fc36
 	github.com/grafana/a3/instrumentation/agento11y v0.2.0
 	github.com/grafana/agento11y/go v0.15.1-0.20260805120540-b72ed3e2baf0

@@ -381,8 +381,9 @@ func (ActivityEvent) streamEvent() {}
 // Result is the settled outcome of a conversation.
 //
 // Message is the provider-neutral assistant response assembled from Stream.
-// Output and Stderr preserve the raw captured subprocess streams. ExitCode is
-// always populated once Wait returns, even when the returned error is non-nil.
+// Output and Stderr preserve the raw captured subprocess streams. ExitCode and
+// ExitOK are always populated once Wait returns, even when the returned error is
+// non-nil.
 type Result struct {
 	// ID is the durable conversation identifier.
 	//
@@ -399,6 +400,10 @@ type Result struct {
 	Stderr string
 	// ExitCode is the process exit code, or -1 when no process code is available.
 	ExitCode int
+	// ExitOK reports whether the conversation settled without an unexpected
+	// process, protocol, or stream-capture failure. It can be true with a nonzero
+	// ExitCode when a3 intentionally stopped a completed long-lived provider.
+	ExitOK bool
 	// Continuation is the provider's latest native session or thread ID.
 	Continuation Continuation
 	// StartedAt is when the provider process started.

@@ -174,7 +174,17 @@ func runAsk(ctx context.Context, client *a3.Client, eventTap *cliConversationEve
 	if !flags.streamOutput {
 		fmt.Fprint(stdout, resultDisplay(result, flags.rawOutput))
 	}
-	return result.ExitCode
+	return commandExitCode(result)
+}
+
+func commandExitCode(result a3.Result) int {
+	if result.ExitOK {
+		return 0
+	}
+	if result.ExitCode > 0 {
+		return result.ExitCode
+	}
+	return 1
 }
 
 func runAskBatch(ctx context.Context, client *a3.Client, req a3.Request, prompts []promptValue, stdout, stderr io.Writer, raw bool) int {
@@ -539,7 +549,7 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 		}
 		return 1
 	}
-	return result.ExitCode
+	return commandExitCode(result)
 }
 
 func handleInteractiveSignals(run *a3.Conversation, waitDone <-chan struct{}, cancelInput context.CancelFunc) {

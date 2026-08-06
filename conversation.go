@@ -522,6 +522,7 @@ func (r *Conversation) wait() {
 		r.result.Stderr += r.protocolErr.Error() + "\n"
 	}
 	r.result.ExitCode = code
+	r.result.ExitOK = waitErr == nil
 	r.result.StartedAt = r.startedAt
 	r.result.FinishedAt = finishedAt
 	r.result.Duration = processDuration(r.startedAt, finishedAt)

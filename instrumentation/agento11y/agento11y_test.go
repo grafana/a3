@@ -53,6 +53,7 @@ func TestHookUsesOwnedClientIdentityAndTags(t *testing.T) {
 			Output:     "private stdout",
 			Stderr:     "private stderr",
 			ExitCode:   0,
+			ExitOK:     true,
 			FinishedAt: startedAt.Add(time.Second),
 		},
 	})
@@ -93,6 +94,25 @@ func TestNewRejectsNilClient(t *testing.T) {
 	}
 	if !errors.Is(err, ErrNilClient) {
 		t.Fatalf("New(nil) error = %v, want ErrNilClient", err)
+	}
+}
+
+func TestStopReasonAcceptsExpectedProviderShutdown(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name   string
+		result a3.Result
+		want   string
+	}{
+		{name: "expected nonzero shutdown", result: a3.Result{ExitCode: 255, ExitOK: true}, want: "completed"},
+		{name: "unexpected zero exit", result: a3.Result{ExitCode: 0, ExitOK: false}, want: "failed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := stopReason(test.result); got != test.want {
+				t.Fatalf("stop reason = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

@@ -66,7 +66,7 @@ func (h *conversationLogger) finished(ctx context.Context, result a3.Result) {
 
 	status := "succeeded"
 	level := slog.LevelInfo
-	if result.ExitCode != 0 {
+	if !result.ExitOK {
 		status = "failed"
 		level = slog.LevelWarn
 	}

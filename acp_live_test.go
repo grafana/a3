@@ -417,6 +417,32 @@ func TestACPShutdownToleratesAnAgentThatAlreadyExited(t *testing.T) {
 	}
 }
 
+func TestACPExpectedShutdownReportsSuccessfulExit(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: Cursor, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	startACPSession(t, subprocess)
+	subprocess.stdout.WriteString(`{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}` + "\n")
+
+	result, err := waitForACPExit(t, subprocess, conversation)
+	if err != nil {
+		t.Fatalf("Wait error = %v, want a clean expected shutdown", err)
+	}
+	if result.ExitCode != -1 {
+		t.Fatalf("ExitCode = %d, want the provider's raw exit code -1", result.ExitCode)
+	}
+	if !result.ExitOK {
+		t.Fatal("ExitOK = false, want an expected provider shutdown")
+	}
+}
+
 func TestACPProtocolFailureIsReported(t *testing.T) {
 	t.Parallel()
 
@@ -452,8 +478,12 @@ func TestACPUnexpectedExitBeforeCompletionFailsTheRun(t *testing.T) {
 	startACPSession(t, subprocess)
 	subprocess.finish(nil)
 
-	if _, err := conversation.Wait(context.Background()); err == nil || !strings.Contains(err.Error(), "EOF") {
+	result, err := conversation.Wait(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "EOF") {
 		t.Fatalf("Wait error = %v, want an unexpected EOF failure", err)
+	}
+	if result.ExitOK {
+		t.Fatal("ExitOK = true after an unexpected ACP exit")
 	}
 }
 

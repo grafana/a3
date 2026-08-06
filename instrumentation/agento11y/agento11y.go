@@ -83,7 +83,7 @@ func (h *hook) finished(ctx context.Context, result a3.Result) {
 }
 
 func stopReason(result a3.Result) string {
-	if result.ExitCode == 0 {
+	if result.ExitOK {
 		return "completed"
 	}
 	return "failed"

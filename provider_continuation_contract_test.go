@@ -34,38 +34,6 @@ func TestJSONProvidersPublishNativeContinuationBeforeCompletion(t *testing.T) {
 			wantEvent:  "claude-session",
 			wantResult: "claude-final",
 		},
-		{
-			name:       "gemini",
-			provider:   Gemini,
-			firstLine:  `{"type":"init","session_id":"gemini-session"}`,
-			finalLine:  `{"type":"result","session_id":"gemini-final","status":"success"}`,
-			wantEvent:  "gemini-session",
-			wantResult: "gemini-final",
-		},
-		{
-			name:       "cursor",
-			provider:   Cursor,
-			firstLine:  `{"type":"system","subtype":"init","session_id":"cursor-session"}`,
-			finalLine:  `{"type":"result","session_id":"cursor-final","is_error":false}`,
-			wantEvent:  "cursor-session",
-			wantResult: "cursor-final",
-		},
-		{
-			name:       "qwen",
-			provider:   Qwen,
-			firstLine:  `{"type":"stream_event","session_id":"qwen-session","event":{"type":"message_start"}}`,
-			finalLine:  `{"type":"result","session_id":"qwen-final","is_error":false}`,
-			wantEvent:  "qwen-session",
-			wantResult: "qwen-final",
-		},
-		{
-			name:       "opencode",
-			provider:   Opencode,
-			firstLine:  `{"type":"text","sessionID":"opencode-session","part":{"id":"part-1"}}`,
-			finalLine:  `{"type":"text","sessionID":"opencode-final","part":{"id":"part-2"}}`,
-			wantEvent:  "opencode-session",
-			wantResult: "opencode-final",
-		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -132,6 +100,42 @@ func TestCodexPublishesThreadContinuationBeforeCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertContinuationSettlement(t, conversation, early, result, "codex-thread", "codex-thread")
+}
+
+func TestACPProvidersPublishSessionContinuationBeforeCompletion(t *testing.T) {
+	t.Parallel()
+
+	for _, provider := range []Provider{Gemini, Cursor, Qwen, Opencode} {
+		t.Run(string(provider), func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeRunner()
+			client, cleanup := newTestClient(withProcessRunner(fake))
+			defer cleanup()
+			conversation, err := client.Start(context.Background(), Request{Provider: provider, Prompt: "hello"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			early := conversation.Stream(context.Background())
+			process := fake.waitForProcess(t)
+
+			waitForRPCCommands(t, process.stdin, 1)
+			process.stdout.WriteString(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}` + "\n")
+			waitForRPCCommands(t, process.stdin, 2)
+			process.stdout.WriteString(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"acp-session"}}` + "\n")
+			if got := waitForContinuation(t, early); got != "acp-session" {
+				t.Fatalf("early continuation = %q, want acp-session", got)
+			}
+
+			waitForRPCCommands(t, process.stdin, 3)
+			process.stdout.WriteString(`{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}` + "\n")
+			result, err := waitForACPExit(t, process, conversation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertContinuationSettlement(t, conversation, early, result, "acp-session", "acp-session")
+		})
+	}
 }
 
 func TestPiPublishesSessionContinuationBeforeCompletion(t *testing.T) {

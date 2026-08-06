@@ -51,17 +51,16 @@ func TestRealProcessErrorExit(t *testing.T) {
 	}
 }
 
-func TestClientAskUsesStructuredProviderCommand(t *testing.T) {
+func TestClientAskRunsTheNativeACPCommandAndFailsOnEarlyAgentExit(t *testing.T) {
 	t.Parallel()
 
 	mockGemini, cleanup := mockproc.New("gemini")
 	defer cleanup()
 
-	mockGemini.On(
-		mockproc.Flags("--prompt", "Summarize this repository."),
-		mockproc.Flags("--output-format", "stream-json"),
-		mockproc.Flags("--model", "gpt-5.5"),
-	).Reply(`{"type":"message","role":"assistant","content":"mocked gemini","delta":true}` + "\n")
+	// The mock answers the initialize handshake and then exits, standing in for
+	// an agent that dies before its session exists.
+	mockGemini.On(mockproc.Flags("--acp")).
+		Reply(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}` + "\n")
 
 	c, clientCleanup := newTestClient()
 	defer clientCleanup()
@@ -71,21 +70,19 @@ func TestClientAskUsesStructuredProviderCommand(t *testing.T) {
 		Model:       "gpt-5.5",
 		Prompt:      "Summarize this repository.",
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		t.Fatal("Ask succeeded against an agent that exited before its session existed")
 	}
-	if result.Message != "mocked gemini" {
-		t.Fatalf("message = %q", result.Message)
-	}
-	if result.Output != `{"type":"message","role":"assistant","content":"mocked gemini","delta":true}`+"\n" {
-		t.Fatalf("output = %q", result.Output)
+	if result.ExitCode != 0 {
+		t.Fatalf("exit code = %d, want the agent's own successful exit", result.ExitCode)
 	}
 
 	calls, err := mockGemini.Calls()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--prompt", "Summarize this repository.", "--output-format", "stream-json", "--model", "gpt-5.5"}
+	// The prompt and model travel over the protocol, not in argv.
+	want := []string{"--acp"}
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, want) {
 		t.Fatalf("calls = %#v, want args %#v", calls, want)
 	}

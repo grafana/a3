@@ -273,7 +273,7 @@ func TestClientAskDelegatesToProcessLifecycle(t *testing.T) {
 	}
 }
 
-func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
+func TestClientAskClosesProviderStdinWithoutWritingToIt(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRunner()
 	c, cleanup := newTestClient(withProcessRunner(fake))
@@ -286,7 +286,9 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 		p.stdout.WriteString("answer\n")
 		p.finish(nil)
 	}()
-	result, err := c.Ask(context.Background(), Request{Provider: Gemini, Prompt: "question"})
+	// The slow mode does not read its prompt from stdin, so Ask has nothing to
+	// write and only closes input.
+	result, err := c.Ask(context.Background(), Request{Provider: TestEcho, Prompt: "question", ExtraArgs: []string{"slow"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +297,7 @@ func TestClientAskClosesProviderStdinWhenPromptIsPassedAsArgs(t *testing.T) {
 	}
 	subprocess := <-started
 	if got := subprocess.stdin.String(); got != "" {
-		t.Fatalf("stdin = %q, want empty because prompt is passed as args", got)
+		t.Fatalf("stdin = %q, want empty because Ask never writes input", got)
 	}
 	if !subprocess.stdin.Closed() {
 		t.Fatal("stdin was not closed")
@@ -657,6 +659,8 @@ type fakeProcess struct {
 	killCh chan struct{}
 	spec   CommandSpec
 	killed bool
+	// signalErr lets a test model a process that has already exited.
+	signalErr error
 }
 
 func (p *fakeProcess) PID() int              { return p.pid }
@@ -671,7 +675,7 @@ func (p *fakeProcess) Signal(sig os.Signal) error {
 	case p.sigCh <- signal:
 	default:
 	}
-	return nil
+	return p.signalErr
 }
 func (p *fakeProcess) Kill() error {
 	p.killed = true

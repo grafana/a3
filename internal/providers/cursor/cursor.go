@@ -1,4 +1,8 @@
 // Package cursor implements Cursor Agent command construction and stream parsing.
+//
+// Managed Cursor conversations run the CLI as an Agent Client Protocol agent and
+// are driven by the shared acp runtime. Parse remains for exact commands built
+// by callers against Cursor's own stream-json output.
 package cursor
 
 import (
@@ -14,17 +18,17 @@ import (
 const maxActivityDetailBytes = 2048
 
 // Build returns the Cursor Agent CLI command for req.
+//
+// The prompt, resumed session, and model travel over the Agent Client Protocol
+// rather than argv. Cursor exposes its ACP agent as a subcommand, so caller
+// arguments follow it.
 func Build(req providers.Request) (providers.CommandSpec, error) {
-	if err := rejectManagedArgs(req.ExtraArgs, "-p", "--print", "-f", "--force", "--output-format", "--stream-partial-output", "--resume"); err != nil {
+	if err := rejectManagedArgs(req.ExtraArgs,
+		"-p", "--print", "-f", "--force", "--yolo", "--output-format", "--stream-partial-output", "--resume", "--continue",
+	); err != nil {
 		return providers.CommandSpec{}, err
 	}
-	args := []string{"-p", "--force", "--output-format", "stream-json", "--stream-partial-output"}
-	if req.Continuation != "" {
-		args = append(args, "--resume", req.Continuation)
-	}
-	if req.Prompt != "" {
-		args = append(args, req.Prompt)
-	}
+	args := []string{"acp"}
 	args = append(args, req.ExtraArgs...)
 	return providers.CommandSpec{
 		Path:    commandPath(req, "A3_CURSOR_BIN", "cursor-agent"),

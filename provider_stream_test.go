@@ -10,6 +10,7 @@ import (
 	"context"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -246,17 +247,31 @@ func TestClientAskFailsOnStructuredProviderErrorWithSuccessfulExit(t *testing.T)
 	fake := newFakeRunner()
 	client, cleanup := newTestClient(withProcessRunner(fake))
 	defer cleanup()
+	type outcome struct {
+		result Result
+		err    error
+	}
+	answered := make(chan outcome, 1)
 	go func() {
-		process := fake.waitForProcess(t)
-		process.stdout.WriteString(`{"type":"result","status":"error","error":{"message":"quota exhausted"}}` + "\n")
-		process.finish(nil)
+		result, err := client.Ask(context.Background(), Request{Provider: Gemini, Prompt: "run the CI task"})
+		answered <- outcome{result: result, err: err}
 	}()
 
-	result, err := client.Ask(context.Background(), Request{Provider: Gemini, Prompt: "run the CI task"})
-	if err == nil || !strings.Contains(err.Error(), "quota exhausted") {
-		t.Fatalf("error = %v, want quota exhausted", err)
+	process := fake.waitForProcess(t)
+	waitForRPCCommands(t, process.stdin, 1)
+	process.stdout.WriteString(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}` + "\n")
+	waitForRPCCommands(t, process.stdin, 2)
+	process.stdout.WriteString(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1"}}` + "\n")
+	waitForRPCCommands(t, process.stdin, 3)
+	process.stdout.WriteString(`{"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"quota exhausted"}}` + "\n")
+	process.waitForSignal(t, syscall.SIGTERM)
+	process.finish(nil)
+
+	got := <-answered
+	if got.err == nil || !strings.Contains(got.err.Error(), "quota exhausted") {
+		t.Fatalf("error = %v, want quota exhausted", got.err)
 	}
-	if result.ExitCode != 0 {
-		t.Fatalf("exit code = %d, want provider's successful process exit", result.ExitCode)
+	if got.result.ExitCode != 0 {
+		t.Fatalf("exit code = %d, want provider's successful process exit", got.result.ExitCode)
 	}
 }

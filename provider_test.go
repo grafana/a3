@@ -42,7 +42,8 @@ func TestBuildCursorCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-p", "--force", "--output-format", "stream-json", "--stream-partial-output", "--resume", "cursor-session", "hello", "--model", "gpt-5", "--fullscreen"}
+	// The prompt, session, and model travel over ACP rather than argv.
+	want := []string{"acp", "--fullscreen"}
 	if spec.Path != "cursor-agent" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want cursor-agent %#v", spec.Path, spec.Args, want)
 	}
@@ -80,7 +81,8 @@ func TestBuildOpencodeCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"run", "--session", "ghi", "--format", "json", "--", "hello"}
+	// The prompt, session, and model travel over ACP rather than argv.
+	want := []string{"acp"}
 	if spec.Path != "opencode" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want opencode %#v", spec.Path, spec.Args, want)
 	}
@@ -92,7 +94,8 @@ func TestBuildGeminiCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--prompt", "hello", "--output-format", "stream-json", "--model", "gemini-2.5-pro", "--yolo"}
+	// The prompt, session, and model travel over ACP rather than argv.
+	want := []string{"--acp", "--yolo"}
 	if spec.Path != "gemini" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want gemini %#v", spec.Path, spec.Args, want)
 	}
@@ -105,7 +108,8 @@ func TestBuildQwenCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--resume", "jkl", "--prompt", "hello", "--output-format", "stream-json", "--include-partial-messages", "--model", "qwen3-coder-plus"}
+	// The prompt, session, and model travel over ACP rather than argv.
+	want := []string{"--acp"}
 	if spec.Path != "qwen" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want qwen %#v", spec.Path, spec.Args, want)
 	}

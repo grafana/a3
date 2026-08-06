@@ -1,4 +1,8 @@
 // Package opencode implements OpenCode command construction and JSON parsing.
+//
+// Managed OpenCode conversations run the CLI as an Agent Client Protocol agent
+// and are driven by the shared acp runtime. Parse remains for exact commands
+// built by callers against `opencode run --format json`.
 package opencode
 
 import (
@@ -14,19 +18,18 @@ import (
 const maxActivityDetailBytes = 2048
 
 // Build returns the OpenCode CLI command for req.
+//
+// The prompt, resumed session, and model travel over the Agent Client Protocol
+// rather than argv. OpenCode's acp subcommand accepts no model flag, so the
+// model is applied through the protocol instead.
 func Build(req providers.Request) (providers.CommandSpec, error) {
-	if err := rejectManagedArgs(req.ExtraArgs, "--format"); err != nil {
+	if err := rejectManagedArgs(req.ExtraArgs,
+		"--format", "--session", "-s", "--continue", "-c", "--model", "-m", "--auto", "--prompt",
+	); err != nil {
 		return providers.CommandSpec{}, err
 	}
-	args := []string{"run"}
-	if req.Continuation != "" {
-		args = append(args, "--session", req.Continuation)
-	}
-	args = append(args, "--format", "json")
+	args := []string{"acp"}
 	args = append(args, req.ExtraArgs...)
-	if req.Prompt != "" {
-		args = append(args, "--", req.Prompt)
-	}
 	return providers.CommandSpec{
 		Path:    commandPath(req, "A3_OPENCODE_BIN", "opencode"),
 		Args:    args,

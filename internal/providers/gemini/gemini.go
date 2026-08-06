@@ -1,4 +1,8 @@
 // Package gemini implements Gemini CLI command construction and stream parsing.
+//
+// Managed Gemini conversations run the CLI as an Agent Client Protocol agent and
+// are driven by the shared acp runtime. Parse remains for exact commands built
+// by callers against Gemini's own stream-json output.
 package gemini
 
 import (
@@ -14,18 +18,16 @@ import (
 const maxActivityDetailBytes = 2048
 
 // Build returns the Gemini CLI command for req.
+//
+// The prompt, resumed session, and model travel over the Agent Client Protocol
+// rather than argv, so only the transport flag and caller arguments appear here.
 func Build(req providers.Request) (providers.CommandSpec, error) {
-	if err := rejectManagedArgs(req.ExtraArgs, "--output-format", "-o"); err != nil {
+	if err := rejectManagedArgs(req.ExtraArgs,
+		"--acp", "--experimental-acp", "--output-format", "-o", "--prompt", "-p", "--prompt-interactive", "-i", "--resume", "-r",
+	); err != nil {
 		return providers.CommandSpec{}, err
 	}
-	args := []string{}
-	if req.Prompt != "" {
-		args = append(args, "--prompt", req.Prompt)
-	}
-	if req.Continuation != "" {
-		args = append(args, "--resume", req.Continuation)
-	}
-	args = append(args, "--output-format", "stream-json")
+	args := []string{"--acp"}
 	args = append(args, req.ExtraArgs...)
 	return providers.CommandSpec{
 		Path:    commandPath(req, "A3_GEMINI_BIN", "gemini"),

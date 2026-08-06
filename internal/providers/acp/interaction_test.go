@@ -78,7 +78,7 @@ func TestPermissionTitlesFollowTheToolCallKind(t *testing.T) {
 	}
 }
 
-func TestPermissionFallsBackToTheRequestIDAndRawInput(t *testing.T) {
+func TestPermissionGeneratesAnIDAndFallsBackToRawInput(t *testing.T) {
 	t.Parallel()
 
 	stdin := &recordingWriteCloser{}
@@ -91,8 +91,8 @@ func TestPermissionFallsBackToTheRequestIDAndRawInput(t *testing.T) {
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":12,"method":"session/request_permission","params":{"sessionId":"ses_1","toolCall":{"kind":"edit","rawInput":{"file_path":"/repo/main.go"}},"options":[{"optionId":"allow","kind":"allow_once","name":"Allow"}]}}`)
 
 	interaction := <-interactions
-	if interaction.ID != "12" {
-		t.Fatalf("ID = %q, want the request id", interaction.ID)
+	if interaction.ID != "acp-permission-1" {
+		t.Fatalf("ID = %q, want a generated interaction id", interaction.ID)
 	}
 	if interaction.Prompt != "/repo/main.go" {
 		t.Fatalf("prompt = %q, want the raw input path", interaction.Prompt)
@@ -156,7 +156,7 @@ func TestInvalidPermissionRepliesAreRejectedWithoutWriting(t *testing.T) {
 			if !errors.Is(err, ErrInvalidInteractionResponse) {
 				t.Fatalf("error = %v, want ErrInvalidInteractionResponse", err)
 			}
-			if got := stdin.line(3); got != "" {
+			if got := stdin.lineNow(3); got != "" {
 				t.Fatalf("unexpected provider write: %s", got)
 			}
 			// The prompt stays valid so the caller can retry.

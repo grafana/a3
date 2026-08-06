@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestStartInitializesWithClientCapabilities(t *testing.T) {
@@ -30,8 +31,8 @@ func TestStartInitializesWithClientCapabilities(t *testing.T) {
 	assertRequest(t, stdin.line(0), 1, "initialize", map[string]any{
 		"protocolVersion": float64(1),
 		"clientCapabilities": map[string]any{
-			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
-			"terminal": false,
+			"auth": map[string]any{},
+			"fs":   map[string]any{},
 		},
 	})
 }
@@ -62,7 +63,7 @@ func TestNewSessionCarriesWorkdirThenPromptsOnce(t *testing.T) {
 		"sessionId": "ses_1",
 		"prompt":    []any{map[string]any{"type": "text", "text": "review"}},
 	})
-	if got := stdin.line(3); got != "" {
+	if got := stdin.lineNow(3); got != "" {
 		t.Fatalf("unexpected extra write: %s", got)
 	}
 }
@@ -129,12 +130,14 @@ func TestModelIsAppliedBeforeTheFirstPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}`)
-	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1"}}`)
-	assertRequest(t, stdin.line(2), 3, "session/set_model", map[string]any{
+	stdin.line(1)
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1","configOptions":[{"type":"select","id":"model","name":"Model","category":"model","currentValue":"default","options":[{"name":"Claude Haiku","value":"anthropic/claude-haiku-4-5"}]}]}}`)
+	assertRequest(t, stdin.line(2), 3, "session/set_config_option", map[string]any{
 		"sessionId": "ses_1",
-		"modelId":   "anthropic/claude-haiku-4-5",
+		"configId":  "model",
+		"value":     "anthropic/claude-haiku-4-5",
 	})
-	if got := stdin.line(3); got != "" {
+	if got := stdin.lineNow(3); got != "" {
 		t.Fatalf("prompt sent before the model was applied: %s", got)
 	}
 
@@ -158,7 +161,9 @@ func TestUnsupportedModelFailsTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}`)
-	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1"}}`)
+	stdin.line(1)
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1","configOptions":[{"type":"select","id":"model","name":"Model","category":"model","currentValue":"default","options":[]}]}}`)
+	stdin.line(2)
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}`)
 
 	err := <-failures
@@ -177,6 +182,7 @@ func TestAuthenticatesOnceWhenSessionCreationRequiresIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"cursor_login","name":"Cursor Login"}]}}`)
+	stdin.line(1)
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}`)
 	assertRequest(t, stdin.line(2), 3, "authenticate", map[string]any{"methodId": "cursor_login"})
 
@@ -200,7 +206,9 @@ func TestSessionFailureSurvivesAFailedAuthenticationAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"gemini-api-key"}]}}`)
+	stdin.line(1)
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Gemini API key is missing"}}`)
+	stdin.line(2)
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"no API key configured"}}`)
 
 	err := <-failures
@@ -222,13 +230,14 @@ func TestSessionFailsWithoutAnAuthenticationMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}`)
+	stdin.line(1)
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"workspace not trusted"}}`)
 
 	err := <-failures
 	if !strings.Contains(err.Error(), "workspace not trusted") {
 		t.Fatalf("error = %v, want the session failure", err)
 	}
-	if got := stdin.line(2); got != "" {
+	if got := stdin.lineNow(2); got != "" {
 		t.Fatalf("unexpected write after the session failed: %s", got)
 	}
 }
@@ -241,13 +250,15 @@ func TestSessionUpdatesBecomeTextAndActivities(t *testing.T) {
 		mu         sync.Mutex
 		text       []Text
 		activities []Activity
+		updates    = make(chan struct{}, 8)
 	)
 	runtime := NewRuntime(stdin, Config{Agent: "gemini"}, Callbacks{
-		Text: func(event Text) { mu.Lock(); text = append(text, event); mu.Unlock() },
+		Text: func(event Text) { mu.Lock(); text = append(text, event); mu.Unlock(); updates <- struct{}{} },
 		Activity: func(event Activity) {
 			mu.Lock()
 			activities = append(activities, event)
 			mu.Unlock()
+			updates <- struct{}{}
 		},
 	})
 	startSession(t, runtime, stdin)
@@ -263,6 +274,9 @@ func TestSessionUpdatesBecomeTextAndActivities(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_1","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}}`,
 	} {
 		runtime.HandleLine(line)
+	}
+	for range 6 {
+		<-updates
 	}
 
 	mu.Lock()
@@ -389,7 +403,7 @@ func TestFollowUpPromptsAreSentOneAtATime(t *testing.T) {
 	if err := runtime.Send(context.Background(), "third"); err != nil {
 		t.Fatal(err)
 	}
-	if got := stdin.line(3); got != "" {
+	if got := stdin.lineNow(3); got != "" {
 		t.Fatalf("follow-up sent while the first prompt was in flight: %s", got)
 	}
 
@@ -418,6 +432,7 @@ func TestSendBeforeTheSessionExistsIsQueued(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}`)
+	stdin.line(1)
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1"}}`)
 	assertRequest(t, stdin.line(2), 3, "session/prompt", map[string]any{
 		"sessionId": "ses_1",
@@ -470,9 +485,10 @@ func TestInterruptBeforeTheSessionExistsIsSentOnce(t *testing.T) {
 	}
 
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}`)
+	stdin.line(1)
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1"}}`)
 	assertNotification(t, stdin.line(2), "session/cancel", map[string]any{"sessionId": "ses_1"})
-	if got := stdin.line(4); got != "" {
+	if got := stdin.lineNow(4); got != "" {
 		t.Fatalf("unexpected extra write: %s", got)
 	}
 }
@@ -597,7 +613,11 @@ func startSession(t *testing.T, runtime *Runtime, stdin *recordingWriteCloser) {
 		t.Fatal(err)
 	}
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}`)
+	stdin.line(1)
 	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"ses_1"}}`)
+	if runtime.config.Prompt != "" {
+		stdin.line(2)
+	}
 }
 
 func assertRequest(t *testing.T, line string, id int, method string, params map[string]any) {
@@ -647,6 +667,19 @@ func (w *recordingWriteCloser) Close() error {
 }
 
 func (w *recordingWriteCloser) line(index int) string {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if line := w.lineNow(index); line != "" {
+			return line
+		}
+		if w.closed() || time.Now().After(deadline) {
+			return ""
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (w *recordingWriteCloser) lineNow(index int) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	lines := bytes.Split(bytes.TrimSpace(w.buffer.Bytes()), []byte{'\n'})

@@ -1,11 +1,9 @@
-// Package acp owns the Agent Client Protocol JSON-RPC transport shared by every
-// a3 provider whose CLI exposes an ACP agent over stdio.
+// Package acp adapts Agent Client Protocol agents onto a3's provider-neutral
+// conversation runtime.
 //
-// One Runtime drives one agent process: it performs the initialize handshake,
-// creates or loads a session, sends prompts, projects session updates into
-// provider-neutral text and activities, and maps permission requests into
-// provider-neutral interactions. Provider packages own only their command
-// construction; the protocol lives here so all ACP providers behave alike.
+// coder/acp-go-sdk owns the ACP JSON-RPC transport and wire types. This package
+// owns a3-specific session orchestration, prompt queuing, activity projection,
+// interaction mapping, and process shutdown.
 package acp
 
 import (
@@ -14,15 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
-)
 
-// protocolVersion is the ACP major version a3 speaks.
-const protocolVersion = 1
+	acpsdk "github.com/coder/acp-go-sdk"
+)
 
 // maxActivityDetailBytes bounds provider detail copied into activities.
 const maxActivityDetailBytes = 2048
@@ -81,92 +78,113 @@ type Callbacks struct {
 	Error        func(error)
 }
 
-// pendingKind classifies one outstanding client request.
-type pendingKind uint8
-
-const (
-	pendingInitialize pendingKind = iota + 1
-	pendingAuthenticate
-	pendingSession
-	pendingModel
-	pendingPrompt
-)
+type requestWait struct {
+	id   string
+	done chan struct{}
+}
 
 // Runtime manages one ACP agent connection over stdio.
 type Runtime struct {
-	stdin     io.WriteCloser
-	config    Config
-	callbacks Callbacks
+	stdin       *lockedWriteCloser
+	agentOutput *io.PipeWriter
+	conn        *acpsdk.ClientSideConnection
+	ctx         context.Context
+	cancel      context.CancelFunc
+	config      Config
+	callbacks   Callbacks
+	wake        chan struct{}
+	startReady  chan struct{}
+	startOnce   sync.Once
 
-	writeMu sync.Mutex
-	mu      sync.Mutex
+	mu sync.Mutex
 
-	nextID      int64
-	pending     map[int64]pendingKind
-	permissions map[string]*permissionRequest
+	started      bool
+	request      *requestWait
+	queued       []string
+	closing      bool
+	settled      bool
+	loading      bool
+	sessionID    string
+	promptActive bool
+	interrupt    bool
 
-	authMethod    string
-	authenticated bool
-	sessionError  error
-
-	loadSession bool
-	loading     bool
-	sessionID   string
-
-	promptInFlight   bool
-	queued           []string
-	closing          bool
-	interruptPending bool
-	stdinClosed      bool
-	settled          bool
-
-	active    map[string]Activity
-	toolCalls map[string]Activity
+	nextPermissionID int64
+	permissions      map[string]*permissionRequest
+	active           map[string]Activity
+	toolCalls        map[string]Activity
 }
 
 // NewRuntime creates an ACP runtime writing client messages to stdin.
 func NewRuntime(stdin io.WriteCloser, config Config, callbacks Callbacks) *Runtime {
-	return &Runtime{
-		stdin:       stdin,
+	ctx, cancel := context.WithCancel(context.Background())
+	agentOutput, sdkInput := io.Pipe()
+	input := &lockedWriteCloser{writer: stdin}
+	runtime := &Runtime{
+		stdin:       input,
+		agentOutput: sdkInput,
+		ctx:         ctx,
+		cancel:      cancel,
 		config:      config,
 		callbacks:   callbacks,
-		pending:     make(map[int64]pendingKind),
+		wake:        make(chan struct{}, 1),
+		startReady:  make(chan struct{}),
 		permissions: make(map[string]*permissionRequest),
 		active:      make(map[string]Activity),
 		toolCalls:   make(map[string]Activity),
 	}
+	if config.Prompt != "" {
+		runtime.queued = append(runtime.queued, config.Prompt)
+	}
+	input.observe = runtime.observeClientWrite
+	runtime.conn = acpsdk.NewClientSideConnection(runtime, input, agentOutput)
+	runtime.conn.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return runtime
 }
 
 // Start begins the mandatory initialize handshake.
 func (r *Runtime) Start() error {
-	return r.request(pendingInitialize, "initialize", map[string]any{
-		"protocolVersion": protocolVersion,
-		"clientCapabilities": map[string]any{
-			// a3 keeps the provider inside its own subprocess boundary, so it
-			// offers no client-side filesystem or terminal delegation.
-			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
-			"terminal": false,
-		},
-	})
+	r.mu.Lock()
+	if r.started {
+		r.mu.Unlock()
+		return fmt.Errorf("%s ACP runtime already started", r.config.Agent)
+	}
+	if r.settled {
+		r.mu.Unlock()
+		return fmt.Errorf("%s ACP runtime is closed", r.config.Agent)
+	}
+	r.started = true
+	r.mu.Unlock()
+
+	go r.run()
+	<-r.startReady
+	return nil
 }
 
-// HandleLine consumes one ACP JSON-RPC record from agent stdout.
+// HandleLine validates and forwards one ACP JSON-RPC record from agent stdout
+// to the SDK. Responses wait until a3 has applied their state transition so
+// process EOF cannot overtake terminal completion.
 func (r *Runtime) HandleLine(line string) {
 	if strings.TrimSpace(line) == "" {
 		return
 	}
-	var message rpcMessage
+	var message struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+	}
 	if err := json.Unmarshal([]byte(line), &message); err != nil {
 		r.fail(fmt.Errorf("decode %s ACP JSON-RPC: %w", r.config.Agent, err))
 		return
 	}
-	switch {
-	case message.Method != "" && hasID(message.ID):
-		r.handleAgentRequest(message.ID, message.Method, message.Params)
-	case message.Method != "":
-		r.handleNotification(message.Method, message.Params)
-	case hasID(message.ID):
-		r.handleResponse(message.ID, message.Result, message.Error)
+
+	wait := r.responseWait(message.ID, message.Method)
+	if _, err := io.WriteString(r.agentOutput, line+"\n"); err != nil {
+		if !r.Completed() && !errors.Is(err, io.ErrClosedPipe) {
+			r.fail(fmt.Errorf("forward %s ACP JSON-RPC: %w", r.config.Agent, err))
+		}
+		return
+	}
+	if wait != nil {
+		<-wait.done
 	}
 }
 
@@ -180,13 +198,14 @@ func (r *Runtime) Send(ctx context.Context, text string) error {
 		return err
 	}
 	r.mu.Lock()
-	if r.settled || r.closing || r.stdinClosed {
+	if r.settled || r.closing {
 		r.mu.Unlock()
 		return fmt.Errorf("%s ACP input is closed", r.config.Agent)
 	}
 	r.queued = append(r.queued, text)
 	r.mu.Unlock()
-	return r.advance()
+	r.signal()
+	return nil
 }
 
 // Interrupt asks the agent to cancel the active prompt turn. Before the session
@@ -199,18 +218,18 @@ func (r *Runtime) Interrupt(ctx context.Context) error {
 		return err
 	}
 	r.mu.Lock()
-	if r.settled || r.stdinClosed {
+	if r.settled {
 		r.mu.Unlock()
 		return nil
 	}
 	if r.sessionID == "" {
-		r.interruptPending = true
+		r.interrupt = true
 		r.mu.Unlock()
 		return nil
 	}
 	sessionID := r.sessionID
 	r.mu.Unlock()
-	return r.cancelSession(sessionID)
+	return r.cancelSession(ctx, sessionID)
 }
 
 // FinishInput reports that no further prompts will be sent. The run settles once
@@ -223,7 +242,8 @@ func (r *Runtime) FinishInput() error {
 	}
 	r.closing = true
 	r.mu.Unlock()
-	return r.advance()
+	r.signal()
+	return nil
 }
 
 // Stop cancels the active turn and settles the run as stopped.
@@ -236,12 +256,12 @@ func (r *Runtime) Stop() error {
 	r.closing = true
 	r.queued = nil
 	sessionID := r.sessionID
-	inFlight := r.promptInFlight
+	inFlight := r.promptActive
 	r.mu.Unlock()
 
 	var cancelErr error
 	if sessionID != "" && inFlight {
-		cancelErr = r.cancelSession(sessionID)
+		cancelErr = r.cancelSession(context.Background(), sessionID)
 	}
 	r.complete("stopped", nil)
 	return cancelErr
@@ -254,324 +274,422 @@ func (r *Runtime) Completed() bool {
 	return r.settled
 }
 
-func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage, rpcErr *rpcError) {
-	requestID, ok := numericID(id)
+func (r *Runtime) run() {
+	defer r.startOnce.Do(func() { close(r.startReady) })
+
+	initialized, ok := r.initialize()
 	if !ok {
 		return
 	}
-	r.mu.Lock()
-	kind, known := r.pending[requestID]
-	delete(r.pending, requestID)
-	r.mu.Unlock()
-	if !known {
-		return
-	}
 
-	if rpcErr != nil {
-		r.handleRequestFailure(kind, rpcErr)
-		return
-	}
-	switch kind {
-	case pendingInitialize:
-		r.handleInitialized(result)
-	case pendingAuthenticate:
-		r.mu.Lock()
-		r.authenticated = true
-		r.mu.Unlock()
-		r.openSession()
-	case pendingSession:
-		r.handleSessionOpened(result)
-	case pendingModel:
-		if err := r.advance(); err != nil {
-			r.fail(err)
-		}
-	case pendingPrompt:
-		r.handlePromptResult(result)
-	}
-}
-
-// handleRequestFailure fails the run, except that a rejected session request
-// retries once behind the agent's own authentication method.
-func (r *Runtime) handleRequestFailure(kind pendingKind, rpcErr *rpcError) {
-	switch kind {
-	case pendingSession:
-		r.mu.Lock()
-		method := r.authMethod
-		retry := method != "" && !r.authenticated
-		if retry {
-			r.sessionError = fmt.Errorf("%s ACP session: %s", r.config.Agent, rpcErr.Message)
-		}
-		r.mu.Unlock()
-		if !retry {
-			r.fail(fmt.Errorf("%s ACP session: %s", r.config.Agent, rpcErr.Message))
+	sessionID, options, err, sessionWait := r.openSession(initialized.AgentCapabilities.LoadSession)
+	if err != nil {
+		if r.Completed() {
+			r.endRequest(sessionWait)
 			return
 		}
-		if err := r.request(pendingAuthenticate, "authenticate", map[string]any{"methodId": method}); err != nil {
-			r.fail(fmt.Errorf("write %s ACP authenticate: %w", r.config.Agent, err))
-		}
-	case pendingAuthenticate:
-		// Report why the session was refused rather than how authentication failed.
-		r.mu.Lock()
-		sessionErr := r.sessionError
-		r.mu.Unlock()
-		if sessionErr == nil {
-			sessionErr = fmt.Errorf("%s ACP authenticate: %s", r.config.Agent, rpcErr.Message)
-		}
-		r.fail(sessionErr)
-	case pendingModel:
-		r.fail(fmt.Errorf("%s cannot select model %q: %s", r.config.Agent, r.config.Model, rpcErr.Message))
-	case pendingPrompt:
-		r.fail(fmt.Errorf("%s ACP prompt: %s", r.config.Agent, rpcErr.Message))
-	default:
-		r.fail(fmt.Errorf("%s ACP initialize: %s", r.config.Agent, rpcErr.Message))
-	}
-}
-
-func (r *Runtime) handleInitialized(result json.RawMessage) {
-	var response struct {
-		AgentCapabilities struct {
-			LoadSession bool `json:"loadSession"`
-		} `json:"agentCapabilities"`
-		AuthMethods []struct {
-			ID string `json:"id"`
-		} `json:"authMethods"`
-	}
-	if err := json.Unmarshal(result, &response); err != nil {
-		r.fail(fmt.Errorf("decode %s ACP initialize result: %w", r.config.Agent, err))
-		return
-	}
-	r.mu.Lock()
-	r.loadSession = response.AgentCapabilities.LoadSession
-	if len(response.AuthMethods) > 0 {
-		r.authMethod = response.AuthMethods[0].ID
-	}
-	r.mu.Unlock()
-	r.openSession()
-}
-
-func (r *Runtime) openSession() {
-	r.mu.Lock()
-	if r.settled || r.stdinClosed {
-		r.mu.Unlock()
-		return
-	}
-	method := "session/new"
-	params := map[string]any{"cwd": r.config.Workdir, "mcpServers": []any{}}
-	if r.config.Session != "" && r.loadSession {
-		method = "session/load"
-		params["sessionId"] = r.config.Session
-		// session/load replays the whole conversation before it returns. Hold
-		// replayed updates back so resumed work does not restate old content.
-		r.loading = true
-	}
-	r.mu.Unlock()
-
-	if err := r.request(pendingSession, method, params); err != nil {
-		r.fail(fmt.Errorf("write %s ACP %s: %w", r.config.Agent, method, err))
-	}
-}
-
-func (r *Runtime) handleSessionOpened(result json.RawMessage) {
-	var response struct {
-		SessionID string `json:"sessionId"`
-	}
-	if len(result) > 0 && string(result) != "null" {
-		if err := json.Unmarshal(result, &response); err != nil {
-			r.fail(fmt.Errorf("decode %s ACP session result: %w", r.config.Agent, err))
+		sessionErr := fmt.Errorf("%s ACP session: %s", r.config.Agent, requestErrorMessage(err))
+		authMethod := firstAuthMethodID(initialized.AuthMethods)
+		if authMethod == "" {
+			r.fail(sessionErr)
+			r.endRequest(sessionWait)
 			return
 		}
-	}
-	sessionID := response.SessionID
-	if sessionID == "" {
-		sessionID = r.config.Session
+		r.endRequest(sessionWait)
+		authErr, authWait := r.authenticate(authMethod)
+		if authErr != nil {
+			if r.Completed() {
+				r.endRequest(authWait)
+				return
+			}
+			r.fail(sessionErr)
+			r.endRequest(authWait)
+			return
+		}
+		r.endRequest(authWait)
+		sessionID, options, err, sessionWait = r.openSession(initialized.AgentCapabilities.LoadSession)
+		if err != nil {
+			if r.Completed() {
+				r.endRequest(sessionWait)
+				return
+			}
+			r.fail(fmt.Errorf("%s ACP session: %s", r.config.Agent, requestErrorMessage(err)))
+			r.endRequest(sessionWait)
+			return
+		}
 	}
 	if sessionID == "" {
 		r.fail(fmt.Errorf("%s ACP session: missing session id", r.config.Agent))
+		r.endRequest(sessionWait)
 		return
 	}
 
 	r.mu.Lock()
+	if r.settled {
+		r.mu.Unlock()
+		r.endRequest(sessionWait)
+		return
+	}
 	r.sessionID = sessionID
-	r.loading = false
-	interrupt := r.interruptPending
-	r.interruptPending = false
+	interrupt := r.interrupt
+	r.interrupt = false
 	r.mu.Unlock()
 
 	if r.callbacks.Continuation != nil {
 		if err := r.callbacks.Continuation(sessionID); err != nil {
 			r.fail(fmt.Errorf("capture %s session: %w", r.config.Agent, err))
+			r.endRequest(sessionWait)
 			return
 		}
 	}
 	if interrupt {
-		if err := r.cancelSession(sessionID); err != nil {
+		if err := r.cancelSession(r.ctx, sessionID); err != nil {
 			r.fail(fmt.Errorf("write %s ACP session/cancel: %w", r.config.Agent, err))
+			r.endRequest(sessionWait)
 			return
 		}
 	}
+	var modelConfig acpsdk.SessionConfigId
 	if r.config.Model != "" {
-		if err := r.request(pendingModel, "session/set_model", map[string]any{
-			"sessionId": sessionID, "modelId": r.config.Model,
-		}); err != nil {
-			r.fail(fmt.Errorf("write %s ACP session/set_model: %w", r.config.Agent, err))
-		}
-		return
-	}
-	if err := r.advance(); err != nil {
-		r.fail(err)
-	}
-}
-
-func (r *Runtime) handlePromptResult(result json.RawMessage) {
-	var response struct {
-		StopReason string `json:"stopReason"`
-	}
-	if len(result) > 0 && string(result) != "null" {
-		if err := json.Unmarshal(result, &response); err != nil {
-			r.fail(fmt.Errorf("decode %s ACP prompt result: %w", r.config.Agent, err))
+		configID, ok := modelConfigID(options)
+		if !ok {
+			r.fail(fmt.Errorf("%s cannot select model %q: agent advertised no model configuration", r.config.Agent, r.config.Model))
+			r.endRequest(sessionWait)
 			return
 		}
+		modelConfig = configID
 	}
-	r.mu.Lock()
-	r.promptInFlight = false
-	r.mu.Unlock()
+	r.endRequest(sessionWait)
 
-	if response.StopReason == "cancelled" {
-		r.complete("stopped", nil)
-		return
-	}
-	if err := r.advance(); err != nil {
-		r.fail(err)
-	}
-}
-
-// advance sends the next queued prompt, or settles the run when input has
-// finished and no prompt work remains.
-func (r *Runtime) advance() error {
-	r.mu.Lock()
-	if r.settled || r.sessionID == "" || r.promptInFlight {
-		r.mu.Unlock()
-		return nil
-	}
-	if _, waiting := r.pendingKindLocked(pendingModel); waiting {
-		r.mu.Unlock()
-		return nil
-	}
-	if r.config.Prompt != "" {
-		prompt := r.config.Prompt
-		r.config.Prompt = ""
-		r.promptInFlight = true
-		sessionID := r.sessionID
-		r.mu.Unlock()
-		return r.sendPrompt(sessionID, prompt)
-	}
-	if len(r.queued) > 0 {
-		prompt := r.queued[0]
-		r.queued = r.queued[1:]
-		r.promptInFlight = true
-		sessionID := r.sessionID
-		r.mu.Unlock()
-		return r.sendPrompt(sessionID, prompt)
-	}
-	closing := r.closing
-	r.mu.Unlock()
-	if closing {
-		r.complete("completed", nil)
-	}
-	return nil
-}
-
-func (r *Runtime) pendingKindLocked(kind pendingKind) (int64, bool) {
-	for id, pending := range r.pending {
-		if pending == kind {
-			return id, true
+	if r.config.Model != "" {
+		modelErr, modelWait := r.setModel(sessionID, modelConfig, r.config.Model)
+		if modelErr != nil {
+			if r.Completed() {
+				r.endRequest(modelWait)
+				return
+			}
+			r.fail(fmt.Errorf("%s cannot select model %q: %s", r.config.Agent, r.config.Model, requestErrorMessage(modelErr)))
+			r.endRequest(modelWait)
+			return
 		}
+		r.endRequest(modelWait)
 	}
-	return 0, false
+
+	r.runPrompts(sessionID)
 }
 
-func (r *Runtime) sendPrompt(sessionID, text string) error {
-	err := r.request(pendingPrompt, "session/prompt", map[string]any{
-		"sessionId": sessionID,
-		"prompt":    []any{map[string]any{"type": "text", "text": text}},
+func (r *Runtime) initialize() (acpsdk.InitializeResponse, bool) {
+	wait := r.beginRequest()
+	defer r.endRequest(wait)
+
+	response, err := r.conn.Initialize(r.ctx, acpsdk.InitializeRequest{
+		ProtocolVersion: acpsdk.ProtocolVersion(acpsdk.ProtocolVersionNumber),
+		ClientCapabilities: acpsdk.ClientCapabilities{
+			Fs:       acpsdk.FileSystemCapabilities{},
+			Terminal: false,
+		},
 	})
 	if err != nil {
-		r.mu.Lock()
-		r.promptInFlight = false
-		r.mu.Unlock()
-		return fmt.Errorf("write %s ACP session/prompt: %w", r.config.Agent, err)
+		if !r.Completed() {
+			r.fail(fmt.Errorf("%s ACP initialize: %s", r.config.Agent, requestErrorMessage(err)))
+		}
+		return acpsdk.InitializeResponse{}, false
 	}
-	return nil
+	if response.ProtocolVersion != acpsdk.ProtocolVersion(acpsdk.ProtocolVersionNumber) {
+		r.fail(fmt.Errorf("%s ACP initialize: unsupported protocol version %d", r.config.Agent, response.ProtocolVersion))
+		return acpsdk.InitializeResponse{}, false
+	}
+	return response, true
 }
 
-func (r *Runtime) cancelSession(sessionID string) error {
-	return r.notify("session/cancel", map[string]any{"sessionId": sessionID})
+func (r *Runtime) authenticate(methodID string) (error, *requestWait) {
+	wait := r.beginRequest()
+	_, err := r.conn.Authenticate(r.ctx, acpsdk.AuthenticateRequest{MethodId: methodID})
+	return err, wait
 }
 
-func (r *Runtime) handleNotification(method string, params json.RawMessage) {
-	if method != "session/update" {
+func (r *Runtime) openSession(loadSupported bool) (string, []acpsdk.SessionConfigOption, error, *requestWait) {
+	if r.config.Session != "" && loadSupported {
+		r.mu.Lock()
+		r.loading = true
+		r.mu.Unlock()
+
+		wait := r.beginRequest()
+		response, err := r.conn.LoadSession(r.ctx, acpsdk.LoadSessionRequest{
+			SessionId:  acpsdk.SessionId(r.config.Session),
+			Cwd:        r.config.Workdir,
+			McpServers: []acpsdk.McpServer{},
+		})
+		r.mu.Lock()
+		r.loading = false
+		r.mu.Unlock()
+		return r.config.Session, response.ConfigOptions, err, wait
+	}
+
+	wait := r.beginRequest()
+	response, err := r.conn.NewSession(r.ctx, acpsdk.NewSessionRequest{
+		Cwd:        r.config.Workdir,
+		McpServers: []acpsdk.McpServer{},
+	})
+	return string(response.SessionId), response.ConfigOptions, err, wait
+}
+
+func (r *Runtime) setModel(sessionID string, configID acpsdk.SessionConfigId, model string) (error, *requestWait) {
+	wait := r.beginRequest()
+	_, err := r.conn.SetSessionConfigOption(r.ctx, acpsdk.SetSessionConfigOptionRequest{
+		ValueId: &acpsdk.SetSessionConfigOptionValueId{
+			SessionId: acpsdk.SessionId(sessionID),
+			ConfigId:  configID,
+			Value:     acpsdk.SessionConfigValueId(model),
+		},
+	})
+	return err, wait
+}
+
+func (r *Runtime) runPrompts(sessionID string) {
+	for {
+		text, ok := r.nextPrompt()
+		if !ok {
+			return
+		}
+
+		wait := r.beginRequest()
+		response, err := r.conn.Prompt(r.ctx, acpsdk.PromptRequest{
+			SessionId: acpsdk.SessionId(sessionID),
+			Prompt:    []acpsdk.ContentBlock{acpsdk.TextBlock(text)},
+		})
+
+		r.mu.Lock()
+		r.promptActive = false
+		settled := r.settled
+		closing := r.closing
+		queued := len(r.queued)
+		r.mu.Unlock()
+		if settled {
+			r.endRequest(wait)
+			return
+		}
+		if err != nil {
+			r.fail(fmt.Errorf("%s ACP prompt: %s", r.config.Agent, requestErrorMessage(err)))
+			r.endRequest(wait)
+			return
+		}
+		if response.StopReason == acpsdk.StopReasonCancelled {
+			r.complete("stopped", nil)
+			r.endRequest(wait)
+			return
+		}
+		if closing && queued == 0 {
+			r.complete("completed", nil)
+			r.endRequest(wait)
+			return
+		}
+		r.endRequest(wait)
+	}
+}
+
+func (r *Runtime) nextPrompt() (string, bool) {
+	for {
+		r.mu.Lock()
+		if r.settled {
+			r.mu.Unlock()
+			return "", false
+		}
+		if len(r.queued) > 0 {
+			text := r.queued[0]
+			r.queued = r.queued[1:]
+			r.promptActive = true
+			r.mu.Unlock()
+			return text, true
+		}
+		if r.closing {
+			r.mu.Unlock()
+			r.complete("completed", nil)
+			return "", false
+		}
+		r.mu.Unlock()
+
+		select {
+		case <-r.ctx.Done():
+			return "", false
+		case <-r.wake:
+		}
+	}
+}
+
+func (r *Runtime) cancelSession(ctx context.Context, sessionID string) error {
+	return r.conn.Cancel(ctx, acpsdk.CancelNotification{SessionId: acpsdk.SessionId(sessionID)})
+}
+
+func (r *Runtime) signal() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (r *Runtime) beginRequest() *requestWait {
+	wait := &requestWait{done: make(chan struct{})}
+	r.mu.Lock()
+	r.request = wait
+	r.mu.Unlock()
+	return wait
+}
+
+func (r *Runtime) endRequest(wait *requestWait) {
+	r.mu.Lock()
+	if r.request == wait {
+		r.request = nil
+	}
+	r.mu.Unlock()
+	close(wait.done)
+}
+
+func (r *Runtime) observeClientWrite(data []byte) {
+	var message struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+	}
+	if json.Unmarshal(data, &message) != nil || message.Method == "" || !hasJSONRPCID(message.ID) {
 		return
+	}
+	r.startOnce.Do(func() { close(r.startReady) })
+	r.mu.Lock()
+	if r.request != nil && r.request.id == "" {
+		r.request.id = strings.TrimSpace(string(message.ID))
+	}
+	r.mu.Unlock()
+}
+
+func (r *Runtime) responseWait(id json.RawMessage, method string) *requestWait {
+	if method != "" || !hasJSONRPCID(id) {
+		return nil
 	}
 	r.mu.Lock()
-	loading := r.loading
-	r.mu.Unlock()
-	if loading {
-		return
+	defer r.mu.Unlock()
+	if r.request == nil || r.request.id != strings.TrimSpace(string(id)) {
+		return nil
 	}
+	return r.request
+}
 
-	var event struct {
-		Update struct {
-			SessionUpdate string          `json:"sessionUpdate"`
-			MessageID     string          `json:"messageId"`
-			Content       contentBlock    `json:"content"`
-			ToolCallID    string          `json:"toolCallId"`
-			Title         string          `json:"title"`
-			Kind          string          `json:"kind"`
-			Status        string          `json:"status"`
-			RawInput      json.RawMessage `json:"rawInput"`
-			Entries       []struct {
-				Content string `json:"content"`
-				Status  string `json:"status"`
-			} `json:"entries"`
-		} `json:"update"`
-	}
-	if json.Unmarshal(params, &event) != nil {
-		return
-	}
+func hasJSONRPCID(id json.RawMessage) bool {
+	value := strings.TrimSpace(string(id))
+	return value != "" && value != "null"
+}
 
-	update := event.Update
-	switch update.SessionUpdate {
-	case "agent_message_chunk":
-		if text := update.Content.text(); text != "" && r.callbacks.Text != nil {
-			r.callbacks.Text(Text{ID: update.MessageID, Delta: text})
+func firstAuthMethodID(methods []acpsdk.AuthMethod) string {
+	for _, method := range methods {
+		switch {
+		case method.Agent != nil:
+			return method.Agent.Id
+		case method.EnvVar != nil:
+			return method.EnvVar.Id
+		case method.Terminal != nil:
+			return method.Terminal.Id
 		}
-	case "agent_thought_chunk":
-		if text := update.Content.text(); text != "" {
+	}
+	return ""
+}
+
+func modelConfigID(options []acpsdk.SessionConfigOption) (acpsdk.SessionConfigId, bool) {
+	for _, option := range options {
+		if option.Select == nil {
+			continue
+		}
+		if option.Select.Category != nil && string(*option.Select.Category) == "model" {
+			return option.Select.Id, true
+		}
+		if strings.EqualFold(string(option.Select.Id), "model") {
+			return option.Select.Id, true
+		}
+	}
+	return "", false
+}
+
+func requestErrorMessage(err error) string {
+	var requestErr *acpsdk.RequestError
+	if errors.As(err, &requestErr) && requestErr.Message != "" {
+		return requestErr.Message
+	}
+	return err.Error()
+}
+
+// SessionUpdate projects typed ACP notifications into a3 stream events.
+func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNotification) error {
+	r.mu.Lock()
+	loading := r.loading
+	settled := r.settled
+	r.mu.Unlock()
+	if loading || settled {
+		return nil
+	}
+
+	update := notification.Update
+	switch {
+	case update.AgentMessageChunk != nil:
+		chunk := update.AgentMessageChunk
+		if text := contentBlockText(chunk.Content); text != "" && r.callbacks.Text != nil {
+			messageID := ""
+			if chunk.MessageId != nil {
+				messageID = *chunk.MessageId
+			}
+			r.callbacks.Text(Text{ID: messageID, Delta: text})
+		}
+	case update.AgentThoughtChunk != nil:
+		if text := contentBlockText(update.AgentThoughtChunk.Content); text != "" {
 			r.trackActivity(Activity{
 				ID: "thought", Kind: "reasoning", Status: "running", Label: "Reasoning", Detail: boundedDetail(text),
 			})
 		}
-	case "tool_call", "tool_call_update":
-		if update.ToolCallID == "" {
-			return
+	case update.ToolCall != nil:
+		toolCall := update.ToolCall
+		if toolCall.ToolCallId == "" {
+			return nil
 		}
-		kind, label := r.rememberToolCall(update.ToolCallID, update.Kind, update.Title)
+		kind, label := r.rememberToolCall(string(toolCall.ToolCallId), string(toolCall.Kind), toolCall.Title)
 		r.trackActivity(Activity{
-			ID:     update.ToolCallID,
+			ID:     string(toolCall.ToolCallId),
 			Kind:   kind,
-			Status: activityStatus(update.Status),
+			Status: activityStatus(string(toolCall.Status)),
 			Label:  label,
-			Detail: boundedDetail(rawInputDetail(update.RawInput)),
+			Detail: boundedDetail(rawInputDetail(toolCall.RawInput)),
 		})
-	case "plan":
-		if len(update.Entries) == 0 {
-			return
+	case update.ToolCallUpdate != nil:
+		toolCall := update.ToolCallUpdate
+		if toolCall.ToolCallId == "" {
+			return nil
 		}
-		labels := make([]string, 0, len(update.Entries))
-		label := update.Entries[0].Content
-		for _, entry := range update.Entries {
+		kind := ""
+		if toolCall.Kind != nil {
+			kind = string(*toolCall.Kind)
+		}
+		label := ""
+		if toolCall.Title != nil {
+			label = *toolCall.Title
+		}
+		status := ""
+		if toolCall.Status != nil {
+			status = string(*toolCall.Status)
+		}
+		kind, label = r.rememberToolCall(string(toolCall.ToolCallId), kind, label)
+		r.trackActivity(Activity{
+			ID:     string(toolCall.ToolCallId),
+			Kind:   kind,
+			Status: activityStatus(status),
+			Label:  label,
+			Detail: boundedDetail(rawInputDetail(toolCall.RawInput)),
+		})
+	case update.Plan != nil:
+		entries := update.Plan.Entries
+		if len(entries) == 0 {
+			return nil
+		}
+		labels := make([]string, 0, len(entries))
+		label := entries[0].Content
+		for _, entry := range entries {
 			labels = append(labels, entry.Content)
-			if entry.Status == "in_progress" {
+			if entry.Status == acpsdk.PlanEntryStatusInProgress {
 				label = entry.Content
 			}
 		}
@@ -579,20 +697,14 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 			ID: "plan", Kind: "plan", Status: "running", Label: label, Detail: boundedDetail(strings.Join(labels, ", ")),
 		})
 	}
+	return nil
 }
 
-// contentBlock is one ACP content block. Only text carries stream content that
-// a3 projects; other block types are recorded by the agent itself.
-type contentBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-}
-
-func (c contentBlock) text() string {
-	if c.Type != "" && c.Type != "text" {
+func contentBlockText(content acpsdk.ContentBlock) string {
+	if content.Text == nil {
 		return ""
 	}
-	return c.Text
+	return content.Text.Text
 }
 
 // activityKind maps an ACP tool-call kind onto a3's neutral activity kinds.
@@ -622,11 +734,15 @@ func activityStatus(status string) string {
 	}
 }
 
-func rawInputDetail(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" {
+func rawInputDetail(raw any) string {
+	if raw == nil {
 		return ""
 	}
-	return string(raw)
+	encoded, err := json.Marshal(raw)
+	if err != nil || string(encoded) == "null" {
+		return ""
+	}
+	return string(encoded)
 }
 
 func boundedDetail(detail string) string {
@@ -679,13 +795,13 @@ func (r *Runtime) trackActivity(event Activity) {
 	}
 }
 
-// complete settles the run exactly once: it terminalizes open activities in
-// deterministic order, cancels pending permissions, and closes agent input.
-func (r *Runtime) complete(status string, err error) {
+// complete settles the run exactly once: it terminalizes open activities,
+// cancels pending permissions, and closes both sides of the ACP transport.
+func (r *Runtime) complete(status string, err error) bool {
 	r.mu.Lock()
 	if r.settled {
 		r.mu.Unlock()
-		return
+		return false
 	}
 	r.settled = true
 	r.closing = true
@@ -707,6 +823,10 @@ func (r *Runtime) complete(status string, err error) {
 	r.permissions = make(map[string]*permissionRequest)
 	r.mu.Unlock()
 
+	r.cancel()
+	if closeErr := r.agentOutput.Close(); closeErr != nil && err == nil && !errors.Is(closeErr, io.ErrClosedPipe) {
+		err = fmt.Errorf("close %s ACP output adapter: %w", r.config.Agent, closeErr)
+	}
 	terminal := terminalStatus(status)
 	for _, event := range open {
 		event.Status = terminal
@@ -717,12 +837,13 @@ func (r *Runtime) complete(status string, err error) {
 	for _, permission := range permissions {
 		permission.resolveExternally()
 	}
-	if closeErr := r.closeStdin(); closeErr != nil && err == nil && !errors.Is(closeErr, io.ErrClosedPipe) {
+	if closeErr := r.stdin.Close(); closeErr != nil && err == nil && !errors.Is(closeErr, io.ErrClosedPipe) {
 		err = fmt.Errorf("close %s ACP input: %w", r.config.Agent, closeErr)
 	}
 	if r.callbacks.Complete != nil {
 		r.callbacks.Complete(Completion{Status: terminal, Err: err})
 	}
+	return true
 }
 
 func terminalStatus(status string) string {
@@ -738,104 +859,76 @@ func (r *Runtime) fail(err error) {
 	if err == nil {
 		return
 	}
-	r.complete("failed", err)
+	if !r.complete("failed", err) {
+		return
+	}
 	if r.callbacks.Error != nil {
 		r.callbacks.Error(err)
 	}
 }
 
-func (r *Runtime) request(kind pendingKind, method string, params any) error {
-	r.mu.Lock()
-	r.nextID++
-	id := r.nextID
-	r.pending[id] = kind
-	r.mu.Unlock()
+// Methods below satisfy acpsdk.Client. a3 deliberately advertises no client-
+// side filesystem or terminal delegation.
 
-	err := r.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
-	if err != nil {
-		r.mu.Lock()
-		delete(r.pending, id)
-		r.mu.Unlock()
+func (r *Runtime) ReadTextFile(context.Context, acpsdk.ReadTextFileRequest) (acpsdk.ReadTextFileResponse, error) {
+	return acpsdk.ReadTextFileResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodFsReadTextFile)
+}
+
+func (r *Runtime) WriteTextFile(context.Context, acpsdk.WriteTextFileRequest) (acpsdk.WriteTextFileResponse, error) {
+	return acpsdk.WriteTextFileResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodFsWriteTextFile)
+}
+
+func (r *Runtime) CreateTerminal(context.Context, acpsdk.CreateTerminalRequest) (acpsdk.CreateTerminalResponse, error) {
+	return acpsdk.CreateTerminalResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodTerminalCreate)
+}
+
+func (r *Runtime) KillTerminal(context.Context, acpsdk.KillTerminalRequest) (acpsdk.KillTerminalResponse, error) {
+	return acpsdk.KillTerminalResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodTerminalKill)
+}
+
+func (r *Runtime) TerminalOutput(context.Context, acpsdk.TerminalOutputRequest) (acpsdk.TerminalOutputResponse, error) {
+	return acpsdk.TerminalOutputResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodTerminalOutput)
+}
+
+func (r *Runtime) ReleaseTerminal(context.Context, acpsdk.ReleaseTerminalRequest) (acpsdk.ReleaseTerminalResponse, error) {
+	return acpsdk.ReleaseTerminalResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodTerminalRelease)
+}
+
+func (r *Runtime) WaitForTerminalExit(context.Context, acpsdk.WaitForTerminalExitRequest) (acpsdk.WaitForTerminalExitResponse, error) {
+	return acpsdk.WaitForTerminalExitResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodTerminalWaitForExit)
+}
+
+type lockedWriteCloser struct {
+	mu       sync.Mutex
+	writer   io.WriteCloser
+	observe  func([]byte)
+	isClosed bool
+}
+
+func (w *lockedWriteCloser) Write(data []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.isClosed {
+		return 0, io.ErrClosedPipe
 	}
-	return err
-}
-
-func (r *Runtime) notify(method string, params any) error {
-	return r.write(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
-}
-
-func (r *Runtime) respond(id json.RawMessage, result any) error {
-	return r.write(map[string]any{"jsonrpc": "2.0", "id": rawID(id), "result": result})
-}
-
-func (r *Runtime) respondError(id json.RawMessage, code int, message string) error {
-	return r.write(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      rawID(id),
-		"error":   map[string]any{"code": code, "message": message},
-	})
-}
-
-func (r *Runtime) write(message any) error {
-	encoded, err := json.Marshal(message)
-	if err != nil {
-		return err
+	if w.observe != nil {
+		w.observe(data)
 	}
-	encoded = append(encoded, '\n')
-
-	r.writeMu.Lock()
-	defer r.writeMu.Unlock()
-	r.mu.Lock()
-	closed := r.stdinClosed
-	r.mu.Unlock()
-	if closed {
-		return io.ErrClosedPipe
-	}
-	_, err = r.stdin.Write(encoded)
-	return err
+	return w.writer.Write(data)
 }
 
-func (r *Runtime) closeStdin() error {
-	r.mu.Lock()
-	if r.stdinClosed {
-		r.mu.Unlock()
+func (w *lockedWriteCloser) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.isClosed {
 		return nil
 	}
-	r.stdinClosed = true
-	r.mu.Unlock()
-
-	r.writeMu.Lock()
-	defer r.writeMu.Unlock()
-	return r.stdin.Close()
+	w.isClosed = true
+	return w.writer.Close()
 }
 
-type rpcMessage struct {
-	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params"`
-	Result json.RawMessage `json:"result"`
-	Error  *rpcError       `json:"error"`
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-func hasID(id json.RawMessage) bool {
-	value := strings.TrimSpace(string(id))
-	return value != "" && value != "null"
-}
-
-func numericID(id json.RawMessage) (int64, bool) {
-	value, err := strconv.ParseInt(strings.TrimSpace(string(id)), 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return value, true
-}
-
-// rawID preserves the agent's own request ID encoding in replies.
-func rawID(id json.RawMessage) json.RawMessage {
-	return append(json.RawMessage(nil), id...)
+func (w *lockedWriteCloser) closed() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.isClosed
 }

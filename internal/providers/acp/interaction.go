@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
+
+	acpsdk "github.com/coder/acp-go-sdk"
 )
 
 var (
@@ -45,97 +48,104 @@ type Interaction struct {
 	Respond   func(context.Context, Response) error
 }
 
-// permissionRequest serializes one outstanding session/request_permission reply.
+// permissionRequest bridges a3's asynchronous interaction reply onto the
+// SDK's blocking RequestPermission callback. The SDK dispatches requests on a
+// separate goroutine, so its connection reader continues processing messages.
 type permissionRequest struct {
-	runtime   *Runtime
-	key       string
-	requestID json.RawMessage
-	options   map[string]struct{}
-	canceled  chan struct{}
+	runtime  *Runtime
+	key      string
+	options  map[string]struct{}
+	canceled chan struct{}
+	result   chan acpsdk.RequestPermissionOutcome
 
 	mu   sync.Mutex
 	done bool
 }
 
-func (r *Runtime) handleAgentRequest(id json.RawMessage, method string, params json.RawMessage) {
-	if method == "session/request_permission" {
-		r.handlePermissionRequest(id, params)
-		return
-	}
-	// a3 advertises no filesystem or terminal client capabilities, so anything
-	// else is optional and is declined without ending the run.
-	if err := r.respondError(id, -32601, "method not supported"); err != nil {
-		r.fail(fmt.Errorf("decline %s ACP request %q: %w", r.config.Agent, method, err))
-	}
-}
-
-func (r *Runtime) handlePermissionRequest(id, raw json.RawMessage) {
-	var request struct {
-		SessionID string `json:"sessionId"`
-		ToolCall  struct {
-			ToolCallID string          `json:"toolCallId"`
-			Title      string          `json:"title"`
-			Kind       string          `json:"kind"`
-			RawInput   json.RawMessage `json:"rawInput"`
-		} `json:"toolCall"`
-		Options []struct {
-			OptionID string `json:"optionId"`
-			Name     string `json:"name"`
-			Kind     string `json:"kind"`
-		} `json:"options"`
-	}
-	if err := json.Unmarshal(raw, &request); err != nil {
-		r.fail(fmt.Errorf("decode %s ACP permission request: %w", r.config.Agent, err))
-		return
-	}
+// RequestPermission implements acpsdk.Client and waits until the a3 caller
+// answers, cancels, or the provider request is withdrawn.
+func (r *Runtime) RequestPermission(ctx context.Context, request acpsdk.RequestPermissionRequest) (acpsdk.RequestPermissionResponse, error) {
 	if len(request.Options) == 0 {
-		r.fail(fmt.Errorf("%s ACP permission request offered no options", r.config.Agent))
-		return
+		err := fmt.Errorf("%s ACP permission request offered no options", r.config.Agent)
+		r.fail(err)
+		return acpsdk.RequestPermissionResponse{}, err
 	}
 
 	choices := make([]Choice, 0, len(request.Options))
 	options := make(map[string]struct{}, len(request.Options))
 	for _, option := range request.Options {
-		if option.OptionID == "" {
+		optionID := string(option.OptionId)
+		if optionID == "" {
 			continue
 		}
 		label := option.Name
 		if label == "" {
-			label = optionLabel(option.Kind)
+			label = optionLabel(string(option.Kind))
 		}
-		choices = append(choices, Choice{ID: option.OptionID, Label: label})
-		options[option.OptionID] = struct{}{}
+		choices = append(choices, Choice{ID: optionID, Label: label})
+		options[optionID] = struct{}{}
 	}
 	if len(choices) == 0 {
-		r.fail(fmt.Errorf("%s ACP permission request offered no identified options", r.config.Agent))
-		return
+		err := fmt.Errorf("%s ACP permission request offered no identified options", r.config.Agent)
+		r.fail(err)
+		return acpsdk.RequestPermissionResponse{}, err
 	}
 
-	interactionID := request.ToolCall.ToolCallID
+	interactionID := string(request.ToolCall.ToolCallId)
 	if interactionID == "" {
-		interactionID = strings.TrimSpace(string(id))
+		interactionID = r.nextPermissionKey()
 	}
-	permission := r.newPermissionRequest(id, options)
-	interaction := Interaction{
+	permission := r.newPermissionRequest(interactionID, options)
+	kind := ""
+	if request.ToolCall.Kind != nil {
+		kind = string(*request.ToolCall.Kind)
+	}
+	title := ""
+	if request.ToolCall.Title != nil {
+		title = *request.ToolCall.Title
+	}
+	r.publishInteraction(Interaction{
 		ID:      interactionID,
 		Kind:    "permission",
-		Title:   approvalTitle(request.ToolCall.Kind),
-		Prompt:  firstText(request.ToolCall.Title, rawInputLabel(request.ToolCall.RawInput)),
+		Title:   approvalTitle(kind),
+		Prompt:  firstText(title, rawInputLabel(request.ToolCall.RawInput)),
 		Choices: choices,
 		// ACP permission prompts accept exactly one offered option, never text.
 		Canceled: permission.canceled,
 		Respond:  permission.send,
+	})
+
+	select {
+	case outcome := <-permission.result:
+		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
+	case <-permission.canceled:
+		return acpsdk.RequestPermissionResponse{}, context.Canceled
+	case <-ctx.Done():
+		select {
+		case outcome := <-permission.result:
+			return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
+		default:
+		}
+		permission.resolveExternally()
+		r.forgetPermission(permission)
+		return acpsdk.RequestPermissionResponse{}, ctx.Err()
 	}
-	r.publishInteraction(interaction)
 }
 
-func (r *Runtime) newPermissionRequest(id json.RawMessage, options map[string]struct{}) *permissionRequest {
+func (r *Runtime) nextPermissionKey() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.nextPermissionID++
+	return fmt.Sprintf("acp-permission-%d", r.nextPermissionID)
+}
+
+func (r *Runtime) newPermissionRequest(key string, options map[string]struct{}) *permissionRequest {
 	permission := &permissionRequest{
-		runtime:   r,
-		key:       strings.TrimSpace(string(id)),
-		requestID: rawID(id),
-		options:   options,
-		canceled:  make(chan struct{}),
+		runtime:  r,
+		key:      key,
+		options:  options,
+		canceled: make(chan struct{}),
+		result:   make(chan acpsdk.RequestPermissionOutcome, 1),
 	}
 	r.mu.Lock()
 	if r.settled {
@@ -174,15 +184,16 @@ func (p *permissionRequest) send(ctx context.Context, response Response) error {
 	if p.done {
 		return ErrInteractionResponded
 	}
-	if err := p.runtime.respond(p.requestID, map[string]any{"outcome": outcome}); err != nil {
-		return err
+	if p.runtime.stdin.closed() {
+		return fmt.Errorf("write %s ACP permission response: %w", p.runtime.config.Agent, io.ErrClosedPipe)
 	}
 	p.done = true
+	p.result <- outcome
 	p.runtime.forgetPermission(p)
 	return nil
 }
 
-// resolveExternally settles the prompt without a reply, because the run ended
+// resolveExternally settles the prompt without a reply because the run ended
 // or the agent stopped waiting for one.
 func (p *permissionRequest) resolveExternally() {
 	p.mu.Lock()
@@ -202,23 +213,23 @@ func (r *Runtime) forgetPermission(permission *permissionRequest) {
 	}
 }
 
-func permissionOutcome(response Response, options map[string]struct{}) (map[string]any, error) {
+func permissionOutcome(response Response, options map[string]struct{}) (acpsdk.RequestPermissionOutcome, error) {
 	if response.Cancel {
 		if len(response.ChoiceIDs) > 0 || response.Text != "" {
-			return nil, fmt.Errorf("%w: cancellation must not include an answer", ErrInvalidInteractionResponse)
+			return acpsdk.RequestPermissionOutcome{}, fmt.Errorf("%w: cancellation must not include an answer", ErrInvalidInteractionResponse)
 		}
-		return map[string]any{"outcome": "cancelled"}, nil
+		return acpsdk.NewRequestPermissionOutcomeCancelled(), nil
 	}
 	if response.Text != "" {
-		return nil, fmt.Errorf("%w: text is not accepted", ErrInvalidInteractionResponse)
+		return acpsdk.RequestPermissionOutcome{}, fmt.Errorf("%w: text is not accepted", ErrInvalidInteractionResponse)
 	}
 	if len(response.ChoiceIDs) != 1 {
-		return nil, fmt.Errorf("%w: select exactly one choice", ErrInvalidInteractionResponse)
+		return acpsdk.RequestPermissionOutcome{}, fmt.Errorf("%w: select exactly one choice", ErrInvalidInteractionResponse)
 	}
 	if _, ok := options[response.ChoiceIDs[0]]; !ok {
-		return nil, fmt.Errorf("%w: unknown choice %q", ErrInvalidInteractionResponse, response.ChoiceIDs[0])
+		return acpsdk.RequestPermissionOutcome{}, fmt.Errorf("%w: unknown choice %q", ErrInvalidInteractionResponse, response.ChoiceIDs[0])
 	}
-	return map[string]any{"outcome": "selected", "optionId": response.ChoiceIDs[0]}, nil
+	return acpsdk.NewRequestPermissionOutcomeSelected(acpsdk.PermissionOptionId(response.ChoiceIDs[0])), nil
 }
 
 // approvalTitle names the decision being requested from the tool-call kind.
@@ -251,13 +262,19 @@ func optionLabel(kind string) string {
 }
 
 // rawInputLabel picks the most descriptive scalar from a tool call's raw input.
-func rawInputLabel(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" {
+func rawInputLabel(raw any) string {
+	if raw == nil {
 		return ""
 	}
 	var input map[string]any
-	if json.Unmarshal(raw, &input) != nil {
-		return ""
+	switch value := raw.(type) {
+	case map[string]any:
+		input = value
+	default:
+		encoded, err := json.Marshal(raw)
+		if err != nil || json.Unmarshal(encoded, &input) != nil {
+			return ""
+		}
 	}
 	for _, key := range []string{"command", "file_path", "filePath", "path", "abs_path", "url", "query", "pattern", "prompt"} {
 		if value, ok := input[key].(string); ok && value != "" {

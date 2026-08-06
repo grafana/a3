@@ -44,10 +44,10 @@ flag plus whatever `Request.ExtraArgs` adds:
 
 | Provider | Command | Prompt | Resume | Model |
 | --- | --- | --- | --- | --- |
-| Gemini | `gemini --acp` | `session/prompt` | `session/load` | `session/set_model` |
-| Cursor | `cursor-agent acp` | `session/prompt` | `session/load` | `session/set_model` |
-| Qwen | `qwen --acp` | `session/prompt` | `session/load` | `session/set_model` |
-| OpenCode | `opencode acp` | `session/prompt` | `session/load` | `session/set_model` |
+| Gemini | `gemini --acp` | `session/prompt` | `session/load` | `session/set_config_option` |
+| Cursor | `cursor-agent acp` | `session/prompt` | `session/load` | `session/set_config_option` |
+| Qwen | `qwen --acp` | `session/prompt` | `session/load` | `session/set_config_option` |
+| OpenCode | `opencode acp` | `session/prompt` | `session/load` | `session/set_config_option` |
 
 Consequences worth knowing:
 

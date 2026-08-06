@@ -46,6 +46,25 @@ func TestCLIAskTestEcho(t *testing.T) {
 	}
 }
 
+func TestCommandExitCodeAcceptsExpectedProviderShutdown(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name   string
+		result a3.Result
+		want   int
+	}{
+		{name: "expected nonzero shutdown", result: a3.Result{ExitCode: 143, ExitOK: true}, want: 0},
+		{name: "unexpected zero exit", result: a3.Result{ExitCode: 0, ExitOK: false}, want: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := commandExitCode(test.result); got != test.want {
+				t.Fatalf("command exit code = %d, want %d", got, test.want)
+			}
+		})
+	}
+}
+
 func TestCLIAskCancelsProviderInteractionWithoutPrompting(t *testing.T) {
 	t.Parallel()
 

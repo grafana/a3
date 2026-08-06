@@ -80,11 +80,15 @@ Provider-neutral conversations · Streamed events · [Provider interactions](doc
 | --- | --- | --- | --- | --- | --- |
 | Claude | Yes | — | — | Yes | Permission |
 | Codex | Yes | Yes | Yes | — | Permission, selection, text |
-| Gemini | Yes | — | — | Yes | — |
-| Cursor | Yes | — | — | Yes | — |
-| Qwen | Yes | — | — | Yes | — |
-| OpenCode | Yes | — | — | Yes | — |
+| Gemini | Yes | — | Yes | Yes | Permission |
+| Cursor | Yes | — | Yes | Yes | Permission |
+| Qwen | Yes | — | Yes | Yes | Permission |
+| OpenCode | Yes | — | Yes | Yes | Permission |
 | Pi | Yes | — | Yes | Yes | Permission, selection, text, editor |
+
+Gemini, Cursor, Qwen, and OpenCode run over the [Agent Client
+Protocol](https://agentclientprotocol.com), so one shared a3 runtime gives all
+four the same prompts, cancellation, and session resume.
 
 See [provider compatibility](docs/providers.md) for the native mappings and
 event timing behind this summary.

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	provideracp "github.com/grafana/a3/internal/providers/acp"
 	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
@@ -50,6 +51,7 @@ type Conversation struct {
 	events         chan Event
 	done           chan struct{}
 	capWG          sync.WaitGroup
+	acpRPC         *provideracp.Runtime
 	claudeRPC      *providerclaude.Runtime
 	piRPC          *providerpi.Runtime
 	codexRPC       *providercodex.Runtime
@@ -211,6 +213,12 @@ func (r *Conversation) InterruptAgent(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if r.acpRPC != nil {
+		if err := r.acpRPC.Interrupt(ctx); err != nil {
+			return fmt.Errorf("interrupt %s agent: %w", r.req.Provider, err)
+		}
+		return nil
+	}
 	if r.codexRPC != nil {
 		if err := r.codexRPC.Interrupt(); err != nil {
 			return fmt.Errorf("interrupt Codex agent: %w", err)
@@ -266,6 +274,9 @@ func (r *Conversation) writeInput(ctx context.Context, text string) error {
 	r.mu.Unlock()
 	if subprocess == nil || finished {
 		return r.inputUnavailableError()
+	}
+	if r.acpRPC != nil {
+		return r.acpRPC.Send(ctx, text)
 	}
 	if r.codexRPC != nil {
 		return errors.New("process input is managed by the Codex runtime")
@@ -341,6 +352,15 @@ func (r *Conversation) finishInputStartup() {
 
 func (r *Conversation) closeAttachedInputLocked() error {
 	if r.inputDone {
+		return nil
+	}
+	if r.acpRPC != nil {
+		// The ACP runtime keeps writing JSON-RPC traffic until the final turn
+		// settles, so it owns the real stdin close.
+		if err := r.acpRPC.FinishInput(); err != nil {
+			return err
+		}
+		r.inputDone = true
 		return nil
 	}
 	if r.codexRPC != nil {
@@ -467,6 +487,9 @@ func (r *Conversation) wait() {
 	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(errors.New("unexpected codex app-server EOF before turn completion"))
 	}
+	if r.acpRPC != nil && !r.acpRPC.Completed() && !r.wasStopped() {
+		r.setProtocolError(fmt.Errorf("unexpected %s ACP EOF before turn completion", r.req.Provider))
+	}
 	activityStatus := StatusCompleted
 	if r.wasStopped() {
 		activityStatus = StatusStopped
@@ -499,6 +522,7 @@ func (r *Conversation) wait() {
 		r.result.Stderr += r.protocolErr.Error() + "\n"
 	}
 	r.result.ExitCode = code
+	r.result.ExitOK = waitErr == nil
 	r.result.StartedAt = r.startedAt
 	r.result.FinishedAt = finishedAt
 	r.result.Duration = processDuration(r.startedAt, finishedAt)
@@ -537,6 +561,11 @@ func (r *Conversation) updateCodexConversation(threadID string) error {
 	return nil
 }
 
+func (r *Conversation) updateACPSession(sessionID string) error {
+	r.captureContinuation(sessionID)
+	return nil
+}
+
 func (r *Conversation) captureContinuation(id string) {
 	if id == "" {
 		return
@@ -567,7 +596,30 @@ func (r *Conversation) appendCodexActivity(event providercodex.Activity) {
 	})
 }
 
+func (r *Conversation) appendACPActivity(event provideracp.Activity) {
+	r.appendActivityAtCurrentText(ActivityEvent{
+		ID: string(r.req.Provider) + ":" + event.ID, Kind: ActivityKind(event.Kind), Status: Status(event.Status),
+		Label: event.Label, Detail: event.Detail, Time: time.Now(),
+	})
+}
+
 func (r *Conversation) completeCodex(completion providercodex.Completion) {
+	r.completeProviderTurn(providerCompletion{Status: completion.Status, Err: completion.Err})
+}
+
+func (r *Conversation) completeACP(completion provideracp.Completion) {
+	r.completeProviderTurn(providerCompletion{Status: completion.Status, Err: completion.Err})
+}
+
+// providerCompletion is the terminal turn state reported by a managed protocol.
+type providerCompletion struct {
+	Status string
+	Err    error
+}
+
+// completeProviderTurn settles a conversation whose provider process stays alive
+// after its final turn, so a3 asks the process to exit.
+func (r *Conversation) completeProviderTurn(completion providerCompletion) {
 	externallyStopped := r.wasStopped()
 	if completion.Err != nil {
 		r.setProtocolError(completion.Err)
@@ -578,13 +630,19 @@ func (r *Conversation) completeCodex(completion providercodex.Completion) {
 	if externallyStopped {
 		return
 	}
-	r.shutdownCodex()
+	r.shutdownProvider()
 }
 
 func (r *Conversation) prepareStop() error {
 	r.markStopped()
 	r.cancelInteractions()
 	var stopErr error
+	if r.acpRPC != nil {
+		if err := r.acpRPC.Stop(); err != nil {
+			r.setProtocolError(fmt.Errorf("cancel %s ACP session: %w", r.req.Provider, err))
+			stopErr = errors.Join(stopErr, err)
+		}
+	}
 	if r.codexRPC != nil {
 		if err := r.codexRPC.Stop(); err != nil {
 			r.setProtocolError(fmt.Errorf("interrupt codex turn: %w", err))
@@ -606,22 +664,24 @@ func (r *Conversation) prepareStop() error {
 	return stopErr
 }
 
-func (r *Conversation) shutdownCodex() {
+// shutdownProvider asks a long-lived provider process to exit after its final
+// turn has settled. The exit is expected, so it does not fail the conversation.
+func (r *Conversation) shutdownProvider() {
 	r.mu.Lock()
 	if r.expectedShutdown {
 		r.mu.Unlock()
 		return
 	}
 	r.expectedShutdown = true
-	r.mu.Unlock()
-	r.mu.Lock()
 	subprocess := r.proc
 	r.mu.Unlock()
 	if subprocess == nil {
 		return
 	}
-	if err := subprocess.Signal(syscall.SIGTERM); err != nil {
-		r.setProtocolError(fmt.Errorf("stop codex app-server: %w", err))
+	// ACP agents close down on their own once a3 closes their input, so the
+	// process may already be gone. That is the outcome this asks for.
+	if err := subprocess.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		r.setProtocolError(fmt.Errorf("stop %s process: %w", r.req.Provider, err))
 	}
 }
 
@@ -727,7 +787,9 @@ func (r *Conversation) emit(ev Event) {
 	default:
 	}
 	r.mu.Unlock()
-	if r.codexRPC == nil {
+	// Runtimes that own their whole protocol project stream content from their
+	// own callbacks, so raw lines must not be parsed a second time.
+	if r.codexRPC == nil && r.acpRPC == nil {
 		r.appendStreamFromEvent(ev)
 	}
 	r.activityHooks(ev)

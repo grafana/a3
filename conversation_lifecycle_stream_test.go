@@ -98,7 +98,7 @@ func TestProcessLifecycleStreamTerminalOutcomes(t *testing.T) {
 		client, cleanup := newTestClient(withProcessRunner(fake))
 		defer cleanup()
 
-		process, err := client.Start(context.Background(), Request{Provider: Cursor})
+		process, err := client.Start(context.Background(), Request{Provider: TestEcho})
 		if err != nil {
 			t.Fatal(err)
 		}

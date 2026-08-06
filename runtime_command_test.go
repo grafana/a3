@@ -21,10 +21,11 @@ func TestBuildCommandSelectsNativeStructuredRuntime(t *testing.T) {
 	}{
 		{name: "claude", provider: Claude, wantArgs: []string{"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json", "--permission-prompt-tool", "stdio"}},
 		{name: "codex", provider: Codex, wantArgs: []string{"app-server", "--stdio"}},
-		{name: "gemini", provider: Gemini, wantArgs: []string{"--prompt", "hello", "--output-format", "stream-json"}},
-		{name: "cursor", provider: Cursor, wantArgs: []string{"-p", "--force", "--output-format", "stream-json", "--stream-partial-output", "hello"}},
-		{name: "qwen", provider: Qwen, wantArgs: []string{"--prompt", "hello", "--output-format", "stream-json", "--include-partial-messages"}},
-		{name: "opencode", provider: Opencode, wantArgs: []string{"run", "--format", "json", "--", "hello"}},
+		// ACP providers receive their prompt over the protocol, not in argv.
+		{name: "gemini", provider: Gemini, wantArgs: []string{"--acp"}},
+		{name: "cursor", provider: Cursor, wantArgs: []string{"acp"}},
+		{name: "qwen", provider: Qwen, wantArgs: []string{"--acp"}},
+		{name: "opencode", provider: Opencode, wantArgs: []string{"acp"}},
 		{name: "pi", provider: Pi, wantArgs: []string{"--mode", "rpc"}},
 	}
 	for _, tt := range tests {

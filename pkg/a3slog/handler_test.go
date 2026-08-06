@@ -121,6 +121,7 @@ func TestConversationHooksLogFinishedTiming(t *testing.T) {
 			ID:         "conversation_timing",
 			Provider:   a3.Claude,
 			ExitCode:   0,
+			ExitOK:     true,
 			StartedAt:  started,
 			FinishedAt: finished,
 			Duration:   finished.Sub(started),
@@ -134,6 +135,58 @@ func TestConversationHooksLogFinishedTiming(t *testing.T) {
 		"started_at":  started.Format(time.RFC3339Nano),
 		"finished_at": finished.Format(time.RFC3339Nano),
 		"duration_ms": float64(2345),
+	})
+}
+
+func TestConversationHooksLogExpectedProviderShutdownAsSucceeded(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
+		ReplaceAttr: dropRecordTime,
+	}))
+	hooks := a3slog.NewConversationHook(logger)
+	hooks(context.Background(), a3.LifecycleEvent{
+		Kind: a3.LifecycleFinished,
+		Finished: a3.Result{
+			ID:       "conversation_expected_shutdown",
+			Provider: a3.Cursor,
+			ExitCode: 143,
+			ExitOK:   true,
+		},
+	})
+
+	records := decodeRecords(t, logs.String())
+	assertRecord(t, records, "a3 conversation finished", map[string]any{
+		"level":     "INFO",
+		"status":    "succeeded",
+		"exit_code": float64(143),
+	})
+}
+
+func TestConversationHooksLogUnexpectedZeroExitAsFailed(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
+		ReplaceAttr: dropRecordTime,
+	}))
+	hooks := a3slog.NewConversationHook(logger)
+	hooks(context.Background(), a3.LifecycleEvent{
+		Kind: a3.LifecycleFinished,
+		Finished: a3.Result{
+			ID:       "conversation_unexpected_exit",
+			Provider: a3.Gemini,
+			ExitCode: 0,
+			ExitOK:   false,
+		},
+	})
+
+	records := decodeRecords(t, logs.String())
+	assertRecord(t, records, "a3 conversation finished", map[string]any{
+		"level":     "WARN",
+		"status":    "failed",
+		"exit_code": float64(0),
 	})
 }
 

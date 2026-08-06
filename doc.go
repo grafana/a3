@@ -128,6 +128,11 @@
 // values are delivered only to the provider and are excluded from streams,
 // replay, hooks, logs, and returned errors.
 //
+// Every provider reaches this contract through its richest native transport.
+// Gemini, Cursor, Qwen, and opencode are driven over the Agent Client Protocol,
+// which also carries their prompt, resumed session, model selection, and turn
+// cancellation, so a3 owns their process shutdown once the final turn settles.
+//
 // See the project documentation for a concise walkthrough, or the generated
 // package reference for every exported type and method.
 package a3

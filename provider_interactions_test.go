@@ -103,14 +103,9 @@ func TestProviderInteractionBridgesPreserveContractAndResponse(t *testing.T) {
 func TestNativeInteractionCapabilities(t *testing.T) {
 	t.Parallel()
 
-	for _, provider := range []Provider{Claude, Codex, Pi, TestEcho} {
+	for _, provider := range []Provider{Claude, Codex, Pi, TestEcho, Gemini, Cursor, Qwen, Opencode} {
 		if !processCapabilities(provider, true).Interactions {
 			t.Errorf("%s interactions = false", provider)
-		}
-	}
-	for _, provider := range []Provider{Gemini, Cursor, Qwen, Opencode} {
-		if processCapabilities(provider, true).Interactions {
-			t.Errorf("%s interactions = true", provider)
 		}
 	}
 	if processCapabilities(Codex, false).Interactions {

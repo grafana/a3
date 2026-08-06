@@ -85,9 +85,21 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 	}
 }
 
+// usesACP reports whether a3 drives this provider through the Agent Client
+// Protocol rather than a one-way structured output stream.
+func usesACP(provider Provider) bool {
+	switch provider {
+	case Gemini, Cursor, Qwen, Opencode:
+		return true
+	default:
+		return false
+	}
+}
+
 func internalProviderRequest(req Request) providercmd.Request {
 	extraArgs := append([]string(nil), req.ExtraArgs...)
-	if req.Model != "" && req.Provider != Codex {
+	// Codex and the ACP providers select their model over their own protocol.
+	if req.Model != "" && req.Provider != Codex && !usesACP(req.Provider) {
 		extraArgs = append([]string{"--model", req.Model}, extraArgs...)
 	}
 	return providercmd.Request{

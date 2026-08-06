@@ -1,7 +1,7 @@
 // Test overview:
 //
 // System under test: Gemini provider command builder.
-// These tests exercise prompt and extra argument mapping.
+// These tests exercise ACP transport selection and extra argument mapping.
 // The suite protects provider-specific CLI arguments from regressions.
 
 package gemini
@@ -14,22 +14,33 @@ import (
 	"github.com/grafana/a3/internal/providers"
 )
 
-func TestBuildAddsPromptAndExtraArgs(t *testing.T) {
+func TestBuildStartsTheACPAgentAndKeepsExtraArgs(t *testing.T) {
 	t.Parallel()
 
 	spec, err := Build(providers.Request{
 		CommandPath:  "gemini",
 		Prompt:       "hello",
 		Continuation: "session-1",
-		ExtraArgs:    []string{"--model", "gemini-2.5-pro", "--yolo"},
+		ExtraArgs:    []string{"--yolo"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	wantArgs := []string{"--prompt", "hello", "--resume", "session-1", "--output-format", "stream-json", "--model", "gemini-2.5-pro", "--yolo"}
+	// The prompt and resumed session belong to the protocol, not to argv.
+	wantArgs := []string{"--acp", "--yolo"}
 	if spec.Path != "gemini" || !reflect.DeepEqual(spec.Args, wantArgs) {
 		t.Fatalf("got %q %#v, want gemini %#v", spec.Path, spec.Args, wantArgs)
+	}
+}
+
+func TestBuildRejectsManagedTransportArgs(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"--acp", "--experimental-acp", "--output-format=json", "-o", "--prompt", "-p", "--resume", "-r"} {
+		if _, err := Build(providers.Request{ExtraArgs: []string{arg}}); err == nil || !strings.Contains(err.Error(), "managed by a3") {
+			t.Fatalf("arg %q: error = %v, want managed argument error", arg, err)
+		}
 	}
 }
 

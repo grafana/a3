@@ -15,7 +15,7 @@ import (
 
 func TestBuildRejectsManagedTransportArgs(t *testing.T) {
 	t.Parallel()
-	for _, arg := range []string{"-p", "--print", "-f", "--force", "--output-format=json", "--stream-partial-output", "--resume"} {
+	for _, arg := range []string{"-p", "--print", "-f", "--force", "--yolo", "--output-format=json", "--stream-partial-output", "--resume", "--continue"} {
 		_, err := Build(providers.Request{ExtraArgs: []string{arg}})
 		if err == nil || !strings.Contains(err.Error(), "managed by a3") {
 			t.Fatalf("arg %q: error = %v, want managed argument error", arg, err)
@@ -23,19 +23,20 @@ func TestBuildRejectsManagedTransportArgs(t *testing.T) {
 	}
 }
 
-func TestBuildAddsResumePromptAndExtraArgs(t *testing.T) {
+func TestBuildStartsTheACPAgentAndKeepsExtraArgs(t *testing.T) {
 	t.Parallel()
 
 	spec, err := Build(providers.Request{
 		CommandPath:  "cursor-agent",
 		Prompt:       "hello",
 		Continuation: "session-1",
-		ExtraArgs:    []string{"--model", "gpt-5"},
+		ExtraArgs:    []string{"--trust"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-p", "--force", "--output-format", "stream-json", "--stream-partial-output", "--resume", "session-1", "hello", "--model", "gpt-5"}
+	// The prompt and resumed session belong to the protocol, not to argv.
+	want := []string{"acp", "--trust"}
 	if !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("Args = %#v, want %#v", spec.Args, want)
 	}

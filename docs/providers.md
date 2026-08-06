@@ -16,19 +16,55 @@ used by `Request.Codex`.
 
 ## Supported providers
 
-| Provider | Default binary | Environment override | Native resume input |
-| --- | --- | --- | --- |
-| Claude | `claude` | `A3_CLAUDE_BIN` | `--resume <session-id>` |
-| Codex | `codex` | `A3_CODEX_BIN` | app-server thread resume |
-| Gemini | `gemini` | `A3_GEMINI_BIN` | `--resume <session-id>` |
-| Cursor | `cursor-agent` | `A3_CURSOR_BIN` | `--resume <session-id>` |
-| Qwen | `qwen` | `A3_QWEN_BIN` | `--resume <session-id>` |
-| OpenCode | `opencode` | `A3_OPENCODE_BIN` | `--session <session-id>` |
-| Pi | `pi` | `A3_PI_BIN` | `--session <session-id>` |
+| Provider | Default binary | Environment override | Native transport | Native resume input |
+| --- | --- | --- | --- | --- |
+| Claude | `claude` | `A3_CLAUDE_BIN` | bidirectional stream-json | `--resume <session-id>` |
+| Codex | `codex` | `A3_CODEX_BIN` | app-server JSON-RPC | app-server thread resume |
+| Gemini | `gemini` | `A3_GEMINI_BIN` | Agent Client Protocol | `session/load` |
+| Cursor | `cursor-agent` | `A3_CURSOR_BIN` | Agent Client Protocol | `session/load` |
+| Qwen | `qwen` | `A3_QWEN_BIN` | Agent Client Protocol | `session/load` |
+| OpenCode | `opencode` | `A3_OPENCODE_BIN` | Agent Client Protocol | `session/load` |
+| Pi | `pi` | `A3_PI_BIN` | JSONL RPC | `--session <session-id>` |
 
 `Request.CommandPath` overrides both the environment setting and the default
 binary. `Request.ExtraArgs` remains the escape hatch for provider-native
 arguments that a3 does not manage itself.
+
+## Agent Client Protocol providers
+
+Gemini, Cursor, Qwen, and OpenCode expose an [Agent Client
+Protocol](https://agentclientprotocol.com) agent over stdio, and a3 selects it
+for every conversation started by `Client.Start` or `Client.Ask`. ACP is a
+JSON-RPC 2.0 protocol. a3 stays inside its subprocess-and-stdio boundary and
+advertises no client-side filesystem or terminal capabilities, so those optional
+agent requests are declined rather than served.
+
+Because the protocol carries the conversation, argv carries only the transport
+flag plus whatever `Request.ExtraArgs` adds:
+
+| Provider | Command | Prompt | Resume | Model |
+| --- | --- | --- | --- | --- |
+| Gemini | `gemini --acp` | `session/prompt` | `session/load` | `session/set_config_option` |
+| Cursor | `cursor-agent acp` | `session/prompt` | `session/load` | `session/set_config_option` |
+| Qwen | `qwen --acp` | `session/prompt` | `session/load` | `session/set_config_option` |
+| OpenCode | `opencode acp` | `session/prompt` | `session/load` | `session/set_config_option` |
+
+Consequences worth knowing:
+
+- `Request.Prompt`, `Request.Continuation`, and `Request.Model` travel over the
+  protocol. Passing the equivalent native flags through `Request.ExtraArgs` is
+  rejected because a3 manages them.
+- Resuming replays the stored conversation before `session/load` returns. a3
+  suppresses that replay, so a resumed conversation streams only new content.
+- ACP accepts one prompt turn per session at a time. Writes to
+  `Conversation.Input()` queue and are sent as the previous turn settles.
+- `Conversation.InterruptAgent` sends `session/cancel`, so these providers report
+  `Capabilities.Interrupt`.
+- An ACP agent stays available after a turn settles, so a3 owns shutdown. It
+  closes agent input once the caller has finished input and then asks the process
+  to exit; `Client.Ask` does this for you.
+- `StartCommand` does not select ACP. An exact command keeps whatever transport
+  the caller built, including each provider's one-way structured output.
 
 ## Interaction compatibility
 
@@ -41,11 +77,17 @@ not infer prompts from plain process output.
 | --- | --- | --- | --- |
 | Claude | Yes | Tool-use permission requests | Allow, deny, or cancel |
 | Codex | Yes | Command, file-change, and permission approvals; user-input questions | One offered choice, free text when `AllowText` is true, or cancel |
-| Gemini | No | — | — |
-| Cursor | No | — | — |
-| Qwen | No | — | — |
-| OpenCode | No | — | — |
+| Gemini | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
+| Cursor | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
+| Qwen | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
+| OpenCode | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
 | Pi | Yes | Extension UI select, confirm, input, and editor requests | One offered choice, text for input/editor, or cancel |
+
+ACP permission prompts offer only the options the agent supplies, so `AllowText`
+is always false for them and applications must not invent a free-text answer.
+The offered options are provider-defined; allow-once, allow-always, reject-once,
+and reject-always are the common set. Each interaction reuses the ACP tool-call
+ID, so a caller can match a prompt to the `ActivityEvent` it belongs to.
 
 The internal TestEcho provider also implements interactions so applications
 can exercise the contract deterministically. Exact commands started through

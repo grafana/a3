@@ -24,10 +24,12 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 	}{
 		{provider: Claude, want: Capabilities{FollowUp: true, Interactions: true}},
 		{provider: Codex, want: Capabilities{Interrupt: true, Interactions: true}},
-		{provider: Gemini, want: Capabilities{FollowUp: true}},
-		{provider: Cursor, want: Capabilities{FollowUp: true}},
-		{provider: Qwen, want: Capabilities{FollowUp: true}},
-		{provider: Opencode, want: Capabilities{FollowUp: true}},
+		// The ACP providers gain session cancellation and structured prompts from
+		// the Agent Client Protocol.
+		{provider: Gemini, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
+		{provider: Cursor, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
+		{provider: Qwen, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
+		{provider: Opencode, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
 		{provider: Pi, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
 		{provider: TestEcho, want: Capabilities{FollowUp: true, Interactions: true}},
 	}

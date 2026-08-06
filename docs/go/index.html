@@ -214,6 +214,10 @@ no handler is selected and no public stream is requested, Wait cancels
 pending interactions rather than hanging or approving them. Secret response
 values are delivered only to the provider and are excluded from streams,
 replay, hooks, logs, and returned errors.
+<p>Every provider reaches this contract through its richest native transport.
+Gemini, Cursor, Qwen, and opencode are driven over the Agent Client Protocol,
+which also carries their prompt, resumed session, model selection, and turn
+cancellation, so a3 owns their process shutdown once the final turn settles.
 <p>See the project documentation for a concise walkthrough, or the generated
 package reference for every exported type and method.
 
@@ -706,7 +710,7 @@ authoritative because conversation state can change after a capability check.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19306:19499#L489">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19564:19757#L494">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -730,7 +734,7 @@ until the conversation finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=19838:19870#L506">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=20096:20128#L511">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -750,7 +754,7 @@ client when it is no longer needed to stop and release owned conversations.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=22024:22094#L587">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=22282:22352#L592">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -765,7 +769,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=20174:20204#L521">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=20432:20462#L526">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -779,7 +783,7 @@ client. It is safe to call more than once.
 				
 			
 				
-				<h3 id="Client.Start">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=600:679#L17">Start</a>
+				<h3 id="Client.Start">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=660:739#L18">Start</a>
 					<a class="permalink" href="#Client.Start">&#xb6;</a>
 					
 					
@@ -793,7 +797,7 @@ conversation. Startup failures are returned directly.
 				
 			
 				
-				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=1096:1200#L35">StartCommand</a>
+				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=1156:1260#L36">StartCommand</a>
 					<a class="permalink" href="#Client.StartCommand">&#xb6;</a>
 					
 					
@@ -937,7 +941,7 @@ determines where this event appears relative to text and activities.
 		
 			
 			
-			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=844:2811#L19">Conversation</a>
+			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=904:2908#L20">Conversation</a>
 				<a class="permalink" href="#Conversation">&#xb6;</a>
 				
 				
@@ -969,7 +973,7 @@ goroutines unless a provider-specific transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3592:3626#L118">ID</a>
+				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3689:3723#L120">ID</a>
 					<a class="permalink" href="#Conversation.ID">&#xb6;</a>
 					
 					
@@ -984,7 +988,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4688:4733#L155">Input</a>
+				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4785:4830#L157">Input</a>
 					<a class="permalink" href="#Conversation.Input">&#xb6;</a>
 					
 					
@@ -1026,7 +1030,7 @@ ErrInteractionTransport and never expose response material.
 				
 			
 				
-				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=5310:5374#L170">InterruptAgent</a>
+				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=5407:5471#L172">InterruptAgent</a>
 					<a class="permalink" href="#Conversation.InterruptAgent">&#xb6;</a>
 					
 					
@@ -1083,7 +1087,7 @@ false
 				
 			
 				
-				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=10793:10859#L415">Stop</a>
+				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=11355:11421#L435">Stop</a>
 					<a class="permalink" href="#Conversation.Stop">&#xb6;</a>
 					
 					
@@ -1115,7 +1119,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9931:9995#L393">Wait</a>
+				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=10493:10557#L413">Wait</a>
 					<a class="permalink" href="#Conversation.Wait">&#xb6;</a>
 					
 					
@@ -1181,7 +1185,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16125:17305#L405">ConversationInfo</a>
+			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16383:17563#L410">ConversationInfo</a>
 				<a class="permalink" href="#ConversationInfo">&#xb6;</a>
 				
 				
@@ -1343,7 +1347,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18357:18420#L468">Hook</a>
+			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18615:18678#L473">Hook</a>
 				<a class="permalink" href="#Hook">&#xb6;</a>
 				
 				
@@ -1778,7 +1782,7 @@ interaction ID.
 		
 			
 			
-			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17390:17411#L441">Lifecycle</a>
+			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17648:17669#L446">Lifecycle</a>
 				<a class="permalink" href="#Lifecycle">&#xb6;</a>
 				
 				
@@ -1812,7 +1816,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17896:18006#L455">LifecycleEvent</a>
+			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18154:18264#L460">LifecycleEvent</a>
 				<a class="permalink" href="#LifecycleEvent">&#xb6;</a>
 				
 				
@@ -1842,7 +1846,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=21057:21082#L557">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=21315:21340#L562">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -1861,7 +1865,7 @@ lifecycle callback.
 
 			
 				
-				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=21355:21386#L566">WithHook</a>
+				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=21613:21644#L571">WithHook</a>
 					<a class="permalink" href="#WithHook">&#xb6;</a>
 					
 					
@@ -1875,7 +1879,7 @@ every conversation.
 				
 			
 				
-				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=21670:21732#L577">WithInteractionHandler</a>
+				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=21928:21990#L582">WithInteractionHandler</a>
 					<a class="permalink" href="#WithInteractionHandler">&#xb6;</a>
 					
 					
@@ -2042,15 +2046,16 @@ are native provider arguments and are passed after the arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14988:16003#L376">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15003:16261#L377">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
 			</h2>
 			<p>Result is the settled outcome of a conversation.
 <p>Message is the provider-neutral assistant response assembled from Stream.
-Output and Stderr preserve the raw captured subprocess streams. ExitCode is
-always populated once Wait returns, even when the returned error is non-nil.
+Output and Stderr preserve the raw captured subprocess streams. ExitCode and
+ExitOK are always populated once Wait returns, even when the returned error is
+non-nil.
 
 			<pre>type Result struct {
 <span id="Result.ID"></span>    <span class="comment">// ID is the durable conversation identifier.</span>
@@ -2068,6 +2073,10 @@ always populated once Wait returns, even when the returned error is non-nil.
     Stderr <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Result.ExitCode"></span>    <span class="comment">// ExitCode is the process exit code, or -1 when no process code is available.</span>
     ExitCode <a href="https://pkg.go.dev/builtin#int">int</a>
+<span id="Result.ExitOK"></span>    <span class="comment">// ExitOK reports whether the conversation settled without an unexpected</span>
+    <span class="comment">// process, protocol, or stream-capture failure. It can be true with a nonzero</span>
+    <span class="comment">// ExitCode when a3 intentionally stopped a completed long-lived provider.</span>
+    ExitOK <a href="https://pkg.go.dev/builtin#bool">bool</a>
 <span id="Result.Continuation"></span>    <span class="comment">// Continuation is the provider&#39;s latest native session or thread ID.</span>
     Continuation <a href="#Continuation">Continuation</a>
 <span id="Result.StartedAt"></span>    <span class="comment">// StartedAt is when the provider process started.</span>

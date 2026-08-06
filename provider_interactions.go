@@ -3,11 +3,24 @@ package a3
 import (
 	"context"
 
+	provideracp "github.com/grafana/a3/internal/providers/acp"
 	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
 	providertestecho "github.com/grafana/a3/internal/providers/testecho"
 )
+
+func acpProviderInteraction(event provideracp.Interaction) providerInteraction {
+	return providerInteraction{
+		Event:    interactionEvent(event.ID, event.ThreadID, event.Kind, event.Title, event.Prompt, acpInteractionChoices(event.Choices), event.AllowText, event.Multiple, event.Secret),
+		Canceled: event.Canceled,
+		Reply: func(ctx context.Context, response InteractionResponse) error {
+			return event.Respond(ctx, provideracp.Response{
+				ChoiceIDs: append([]string(nil), response.ChoiceIDs...), Text: response.Text, Cancel: response.Cancel,
+			})
+		},
+	}
+}
 
 func claudeProviderInteraction(event providerclaude.Interaction) providerInteraction {
 	return providerInteraction{
@@ -61,6 +74,14 @@ func interactionEvent(id, threadID, kind, title, prompt string, choices []Intera
 		ID: id, ThreadID: threadID, Kind: InteractionKind(kind), Title: title, Prompt: prompt,
 		Choices: choices, AllowText: allowText, Multiple: multiple, Secret: secret,
 	}
+}
+
+func acpInteractionChoices(choices []provideracp.Choice) []InteractionChoice {
+	result := make([]InteractionChoice, len(choices))
+	for i, choice := range choices {
+		result[i] = InteractionChoice{ID: choice.ID, Label: choice.Label, Description: choice.Description}
+	}
+	return result
 }
 
 func claudeInteractionChoices(choices []providerclaude.Choice) []InteractionChoice {

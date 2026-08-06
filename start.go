@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"time"
 
+	provideracp "github.com/grafana/a3/internal/providers/acp"
 	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
@@ -127,9 +128,9 @@ func processCapabilities(provider Provider, native bool) Capabilities {
 		return Capabilities{FollowUp: true}
 	}
 	return Capabilities{
-		Interrupt:    provider == Codex || provider == Pi,
+		Interrupt:    provider == Codex || provider == Pi || usesACP(provider),
 		FollowUp:     provider != Codex,
-		Interactions: provider == Claude || provider == Codex || provider == Pi || provider == TestEcho,
+		Interactions: provider == Claude || provider == Codex || provider == Pi || provider == TestEcho || usesACP(provider),
 	}
 }
 
@@ -223,6 +224,9 @@ func (r *Conversation) launch() error {
 	if r.native && r.req.Provider == Claude {
 		r.configureClaude(subprocess)
 	}
+	if r.native && usesACP(r.req.Provider) {
+		r.configureACP(subprocess)
+	}
 	if r.native && r.req.Provider == TestEcho && usesTestEchoInteractionRuntime(r.req) {
 		r.testEchoRPC = providertestecho.NewRuntime(subprocess.Stdin(), providertestecho.RuntimeCallbacks{
 			Interaction: func(event providertestecho.Interaction) {
@@ -234,7 +238,9 @@ func (r *Conversation) launch() error {
 	r.startHooks(r.ownerCtx, startedAt)
 	r.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
 	r.capWG.Add(2)
-	if r.piRPC != nil {
+	if r.acpRPC != nil {
+		go r.captureRPC(subprocess.Stdout(), r.acpRPC.HandleLine)
+	} else if r.piRPC != nil {
 		go r.captureRPC(subprocess.Stdout(), r.piRPC.HandleLine)
 	} else if r.codexRPC != nil {
 		go r.captureRPC(subprocess.Stdout(), r.codexRPC.HandleLine)
@@ -255,12 +261,18 @@ func (r *Conversation) launch() error {
 	if !r.wasStopped() && r.codexRPC != nil {
 		if err := r.codexRPC.Start(); err != nil {
 			r.setProtocolError(fmt.Errorf("start codex app-server protocol: %w", err))
-			r.shutdownCodex()
+			r.shutdownProvider()
 		}
 	}
 	if !r.wasStopped() && r.claudeRPC != nil {
 		if err := r.claudeRPC.Start(); err != nil {
 			r.setProtocolError(fmt.Errorf("start claude stream-json protocol: %w", err))
+		}
+	}
+	if !r.wasStopped() && r.acpRPC != nil {
+		if err := r.acpRPC.Start(); err != nil {
+			r.setProtocolError(fmt.Errorf("start %s ACP protocol: %w", r.req.Provider, err))
+			r.shutdownProvider()
 		}
 	}
 	r.finishInputStartup()
@@ -306,7 +318,33 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 		Complete:     r.completeCodex,
 		Error: func(err error) {
 			r.setProtocolError(err)
-			r.shutdownCodex()
+			r.shutdownProvider()
+		},
+	})
+}
+
+// configureACP drives providers whose CLI exposes an Agent Client Protocol agent.
+// ACP agents outlive one turn, so a3 owns their prompts, session, and shutdown.
+func (r *Conversation) configureACP(subprocess proc.Process) {
+	r.acpRPC = provideracp.NewRuntime(subprocess.Stdin(), provideracp.Config{
+		Agent:   string(r.req.Provider),
+		Prompt:  r.req.Prompt,
+		Workdir: r.spec.Workdir,
+		Session: string(r.req.Continuation),
+		Model:   r.req.Model,
+	}, provideracp.Callbacks{
+		Text: func(event provideracp.Text) {
+			r.appendStreamDelta(event.ID, event.Delta)
+		},
+		Activity: r.appendACPActivity,
+		Interaction: func(event provideracp.Interaction) {
+			r.handleProviderInteraction(acpProviderInteraction(event))
+		},
+		Continuation: r.updateACPSession,
+		Complete:     r.completeACP,
+		Error: func(err error) {
+			r.setProtocolError(err)
+			r.shutdownProvider()
 		},
 	})
 }

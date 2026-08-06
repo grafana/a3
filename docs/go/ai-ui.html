@@ -185,6 +185,25 @@ identifiers.
 					<dd>&nbsp; &nbsp; <a href="#Message.UserText">func (m Message) UserText() string</a></dd>
 				
 			
+				
+				<dd><a href="#Session">type Session</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#StartSession">func StartSession(ctx context.Context, client *a3.Client, request a3.Request, options ChatOptions) (*Session, error)</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Session.Serve">func (s *Session) Serve(ctx context.Context, w http.ResponseWriter, message Message) (SliceResult, error)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Session.Stop">func (s *Session) Stop(ctx context.Context) error</a></dd>
+				
+			
+				
+				<dd><a href="#SliceResult">type SliceResult</a></dd>
+				
+				
+			
 			
 			</dl>
 			</div><!-- #manual-nav -->
@@ -200,11 +219,15 @@ identifiers.
 			
 				<a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/handler.go">handler.go</a>
 			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/interaction.go">interaction.go</a>
+			
 				<a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go">message.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go">pipe.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/serve.go">serve.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/session.go">session.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/sse.go">sse.go</a>
 			
@@ -219,6 +242,14 @@ identifiers.
 		
 		
 			<h2 id="pkg-variables">Variables</h2>
+			
+				
+				<pre>var (
+    <span class="comment">// ErrSessionBusy reports an overlapping Serve call for one Session.</span>
+    <span id="ErrSessionBusy">ErrSessionBusy</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;ai-ui: session is already serving&#34;)
+    <span class="comment">// ErrSessionComplete reports a Serve call after the conversation settled.</span>
+    <span id="ErrSessionComplete">ErrSessionComplete</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;ai-ui: session is complete&#34;)
+)</pre>
 			
 				<p>ErrAborted reports that the HTTP request or projected stream ended before
 the a3 conversation completed normally.
@@ -250,7 +281,7 @@ bodies are limited to 1 MiB.
 		
 			
 			
-			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1652:1772#L52">PipeStream</a>
+			<h2 id="PipeStream">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1696:1816#L53">PipeStream</a>
 				<a class="permalink" href="#PipeStream">&#xb6;</a>
 				
 				
@@ -382,7 +413,7 @@ NamedData, Finish, or Abort.
 
 			
 				
-				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1312:1343#L44">Abort</a>
+				<h3 id="Abort">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1356:1387#L45">Abort</a>
 					<a class="permalink" href="#Abort">&#xb6;</a>
 					
 					
@@ -394,21 +425,21 @@ NamedData, Finish, or Abort.
 				
 			
 				
-				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=648:686#L27">Event</a>
+				<h3 id="Event">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=661:699#L27">Event</a>
 					<a class="permalink" href="#Event">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func Event(event <a href="index.html">a3</a>.<a href="index.html#StreamEvent">StreamEvent</a>) <a href="#Chunk">Chunk</a></pre>
-				<p>Event projects one captured a3 stream event. Conversation, continuation, and
-activity updates become persistent data parts. Text becomes an incremental
-assistant text part.
+				<p>Event projects one captured a3 stream event. Conversation, continuation,
+activity, and interaction updates become persistent data parts. Text becomes
+an incremental assistant text part.
 
 				
 				
 			
 				
-				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1119:1165#L39">Finish</a>
+				<h3 id="Finish">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=1163:1209#L40">Finish</a>
 					<a class="permalink" href="#Finish">&#xb6;</a>
 					
 					
@@ -421,14 +452,15 @@ error. PipeStream sends only ChatOptions.PublicError to the browser.
 				
 			
 				
-				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=888:919#L33">NamedData</a>
+				<h3 id="NamedData">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/pipe.go?s=932:963#L34">NamedData</a>
 					<a class="permalink" href="#NamedData">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func NamedData(data <a href="#Data">Data</a>) <a href="#Chunk">Chunk</a></pre>
-				<p>NamedData projects one application-owned named data update. The activity and
-conversation names are reserved for normalized a3 stream events.
+				<p>NamedData projects one application-owned named data update. The activity,
+continuation, conversation, and interaction names are reserved for
+normalized a3 stream events.
 
 				
 				
@@ -438,7 +470,7 @@ conversation names are reserved for normalized a3 stream events.
 		
 			
 			
-			<h2 id="Data">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/sse.go?s=1087:1495#L39">Data</a>
+			<h2 id="Data">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/sse.go?s=1491:1918#L48">Data</a>
 				<a class="permalink" href="#Data">&#xb6;</a>
 				
 				
@@ -447,8 +479,9 @@ conversation names are reserved for normalized a3 stream events.
 NamedData.
 
 			<pre>type Data struct {
-<span id="Data.Name"></span>    <span class="comment">// Name becomes the chunk type data-{name}. &#34;activity&#34;, &#34;continuation&#34;, and</span>
-    <span class="comment">// &#34;conversation&#34; are reserved for provider-neutral a3 stream events.</span>
+<span id="Data.Name"></span>    <span class="comment">// Name becomes the chunk type data-{name}. &#34;activity&#34;, &#34;continuation&#34;,</span>
+    <span class="comment">// &#34;conversation&#34;, and &#34;interaction&#34; are reserved for provider-neutral a3</span>
+    <span class="comment">// stream events.</span>
     Name <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Data.ID"></span>    <span class="comment">// ID optionally identifies stateful data that later chunks can reconcile.</span>
     ID <a href="https://pkg.go.dev/builtin#string">string</a>
@@ -505,7 +538,7 @@ NamedData.
 		
 			
 			
-			<h2 id="Message">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=448:548#L8">Message</a>
+			<h2 id="Message">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=448:637#L8">Message</a>
 				<a class="permalink" href="#Message">&#xb6;</a>
 				
 				
@@ -529,7 +562,7 @@ every upstream UIMessage field as part of a3&apos;s compatibility promise.
 
 			
 				
-				<h3 id="DecodeMessage">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=1123:1171#L35">DecodeMessage</a>
+				<h3 id="DecodeMessage">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=2004:2052#L55">DecodeMessage</a>
 					<a class="permalink" href="#DecodeMessage">&#xb6;</a>
 					
 					
@@ -543,7 +576,7 @@ every upstream UIMessage field as part of a3&apos;s compatibility promise.
 
 			
 				
-				<h3 id="Message.ChatID">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=2032:2064#L63">ChatID</a>
+				<h3 id="Message.ChatID">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=3116:3148#L87">ChatID</a>
 					<a class="permalink" href="#Message.ChatID">&#xb6;</a>
 					
 					
@@ -556,7 +589,7 @@ every upstream UIMessage field as part of a3&apos;s compatibility promise.
 				
 			
 				
-				<h3 id="Message.ID">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=2470:2498#L72">ID</a>
+				<h3 id="Message.ID">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=3554:3582#L96">ID</a>
 					<a class="permalink" href="#Message.ID">&#xb6;</a>
 					
 					
@@ -571,7 +604,7 @@ omit the top-level messageId field.
 				
 			
 				
-				<h3 id="Message.Trigger">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=2216:2249#L67">Trigger</a>
+				<h3 id="Message.Trigger">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=3300:3333#L91">Trigger</a>
 					<a class="permalink" href="#Message.Trigger">&#xb6;</a>
 					
 					
@@ -585,7 +618,7 @@ currently sends submit-message or regenerate-message.
 				
 			
 				
-				<h3 id="Message.UserMetadata">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=3079:3126#L99">UserMetadata</a>
+				<h3 id="Message.UserMetadata">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=4163:4210#L123">UserMetadata</a>
 					<a class="permalink" href="#Message.UserMetadata">&#xb6;</a>
 					
 					
@@ -598,7 +631,7 @@ currently sends submit-message or regenerate-message.
 				
 			
 				
-				<h3 id="Message.UserText">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=2698:2732#L84">UserText</a>
+				<h3 id="Message.UserText">func (Message) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/message.go?s=3782:3816#L108">UserText</a>
 					<a class="permalink" href="#Message.UserText">&#xb6;</a>
 					
 					
@@ -609,6 +642,109 @@ currently sends submit-message or regenerate-message.
 				
 				
 				
+			
+		
+			
+			
+			<h2 id="Session">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/session.go?s=1132:1510#L28">Session</a>
+				<a class="permalink" href="#Session">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Session owns one native a3 conversation across multiple AI SDK HTTP
+requests. Applications own Session storage, authentication, expiry, and
+cleanup; this package does not keep a global registry.
+
+			<pre>type Session struct {
+    <span class="comment">// contains filtered or unexported fields</span>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="StartSession">func <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/session.go?s=2378:2494#L77">StartSession</a>
+					<a class="permalink" href="#StartSession">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func StartSession(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, client *<a href="index.html">a3</a>.<a href="index.html#Client">Client</a>, request <a href="index.html">a3</a>.<a href="index.html#Request">Request</a>, options <a href="#ChatOptions">ChatOptions</a>) (*<a href="#Session">Session</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>StartSession starts an application-owned conversation. The supplied context
+must be live when startup begins; the conversation is then detached from its
+cancellation, and Serve and Stop own their respective operation lifetimes.
+
+				
+				
+			
+
+			
+				
+				<h3 id="Session.Serve">func (*Session) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/session.go?s=3511:3616#L112">Serve</a>
+					<a class="permalink" href="#Session.Serve">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (s *<a href="#Session">Session</a>) Serve(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, w <a href="https://pkg.go.dev/net/http">http</a>.<a href="https://pkg.go.dev/net/http#ResponseWriter">ResponseWriter</a>, message <a href="#Message">Message</a>) (<a href="#SliceResult">SliceResult</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>Serve writes one AI SDK SSE slice. A pending interaction ends the slice with
+finishReason &quot;tool-calls&quot;. The next call must contain the exact response for
+that pending interaction before the conversation can continue.
+
+				
+				
+				
+			
+				
+				<h3 id="Session.Stop">func (*Session) <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/session.go?s=7371:7420#L249">Stop</a>
+					<a class="permalink" href="#Session.Stop">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (s *<a href="#Session">Session</a>) Stop(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+				<p>Stop gracefully stops the underlying conversation. Subsequent Serve retries
+can reconcile a pending interaction and project terminal completion.
+
+				
+				
+				
+			
+		
+			
+			
+			<h2 id="SliceResult">type <a href="https://github.com/grafana/a3/blob/main/pkg/ai-ui/session.go?s=737:926#L18">SliceResult</a>
+				<a class="permalink" href="#SliceResult">&#xb6;</a>
+				
+				
+			</h2>
+			<p>SliceResult describes whether one HTTP slice paused for an interaction or
+observed final conversation completion. Result is meaningful when Complete
+is true. Applications should retain the Session while Complete is false and
+delete it from their authenticated registry only after Complete is true.
+
+			<pre>type SliceResult struct {
+<span id="SliceResult.Complete"></span>    <span class="comment">// Complete reports that the conversation settled during this slice.</span>
+    Complete <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="SliceResult.Result"></span>    <span class="comment">// Result is the settled a3 result when Complete is true.</span>
+    Result <a href="index.html">a3</a>.<a href="index.html#Result">Result</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
 			
 		
 	

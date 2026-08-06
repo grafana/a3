@@ -288,6 +288,9 @@ package reference for every exported type and method.
 					<dd>&nbsp; &nbsp; <a href="#Conversation.IsRootThread">func (r *Conversation) IsRootThread(id ThreadID) bool</a></dd>
 				
 					
+					<dd>&nbsp; &nbsp; <a href="#Conversation.RespondInteraction">func (r *Conversation) RespondInteraction(ctx context.Context, response InteractionResponse) error</a></dd>
+				
+					
 					<dd>&nbsp; &nbsp; <a href="#Conversation.Stop">func (r *Conversation) Stop(ctx context.Context, force bool) error</a></dd>
 				
 					
@@ -324,6 +327,71 @@ package reference for every exported type and method.
 			
 				
 				<dd><a href="#Hook">type Hook</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionAnswer">type InteractionAnswer</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionContext">type InteractionContext</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionDecision">type InteractionDecision</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionDecisionEffect">type InteractionDecisionEffect</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionDecisionScope">type InteractionDecisionScope</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionEvent">type InteractionEvent</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionKind">type InteractionKind</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionMode">type InteractionMode</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionOption">type InteractionOption</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionQuestion">type InteractionQuestion</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionQuestionKind">type InteractionQuestionKind</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionResponse">type InteractionResponse</a></dd>
+				
+				
+			
+				
+				<dd><a href="#InteractionState">type InteractionState</a></dd>
 				
 				
 			
@@ -424,6 +492,8 @@ package reference for every exported type and method.
 			
 				<a href="https://github.com/grafana/a3/blob/main/id.go">id.go</a>
 			
+				<a href="https://github.com/grafana/a3/blob/main/interaction.go">interaction.go</a>
+			
 				<a href="https://github.com/grafana/a3/blob/main/process.go">process.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/provider.go">provider.go</a>
@@ -454,6 +524,14 @@ package reference for every exported type and method.
 			
 				
 				<pre>var (
+    <span id="ErrInteractionUnsupported">ErrInteractionUnsupported</span>     = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: interactions unsupported&#34;)
+    <span id="ErrInteractionUnknown">ErrInteractionUnknown</span>         = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: unknown interaction&#34;)
+    <span id="ErrInteractionClosed">ErrInteractionClosed</span>          = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: interaction closed&#34;)
+    <span id="ErrInteractionInvalidResponse">ErrInteractionInvalidResponse</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: invalid interaction response&#34;)
+)</pre>
+			
+				
+				<pre>var (
     <span class="comment">// ErrClientClosed is returned when a conversation is started after the client is</span>
     <span class="comment">// closed.</span>
     <span id="ErrClientClosed">ErrClientClosed</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: client closed&#34;)
@@ -480,7 +558,7 @@ package reference for every exported type and method.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10288:10610#L262">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10825:11147#L271">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -518,7 +596,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9412:9436#L242">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9949:9973#L251">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -555,7 +633,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4997:5335#L133">Capabilities</a>
+			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5406:5872#L139">Capabilities</a>
 				<a class="permalink" href="#Capabilities">&#xb6;</a>
 				
 				
@@ -572,6 +650,9 @@ authoritative because conversation state can change after a capability check.
 <span id="Capabilities.FollowUp"></span>    <span class="comment">// FollowUp reports whether Input can deliver additional user messages to this</span>
     <span class="comment">// already-running conversation. It does not describe the initial Request.Prompt.</span>
     FollowUp <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="Capabilities.Interactions"></span>    <span class="comment">// Interactions reports whether provider-initiated requests can be answered</span>
+    <span class="comment">// through RespondInteraction.</span>
+    Interactions <a href="https://pkg.go.dev/builtin#bool">bool</a>
 }
 </pre>
 
@@ -589,7 +670,7 @@ authoritative because conversation state can change after a capability check.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15260:15390#L395">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16004:16134#L407">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -613,7 +694,7 @@ until the conversation finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=15653:15685#L410">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=16397:16429#L422">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -632,7 +713,7 @@ client when it is no longer needed to stop and release owned conversations.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=17518:17588#L482">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=18262:18332#L494">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -647,7 +728,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=15989:16019#L425">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=16733:16763#L437">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -661,7 +742,7 @@ client. It is safe to call more than once.
 				
 			
 				
-				<h3 id="Client.Start">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=464:543#L15">Start</a>
+				<h3 id="Client.Start">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=574:653#L17">Start</a>
 					<a class="permalink" href="#Client.Start">&#xb6;</a>
 					
 					
@@ -675,7 +756,7 @@ conversation. Startup failures are returned directly.
 				
 			
 				
-				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=960:1064#L33">StartCommand</a>
+				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=1178:1282#L38">StartCommand</a>
 					<a class="permalink" href="#Client.StartCommand">&#xb6;</a>
 					
 					
@@ -787,7 +868,7 @@ opaque string is a legacy bundle or a valid native ID.
 		
 			
 			
-			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7678:7811#L196">ContinuationEvent</a>
+			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8215:8348#L205">ContinuationEvent</a>
 				<a class="permalink" href="#ContinuationEvent">&#xb6;</a>
 				
 				
@@ -819,7 +900,7 @@ determines where this event appears relative to text and activities.
 		
 			
 			
-			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=661:2222#L17">Conversation</a>
+			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=727:2367#L18">Conversation</a>
 				<a class="permalink" href="#Conversation">&#xb6;</a>
 				
 				
@@ -851,7 +932,7 @@ transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3003:3037#L104">ID</a>
+				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3148:3182#L107">ID</a>
 					<a class="permalink" href="#Conversation.ID">&#xb6;</a>
 					
 					
@@ -866,7 +947,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4099:4144#L141">Input</a>
+				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4306:4351#L145">Input</a>
 					<a class="permalink" href="#Conversation.Input">&#xb6;</a>
 					
 					
@@ -880,15 +961,16 @@ provider input automatically. Call Input before Wait: if Wait establishes
 automatic input closure first, later writes fail because input is closed.
 For stdin-based providers, each write is normalized to end with a newline.
 Pi uses its JSONL RPC transport and sends each write as a steering prompt.
-Managed Codex app-server processes reject writes because their initial prompt
-and protocol input are owned by a3.
+Managed Claude routes writes as stream-JSON user messages. Managed Codex
+app-server processes reject writes because their initial prompt and protocol
+input are owned by a3.
 
 				
 				
 				
 			
 				
-				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4721:4785#L156">InterruptAgent</a>
+				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4928:4992#L160">InterruptAgent</a>
 					<a class="permalink" href="#Conversation.InterruptAgent">&#xb6;</a>
 					
 					
@@ -907,7 +989,7 @@ Exact commands and other providers return ErrInterruptUnsupported.
 				
 			
 				
-				<h3 id="Conversation.IsRootThread">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=1186:1239#L49">IsRootThread</a>
+				<h3 id="Conversation.IsRootThread">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=1249:1302#L51">IsRootThread</a>
 					<a class="permalink" href="#Conversation.IsRootThread">&#xb6;</a>
 					
 					
@@ -945,7 +1027,19 @@ false
 				
 			
 				
-				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9572:9638#L375">Stop</a>
+				<h3 id="Conversation.RespondInteraction">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=4141:4239#L158">RespondInteraction</a>
+					<a class="permalink" href="#Conversation.RespondInteraction">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (r *<a href="#Conversation">Conversation</a>) RespondInteraction(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, response <a href="#InteractionResponse">InteractionResponse</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+				
+				
+				
+				
+			
+				
+				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9986:10052#L389">Stop</a>
 					<a class="permalink" href="#Conversation.Stop">&#xb6;</a>
 					
 					
@@ -960,7 +1054,7 @@ process to quit. A completed process returns nil.
 				
 			
 				
-				<h3 id="Conversation.Stream">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=418:487#L9">Stream</a>
+				<h3 id="Conversation.Stream">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=463:532#L11">Stream</a>
 					<a class="permalink" href="#Conversation.Stream">&#xb6;</a>
 					
 					
@@ -976,7 +1070,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=8787:8851#L357">Wait</a>
+				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9201:9265#L371">Wait</a>
 					<a class="permalink" href="#Conversation.Wait">&#xb6;</a>
 					
 					
@@ -995,7 +1089,7 @@ and the assembled assistant message when the process completes.
 		
 			
 			
-			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5700:6339#L148">ConversationEvent</a>
+			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6237:6876#L157">ConversationEvent</a>
 				<a class="permalink" href="#ConversationEvent">&#xb6;</a>
 				
 				
@@ -1040,7 +1134,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12079:13259#L311">ConversationInfo</a>
+			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12823:14003#L323">ConversationInfo</a>
 				<a class="permalink" href="#ConversationInfo">&#xb6;</a>
 				
 				
@@ -1097,7 +1191,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4111:4140#L115">ConversationState</a>
+			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4520:4549#L121">ConversationState</a>
 				<a class="permalink" href="#ConversationState">&#xb6;</a>
 				
 				
@@ -1132,7 +1226,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3039:3267#L81">Event</a>
+			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3344:3572#L85">Event</a>
 				<a class="permalink" href="#Event">&#xb6;</a>
 				
 				
@@ -1140,7 +1234,8 @@ for a successful managed shutdown.
 			<p>Event is one raw provider activity payload.
 <p>Stdout and Stderr events contain one decoded line of provider output in Data.
 EventExit is emitted after the provider subprocess has finished and buffers
-are settled.
+are settled. Managed native protocols are decoded inside their provider
+runtimes, so their private wire records are not emitted as EventStdout.
 Hook receives these values in LifecycleEvent.Activity.
 
 			<pre>type Event struct {
@@ -1167,7 +1262,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=2349:2370#L62">EventType</a>
+			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=2520:2541#L65">EventType</a>
 				<a class="permalink" href="#EventType">&#xb6;</a>
 				
 				
@@ -1202,7 +1297,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14311:14374#L374">Hook</a>
+			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15055:15118#L386">Hook</a>
 				<a class="permalink" href="#Hook">&#xb6;</a>
 				
 				
@@ -1229,7 +1324,390 @@ the next event in the conversation. Returning nil keeps the incoming context.
 		
 			
 			
-			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13344:13365#L347">Lifecycle</a>
+			<h2 id="InteractionAnswer">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2963:3036#L113">InteractionAnswer</a>
+				<a class="permalink" href="#InteractionAnswer">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionAnswer struct {
+<span id="InteractionAnswer.QuestionID"></span>    QuestionID <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionAnswer.Values"></span>    Values     []<a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionContext">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2723:2837#L98">InteractionContext</a>
+				<a class="permalink" href="#InteractionContext">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionContext struct {
+<span id="InteractionContext.Tool"></span>    Tool    <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionContext.Command"></span>    Command <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionContext.Workdir"></span>    Workdir <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionContext.Reason"></span>    Reason  <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionContext.Detail"></span>    Detail  <a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionDecision">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2304:2476#L76">InteractionDecision</a>
+				<a class="permalink" href="#InteractionDecision">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionDecision struct {
+<span id="InteractionDecision.ID"></span>    ID          <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionDecision.Label"></span>    Label       <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionDecision.Description"></span>    Description <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionDecision.Effect"></span>    Effect      <a href="#InteractionDecisionEffect">InteractionDecisionEffect</a>
+<span id="InteractionDecision.Scope"></span>    Scope       <a href="#InteractionDecisionScope">InteractionDecisionScope</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionDecisionEffect">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=857:894#L30">InteractionDecisionEffect</a>
+				<a class="permalink" href="#InteractionDecisionEffect">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionDecisionEffect <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span id="InteractionDecisionAllow">InteractionDecisionAllow</span> <a href="#InteractionDecisionEffect">InteractionDecisionEffect</a> = &#34;allow&#34;
+    <span id="InteractionDecisionDeny">InteractionDecisionDeny</span>  <a href="#InteractionDecisionEffect">InteractionDecisionEffect</a> = &#34;deny&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionDecisionScope">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1030:1066#L37">InteractionDecisionScope</a>
+				<a class="permalink" href="#InteractionDecisionScope">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionDecisionScope <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span id="InteractionDecisionOnce">InteractionDecisionOnce</span>         <a href="#InteractionDecisionScope">InteractionDecisionScope</a> = &#34;once&#34;
+    <span id="InteractionDecisionConversation">InteractionDecisionConversation</span> <a href="#InteractionDecisionScope">InteractionDecisionScope</a> = &#34;conversation&#34;
+    <span id="InteractionDecisionPersistent">InteractionDecisionPersistent</span>   <a href="#InteractionDecisionScope">InteractionDecisionScope</a> = &#34;persistent&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionEvent">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1961:2260#L60">InteractionEvent</a>
+				<a class="permalink" href="#InteractionEvent">&#xb6;</a>
+				
+				
+			</h2>
+			<p>InteractionEvent is a provider-neutral request lifecycle event. IDs are
+synthetic and opaque; terminal events repeat the request without answers.
+
+			<pre>type InteractionEvent struct {
+<span id="InteractionEvent.ID"></span>    ID        <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionEvent.Provider"></span>    Provider  <a href="#Provider">Provider</a>
+<span id="InteractionEvent.Kind"></span>    Kind      <a href="#InteractionKind">InteractionKind</a>
+<span id="InteractionEvent.State"></span>    State     <a href="#InteractionState">InteractionState</a>
+<span id="InteractionEvent.Title"></span>    Title     <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionEvent.Message"></span>    Message   <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionEvent.Decisions"></span>    Decisions []<a href="#InteractionDecision">InteractionDecision</a>
+<span id="InteractionEvent.Questions"></span>    Questions []<a href="#InteractionQuestion">InteractionQuestion</a>
+<span id="InteractionEvent.Context"></span>    Context   <a href="#InteractionContext">InteractionContext</a>
+<span id="InteractionEvent.Deadline"></span>    Deadline  <a href="https://pkg.go.dev/time">time</a>.<a href="https://pkg.go.dev/time#Time">Time</a>
+<span id="InteractionEvent.Time"></span>    Time      <a href="https://pkg.go.dev/time">time</a>.<a href="https://pkg.go.dev/time#Time">Time</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionKind">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=389:416#L13">InteractionKind</a>
+				<a class="permalink" href="#InteractionKind">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionKind <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span id="InteractionKindPermission">InteractionKindPermission</span> <a href="#InteractionKind">InteractionKind</a> = &#34;permission&#34;
+    <span id="InteractionKindQuestion">InteractionKindQuestion</span>   <a href="#InteractionKind">InteractionKind</a> = &#34;question&#34;
+    <span id="InteractionKindForm">InteractionKindForm</span>       <a href="#InteractionKind">InteractionKind</a> = &#34;form&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionMode">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=266:293#L6">InteractionMode</a>
+				<a class="permalink" href="#InteractionMode">&#xb6;</a>
+				
+				
+			</h2>
+			<p>InteractionMode controls provider-initiated requests. Its zero value denies
+requests without exposing them or waiting for caller input.
+
+			<pre>type InteractionMode <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span id="InteractionDeny">InteractionDeny</span>  <a href="#InteractionMode">InteractionMode</a> = &#34;&#34;
+    <span id="InteractionRelay">InteractionRelay</span> <a href="#InteractionMode">InteractionMode</a> = &#34;relay&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionOption">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2628:2721#L92">InteractionOption</a>
+				<a class="permalink" href="#InteractionOption">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionOption struct {
+<span id="InteractionOption.ID"></span>    ID          <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionOption.Label"></span>    Label       <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionOption.Description"></span>    Description <a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionQuestion">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2478:2626#L84">InteractionQuestion</a>
+				<a class="permalink" href="#InteractionQuestion">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionQuestion struct {
+<span id="InteractionQuestion.ID"></span>    ID       <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionQuestion.Prompt"></span>    Prompt   <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionQuestion.Kind"></span>    Kind     <a href="#InteractionQuestionKind">InteractionQuestionKind</a>
+<span id="InteractionQuestion.Required"></span>    Required <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="InteractionQuestion.Options"></span>    Options  []<a href="#InteractionOption">InteractionOption</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionQuestionKind">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1294:1329#L45">InteractionQuestionKind</a>
+				<a class="permalink" href="#InteractionQuestionKind">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionQuestionKind <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span id="InteractionQuestionText">InteractionQuestionText</span>        <a href="#InteractionQuestionKind">InteractionQuestionKind</a> = &#34;text&#34;
+    <span id="InteractionQuestionSecret">InteractionQuestionSecret</span>      <a href="#InteractionQuestionKind">InteractionQuestionKind</a> = &#34;secret&#34;
+    <span id="InteractionQuestionSelect">InteractionQuestionSelect</span>      <a href="#InteractionQuestionKind">InteractionQuestionKind</a> = &#34;select&#34;
+    <span id="InteractionQuestionMultiSelect">InteractionQuestionMultiSelect</span> <a href="#InteractionQuestionKind">InteractionQuestionKind</a> = &#34;multi-select&#34;
+    <span id="InteractionQuestionConfirm">InteractionQuestionConfirm</span>     <a href="#InteractionQuestionKind">InteractionQuestionKind</a> = &#34;confirm&#34;
+    <span id="InteractionQuestionEditor">InteractionQuestionEditor</span>      <a href="#InteractionQuestionKind">InteractionQuestionKind</a> = &#34;editor&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionResponse">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2839:2961#L106">InteractionResponse</a>
+				<a class="permalink" href="#InteractionResponse">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionResponse struct {
+<span id="InteractionResponse.ID"></span>    ID         <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionResponse.DecisionID"></span>    DecisionID <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionResponse.Answers"></span>    Answers    []<a href="#InteractionAnswer">InteractionAnswer</a>
+<span id="InteractionResponse.Cancel"></span>    Cancel     <a href="https://pkg.go.dev/builtin#bool">bool</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="InteractionState">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=595:623#L21">InteractionState</a>
+				<a class="permalink" href="#InteractionState">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type InteractionState <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span id="InteractionStatePending">InteractionStatePending</span>  <a href="#InteractionState">InteractionState</a> = &#34;pending&#34;
+    <span id="InteractionStateResolved">InteractionStateResolved</span> <a href="#InteractionState">InteractionState</a> = &#34;resolved&#34;
+    <span id="InteractionStateCanceled">InteractionStateCanceled</span> <a href="#InteractionState">InteractionState</a> = &#34;canceled&#34;
+    <span id="InteractionStateFailed">InteractionStateFailed</span>   <a href="#InteractionState">InteractionState</a> = &#34;failed&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14088:14109#L359">Lifecycle</a>
 				<a class="permalink" href="#Lifecycle">&#xb6;</a>
 				
 				
@@ -1263,7 +1741,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13850:13960#L361">LifecycleEvent</a>
+			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14594:14704#L373">LifecycleEvent</a>
 				<a class="permalink" href="#LifecycleEvent">&#xb6;</a>
 				
 				
@@ -1293,7 +1771,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16872:16897#L461">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17616:17641#L473">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -1312,7 +1790,7 @@ lifecycle callback.
 
 			
 				
-				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=17170:17201#L470">WithHook</a>
+				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=17914:17945#L482">WithHook</a>
 					<a class="permalink" href="#WithHook">&#xb6;</a>
 					
 					
@@ -1424,7 +1902,7 @@ reported as unavailable entries instead of errors.
 		
 			
 			
-			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1205:2281#L34">Request</a>
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1205:2452#L34">Request</a>
 				<a class="permalink" href="#Request">&#xb6;</a>
 				
 				
@@ -1459,6 +1937,9 @@ are native provider arguments and are passed after the arguments managed by a3.
 <span id="Request.Tags"></span>    <span class="comment">// Tags are provider-neutral labels for this conversation. Hooks may use them</span>
     <span class="comment">// as telemetry dimensions. They are copied when the conversation starts.</span>
     Tags map[<a href="https://pkg.go.dev/builtin#string">string</a>]<a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Request.Interactions"></span>    <span class="comment">// Interactions controls whether supported provider-initiated requests are</span>
+    <span class="comment">// denied automatically or relayed through Conversation.Stream.</span>
+    Interactions <a href="#InteractionMode">InteractionMode</a>
 }
 </pre>
 
@@ -1476,15 +1957,17 @@ are native provider arguments and are passed after the arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10942:11957#L282">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11592:12701#L293">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
 			</h2>
 			<p>Result is the settled outcome of a conversation.
 <p>Message is the provider-neutral assistant response assembled from Stream.
-Output and Stderr preserve the raw captured subprocess streams. ExitCode is
-always populated once Wait returns, even when the returned error is non-nil.
+Output and Stderr preserve captured subprocess streams, except that managed
+native protocol records remain private to their provider runtime and are not
+copied to Output. ExitCode is always populated once Wait returns, even when
+the returned error is non-nil.
 
 			<pre>type Result struct {
 <span id="Result.ID"></span>    <span class="comment">// ID is the durable conversation identifier.</span>
@@ -1496,7 +1979,8 @@ always populated once Wait returns, even when the returned error is non-nil.
     Provider <a href="#Provider">Provider</a>
 <span id="Result.Message"></span>    <span class="comment">// Message is the provider-neutral assistant reply assembled from Stream.</span>
     Message <a href="https://pkg.go.dev/builtin#string">string</a>
-<span id="Result.Output"></span>    <span class="comment">// Output is the raw captured stdout, including line endings.</span>
+<span id="Result.Output"></span>    <span class="comment">// Output is captured stdout, including line endings. It is empty for managed</span>
+    <span class="comment">// native protocols whose private wire records are projected through Stream.</span>
     Output <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Result.Stderr"></span>    <span class="comment">// Stderr is the raw captured stderr, including line endings.</span>
     Stderr <a href="https://pkg.go.dev/builtin#string">string</a>
@@ -1527,7 +2011,7 @@ always populated once Wait returns, even when the returned error is non-nil.
 		
 			
 			
-			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8235:8253#L211">Status</a>
+			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8772:8790#L220">Status</a>
 				<a class="permalink" href="#Status">&#xb6;</a>
 				
 				
@@ -1562,15 +2046,15 @@ always populated once Wait returns, even when the returned error is non-nil.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3977:4022#L110">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4386:4431#L116">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
 			</h2>
 			<p>StreamEvent is one ordered provider-neutral conversation stream event.
 <p>Implementations are closed to this package. Callers consume concrete
-ConversationEvent, ContinuationEvent, ThreadEvent, TextEvent, and ActivityEvent values
-with a type switch:
+ConversationEvent, ContinuationEvent, ThreadEvent, TextEvent, ActivityEvent,
+and InteractionEvent values with a type switch:
 <pre>for event := range conversation.Stream(ctx) {
 	switch event := event.(type) {
 	case ConversationEvent:
@@ -1583,6 +2067,8 @@ with a type switch:
 		// Render event.Delta.
 	case ActivityEvent:
 		// Show provider-neutral work activity.
+	case InteractionEvent:
+		// Render or settle a provider-initiated interaction.
 	}
 }
 </pre>
@@ -1605,7 +2091,7 @@ with a type switch:
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6756:7169#L175">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7293:7706#L184">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				
@@ -1643,7 +2129,7 @@ message, so callers can use the same API either way.
 		
 			
 			
-			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8991:9310#L229">ThreadEvent</a>
+			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9528:9847#L238">ThreadEvent</a>
 				<a class="permalink" href="#ThreadEvent">&#xb6;</a>
 				
 				
@@ -1678,7 +2164,7 @@ not duplicated here; TextEvent and ActivityEvent use ThreadID to attribute it.
 		
 			
 			
-			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8142:8162#L208">ThreadID</a>
+			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8679:8699#L217">ThreadID</a>
 				<a class="permalink" href="#ThreadID">&#xb6;</a>
 				
 				

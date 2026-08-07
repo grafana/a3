@@ -15,10 +15,9 @@ concurrency:
   cancel-in-progress: false
 
 # Least-privilege: comment on the PR conversation and read PR metadata. There
-# is no repository contents write access and no pull request write access.
+# is no repository contents write access or merge capability.
 permissions:
-  issues: write
-  pull-requests: read
+  pull-requests: write
 
 jobs:
   ready:

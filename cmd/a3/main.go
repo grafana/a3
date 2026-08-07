@@ -617,22 +617,23 @@ func runProviders(ctx context.Context, args []string, stdout, stderr io.Writer) 
 }
 
 type requestFlagValues struct {
-	provider     string
-	model        string
-	sandbox      string
-	continuation string
-	workdir      string
-	mode         string
-	streamOutput bool
-	rawOutput    bool
-	promptFiles  []string
-	extraArgs    []string
-	testEchoBin  string
-	o11yEndpoint string
-	o11yProtocol string
-	o11yAuthMode string
-	o11yTenantID string
-	o11yTags     []string
+	provider            string
+	model               string
+	sandbox             string
+	continuation        string
+	workdir             string
+	mode                string
+	permissionAutoreply string
+	streamOutput        bool
+	rawOutput           bool
+	promptFiles         []string
+	extraArgs           []string
+	testEchoBin         string
+	o11yEndpoint        string
+	o11yProtocol        string
+	o11yAuthMode        string
+	o11yTenantID        string
+	o11yTags            []string
 }
 
 func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
@@ -645,6 +646,7 @@ func requestFlags(fs *flag.FlagSet, cfg runConfig) *requestFlagValues {
 	fs.StringVar(&values.continuation, "continuation", "", "provider-native session or thread ID")
 	fs.StringVar(&values.workdir, "workdir", workdir, "working directory")
 	fs.StringVar(&values.mode, "testecho-mode", "", "test echo mode")
+	fs.StringVar(&values.permissionAutoreply, "permission-autoreply", "off", "permission autoreply: off, deny, or approve")
 	fs.StringVar(&values.o11yEndpoint, "o11y-endpoint", "", "Agent Observability endpoint; also enables telemetry (default: AGENTO11Y_ENDPOINT)")
 	fs.StringVar(&values.o11yProtocol, "o11y-protocol", "", "Agent Observability transport: grpc or http (default: AGENTO11Y_PROTOCOL)")
 	fs.StringVar(&values.o11yAuthMode, "o11y-auth-mode", "", "Agent Observability auth mode: none, tenant, bearer, or basic (default: AGENTO11Y_AUTH_MODE)")
@@ -678,17 +680,24 @@ func (v *requestFlagValues) prepareArgs(args []string) ([]string, error) {
 }
 
 func (v *requestFlagValues) request() (a3.Request, error) {
+	autoreply := a3.PermissionAutoreply(v.permissionAutoreply)
+	switch autoreply {
+	case "", a3.PermissionAutoreplyOff, a3.PermissionAutoreplyDeny, a3.PermissionAutoreplyApprove:
+	default:
+		return a3.Request{}, fmt.Errorf("invalid permission autoreply %q: want off, deny, or approve", autoreply)
+	}
 	extraArgs := append([]string(nil), v.extraArgs...)
 	if v.provider == string(a3.TestEcho) && v.mode != "" {
 		extraArgs = append([]string{v.mode}, extraArgs...)
 	}
 	req := a3.Request{
-		Provider:     a3.Provider(v.provider),
-		Model:        v.model,
-		Codex:        codex.Options{Sandbox: codex.Sandbox(v.sandbox)},
-		Continuation: a3.Continuation(v.continuation),
-		Workdir:      v.workdir,
-		ExtraArgs:    extraArgs,
+		Provider:            a3.Provider(v.provider),
+		Model:               v.model,
+		Codex:               codex.Options{Sandbox: codex.Sandbox(v.sandbox)},
+		Continuation:        a3.Continuation(v.continuation),
+		Workdir:             v.workdir,
+		ExtraArgs:           extraArgs,
+		PermissionAutoreply: autoreply,
 	}
 	if req.Provider == a3.TestEcho {
 		req.CommandPath = v.testEchoBin

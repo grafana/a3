@@ -88,6 +88,36 @@ func TestCLIAskCancelsProviderInteractionWithoutPrompting(t *testing.T) {
 	}
 }
 
+func TestCLIAskPermissionAutoreply(t *testing.T) {
+	t.Parallel()
+	bin := buildTestEcho(t)
+	for _, setting := range []string{"approve", "deny"} {
+		t.Run(setting, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := runWithConfig(
+				[]string{"ask", "--provider", "testecho", "--testecho-mode", "interaction-permission", "--permission-autoreply", setting, "hello"},
+				&stdout, &stderr, strings.NewReader("must not be read\n"), runConfig{testEchoBin: bin},
+			)
+			if code != 0 {
+				t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+			}
+			want := map[string]string{"approve": "permission approved\n", "deny": "permission denied\n"}[setting]
+			if !strings.Contains(stdout.String(), want) {
+				t.Fatalf("stdout = %q", stdout.String())
+			}
+		})
+	}
+}
+
+func TestCLIRejectsInvalidPermissionAutoreplyBeforeLaunch(t *testing.T) {
+	bin := buildTestEcho(t)
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{"ask", "--provider", "testecho", "--permission-autoreply", "sometimes", "hello"}, &stdout, &stderr, strings.NewReader(""), runConfig{testEchoBin: bin})
+	if code != 2 || !strings.Contains(stderr.String(), "invalid permission autoreply") {
+		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
+	}
+}
+
 func TestCLIAskStreamingReturnsWhenProviderFailsToStart(t *testing.T) {
 	t.Parallel()
 

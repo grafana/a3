@@ -29,6 +29,9 @@ check "Go docs generator" false false true scripts/gen-go-docs.sh
 check "Go source" true false true internal/providers/codex/codex.go
 check "Go module metadata" true false true go.mod go.sum
 check "nested Go module metadata" true false true cmd/a3/go.mod instrumentation/agento11y/go.sum
+check "action source installer" true false false \
+  .github/scripts/install-a3-action.sh \
+  .github/scripts/install-a3-action_test.sh
 check "AI UI verifier and lockfile" false true false \
   pkg/ai-ui/testdata/verify.mjs \
   pkg/ai-ui/testdata/package-lock.json

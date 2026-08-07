@@ -80,20 +80,7 @@ runs:
       env:
         A3_VERSION: ${{ inputs.a3-version }}
         A3_SOURCE_DIR: ${{ inputs.source-dir }}
-      run: |
-        set -euo pipefail
-
-        install_dir="${A3_SOURCE_DIR}"
-        if [ -z "$install_dir" ] && [ -d "${GITHUB_ACTION_PATH}/cmd/a3" ]; then
-          install_dir="$GITHUB_ACTION_PATH"
-        fi
-
-        if [ -n "$install_dir" ]; then
-          # Build from checked-out action source to avoid fetching a private module over the network.
-          ( cd "$install_dir/cmd/a3" && go install . )
-        else
-          go install "github.com/grafana/a3/cmd/a3@${A3_VERSION}"
-        fi
+      run: bash "$GITHUB_ACTION_PATH/.github/scripts/install-a3-action.sh"
 
     - name: Set up Node
       if: ${{ inputs.install-provider-tools != '' && inputs.install-provider-tools != 'false' }}

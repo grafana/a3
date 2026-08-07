@@ -26,6 +26,9 @@ jobs:
       - name: Test change classification
         run: .github/scripts/classify-test-changes_test.sh
 
+      - name: Test agent workflow contracts
+        run: .github/scripts/agent-workflows_test.sh
+
       - name: Classify changed files
         id: classify
         env:
@@ -118,6 +121,23 @@ jobs:
 
       - name: Verify local installation
         run: GOWORK=off go install -mod=readonly .
+
+  action-install-test:
+    name: Composite action source install
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: cmd/a3/go.mod
+
+      - name: Test source install without Git credentials
+        run: .github/scripts/install-a3-action_test.sh
 
   ai-ui-client-test:
     name: Vercel AI UI client compatibility

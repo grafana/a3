@@ -23,7 +23,7 @@ func TestProviderInteractionBridgesPreserveContractAndResponse(t *testing.T) {
 			bridge: func(record func([]string, string, bool)) providerInteraction {
 				return claudeProviderInteraction(providerclaude.Interaction{
 					ID: "prompt-1", ThreadID: "child-1", Kind: "permission", Title: "Title", Prompt: "Prompt",
-					Choices: []providerclaude.Choice{{ID: "allow", Label: "Allow", Description: "Proceed"}},
+					Choices: []providerclaude.Choice{{ID: "allow", Label: "Allow", Description: "Proceed", PermissionEffect: "allow_once"}},
 					Respond: func(_ context.Context, response providerclaude.Response) error {
 						record(response.ChoiceIDs, response.Text, response.Cancel)
 						return nil
@@ -36,7 +36,7 @@ func TestProviderInteractionBridgesPreserveContractAndResponse(t *testing.T) {
 			bridge: func(record func([]string, string, bool)) providerInteraction {
 				return codexProviderInteraction(providercodex.Interaction{
 					ID: "prompt-1", ThreadID: "child-1", Kind: "permission", Title: "Title", Prompt: "Prompt",
-					Choices: []providercodex.Choice{{ID: "allow", Label: "Allow", Description: "Proceed"}},
+					Choices: []providercodex.Choice{{ID: "allow", Label: "Allow", Description: "Proceed", PermissionEffect: "allow_once"}},
 					Respond: func(_ context.Context, response providercodex.Response) error {
 						record(response.ChoiceIDs, response.Text, response.Cancel)
 						return nil
@@ -48,7 +48,7 @@ func TestProviderInteractionBridgesPreserveContractAndResponse(t *testing.T) {
 			name: "pi",
 			bridge: func(record func([]string, string, bool)) providerInteraction {
 				return piProviderInteraction(providerpi.Interaction{
-					ID: "prompt-1", ThreadID: "child-1", Kind: "permission", Title: "Title", Prompt: "Prompt",
+					ID: "prompt-1", ThreadID: "child-1", Kind: "selection", Title: "Title", Prompt: "Prompt",
 					Choices: []providerpi.Choice{{ID: "allow", Label: "Allow", Description: "Proceed"}},
 					Respond: func(_ context.Context, response providerpi.Response) error {
 						record(response.ChoiceIDs, response.Text, response.Cancel)
@@ -62,7 +62,7 @@ func TestProviderInteractionBridgesPreserveContractAndResponse(t *testing.T) {
 			bridge: func(record func([]string, string, bool)) providerInteraction {
 				return testEchoProviderInteraction(providertestecho.Interaction{
 					ID: "prompt-1", ThreadID: "child-1", Kind: "permission", Title: "Title", Prompt: "Prompt",
-					Choices: []providertestecho.Choice{{ID: "allow", Label: "Allow", Description: "Proceed"}},
+					Choices: []providertestecho.Choice{{ID: "allow", Label: "Allow", Description: "Proceed", PermissionEffect: "allow_once"}},
 					Respond: func(_ context.Context, response providertestecho.Response) error {
 						record(response.ChoiceIDs, response.Text, response.Cancel)
 						return nil
@@ -85,7 +85,11 @@ func TestProviderInteractionBridgesPreserveContractAndResponse(t *testing.T) {
 			wantEvent := InteractionEvent{
 				ID: "prompt-1", ThreadID: "child-1", Kind: InteractionKindPermission,
 				Title: "Title", Prompt: "Prompt",
-				Choices: []InteractionChoice{{ID: "allow", Label: "Allow", Description: "Proceed"}},
+				Choices: []InteractionChoice{{ID: "allow", Label: "Allow", Description: "Proceed", PermissionEffect: PermissionEffectAllowOnce}},
+			}
+			if test.name == "pi" {
+				wantEvent.Kind = InteractionKindSelection
+				wantEvent.Choices[0].PermissionEffect = ""
 			}
 			if !reflect.DeepEqual(interaction.Event, wantEvent) {
 				t.Fatalf("event = %#v, want %#v", interaction.Event, wantEvent)
@@ -110,6 +114,23 @@ func TestNativeInteractionCapabilities(t *testing.T) {
 	}
 	if processCapabilities(Codex, false).Interactions {
 		t.Fatal("exact command interactions = true")
+	}
+	for _, provider := range []Provider{Claude, Codex, TestEcho, Gemini, Cursor, Qwen, Opencode} {
+		if !processCapabilities(provider, true).PermissionInteractions {
+			t.Errorf("%s permission interactions = false", provider)
+		}
+	}
+	if processCapabilities(Pi, true).PermissionInteractions {
+		t.Fatal("pi permission interactions = true")
+	}
+}
+
+func TestInteractionEventDropsPermissionEffectsFromNonPermissionChoices(t *testing.T) {
+	event := interactionEvent("selection-1", "", "selection", "", "", []InteractionChoice{{
+		ID: "yes", PermissionEffect: PermissionEffectAllowOnce,
+	}}, false, false, false)
+	if got := event.Choices[0].PermissionEffect; got != "" {
+		t.Fatalf("selection permission effect = %q, want empty", got)
 	}
 }
 

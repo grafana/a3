@@ -78,6 +78,21 @@ jobs:
           set -euo pipefail
 
           should_run=false
+
+          has_write_permission() {
+            login="$1"
+            permission="$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/${login}/permission" --jq '.permission' 2>/dev/null || true)"
+            case "$permission" in
+              admin|maintain|write)
+                return 0
+                ;;
+              *)
+                echo "Skipping agent execution because ${login} has effective repository permission ${permission:-unknown}, not write or higher."
+                return 1
+                ;;
+            esac
+          }
+
           configure_work_item() {
             run_mode="$1"
             target_number="$2"
@@ -135,8 +150,12 @@ jobs:
             esac
 
             PR_NUMBER="$ISSUE_NUMBER"
+            if ! has_write_permission "$PR_COMMENT_AUTHOR"; then
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "Comment is on pull request #${PR_NUMBER}; inspecting whether it is agent-created."
-            pr_json="$(gh pr view "$PR_NUMBER" --json number,title,body,url,labels,headRefName,author)"
+            pr_json="$(gh pr view "$PR_NUMBER" --json number,title,body,url,labels,headRefName,author,isCrossRepository)"
             if ! printf '%s' "$pr_json" |
               jq -e --arg label "$AGENT_ISSUE_LABEL" '.labels | any(.name == $label)' >/dev/null; then
               echo "Skipping PR comment because the PR is not labelled ${AGENT_ISSUE_LABEL}."
@@ -146,11 +165,25 @@ jobs:
 
             pr_url="$(printf '%s' "$pr_json" | jq -r '.url')"
             branch_name="$(printf '%s' "$pr_json" | jq -r '.headRefName')"
+            is_cross_repository="$(printf '%s' "$pr_json" | jq -r '.isCrossRepository')"
+            if [ "$is_cross_repository" != "false" ]; then
+              echo "Skipping PR comment because the pull request does not target a branch in ${GITHUB_REPOSITORY}."
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             if [ -z "$branch_name" ] || [ "$branch_name" = "null" ]; then
               echo "Skipping PR comment because the PR head branch could not be resolved."
               echo "should_run=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
+            case "$branch_name" in
+              agent/issue-*) ;;
+              *)
+                echo "Skipping PR comment because branch ${branch_name} is outside the agent/issue-* namespace."
+                echo "should_run=false" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
 
             printf 'BRANCH_NAME=%s\n' "$branch_name" >> "$GITHUB_ENV"
             printf 'PR_URL=%s\n' "$pr_url" >> "$GITHUB_ENV"
@@ -177,6 +210,11 @@ jobs:
           fi
 
           if [ "$should_run" = "true" ]; then
+            if ! has_write_permission "$GITHUB_ACTOR"; then
+              should_run=false
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             configure_work_item \
               "issue" \
               "$ISSUE_NUMBER"
@@ -337,11 +375,7 @@ jobs:
           source-dir: ${{ github.workspace }}
           provider: claude
           install-provider-tools: claude
-          provider-args: |
-            --claude-permission-mode
-            acceptEdits
-            --claude-allowedTools
-            Bash(gh issue view *),Bash(gh issue list *),Bash(gh pr view *),Bash(gh pr list *),Bash(gh pr checks *),Bash(go test *),Bash(git status *),Bash(git diff *),Bash(rg *),Bash(gofmt *),Bash(head *),Bash(tail *),Read,Edit,Write,Glob,Grep
+          permission-autoreply: approve
           # The issue title/body arrive through env vars (ISSUE_TITLE/ISSUE_BODY),
           # which GitHub expands here before the agent runs. The agent edits files
           # in the working tree; this workflow commits and opens the PR afterwards.

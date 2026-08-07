@@ -113,6 +113,11 @@ func internalProviderRequest(req Request) providercmd.Request {
 }
 
 func validateRequestRuntimeOptions(req Request) error {
+	if permissionAutoreplyEnabled(req.PermissionAutoreply) && req.Provider == Claude {
+		if arg := claudePermissionPromptSuppressingArg(req.ExtraArgs); arg != "" {
+			return fmt.Errorf("Claude argument %q suppresses the permission prompt channel required by permission autoreply", arg)
+		}
+	}
 	if req.Provider != Pi {
 		if err := rejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
 			return err
@@ -134,6 +139,27 @@ func validateRequestRuntimeOptions(req Request) error {
 	default:
 		return fmt.Errorf("unsupported codex sandbox %q", req.Codex.Sandbox)
 	}
+}
+
+func claudePermissionPromptSuppressingArg(args []string) string {
+	for i, arg := range args {
+		if arg == "--dangerously-skip-permissions" || strings.HasPrefix(arg, "--dangerously-skip-permissions=") {
+			return arg
+		}
+		if strings.HasPrefix(arg, "--permission-mode=") {
+			_, value, _ := strings.Cut(arg, "=")
+			if value == "bypassPermissions" || value == "dontAsk" {
+				return arg
+			}
+		}
+		if arg == "--permission-mode" && i+1 < len(args) {
+			value := args[i+1]
+			if value == "bypassPermissions" || value == "dontAsk" {
+				return arg + " " + value
+			}
+		}
+	}
+	return ""
 }
 
 func rejectManagedArgs(args []string, names ...string) error {

@@ -22,16 +22,16 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 		provider Provider
 		want     Capabilities
 	}{
-		{provider: Claude, want: Capabilities{FollowUp: true, Interactions: true}},
-		{provider: Codex, want: Capabilities{Interrupt: true, Interactions: true}},
+		{provider: Claude, want: Capabilities{FollowUp: true, Interactions: true, PermissionInteractions: true}},
+		{provider: Codex, want: Capabilities{Interrupt: true, Interactions: true, PermissionInteractions: true}},
 		// The ACP providers gain session cancellation and structured prompts from
 		// the Agent Client Protocol.
-		{provider: Gemini, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
-		{provider: Cursor, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
-		{provider: Qwen, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
-		{provider: Opencode, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
+		{provider: Gemini, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true, PermissionInteractions: true}},
+		{provider: Cursor, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true, PermissionInteractions: true}},
+		{provider: Qwen, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true, PermissionInteractions: true}},
+		{provider: Opencode, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true, PermissionInteractions: true}},
 		{provider: Pi, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
-		{provider: TestEcho, want: Capabilities{FollowUp: true, Interactions: true}},
+		{provider: TestEcho, want: Capabilities{FollowUp: true, Interactions: true, PermissionInteractions: true}},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.provider), func(t *testing.T) {

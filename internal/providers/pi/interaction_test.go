@@ -56,7 +56,7 @@ func TestRuntimePublishesConfirmInteraction(t *testing.T) {
 			runtime := NewRuntime(stdin, RuntimeCallbacks{Interaction: func(event Interaction) { interaction = event }})
 			runtime.HandleLine("{\"type\":\"extension_ui_request\",\"id\":\"dialog-1\",\"method\":\"confirm\",\"title\":\"Run command?\",\"message\":\"go test ./...\"}")
 
-			if interaction.Kind != "permission" || interaction.Title != "Run command?" || interaction.Prompt != "go test ./..." {
+			if interaction.Kind != "selection" || interaction.Title != "Run command?" || interaction.Prompt != "go test ./..." {
 				t.Fatalf("interaction = %#v", interaction)
 			}
 			if got := piChoiceIDs(interaction.Choices); !reflect.DeepEqual(got, []string{"yes", "no"}) {

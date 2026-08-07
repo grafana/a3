@@ -33,6 +33,9 @@ func (c *Client) Start(ctx context.Context, req Request) (*Conversation, error) 
 		return nil, err
 	}
 	req = requestSnapshot(req)
+	if err := validatePermissionAutoreply(req, true); err != nil {
+		return nil, err
+	}
 	spec, err := buildCommand(req)
 	if err != nil {
 		return nil, err
@@ -50,7 +53,11 @@ func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return c.start(ctx, requestSnapshot(req), commandSpecSnapshot(spec), false)
+	req = requestSnapshot(req)
+	if err := validatePermissionAutoreply(req, false); err != nil {
+		return nil, err
+	}
+	return c.start(ctx, req, commandSpecSnapshot(spec), false)
 }
 
 func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, native bool) (*Conversation, error) {
@@ -71,24 +78,25 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		interactionHandler = c.interactionHandler
 	}
 	process := &Conversation{
-		Capabilities:       capabilities,
-		id:                 newConversationID(),
-		req:                req,
-		spec:               spec,
-		native:             native,
-		capabilities:       capabilities,
-		client:             c,
-		hooks:              append([]Hook(nil), c.hooks...),
-		ownerCtx:           ctx,
-		runCtx:             runCtx,
-		runCancel:          runCancel,
-		ready:              make(chan struct{}),
-		events:             make(chan Event, 64),
-		done:               make(chan struct{}),
-		streamNotify:       make(chan struct{}),
-		streamActive:       make(map[string]ActivityEvent),
-		interactionHandler: interactionHandler,
-		interactions:       make(map[string]*conversationInteraction),
+		Capabilities:        capabilities,
+		id:                  newConversationID(),
+		req:                 req,
+		spec:                spec,
+		native:              native,
+		capabilities:        capabilities,
+		client:              c,
+		hooks:               append([]Hook(nil), c.hooks...),
+		ownerCtx:            ctx,
+		runCtx:              runCtx,
+		runCancel:           runCancel,
+		ready:               make(chan struct{}),
+		events:              make(chan Event, 64),
+		done:                make(chan struct{}),
+		streamNotify:        make(chan struct{}),
+		streamActive:        make(map[string]ActivityEvent),
+		interactionHandler:  interactionHandler,
+		permissionAutoreply: req.PermissionAutoreply,
+		interactions:        make(map[string]*conversationInteraction),
 		result: Result{
 			ID:           "",
 			Provider:     req.Provider,
@@ -128,10 +136,25 @@ func processCapabilities(provider Provider, native bool) Capabilities {
 		return Capabilities{FollowUp: true}
 	}
 	return Capabilities{
-		Interrupt:    provider == Codex || provider == Pi || usesACP(provider),
-		FollowUp:     provider != Codex,
-		Interactions: provider == Claude || provider == Codex || provider == Pi || provider == TestEcho || usesACP(provider),
+		Interrupt:              provider == Codex || provider == Pi || usesACP(provider),
+		FollowUp:               provider != Codex,
+		Interactions:           provider == Claude || provider == Codex || provider == Pi || provider == TestEcho || usesACP(provider),
+		PermissionInteractions: provider == Claude || provider == Codex || provider == TestEcho || usesACP(provider),
 	}
+}
+
+func validatePermissionAutoreply(req Request, native bool) error {
+	switch req.PermissionAutoreply {
+	case "", PermissionAutoreplyOff:
+		return nil
+	case PermissionAutoreplyDeny, PermissionAutoreplyApprove:
+	default:
+		return fmt.Errorf("invalid permission autoreply %q: want off, deny, or approve", req.PermissionAutoreply)
+	}
+	if !processCapabilities(req.Provider, native).PermissionInteractions {
+		return &PermissionAutoreplyUnsupportedError{Provider: req.Provider}
+	}
+	return nil
 }
 
 func (r *Conversation) cancelOwner() {
@@ -364,7 +387,7 @@ func usesTestEchoInteractionRuntime(req Request) bool {
 	if len(req.ExtraArgs) == 0 {
 		return false
 	}
-	return req.ExtraArgs[0] == "interaction" || req.ExtraArgs[0] == "interaction-secret"
+	return req.ExtraArgs[0] == "interaction" || req.ExtraArgs[0] == "interaction-secret" || req.ExtraArgs[0] == "interaction-permission"
 }
 
 func (r *Conversation) finishBeforeStart(err error) {

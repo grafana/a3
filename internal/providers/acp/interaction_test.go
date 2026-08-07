@@ -25,7 +25,7 @@ func TestPermissionRequestBecomesAnInteraction(t *testing.T) {
 	})
 	startSession(t, runtime, stdin)
 
-	runtime.HandleLine(`{"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"sessionId":"ses_1","toolCall":{"toolCallId":"call_1","title":"echo hello","kind":"execute","rawInput":{"command":"echo hello"}},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"always","kind":"allow_always","name":"Always allow"},{"optionId":"reject","kind":"reject_once","name":"Reject"}]}}`)
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"sessionId":"ses_1","toolCall":{"toolCallId":"call_1","title":"echo hello","kind":"execute","rawInput":{"command":"echo hello"}},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"always","kind":"allow_always","name":"Always allow"},{"optionId":"reject","kind":"reject_once","name":"Reject"},{"optionId":"never","kind":"reject_always","name":"Never allow"}]}}`)
 
 	interaction := <-interactions
 	if interaction.ID != "call_1" || interaction.Kind != "permission" {
@@ -35,9 +35,10 @@ func TestPermissionRequestBecomesAnInteraction(t *testing.T) {
 		t.Fatalf("title = %q prompt = %q", interaction.Title, interaction.Prompt)
 	}
 	wantChoices := []Choice{
-		{ID: "once", Label: "Allow once"},
-		{ID: "always", Label: "Always allow"},
-		{ID: "reject", Label: "Reject"},
+		{ID: "once", Label: "Allow once", PermissionEffect: "allow_once"},
+		{ID: "always", Label: "Always allow", PermissionEffect: "allow_always"},
+		{ID: "reject", Label: "Reject", PermissionEffect: "deny_once"},
+		{ID: "never", Label: "Never allow", PermissionEffect: "deny_always"},
 	}
 	if !reflect.DeepEqual(interaction.Choices, wantChoices) {
 		t.Fatalf("choices = %#v, want %#v", interaction.Choices, wantChoices)

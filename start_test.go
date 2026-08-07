@@ -8,6 +8,7 @@ package a3
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -112,6 +113,29 @@ func TestStartRejectsInvalidCodexSandboxBeforeLaunch(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), `unsupported codex sandbox "host-filesystem"`) {
 		t.Fatalf("Start process = %#v, error = %v", process, err)
+	}
+	if got := fake.processCount(); got != 0 {
+		t.Fatalf("started processes = %d, want 0", got)
+	}
+}
+
+func TestStartValidatesPermissionAutoreplyBeforeLaunch(t *testing.T) {
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+
+	for _, setting := range []PermissionAutoreply{"surprise", PermissionAutoreplyApprove} {
+		provider := TestEcho
+		if setting == PermissionAutoreplyApprove {
+			provider = Pi
+		}
+		conversation, err := client.Start(context.Background(), Request{Provider: provider, PermissionAutoreply: setting})
+		if conversation != nil || err == nil {
+			t.Fatalf("Start(%q) = %#v, %v", setting, conversation, err)
+		}
+		if setting == PermissionAutoreplyApprove && !errors.Is(err, ErrPermissionAutoreplyUnsupported) {
+			t.Fatalf("Start(%q) error = %v, want unsupported", setting, err)
+		}
 	}
 	if got := fake.processCount(); got != 0 {
 		t.Fatalf("started processes = %d, want 0", got)

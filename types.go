@@ -36,6 +36,21 @@ const (
 	TestEcho Provider = "testecho"
 )
 
+// PermissionAutoreply controls whether a3 automatically answers typed
+// provider permission interactions for one request.
+type PermissionAutoreply string
+
+const (
+	// PermissionAutoreplyOff leaves permission interactions with the ordinary
+	// interaction handler or stream owner. The empty value has the same effect.
+	PermissionAutoreplyOff PermissionAutoreply = "off"
+	// PermissionAutoreplyDeny selects one ephemeral denial when available.
+	PermissionAutoreplyDeny PermissionAutoreply = "deny"
+	// PermissionAutoreplyApprove selects the narrowest ephemeral approval when
+	// exactly one safe choice is available.
+	PermissionAutoreplyApprove PermissionAutoreply = "approve"
+)
+
 // Request describes one coding-agent conversation.
 //
 // A Request is a snapshot: Start and Ask copy the slice values they need and
@@ -69,6 +84,9 @@ type Request struct {
 	// InteractionHandler handles provider-initiated interactions for this
 	// request. When non-nil, it overrides the client's default handler.
 	InteractionHandler InteractionHandler
+	// PermissionAutoreply optionally answers typed permission interactions for
+	// this request. It never answers questions or persists provider grants.
+	PermissionAutoreply PermissionAutoreply
 }
 
 // EventType classifies raw provider lifecycle and stream events.
@@ -155,6 +173,9 @@ type Capabilities struct {
 	// Interactions reports whether structured provider-initiated interactions are
 	// supported.
 	Interactions bool
+	// PermissionInteractions reports whether permission interactions include
+	// machine-readable effects that a3 can safely answer automatically.
+	PermissionInteractions bool
 }
 
 // ConversationEvent is one provider-neutral conversation lifecycle snapshot.
@@ -300,7 +321,28 @@ type InteractionChoice struct {
 	Label string
 	// Description provides optional context about the choice and its effect.
 	Description string
+	// PermissionEffect is the machine-readable authorization effect of this
+	// choice. It is empty for non-permission and unclassified choices.
+	PermissionEffect PermissionEffect
 }
+
+// PermissionEffect describes the scope and lifetime of one permission choice.
+type PermissionEffect string
+
+const (
+	// PermissionEffectAllowOnce allows one operation.
+	PermissionEffectAllowOnce PermissionEffect = "allow_once"
+	// PermissionEffectAllowTurn allows operations during the current agent turn.
+	PermissionEffectAllowTurn PermissionEffect = "allow_turn"
+	// PermissionEffectAllowSession allows operations during the provider session.
+	PermissionEffectAllowSession PermissionEffect = "allow_session"
+	// PermissionEffectAllowAlways records a persistent approval.
+	PermissionEffectAllowAlways PermissionEffect = "allow_always"
+	// PermissionEffectDenyOnce denies one operation.
+	PermissionEffectDenyOnce PermissionEffect = "deny_once"
+	// PermissionEffectDenyAlways records a persistent denial.
+	PermissionEffectDenyAlways PermissionEffect = "deny_always"
+)
 
 // InteractionResponse is the caller's answer to one running interaction. Text
 // and ChoiceIDs are mutually exclusive, and a response without either must set

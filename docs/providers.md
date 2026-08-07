@@ -70,8 +70,10 @@ Consequences worth knowing:
 
 Provider-initiated permissions and questions are ordinary
 `Conversation.Stream` content. `Capabilities.Interactions` reports whether the
-selected native integration can emit a structured `InteractionEvent`; a3 does
-not infer prompts from plain process output.
+selected native integration can emit a structured `InteractionEvent`;
+`Capabilities.PermissionInteractions` separately reports whether authorization
+choices carry typed effects suitable for a3 autoreply. a3 does not infer
+prompts from plain process output.
 
 | Provider | Structured interactions | Native prompts mapped | Accepted replies |
 | --- | --- | --- | --- |
@@ -85,9 +87,12 @@ not infer prompts from plain process output.
 
 ACP permission prompts offer only the options the agent supplies, so `AllowText`
 is always false for them and applications must not invent a free-text answer.
-The offered options are provider-defined; allow-once, allow-always, reject-once,
-and reject-always are the common set. Each interaction reuses the ACP tool-call
-ID, so a caller can match a prompt to the `ActivityEvent` it belongs to.
+The offered option IDs are provider-defined. a3 preserves their semantic
+`PermissionEffect`, including once, turn, session, and persistent scopes,
+without inferring from IDs, labels, or ordering. Each interaction reuses the
+ACP tool-call ID, so a caller can match a prompt to the `ActivityEvent` it
+belongs to. Pi confirmations remain generic selections because Pi RPC does not
+identify them as authorization requests.
 
 The internal TestEcho provider also implements interactions so applications
 can exercise the contract deterministically. Exact commands started through
@@ -137,8 +142,32 @@ denial, or provider error.
 If neither mode takes ownership—there is no handler and the caller invokes
 `Wait` without first requesting the public stream—a3 cancels pending prompts
 before waiting. Conversation shutdown also cancels unresolved interactions.
-There is no auto-approval. Secret response values are sent only to the provider
-and never enter stream events, replay, hooks, logs, or returned errors.
+Secret response values are sent only to the provider and never enter stream
+events, replay, hooks, logs, or returned errors.
+
+### Permission autoreply
+
+Set `Request.PermissionAutoreply` to `PermissionAutoreplyApprove` or
+`PermissionAutoreplyDeny` for a trusted unattended request. The CLI exposes the
+same request setting as `--permission-autoreply=off|approve|deny`; the composite
+action input is `permission-autoreply`. Empty and `off` preserve ordinary
+interaction ownership.
+
+Autoreply intercepts only `InteractionKindPermission`. Selection, text, editor,
+secret-input, and caller-input interactions continue through
+`InteractionHandler` or the public stream. Approval selects one unique
+`allow_once` choice, falling back to one unique `allow_turn`; denial selects one
+unique `deny_once`. Session and persistent effects are never selected. A
+provider without typed permission interactions fails before launch with
+`ErrPermissionAutoreplyUnsupported`. An ambiguous or broader-only prompt is
+cancelled safely and makes `Wait`/`Ask` return
+`ErrPermissionAutoreplyUnresolvable`.
+
+Permission autoreply does not relax a provider sandbox, hard-deny policy, OS
+permissions, network boundary, or credential scope. Conversely, `approve` is
+not itself a sandbox: every eligible permission is approved with the runner's
+existing authority. CI should enable it only after authenticating the actor and
+constraining the checkout, credentials, filesystem, and network appropriately.
 
 ## Child thread compatibility
 

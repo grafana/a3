@@ -10,9 +10,10 @@ import (
 )
 
 type Choice struct {
-	ID          string
-	Label       string
-	Description string
+	ID               string
+	Label            string
+	Description      string
+	PermissionEffect string `json:"permissionEffect"`
 }
 
 type Response struct {

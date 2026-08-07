@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"sync"
 	"testing"
@@ -14,31 +15,34 @@ func TestRuntimePublishesApprovalInteractions(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		line       string
-		wantID     string
-		wantTitle  string
-		wantPrompt string
-		response   Response
-		wantResult map[string]any
+		name        string
+		line        string
+		wantID      string
+		wantTitle   string
+		wantPrompt  string
+		response    Response
+		wantResult  map[string]any
+		wantEffects []string
 	}{
 		{
-			name:       "command",
-			line:       "{\"id\":\"rpc-1\",\"method\":\"item/commandExecution/requestApproval\",\"params\":{\"threadId\":\"thread-1\",\"turnId\":\"turn-1\",\"itemId\":\"cmd-1\",\"command\":\"go test ./...\",\"cwd\":\"/workspace\",\"reason\":\"Needs network access\",\"availableDecisions\":[\"accept\",\"acceptForSession\",\"decline\",\"cancel\"],\"startedAtMs\":1}}",
-			wantID:     "cmd-1",
-			wantTitle:  "Approve command",
-			wantPrompt: "Needs network access",
-			response:   Response{ChoiceIDs: []string{"acceptForSession"}},
-			wantResult: map[string]any{"decision": "acceptForSession"},
+			name:        "command",
+			line:        "{\"id\":\"rpc-1\",\"method\":\"item/commandExecution/requestApproval\",\"params\":{\"threadId\":\"thread-1\",\"turnId\":\"turn-1\",\"itemId\":\"cmd-1\",\"command\":\"go test ./...\",\"cwd\":\"/workspace\",\"reason\":\"Needs network access\",\"availableDecisions\":[\"accept\",\"acceptForSession\",\"decline\",\"cancel\"],\"startedAtMs\":1}}",
+			wantID:      "cmd-1",
+			wantTitle:   "Approve command",
+			wantPrompt:  "Needs network access",
+			response:    Response{ChoiceIDs: []string{"acceptForSession"}},
+			wantResult:  map[string]any{"decision": "acceptForSession"},
+			wantEffects: []string{"allow_once", "allow_session", "deny_once", ""},
 		},
 		{
-			name:       "file change",
-			line:       "{\"id\":\"rpc-1\",\"method\":\"item/fileChange/requestApproval\",\"params\":{\"threadId\":\"thread-1\",\"turnId\":\"turn-1\",\"itemId\":\"patch-1\",\"reason\":\"Write generated files\",\"grantRoot\":\"/workspace\",\"startedAtMs\":1}}",
-			wantID:     "patch-1",
-			wantTitle:  "Approve file changes",
-			wantPrompt: "Write generated files",
-			response:   Response{ChoiceIDs: []string{"decline"}},
-			wantResult: map[string]any{"decision": "decline"},
+			name:        "file change",
+			line:        "{\"id\":\"rpc-1\",\"method\":\"item/fileChange/requestApproval\",\"params\":{\"threadId\":\"thread-1\",\"turnId\":\"turn-1\",\"itemId\":\"patch-1\",\"reason\":\"Write generated files\",\"grantRoot\":\"/workspace\",\"startedAtMs\":1}}",
+			wantID:      "patch-1",
+			wantTitle:   "Approve file changes",
+			wantPrompt:  "Write generated files",
+			response:    Response{ChoiceIDs: []string{"decline"}},
+			wantResult:  map[string]any{"decision": "decline"},
+			wantEffects: []string{"allow_once", "allow_session", "deny_once", ""},
 		},
 		{
 			name:       "permissions",
@@ -54,6 +58,7 @@ func TestRuntimePublishesApprovalInteractions(t *testing.T) {
 				},
 				"scope": "session",
 			},
+			wantEffects: []string{"allow_turn", "allow_session", "deny_once", ""},
 		},
 	}
 	for _, tt := range tests {
@@ -84,6 +89,13 @@ func TestRuntimePublishesApprovalInteractions(t *testing.T) {
 			if got := choiceIDs(interaction.Choices); !reflect.DeepEqual(got, []string{"accept", "acceptForSession", "decline", "cancel"}) {
 				t.Fatalf("choice IDs = %#v", got)
 			}
+			var effects []string
+			for _, choice := range interaction.Choices {
+				effects = append(effects, choice.PermissionEffect)
+			}
+			if !reflect.DeepEqual(effects, tt.wantEffects) {
+				t.Fatalf("permission effects = %#v, want %#v", effects, tt.wantEffects)
+			}
 			if stdin.Len() != 0 {
 				t.Fatalf("stdin before response = %q", stdin.String())
 			}
@@ -94,6 +106,19 @@ func TestRuntimePublishesApprovalInteractions(t *testing.T) {
 			want := map[string]any{"id": "rpc-1", "result": tt.wantResult}
 			if got := rpcLines(t, stdin.String()); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 				t.Fatalf("response = %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+func TestRuntimeClassifiesPolicyAmendmentAsPersistent(t *testing.T) {
+	for _, decision := range []string{"acceptWithExecpolicyAmendment", "applyNetworkPolicyAmendment"} {
+		t.Run(decision, func(t *testing.T) {
+			var interaction Interaction
+			runtime := New(&bytes.Buffer{}, Config{}, Callbacks{Interaction: func(event Interaction) { interaction = event }})
+			runtime.HandleLine(fmt.Sprintf(`{"id":"rpc-1","method":"item/commandExecution/requestApproval","params":{"threadId":"thread-1","itemId":"cmd-1","availableDecisions":[{"%s":{}},"decline"]}}`, decision))
+			if got := interaction.Choices[0].PermissionEffect; got != "allow_always" {
+				t.Fatalf("policy amendment effect = %q, want allow_always", got)
 			}
 		})
 	}

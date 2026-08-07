@@ -69,6 +69,12 @@ Applications can instead install a default handler with
 conversation. If neither a handler nor a public stream owns interactions,
 `Wait` cancels pending prompts rather than hanging or approving them.
 
+Trusted unattended callers can opt into permission-only autoreplies with
+`Request.PermissionAutoreply` or `--permission-autoreply=approve|deny`. a3
+selects only a unique, ephemeral permission effect; it never answers ordinary
+questions or chooses session/persistent grants. This setting is not a sandbox:
+an approval runs with the provider process's existing authority.
+
 Provider-neutral conversations · Streamed events · [Provider interactions](docs/providers.md#interaction-compatibility) · [Child threads](docs/providers.md#child-thread-compatibility) · [Continuation](docs/providers.md#continuation-compatibility) · Lifecycle hooks · Exact-command execution · Capability-aware follow-ups · Agent interruption
 
 - [Documentation](https://fuzzy-carnival-p3vw26j.pages.github.io/)
@@ -84,7 +90,7 @@ Provider-neutral conversations · Streamed events · [Provider interactions](doc
 | Cursor | Yes | — | Yes | Yes | Permission |
 | Qwen | Yes | — | Yes | Yes | Permission |
 | OpenCode | Yes | — | Yes | Yes | Permission |
-| Pi | Yes | — | Yes | Yes | Permission, selection, text, editor |
+| Pi | Yes | — | Yes | Yes | Selection, text, editor |
 
 Gemini, Cursor, Qwen, and OpenCode run over the [Agent Client
 Protocol](https://agentclientprotocol.com), so one shared a3 runtime gives all

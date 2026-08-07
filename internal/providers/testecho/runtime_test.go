@@ -16,14 +16,14 @@ func TestRuntimeMapsAndAnswersInteraction(t *testing.T) {
 	runtime := NewRuntime(stdin, RuntimeCallbacks{
 		Interaction: func(interaction Interaction) { interactions <- interaction },
 	})
-	runtime.HandleLine(`{"type":"a3_interaction","id":"question-1","threadId":"child-1","kind":"selection","title":"Pick","prompt":"Choose one","choices":[{"id":"one","label":"One","description":"First"}],"allowText":true}`)
+	runtime.HandleLine(`{"type":"a3_interaction","id":"question-1","threadId":"child-1","kind":"permission","title":"Pick","prompt":"Choose one","choices":[{"id":"one","label":"One","description":"First","permissionEffect":"allow_once"}]}`)
 
 	interaction := <-interactions
 	respond := interaction.Respond
 	interaction.Respond = nil
 	want := Interaction{
-		ID: "question-1", ThreadID: "child-1", Kind: "selection", Title: "Pick", Prompt: "Choose one",
-		Choices: []Choice{{ID: "one", Label: "One", Description: "First"}}, AllowText: true,
+		ID: "question-1", ThreadID: "child-1", Kind: "permission", Title: "Pick", Prompt: "Choose one",
+		Choices: []Choice{{ID: "one", Label: "One", Description: "First", PermissionEffect: "allow_once"}},
 	}
 	if !reflect.DeepEqual(interaction, want) {
 		t.Fatalf("interaction = %#v, want %#v", interaction, want)

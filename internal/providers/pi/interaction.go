@@ -62,7 +62,7 @@ func (p *Runtime) handleUIRequest(raw []byte) {
 			return p.writeDialogResponse(request.ID, map[string]any{"value": selected})
 		}
 	case "confirm":
-		interaction.Kind = "permission"
+		interaction.Kind = "selection"
 		interaction.Title = request.Title
 		interaction.Prompt = request.Message
 		interaction.Choices = []Choice{{ID: "yes", Label: "Yes"}, {ID: "no", Label: "No"}}

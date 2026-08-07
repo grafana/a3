@@ -54,7 +54,7 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		ID:   "a3-conversation-1",
 		Value: conversationData{
 			State: a3.ConversationStateRunning, Provider: a3.Codex,
-			Capabilities: conversationCapabilitiesData{Interrupt: true, Interactions: true},
+			Capabilities: conversationCapabilitiesData{Interrupt: true, Interactions: true, PermissionInteractions: true},
 			PID:          43122, PGID: 43122, ExitCode: -1,
 			Time: time.Date(2026, time.August, 4, 22, 0, 1, 0, time.UTC),
 		},
@@ -67,7 +67,7 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		ID:   "a3-conversation-1",
 		Value: conversationData{
 			State: a3.ConversationStateCompleted, Provider: a3.Codex,
-			Capabilities: conversationCapabilitiesData{Interrupt: true, Interactions: true},
+			Capabilities: conversationCapabilitiesData{Interrupt: true, Interactions: true, PermissionInteractions: true},
 			PID:          43122, PGID: 43122, ExitCode: 0,
 			Time: time.Date(2026, time.August, 4, 22, 0, 2, 0, time.UTC),
 		},
@@ -81,7 +81,7 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		Value: interactionData{
 			Kind: a3.InteractionKindPermission, Status: a3.StatusRunning,
 			Title: "Run tests", Prompt: "Allow go test?",
-			Choices: []interactionChoiceData{{ID: "allow", Label: "Allow", Description: "Run once"}},
+			Choices: []interactionChoiceData{{ID: "allow", Label: "Allow", Description: "Run once", PermissionEffect: a3.PermissionEffectAllowOnce}},
 		},
 	})
 	if err != nil {
@@ -93,7 +93,7 @@ func TestSSEWriterWritesVercelUIMessageStream(t *testing.T) {
 		Value: interactionData{
 			Kind: a3.InteractionKindPermission, Status: a3.StatusCompleted,
 			Title: "Run tests", Prompt: "Allow go test?",
-			Choices:  []interactionChoiceData{{ID: "allow", Label: "Allow", Description: "Run once"}},
+			Choices:  []interactionChoiceData{{ID: "allow", Label: "Allow", Description: "Run once", PermissionEffect: a3.PermissionEffectAllowOnce}},
 			Response: &interactionResponseData{ChoiceIDs: []string{"allow"}},
 		},
 	})

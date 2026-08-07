@@ -8,6 +8,7 @@ package a3
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -51,5 +52,21 @@ func TestCodexAppServerAllowsNativeArguments(t *testing.T) {
 	want := []string{"app-server", "--stdio", "-c", `model="gpt-5"`, "--enable", "feature"}
 	if !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("Args = %#v, want %#v", spec.Args, want)
+	}
+}
+
+func TestPermissionAutoreplyRejectsClaudeModesThatSuppressPrompts(t *testing.T) {
+	for _, args := range [][]string{
+		{"--dangerously-skip-permissions"},
+		{"--permission-mode", "bypassPermissions"},
+		{"--permission-mode=dontAsk"},
+	} {
+		_, err := buildCommand(Request{Provider: Claude, PermissionAutoreply: PermissionAutoreplyApprove, ExtraArgs: args})
+		if err == nil || !strings.Contains(err.Error(), "suppresses the permission prompt channel") {
+			t.Fatalf("buildCommand(%#v) error = %v", args, err)
+		}
+	}
+	if _, err := buildCommand(Request{Provider: Claude, PermissionAutoreply: PermissionAutoreplyApprove, ExtraArgs: []string{"--permission-mode", "acceptEdits"}}); err != nil {
+		t.Fatalf("compatible permission mode: %v", err)
 	}
 }

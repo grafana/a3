@@ -214,6 +214,10 @@ no handler is selected and no public stream is requested, Wait cancels
 pending interactions rather than hanging or approving them. Secret response
 values are delivered only to the provider and are excluded from streams,
 replay, hooks, logs, and returned errors.
+Request.PermissionAutoreply can approve or deny only typed permission
+interactions for one trusted unattended request. It selects only ephemeral
+effects, never answers ordinary questions, and does not replace a provider or
+operating-system sandbox.
 <p>Every provider reaches this contract through its richest native transport.
 Gemini, Cursor, Qwen, and opencode are driven over the Agent Client Protocol,
 which also carries their prompt, resumed session, model selection, and turn
@@ -444,6 +448,38 @@ package reference for every exported type and method.
 				
 			
 				
+				<dd><a href="#PermissionAutoreply">type PermissionAutoreply</a></dd>
+				
+				
+			
+				
+				<dd><a href="#PermissionAutoreplyUnresolvableError">type PermissionAutoreplyUnresolvableError</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#PermissionAutoreplyUnresolvableError.Error">func (e *PermissionAutoreplyUnresolvableError) Error() string</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#PermissionAutoreplyUnresolvableError.Unwrap">func (e *PermissionAutoreplyUnresolvableError) Unwrap() error</a></dd>
+				
+			
+				
+				<dd><a href="#PermissionAutoreplyUnsupportedError">type PermissionAutoreplyUnsupportedError</a></dd>
+				
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#PermissionAutoreplyUnsupportedError.Error">func (e *PermissionAutoreplyUnsupportedError) Error() string</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#PermissionAutoreplyUnsupportedError.Unwrap">func (e *PermissionAutoreplyUnsupportedError) Unwrap() error</a></dd>
+				
+			
+				
+				<dd><a href="#PermissionEffect">type PermissionEffect</a></dd>
+				
+				
+			
+				
 				<dd><a href="#Provider">type Provider</a></dd>
 				
 				
@@ -568,6 +604,12 @@ package reference for every exported type and method.
     <span class="comment">// ErrInteractionTransport identifies a provider transport or protocol failure</span>
     <span class="comment">// while sending a response.</span>
     <span id="ErrInteractionTransport">ErrInteractionTransport</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: interaction transport failure&#34;)
+    <span class="comment">// ErrPermissionAutoreplyUnsupported identifies a request for autoreply on a</span>
+    <span class="comment">// provider transport without typed permission interactions.</span>
+    <span id="ErrPermissionAutoreplyUnsupported">ErrPermissionAutoreplyUnsupported</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: permission autoreply unsupported&#34;)
+    <span class="comment">// ErrPermissionAutoreplyUnresolvable identifies a permission prompt without</span>
+    <span class="comment">// exactly one eligible ephemeral response.</span>
+    <span id="ErrPermissionAutoreplyUnresolvable">ErrPermissionAutoreplyUnresolvable</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: permission autoreply unresolvable&#34;)
 )</pre>
 			
 				
@@ -598,7 +640,7 @@ package reference for every exported type and method.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14334:14656#L356">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16427:16749#L398">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -636,7 +678,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13458:13482#L336">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15551:15575#L378">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -673,7 +715,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5286:5738#L138">Capabilities</a>
+			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6158:6784#L156">Capabilities</a>
 				<a class="permalink" href="#Capabilities">&#xb6;</a>
 				
 				
@@ -693,6 +735,9 @@ authoritative because conversation state can change after a capability check.
 <span id="Capabilities.Interactions"></span>    <span class="comment">// Interactions reports whether structured provider-initiated interactions are</span>
     <span class="comment">// supported.</span>
     Interactions <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="Capabilities.PermissionInteractions"></span>    <span class="comment">// PermissionInteractions reports whether permission interactions include</span>
+    <span class="comment">// machine-readable effects that a3 can safely answer automatically.</span>
+    PermissionInteractions <a href="https://pkg.go.dev/builtin#bool">bool</a>
 }
 </pre>
 
@@ -710,7 +755,7 @@ authoritative because conversation state can change after a capability check.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19564:19757#L494">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=21657:21850#L536">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -734,7 +779,7 @@ until the conversation finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=20096:20128#L511">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=22189:22221#L553">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -754,7 +799,7 @@ client when it is no longer needed to stop and release owned conversations.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=22282:22352#L592">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=24375:24445#L634">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -769,7 +814,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=20432:20462#L526">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=22525:22555#L568">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -797,7 +842,7 @@ conversation. Startup failures are returned directly.
 				
 			
 				
-				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=1156:1260#L36">StartCommand</a>
+				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=1241:1345#L39">StartCommand</a>
 					<a class="permalink" href="#Client.StartCommand">&#xb6;</a>
 					
 					
@@ -909,7 +954,7 @@ opaque string is a legacy bundle or a valid native ID.
 		
 			
 			
-			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8081:8214#L204">ContinuationEvent</a>
+			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9127:9260#L225">ContinuationEvent</a>
 				<a class="permalink" href="#ContinuationEvent">&#xb6;</a>
 				
 				
@@ -941,7 +986,7 @@ determines where this event appears relative to text and activities.
 		
 			
 			
-			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=904:2908#L20">Conversation</a>
+			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=904:2950#L20">Conversation</a>
 				<a class="permalink" href="#Conversation">&#xb6;</a>
 				
 				
@@ -973,7 +1018,7 @@ goroutines unless a provider-specific transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3689:3723#L120">ID</a>
+				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3731:3765#L121">ID</a>
 					<a class="permalink" href="#Conversation.ID">&#xb6;</a>
 					
 					
@@ -988,7 +1033,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4785:4830#L157">Input</a>
+				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4827:4872#L158">Input</a>
 					<a class="permalink" href="#Conversation.Input">&#xb6;</a>
 					
 					
@@ -1010,7 +1055,7 @@ and protocol input are owned by a3.
 				
 			
 				
-				<h3 id="Conversation.InteractionReply">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=5046:5153#L136">InteractionReply</a>
+				<h3 id="Conversation.InteractionReply">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=6839:6946#L177">InteractionReply</a>
 					<a class="permalink" href="#Conversation.InteractionReply">&#xb6;</a>
 					
 					
@@ -1030,7 +1075,7 @@ ErrInteractionTransport and never expose response material.
 				
 			
 				
-				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=5407:5471#L172">InterruptAgent</a>
+				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=5449:5513#L173">InterruptAgent</a>
 					<a class="permalink" href="#Conversation.InterruptAgent">&#xb6;</a>
 					
 					
@@ -1087,7 +1132,7 @@ false
 				
 			
 				
-				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=11355:11421#L435">Stop</a>
+				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=11397:11463#L436">Stop</a>
 					<a class="permalink" href="#Conversation.Stop">&#xb6;</a>
 					
 					
@@ -1119,7 +1164,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=10493:10557#L413">Wait</a>
+				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=10535:10599#L414">Wait</a>
 					<a class="permalink" href="#Conversation.Wait">&#xb6;</a>
 					
 					
@@ -1140,7 +1185,7 @@ completes.
 		
 			
 			
-			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6103:6742#L156">ConversationEvent</a>
+			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7149:7788#L177">ConversationEvent</a>
 				<a class="permalink" href="#ConversationEvent">&#xb6;</a>
 				
 				
@@ -1185,7 +1230,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16383:17563#L410">ConversationInfo</a>
+			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18476:19656#L452">ConversationInfo</a>
 				<a class="permalink" href="#ConversationInfo">&#xb6;</a>
 				
 				
@@ -1242,7 +1287,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4400:4429#L120">ConversationState</a>
+			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5272:5301#L138">ConversationState</a>
 				<a class="permalink" href="#ConversationState">&#xb6;</a>
 				
 				
@@ -1277,7 +1322,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3220:3448#L84">Event</a>
+			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4092:4320#L102">Event</a>
 				<a class="permalink" href="#Event">&#xb6;</a>
 				
 				
@@ -1312,7 +1357,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=2530:2551#L65">EventType</a>
+			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3402:3423#L83">EventType</a>
 				<a class="permalink" href="#EventType">&#xb6;</a>
 				
 				
@@ -1347,7 +1392,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18615:18678#L473">Hook</a>
+			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=20708:20771#L515">Hook</a>
 				<a class="permalink" href="#Hook">&#xb6;</a>
 				
 				
@@ -1374,7 +1419,7 @@ the next event in the conversation. Returning nil keeps the incoming context.
 		
 			
 			
-			<h2 id="InteractionChoice">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11239:11536#L285">InteractionChoice</a>
+			<h2 id="InteractionChoice">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12285:12760#L306">InteractionChoice</a>
 				<a class="permalink" href="#InteractionChoice">&#xb6;</a>
 				
 				
@@ -1389,6 +1434,9 @@ the next event in the conversation. Returning nil keeps the incoming context.
     Label <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="InteractionChoice.Description"></span>    <span class="comment">// Description provides optional context about the choice and its effect.</span>
     Description <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="InteractionChoice.PermissionEffect"></span>    <span class="comment">// PermissionEffect is the machine-readable authorization effect of this</span>
+    <span class="comment">// choice. It is empty for non-permission and unclassified choices.</span>
+    PermissionEffect <a href="#PermissionEffect">PermissionEffect</a>
 }
 </pre>
 
@@ -1406,7 +1454,7 @@ the next event in the conversation. Returning nil keeps the incoming context.
 		
 			
 			
-			<h2 id="InteractionCompletedError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1424:1529#L31">InteractionCompletedError</a>
+			<h2 id="InteractionCompletedError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=3180:3285#L71">InteractionCompletedError</a>
 				<a class="permalink" href="#InteractionCompletedError">&#xb6;</a>
 				
 				
@@ -1432,7 +1480,7 @@ being answered or has completed.
 
 			
 				
-				<h3 id="InteractionCompletedError.Error">func (*InteractionCompletedError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1608:1658#L37">Error</a>
+				<h3 id="InteractionCompletedError.Error">func (*InteractionCompletedError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=3364:3414#L77">Error</a>
 					<a class="permalink" href="#InteractionCompletedError.Error">&#xb6;</a>
 					
 					
@@ -1445,7 +1493,7 @@ being answered or has completed.
 				
 			
 				
-				<h3 id="InteractionCompletedError.Unwrap">func (*InteractionCompletedError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1811:1861#L43">Unwrap</a>
+				<h3 id="InteractionCompletedError.Unwrap">func (*InteractionCompletedError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=3567:3617#L83">Unwrap</a>
 					<a class="permalink" href="#InteractionCompletedError.Unwrap">&#xb6;</a>
 					
 					
@@ -1461,7 +1509,7 @@ ErrInteractionCompleted.
 		
 			
 			
-			<h2 id="InteractionEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9981:11119#L252">InteractionEvent</a>
+			<h2 id="InteractionEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11027:12165#L273">InteractionEvent</a>
 				<a class="permalink" href="#InteractionEvent">&#xb6;</a>
 				
 				
@@ -1515,7 +1563,7 @@ applies only to selected choice IDs.
 		
 			
 			
-			<h2 id="InteractionHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12627:12719#L316">InteractionHandler</a>
+			<h2 id="InteractionHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14720:14812#L358">InteractionHandler</a>
 				<a class="permalink" href="#InteractionHandler">&#xb6;</a>
 				
 				
@@ -1545,7 +1593,7 @@ continues or terminates after the response.
 		
 			
 			
-			<h2 id="InteractionInvalidError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1988:2196#L47">InteractionInvalidError</a>
+			<h2 id="InteractionInvalidError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=3744:3952#L87">InteractionInvalidError</a>
 				<a class="permalink" href="#InteractionInvalidError">&#xb6;</a>
 				
 				
@@ -1574,7 +1622,7 @@ interaction.
 
 			
 				
-				<h3 id="InteractionInvalidError.Error">func (*InteractionInvalidError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2275:2323#L56">Error</a>
+				<h3 id="InteractionInvalidError.Error">func (*InteractionInvalidError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=4031:4079#L96">Error</a>
 					<a class="permalink" href="#InteractionInvalidError.Error">&#xb6;</a>
 					
 					
@@ -1587,7 +1635,7 @@ interaction.
 				
 			
 				
-				<h3 id="InteractionInvalidError.Unwrap">func (*InteractionInvalidError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2565:2613#L64">Unwrap</a>
+				<h3 id="InteractionInvalidError.Unwrap">func (*InteractionInvalidError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=4321:4369#L104">Unwrap</a>
 					<a class="permalink" href="#InteractionInvalidError.Unwrap">&#xb6;</a>
 					
 					
@@ -1602,7 +1650,7 @@ interaction.
 		
 			
 			
-			<h2 id="InteractionKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9252:9279#L236">InteractionKind</a>
+			<h2 id="InteractionKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10298:10325#L257">InteractionKind</a>
 				<a class="permalink" href="#InteractionKind">&#xb6;</a>
 				
 				
@@ -1638,7 +1686,7 @@ payload.
 		
 			
 			
-			<h2 id="InteractionResponse">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11708:12037#L298">InteractionResponse</a>
+			<h2 id="InteractionResponse">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13801:14130#L340">InteractionResponse</a>
 				<a class="permalink" href="#InteractionResponse">&#xb6;</a>
 				
 				
@@ -1672,7 +1720,7 @@ Cancel.
 		
 			
 			
-			<h2 id="InteractionTransportError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2875:3000#L69">InteractionTransportError</a>
+			<h2 id="InteractionTransportError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=4631:4756#L109">InteractionTransportError</a>
 				<a class="permalink" href="#InteractionTransportError">&#xb6;</a>
 				
 				
@@ -1699,7 +1747,7 @@ provider error because native errors can echo secret response material.
 
 			
 				
-				<h3 id="InteractionTransportError.Error">func (*InteractionTransportError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=3079:3129#L75">Error</a>
+				<h3 id="InteractionTransportError.Error">func (*InteractionTransportError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=4835:4885#L115">Error</a>
 					<a class="permalink" href="#InteractionTransportError.Error">&#xb6;</a>
 					
 					
@@ -1712,7 +1760,7 @@ provider error because native errors can echo secret response material.
 				
 			
 				
-				<h3 id="InteractionTransportError.Unwrap">func (*InteractionTransportError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=3282:3332#L81">Unwrap</a>
+				<h3 id="InteractionTransportError.Unwrap">func (*InteractionTransportError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=5038:5088#L121">Unwrap</a>
 					<a class="permalink" href="#InteractionTransportError.Unwrap">&#xb6;</a>
 					
 					
@@ -1728,7 +1776,7 @@ ErrInteractionTransport.
 		
 			
 			
-			<h2 id="InteractionUnknownError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=852:955#L16">InteractionUnknownError</a>
+			<h2 id="InteractionUnknownError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2608:2711#L56">InteractionUnknownError</a>
 				<a class="permalink" href="#InteractionUnknownError">&#xb6;</a>
 				
 				
@@ -1754,7 +1802,7 @@ interaction ID.
 
 			
 				
-				<h3 id="InteractionUnknownError.Error">func (*InteractionUnknownError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1034:1082#L22">Error</a>
+				<h3 id="InteractionUnknownError.Error">func (*InteractionUnknownError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2790:2838#L62">Error</a>
 					<a class="permalink" href="#InteractionUnknownError.Error">&#xb6;</a>
 					
 					
@@ -1767,7 +1815,7 @@ interaction ID.
 				
 			
 				
-				<h3 id="InteractionUnknownError.Unwrap">func (*InteractionUnknownError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1226:1274#L27">Unwrap</a>
+				<h3 id="InteractionUnknownError.Unwrap">func (*InteractionUnknownError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2982:3030#L67">Unwrap</a>
 					<a class="permalink" href="#InteractionUnknownError.Unwrap">&#xb6;</a>
 					
 					
@@ -1782,7 +1830,7 @@ interaction ID.
 		
 			
 			
-			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17648:17669#L446">Lifecycle</a>
+			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19741:19762#L488">Lifecycle</a>
 				<a class="permalink" href="#Lifecycle">&#xb6;</a>
 				
 				
@@ -1816,7 +1864,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18154:18264#L460">LifecycleEvent</a>
+			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=20247:20357#L502">LifecycleEvent</a>
 				<a class="permalink" href="#LifecycleEvent">&#xb6;</a>
 				
 				
@@ -1846,7 +1894,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=21315:21340#L562">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=23408:23433#L604">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -1865,7 +1913,7 @@ lifecycle callback.
 
 			
 				
-				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=21613:21644#L571">WithHook</a>
+				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=23706:23737#L613">WithHook</a>
 					<a class="permalink" href="#WithHook">&#xb6;</a>
 					
 					
@@ -1879,7 +1927,7 @@ every conversation.
 				
 			
 				
-				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=21928:21990#L582">WithInteractionHandler</a>
+				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=24021:24083#L624">WithInteractionHandler</a>
 					<a class="permalink" href="#WithInteractionHandler">&#xb6;</a>
 					
 					
@@ -1891,6 +1939,189 @@ Request.InteractionHandler overrides it.
 
 				
 				
+			
+
+			
+		
+			
+			
+			<h2 id="PermissionAutoreply">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1032:1063#L31">PermissionAutoreply</a>
+				<a class="permalink" href="#PermissionAutoreply">&#xb6;</a>
+				
+				
+			</h2>
+			<p>PermissionAutoreply controls whether a3 automatically answers typed
+provider permission interactions for one request.
+
+			<pre>type PermissionAutoreply <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// PermissionAutoreplyOff leaves permission interactions with the ordinary</span>
+    <span class="comment">// interaction handler or stream owner. The empty value has the same effect.</span>
+    <span id="PermissionAutoreplyOff">PermissionAutoreplyOff</span> <a href="#PermissionAutoreply">PermissionAutoreply</a> = &#34;off&#34;
+    <span class="comment">// PermissionAutoreplyDeny selects one ephemeral denial when available.</span>
+    <span id="PermissionAutoreplyDeny">PermissionAutoreplyDeny</span> <a href="#PermissionAutoreply">PermissionAutoreply</a> = &#34;deny&#34;
+    <span class="comment">// PermissionAutoreplyApprove selects the narrowest ephemeral approval when</span>
+    <span class="comment">// exactly one safe choice is available.</span>
+    <span id="PermissionAutoreplyApprove">PermissionAutoreplyApprove</span> <a href="#PermissionAutoreply">PermissionAutoreply</a> = &#34;approve&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="PermissionAutoreplyUnresolvableError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2016:2114#L39">PermissionAutoreplyUnresolvableError</a>
+				<a class="permalink" href="#PermissionAutoreplyUnresolvableError">&#xb6;</a>
+				
+				
+			</h2>
+			<p>PermissionAutoreplyUnresolvableError reports a permission interaction that
+did not offer one safe response for the configured autoreply. It deliberately
+omits the prompt, choices, and native provider payload.
+
+			<pre>type PermissionAutoreplyUnresolvableError struct {
+<span id="PermissionAutoreplyUnresolvableError.Provider"></span>    Provider      <a href="#Provider">Provider</a>
+<span id="PermissionAutoreplyUnresolvableError.InteractionID"></span>    InteractionID <a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+				
+				<h3 id="PermissionAutoreplyUnresolvableError.Error">func (*PermissionAutoreplyUnresolvableError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2116:2177#L44">Error</a>
+					<a class="permalink" href="#PermissionAutoreplyUnresolvableError.Error">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (e *<a href="#PermissionAutoreplyUnresolvableError">PermissionAutoreplyUnresolvableError</a>) Error() <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+				
+				
+				
+				
+			
+				
+				<h3 id="PermissionAutoreplyUnresolvableError.Unwrap">func (*PermissionAutoreplyUnresolvableError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=2410:2471#L50">Unwrap</a>
+					<a class="permalink" href="#PermissionAutoreplyUnresolvableError.Unwrap">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (e *<a href="#PermissionAutoreplyUnresolvableError">PermissionAutoreplyUnresolvableError</a>) Unwrap() <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+				<p>Unwrap makes PermissionAutoreplyUnresolvableError compatible with
+ErrPermissionAutoreplyUnresolvable.
+
+				
+				
+				
+			
+		
+			
+			
+			<h2 id="PermissionAutoreplyUnsupportedError">type <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1360:1430#L22">PermissionAutoreplyUnsupportedError</a>
+				<a class="permalink" href="#PermissionAutoreplyUnsupportedError">&#xb6;</a>
+				
+				
+			</h2>
+			<p>PermissionAutoreplyUnsupportedError reports a provider that cannot expose
+typed permission interactions. It contains no prompt or response material.
+
+			<pre>type PermissionAutoreplyUnsupportedError struct {
+<span id="PermissionAutoreplyUnsupportedError.Provider"></span>    Provider <a href="#Provider">Provider</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+				
+				<h3 id="PermissionAutoreplyUnsupportedError.Error">func (*PermissionAutoreplyUnsupportedError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1432:1492#L26">Error</a>
+					<a class="permalink" href="#PermissionAutoreplyUnsupportedError.Error">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (e *<a href="#PermissionAutoreplyUnsupportedError">PermissionAutoreplyUnsupportedError</a>) Error() <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+				
+				
+				
+				
+			
+				
+				<h3 id="PermissionAutoreplyUnsupportedError.Unwrap">func (*PermissionAutoreplyUnsupportedError) <a href="https://github.com/grafana/a3/blob/main/interaction.go?s=1690:1750#L32">Unwrap</a>
+					<a class="permalink" href="#PermissionAutoreplyUnsupportedError.Unwrap">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (e *<a href="#PermissionAutoreplyUnsupportedError">PermissionAutoreplyUnsupportedError</a>) Unwrap() <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+				<p>Unwrap makes PermissionAutoreplyUnsupportedError compatible with
+ErrPermissionAutoreplyUnsupported.
+
+				
+				
+				
+			
+		
+			
+			
+			<h2 id="PermissionEffect">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12841:12869#L320">PermissionEffect</a>
+				<a class="permalink" href="#PermissionEffect">&#xb6;</a>
+				
+				
+			</h2>
+			<p>PermissionEffect describes the scope and lifetime of one permission choice.
+
+			<pre>type PermissionEffect <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// PermissionEffectAllowOnce allows one operation.</span>
+    <span id="PermissionEffectAllowOnce">PermissionEffectAllowOnce</span> <a href="#PermissionEffect">PermissionEffect</a> = &#34;allow_once&#34;
+    <span class="comment">// PermissionEffectAllowTurn allows operations during the current agent turn.</span>
+    <span id="PermissionEffectAllowTurn">PermissionEffectAllowTurn</span> <a href="#PermissionEffect">PermissionEffect</a> = &#34;allow_turn&#34;
+    <span class="comment">// PermissionEffectAllowSession allows operations during the provider session.</span>
+    <span id="PermissionEffectAllowSession">PermissionEffectAllowSession</span> <a href="#PermissionEffect">PermissionEffect</a> = &#34;allow_session&#34;
+    <span class="comment">// PermissionEffectAllowAlways records a persistent approval.</span>
+    <span id="PermissionEffectAllowAlways">PermissionEffectAllowAlways</span> <a href="#PermissionEffect">PermissionEffect</a> = &#34;allow_always&#34;
+    <span class="comment">// PermissionEffectDenyOnce denies one operation.</span>
+    <span id="PermissionEffectDenyOnce">PermissionEffectDenyOnce</span> <a href="#PermissionEffect">PermissionEffect</a> = &#34;deny_once&#34;
+    <span class="comment">// PermissionEffectDenyAlways records a persistent denial.</span>
+    <span id="PermissionEffectDenyAlways">PermissionEffectDenyAlways</span> <a href="#PermissionEffect">PermissionEffect</a> = &#34;deny_always&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
 			
 
 			
@@ -1991,7 +2222,7 @@ reported as unavailable entries instead of errors.
 		
 			
 			
-			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1205:2462#L34">Request</a>
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1885:3334#L49">Request</a>
 				<a class="permalink" href="#Request">&#xb6;</a>
 				
 				
@@ -2029,6 +2260,9 @@ are native provider arguments and are passed after the arguments managed by a3.
 <span id="Request.InteractionHandler"></span>    <span class="comment">// InteractionHandler handles provider-initiated interactions for this</span>
     <span class="comment">// request. When non-nil, it overrides the client&#39;s default handler.</span>
     InteractionHandler <a href="#InteractionHandler">InteractionHandler</a>
+<span id="Request.PermissionAutoreply"></span>    <span class="comment">// PermissionAutoreply optionally answers typed permission interactions for</span>
+    <span class="comment">// this request. It never answers questions or persists provider grants.</span>
+    PermissionAutoreply <a href="#PermissionAutoreply">PermissionAutoreply</a>
 }
 </pre>
 
@@ -2046,7 +2280,7 @@ are native provider arguments and are passed after the arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15003:16261#L377">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17096:18354#L419">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
@@ -2102,7 +2336,7 @@ non-nil.
 		
 			
 			
-			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8655:8673#L220">Status</a>
+			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9701:9719#L241">Status</a>
 				<a class="permalink" href="#Status">&#xb6;</a>
 				
 				
@@ -2139,7 +2373,7 @@ interaction.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4266:4311#L115">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5138:5183#L133">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
@@ -2184,7 +2418,7 @@ and InteractionEvent values with a type switch:
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7159:7572#L183">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8205:8618#L204">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				
@@ -2222,7 +2456,7 @@ message, so callers can use the same API either way.
 		
 			
 			
-			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13037:13356#L323">ThreadEvent</a>
+			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15130:15449#L365">ThreadEvent</a>
 				<a class="permalink" href="#ThreadEvent">&#xb6;</a>
 				
 				
@@ -2257,7 +2491,7 @@ not duplicated here; TextEvent and ActivityEvent use ThreadID to attribute it.
 		
 			
 			
-			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8545:8565#L216">ThreadID</a>
+			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9591:9611#L237">ThreadID</a>
 				<a class="permalink" href="#ThreadID">&#xb6;</a>
 				
 				

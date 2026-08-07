@@ -393,7 +393,10 @@ type ownedInteractionSettlement struct {
 // settleOwnedInteraction is the common exactly-once delivery and terminal
 // settlement path for request handlers and internal permission autoreplies.
 func (r *Conversation) settleOwnedInteraction(ctx context.Context, record *conversationInteraction, settlement ownedInteractionSettlement) {
-	if reason := validateInteractionResponse(record.event, settlement.providerResponse); reason != "" {
+	r.interactionMu.Lock()
+	event := cloneInteractionEvent(record.event)
+	r.interactionMu.Unlock()
+	if reason := validateInteractionResponse(event, settlement.providerResponse); reason != "" {
 		settlement.status = StatusFailed
 		settlement.providerResponse = InteractionResponse{Cancel: true}
 		settlement.publicResponse = nil

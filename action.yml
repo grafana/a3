@@ -14,7 +14,11 @@ inputs:
     required: false
     default: ""
   provider-args:
-    description: Optional provider-native CLI arguments to pass to a3 ask, one argument per line. Use a3 provider-prefixed flags such as --claude-permission-mode. Do not pass secrets here; use environment variables or GitHub secrets instead.
+    description: Optional provider-native CLI arguments to pass to a3 ask, one argument per line. Use permission-autoreply for permission handling. Do not pass secrets here; use environment variables or GitHub secrets instead.
+    required: false
+    default: ""
+  permission-autoreply:
+    description: Optional a3 permission autoreply setting (off, deny, or approve). Empty omits the CLI flag for compatibility with older a3 versions.
     required: false
     default: ""
   a3-version:
@@ -224,6 +228,7 @@ runs:
         A3_PROMPT: ${{ inputs.prompt }}
         A3_PROMPT_FILE: ${{ inputs.prompt-file }}
         A3_PROVIDER_ARGS: ${{ inputs.provider-args }}
+        A3_PERMISSION_AUTOREPLY: ${{ inputs.permission-autoreply }}
         A3_O11Y_ENDPOINT: ${{ inputs.o11y-endpoint }}
         A3_O11Y_PROTOCOL: ${{ inputs.o11y-protocol }}
         A3_O11Y_AUTH_MODE: ${{ inputs.o11y-auth-mode }}
@@ -261,6 +266,20 @@ runs:
           done <<< "$A3_PROVIDER_ARGS"
         fi
 
+        request_flags=()
+        if [ -n "$A3_PERMISSION_AUTOREPLY" ]; then
+          case "$A3_PERMISSION_AUTOREPLY" in
+            off|deny|approve)
+              request_flags+=(--permission-autoreply "$A3_PERMISSION_AUTOREPLY")
+              ;;
+            *)
+              echo "unsupported permission-autoreply value: $A3_PERMISSION_AUTOREPLY" >&2
+              echo "supported values: off, deny, approve" >&2
+              exit 2
+              ;;
+          esac
+        fi
+
         log_request() {
           mode="$1"
           echo "::group::a3 request"
@@ -268,6 +287,7 @@ runs:
           echo "::stop-commands::$stop_token"
           printf 'mode: %s\n' "$mode"
           printf 'provider: %s\n' "${provider:-}"
+          printf 'permission_autoreply: %s\n' "${A3_PERMISSION_AUTOREPLY:-off}"
           printf 'prompt_file: %s\n' "${prompt_file:-}"
           printf 'provider_args_count: %s\n' "${#provider_args[@]}"
           if [ "${#provider_args[@]}" -gt 0 ]; then
@@ -355,8 +375,8 @@ runs:
         write_action_outputs "prompt"
         log_request "prompt"
         if [ -n "$prompt_file" ]; then
-          run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" "${provider_args[@]}" --prompt-file "$prompt_file"
+          run_a3 a3 ask --stream-output "${o11y_flags[@]}" "${request_flags[@]}" --provider "$provider" "${provider_args[@]}" --prompt-file "$prompt_file"
           exit 0
         fi
 
-        run_a3 a3 ask --stream-output "${o11y_flags[@]}" --provider "$provider" "${provider_args[@]}" "$prompt"
+        run_a3 a3 ask --stream-output "${o11y_flags[@]}" "${request_flags[@]}" --provider "$provider" "${provider_args[@]}" "$prompt"

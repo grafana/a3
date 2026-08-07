@@ -21,9 +21,10 @@ var (
 
 // Choice is one selectable answer offered by an agent prompt.
 type Choice struct {
-	ID          string
-	Label       string
-	Description string
+	ID               string
+	Label            string
+	Description      string
+	PermissionEffect string
 }
 
 // Response is the caller's answer to one running interaction.
@@ -82,7 +83,7 @@ func (r *Runtime) RequestPermission(ctx context.Context, request acpsdk.RequestP
 		if label == "" {
 			label = optionLabel(string(option.Kind))
 		}
-		choices = append(choices, Choice{ID: optionID, Label: label})
+		choices = append(choices, Choice{ID: optionID, Label: label, PermissionEffect: permissionEffect(string(option.Kind))})
 		options[optionID] = struct{}{}
 	}
 	if len(choices) == 0 {
@@ -129,6 +130,19 @@ func (r *Runtime) RequestPermission(ctx context.Context, request acpsdk.RequestP
 		permission.resolveExternally()
 		r.forgetPermission(permission)
 		return acpsdk.RequestPermissionResponse{}, ctx.Err()
+	}
+}
+
+func permissionEffect(kind string) string {
+	switch kind {
+	case "allow_once", "allow_always":
+		return kind
+	case "reject_once":
+		return "deny_once"
+	case "reject_always":
+		return "deny_always"
+	default:
+		return ""
 	}
 }
 

@@ -127,6 +127,10 @@
 // pending interactions rather than hanging or approving them. Secret response
 // values are delivered only to the provider and are excluded from streams,
 // replay, hooks, logs, and returned errors.
+// Request.PermissionAutoreply can approve or deny only typed permission
+// interactions for one trusted unattended request. It selects only ephemeral
+// effects, never answers ordinary questions, and does not replace a provider or
+// operating-system sandbox.
 //
 // Every provider reaches this contract through its richest native transport.
 // Gemini, Cursor, Qwen, and opencode are driven over the Agent Client Protocol,

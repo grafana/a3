@@ -50,10 +50,55 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	case "interaction-permission":
+		if err := permissionInteraction(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	default:
 		fmt.Fprintf(os.Stderr, "unknown testecho mode %q\n", mode)
 		os.Exit(2)
 	}
+}
+
+func permissionInteraction(input io.Reader, output io.Writer) error {
+	prompt := map[string]any{
+		"type": "a3_interaction", "id": "testecho-permission", "kind": "permission",
+		"title": "TestEcho permission", "prompt": "Allow the test operation?",
+		"choices": []map[string]any{
+			{"id": "approve", "label": "Approve", "permissionEffect": "allow_once"},
+			{"id": "deny", "label": "Deny", "permissionEffect": "deny_once"},
+		},
+	}
+	if err := json.NewEncoder(output).Encode(prompt); err != nil {
+		return fmt.Errorf("write permission interaction: %w", err)
+	}
+	scanner := bufio.NewScanner(input)
+	if !scanner.Scan() {
+		return io.ErrUnexpectedEOF
+	}
+	var response struct {
+		Type      string   `json:"type"`
+		ID        string   `json:"id"`
+		ChoiceIDs []string `json:"choiceIds"`
+		Cancel    bool     `json:"cancel"`
+	}
+	if err := json.Unmarshal(scanner.Bytes(), &response); err != nil {
+		return fmt.Errorf("decode permission response: %w", err)
+	}
+	message := "permission cancelled"
+	if !response.Cancel && len(response.ChoiceIDs) == 1 {
+		switch response.ChoiceIDs[0] {
+		case "approve":
+			message = "permission approved"
+		case "deny":
+			message = "permission denied"
+		default:
+			return errors.New("unexpected permission choice")
+		}
+	}
+	_, err := fmt.Fprintln(output, message)
+	return err
 }
 
 func interaction(input io.Reader, output io.Writer, secret bool) error {

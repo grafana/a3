@@ -89,13 +89,13 @@ func TestPrimaryAPIExposesInteractionContract(t *testing.T) {
 	client := a3.New(a3.WithInteractionHandler(handler))
 	defer client.Close()
 
-	req := a3.Request{InteractionHandler: handler}
+	req := a3.Request{InteractionHandler: handler, PermissionAutoreply: a3.PermissionAutoreplyApprove}
 	event := a3.InteractionEvent{
 		ID: "permission-1", ThreadID: "child-1", Kind: a3.InteractionKindPermission,
 		Status: a3.StatusRunning, Title: "Run command", Prompt: "Run go test?",
-		Choices: []a3.InteractionChoice{{ID: "allow", Label: "Allow"}},
+		Choices: []a3.InteractionChoice{{ID: "allow", Label: "Allow", PermissionEffect: a3.PermissionEffectAllowOnce}},
 	}
-	if req.InteractionHandler == nil || event.Choices[0].ID != "allow" {
+	if req.InteractionHandler == nil || req.PermissionAutoreply != a3.PermissionAutoreplyApprove || event.Choices[0].PermissionEffect != a3.PermissionEffectAllowOnce {
 		t.Fatalf("interaction API = %#v", event)
 	}
 
@@ -107,6 +107,8 @@ func TestPrimaryAPIExposesInteractionContract(t *testing.T) {
 		{value: &a3.InteractionCompletedError{ID: "done"}, want: a3.ErrInteractionCompleted},
 		{value: &a3.InteractionInvalidError{ID: "bad"}, want: a3.ErrInteractionInvalid},
 		{value: &a3.InteractionTransportError{ID: "broken"}, want: a3.ErrInteractionTransport},
+		{value: &a3.PermissionAutoreplyUnsupportedError{Provider: a3.Pi}, want: a3.ErrPermissionAutoreplyUnsupported},
+		{value: &a3.PermissionAutoreplyUnresolvableError{Provider: a3.Codex, InteractionID: "ambiguous"}, want: a3.ErrPermissionAutoreplyUnresolvable},
 	} {
 		if !errors.Is(target.value, target.want) {
 			t.Fatalf("errors.Is(%T, %v) = false", target.value, target.want)

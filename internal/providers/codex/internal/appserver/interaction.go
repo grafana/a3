@@ -16,9 +16,10 @@ var (
 )
 
 type Choice struct {
-	ID          string
-	Label       string
-	Description string
+	ID               string
+	Label            string
+	Description      string
+	PermissionEffect string
 }
 
 type Response struct {
@@ -247,7 +248,7 @@ func (r *Runtime) handlePermissionsApproval(id, raw json.RawMessage) {
 		Kind:     "permission",
 		Title:    "Grant permissions",
 		Prompt:   firstInteractionText(request.Reason, request.Cwd),
-		Choices:  defaultApprovalChoices(),
+		Choices:  granularApprovalChoices(),
 		Canceled: response.canceled,
 		Respond:  response.send,
 	}
@@ -494,7 +495,7 @@ func approvalDecisions(raw []json.RawMessage) ([]Choice, map[string]any) {
 		for suffix := 2; decisions[id] != nil; suffix++ {
 			id = fmt.Sprintf("%s-%d", baseID, suffix)
 		}
-		choices = append(choices, Choice{ID: id, Label: approvalLabel(baseID)})
+		choices = append(choices, Choice{ID: id, Label: approvalLabel(baseID), PermissionEffect: approvalEffect(baseID)})
 		decisions[id] = value
 	}
 	return choices, decisions
@@ -543,10 +544,31 @@ func selectedApprovalChoice(response Response) (string, error) {
 
 func defaultApprovalChoices() []Choice {
 	return []Choice{
-		{ID: "accept", Label: "Allow"},
-		{ID: "acceptForSession", Label: "Allow for session"},
-		{ID: "decline", Label: "Deny"},
+		{ID: "accept", Label: "Allow", PermissionEffect: "allow_once"},
+		{ID: "acceptForSession", Label: "Allow for session", PermissionEffect: "allow_session"},
+		{ID: "decline", Label: "Deny", PermissionEffect: "deny_once"},
 		{ID: "cancel", Label: "Cancel"},
+	}
+}
+
+func granularApprovalChoices() []Choice {
+	choices := defaultApprovalChoices()
+	choices[0].PermissionEffect = "allow_turn"
+	return choices
+}
+
+func approvalEffect(id string) string {
+	switch id {
+	case "accept":
+		return "allow_once"
+	case "acceptForSession":
+		return "allow_session"
+	case "decline":
+		return "deny_once"
+	case "acceptWithExecpolicyAmendment", "applyNetworkPolicyAmendment":
+		return "allow_always"
+	default:
+		return ""
 	}
 }
 

@@ -182,9 +182,10 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 				State:    event.State,
 				Provider: event.Provider,
 				Capabilities: conversationCapabilitiesData{
-					Interrupt:    event.Capabilities.Interrupt,
-					FollowUp:     event.Capabilities.FollowUp,
-					Interactions: event.Capabilities.Interactions,
+					Interrupt:              event.Capabilities.Interrupt,
+					FollowUp:               event.Capabilities.FollowUp,
+					Interactions:           event.Capabilities.Interactions,
+					PermissionInteractions: event.Capabilities.PermissionInteractions,
 				},
 				PID:      event.PID,
 				PGID:     event.PGID,
@@ -266,6 +267,7 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 		for index, choice := range event.Choices {
 			choices[index] = interactionChoiceData{
 				ID: choice.ID, Label: choice.Label, Description: choice.Description,
+				PermissionEffect: choice.PermissionEffect,
 			}
 		}
 		if event.Choices == nil {
@@ -301,9 +303,10 @@ type conversationData struct {
 }
 
 type conversationCapabilitiesData struct {
-	Interrupt    bool `json:"interrupt"`
-	FollowUp     bool `json:"followUp"`
-	Interactions bool `json:"interactions"`
+	Interrupt              bool `json:"interrupt"`
+	FollowUp               bool `json:"followUp"`
+	Interactions           bool `json:"interactions"`
+	PermissionInteractions bool `json:"permissionInteractions"`
 }
 
 type continuationData struct {
@@ -339,9 +342,10 @@ type interactionData struct {
 }
 
 type interactionChoiceData struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Description string `json:"description"`
+	ID               string              `json:"id"`
+	Label            string              `json:"label"`
+	Description      string              `json:"description"`
+	PermissionEffect a3.PermissionEffect `json:"permissionEffect,omitempty"`
 }
 
 type interactionResponseData struct {

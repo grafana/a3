@@ -70,6 +70,11 @@ func testEchoProviderInteraction(event providertestecho.Interaction) providerInt
 }
 
 func interactionEvent(id, threadID, kind, title, prompt string, choices []InteractionChoice, allowText, multiple, secret bool) InteractionEvent {
+	if InteractionKind(kind) != InteractionKindPermission {
+		for i := range choices {
+			choices[i].PermissionEffect = ""
+		}
+	}
 	return InteractionEvent{
 		ID: id, ThreadID: threadID, Kind: InteractionKind(kind), Title: title, Prompt: prompt,
 		Choices: choices, AllowText: allowText, Multiple: multiple, Secret: secret,
@@ -79,7 +84,7 @@ func interactionEvent(id, threadID, kind, title, prompt string, choices []Intera
 func acpInteractionChoices(choices []provideracp.Choice) []InteractionChoice {
 	result := make([]InteractionChoice, len(choices))
 	for i, choice := range choices {
-		result[i] = InteractionChoice{ID: choice.ID, Label: choice.Label, Description: choice.Description}
+		result[i] = InteractionChoice{ID: choice.ID, Label: choice.Label, Description: choice.Description, PermissionEffect: PermissionEffect(choice.PermissionEffect)}
 	}
 	return result
 }
@@ -87,7 +92,7 @@ func acpInteractionChoices(choices []provideracp.Choice) []InteractionChoice {
 func claudeInteractionChoices(choices []providerclaude.Choice) []InteractionChoice {
 	result := make([]InteractionChoice, len(choices))
 	for i, choice := range choices {
-		result[i] = InteractionChoice{ID: choice.ID, Label: choice.Label, Description: choice.Description}
+		result[i] = InteractionChoice{ID: choice.ID, Label: choice.Label, Description: choice.Description, PermissionEffect: PermissionEffect(choice.PermissionEffect)}
 	}
 	return result
 }
@@ -95,7 +100,7 @@ func claudeInteractionChoices(choices []providerclaude.Choice) []InteractionChoi
 func codexInteractionChoices(choices []providercodex.Choice) []InteractionChoice {
 	result := make([]InteractionChoice, len(choices))
 	for i, choice := range choices {
-		result[i] = InteractionChoice{ID: choice.ID, Label: choice.Label, Description: choice.Description}
+		result[i] = InteractionChoice{ID: choice.ID, Label: choice.Label, Description: choice.Description, PermissionEffect: PermissionEffect(choice.PermissionEffect)}
 	}
 	return result
 }
@@ -111,7 +116,7 @@ func piInteractionChoices(choices []providerpi.Choice) []InteractionChoice {
 func testEchoInteractionChoices(choices []providertestecho.Choice) []InteractionChoice {
 	result := make([]InteractionChoice, len(choices))
 	for i, choice := range choices {
-		result[i] = InteractionChoice{ID: choice.ID, Label: choice.Label, Description: choice.Description}
+		result[i] = InteractionChoice{ID: choice.ID, Label: choice.Label, Description: choice.Description, PermissionEffect: PermissionEffect(choice.PermissionEffect)}
 	}
 	return result
 }

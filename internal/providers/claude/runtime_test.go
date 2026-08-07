@@ -136,8 +136,8 @@ func TestRuntimeMapsAndAnswersPermissionPrompt(t *testing.T) {
 		ID: "permission-1", ThreadID: "child-1", Kind: "permission",
 		Title: "Bash command", Prompt: "Run a command?",
 		Choices: []Choice{
-			{ID: "allow", Label: "Allow"},
-			{ID: "deny", Label: "Deny"},
+			{ID: "allow", Label: "Allow", PermissionEffect: "allow_once"},
+			{ID: "deny", Label: "Deny", PermissionEffect: "deny_once"},
 		},
 	}
 	if !reflect.DeepEqual(interaction, want) {
@@ -159,6 +159,19 @@ func TestRuntimeMapsAndAnswersPermissionPrompt(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestRuntimeDoesNotClassifyCallerInputAsPermission(t *testing.T) {
+	runtime := NewRuntime(&recordingWriteCloser{}, RuntimeConfig{}, RuntimeCallbacks{})
+	interaction := <-interactionsForReply(t, runtime, `{"type":"control_request","request_id":"question-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]}}}`)
+	if interaction.Kind == "permission" {
+		t.Fatalf("AskUserQuestion kind = %q, want non-permission", interaction.Kind)
+	}
+	for _, choice := range interaction.Choices {
+		if choice.PermissionEffect != "" {
+			t.Fatalf("AskUserQuestion choice = %#v, want no permission effect", choice)
+		}
+	}
 }
 
 func TestRuntimeCancelsPermissionAndDefersInputCloseUntilResult(t *testing.T) {

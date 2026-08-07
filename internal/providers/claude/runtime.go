@@ -14,9 +14,10 @@ type RuntimeConfig struct {
 }
 
 type Choice struct {
-	ID          string
-	Label       string
-	Description string
+	ID               string
+	Label            string
+	Description      string
+	PermissionEffect string
 }
 
 type Response struct {
@@ -187,14 +188,26 @@ func (r *Runtime) handlePermission(id, toolName string, input map[string]any, th
 	r.pending[id] = pending
 	r.mu.Unlock()
 
+	kind := "permission"
+	choices := []Choice{{ID: "allow", Label: "Allow", PermissionEffect: "allow_once"}, {ID: "deny", Label: "Deny", PermissionEffect: "deny_once"}}
+	if isCallerInputTool(toolName) {
+		kind = "selection"
+		for i := range choices {
+			choices[i].PermissionEffect = ""
+		}
+	}
 	r.callbacks.Interaction(Interaction{
-		ID: id, ThreadID: threadID, Kind: "permission", Title: displayName, Prompt: title,
-		Choices: []Choice{{ID: "allow", Label: "Allow"}, {ID: "deny", Label: "Deny"}},
+		ID: id, ThreadID: threadID, Kind: kind, Title: displayName, Prompt: title,
+		Choices: choices,
 		Respond: func(ctx context.Context, response Response) error {
 			return r.respondPermission(ctx, id, response)
 		},
 		Canceled: pending.canceled,
 	})
+}
+
+func isCallerInputTool(toolName string) bool {
+	return toolName == "AskUserQuestion"
 }
 
 func (r *Runtime) respondPermission(ctx context.Context, id string, response Response) error {

@@ -591,6 +591,11 @@ Use `install-provider-tools: all` when the workflow may choose from multiple
 providers, or a comma-separated subset such as
 `install-provider-tools: claude,codex`.
 
+For trusted unattended runs, `permission-autoreply: approve` automatically
+answers typed permission requests without changing provider sandbox settings.
+It does not answer questions and is not a sandbox; enable it only after
+verifying the triggering actor has write authority and the checkout is trusted.
+
 Pass provider authentication through `env`; do not put secrets in
 `provider-args`. For Grafana repositories, source secrets from Vault rather than
 GitHub Secrets:

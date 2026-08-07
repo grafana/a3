@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -93,6 +94,205 @@ func TestInteractionHandlerPrecedenceAndOrderedDelivery(t *testing.T) {
 	subprocess.finish(nil)
 	if _, err := conversation.Wait(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPermissionAutoreplyOwnsOnlyPermissionInteractions(t *testing.T) {
+	fake := newFakeRunner()
+	handled := make(chan InteractionEvent, 1)
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{
+		Provider:            TestEcho,
+		PermissionAutoreply: PermissionAutoreplyApprove,
+		InteractionHandler: func(_ context.Context, event InteractionEvent) (InteractionResponse, error) {
+			handled <- event
+			return InteractionResponse{ChoiceIDs: []string{"two"}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	stream := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, stream)
+
+	permissionReply := make(chan InteractionResponse, 1)
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{
+			ID: "permission-1", Kind: InteractionKindPermission,
+			Prompt: "git log --oneline; echo ---; git log --oneline",
+			Choices: []InteractionChoice{
+				{ID: "remember", PermissionEffect: PermissionEffectAllowSession},
+				{ID: "once", PermissionEffect: PermissionEffectAllowOnce},
+				{ID: "deny", PermissionEffect: PermissionEffectDenyOnce},
+			},
+		},
+		Reply: func(_ context.Context, response InteractionResponse) error {
+			permissionReply <- response
+			return nil
+		},
+	})
+	if got := <-permissionReply; !reflect.DeepEqual(got, InteractionResponse{ChoiceIDs: []string{"once"}}) {
+		t.Fatalf("permission autoreply = %#v", got)
+	}
+	permissionTerminal := requireStreamEventType[InteractionEvent](t, stream)
+	if permissionTerminal.Status != StatusCompleted {
+		t.Fatalf("permission terminal = %#v", permissionTerminal)
+	}
+	select {
+	case event := <-handled:
+		t.Fatalf("permission reached ordinary handler: %#v", event)
+	default:
+	}
+
+	selectionReply := make(chan InteractionResponse, 1)
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{ID: "selection-1", Kind: InteractionKindSelection, Choices: []InteractionChoice{{ID: "two"}}},
+		Reply: func(_ context.Context, response InteractionResponse) error {
+			selectionReply <- response
+			return nil
+		},
+	})
+	if event := <-handled; event.ID != "selection-1" {
+		t.Fatalf("handler event = %#v", event)
+	}
+	if got := <-selectionReply; !reflect.DeepEqual(got, InteractionResponse{ChoiceIDs: []string{"two"}}) {
+		t.Fatalf("selection response = %#v", got)
+	}
+
+	subprocess.finish(nil)
+	if _, err := conversation.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPermissionAutoreplyRejectsAmbiguousChoiceAndFailsWait(t *testing.T) {
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{
+		Provider:            TestEcho,
+		PermissionAutoreply: PermissionAutoreplyApprove,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	providerReply := make(chan InteractionResponse, 1)
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{
+			ID: "permission-secret-command", Kind: InteractionKindPermission, Prompt: "do not expose me",
+			Choices: []InteractionChoice{
+				{ID: "one", PermissionEffect: PermissionEffectAllowOnce},
+				{ID: "also-one", PermissionEffect: PermissionEffectAllowOnce},
+			},
+		},
+		Reply: func(_ context.Context, response InteractionResponse) error {
+			providerReply <- response
+			return nil
+		},
+	})
+	if got := <-providerReply; !got.Cancel {
+		t.Fatalf("provider response = %#v, want safe cancellation", got)
+	}
+	subprocess.finish(nil)
+	_, err = conversation.Wait(context.Background())
+	if !errors.Is(err, ErrPermissionAutoreplyUnresolvable) {
+		t.Fatalf("Wait error = %v", err)
+	}
+	if strings.Contains(err.Error(), "do not expose me") {
+		t.Fatalf("Wait error exposed prompt: %v", err)
+	}
+
+	stream := conversation.Stream(context.Background())
+	requireStreamEventType[ConversationEvent](t, stream)
+	terminal := requireStreamEventType[InteractionEvent](t, stream)
+	if terminal.Status != StatusFailed || terminal.Response != nil {
+		t.Fatalf("terminal interaction = %#v", terminal)
+	}
+}
+
+func TestPermissionAutoreplyTransportFailureFailsWait(t *testing.T) {
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: TestEcho, PermissionAutoreply: PermissionAutoreplyDeny})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{
+			ID: "transport-1", Kind: InteractionKindPermission,
+			Choices: []InteractionChoice{{ID: "deny", PermissionEffect: PermissionEffectDenyOnce}},
+		},
+		Reply: func(context.Context, InteractionResponse) error { return errors.New("native details") },
+	})
+	waitForInteractionPhase(t, conversation, "transport-1", interactionPhaseTerminal)
+	subprocess.finish(nil)
+	_, err = conversation.Wait(context.Background())
+	if !errors.Is(err, ErrInteractionTransport) || strings.Contains(err.Error(), "native details") {
+		t.Fatalf("Wait error = %v, want sanitized transport error", err)
+	}
+}
+
+func TestPermissionAutoreplyDoesNotFailForProviderCancelledPrompt(t *testing.T) {
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{Provider: TestEcho, PermissionAutoreply: PermissionAutoreplyApprove})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	canceled := make(chan struct{})
+	close(canceled)
+	conversation.handleProviderInteraction(providerInteraction{
+		Event: InteractionEvent{
+			ID: "cancelled-1", Kind: InteractionKindPermission,
+			Choices: []InteractionChoice{{ID: "allow", PermissionEffect: PermissionEffectAllowOnce}},
+		},
+		Canceled: canceled,
+		Reply: func(context.Context, InteractionResponse) error {
+			t.Fatal("provider-cancelled prompt received a reply")
+			return nil
+		},
+	})
+	subprocess.finish(nil)
+	if _, err := conversation.Wait(context.Background()); err != nil {
+		t.Fatalf("Wait error = %v", err)
+	}
+}
+
+func TestPermissionAutoreplyChoiceSelection(t *testing.T) {
+	tests := []struct {
+		name    string
+		setting PermissionAutoreply
+		choices []InteractionChoice
+		wantID  string
+		wantErr bool
+	}{
+		{name: "approve once before turn", setting: PermissionAutoreplyApprove, choices: []InteractionChoice{{ID: "turn", PermissionEffect: PermissionEffectAllowTurn}, {ID: "once", PermissionEffect: PermissionEffectAllowOnce}}, wantID: "once"},
+		{name: "approve turn fallback", setting: PermissionAutoreplyApprove, choices: []InteractionChoice{{ID: "session", PermissionEffect: PermissionEffectAllowSession}, {ID: "turn", PermissionEffect: PermissionEffectAllowTurn}}, wantID: "turn"},
+		{name: "deny once", setting: PermissionAutoreplyDeny, choices: []InteractionChoice{{ID: "always", PermissionEffect: PermissionEffectDenyAlways}, {ID: "once", PermissionEffect: PermissionEffectDenyOnce}}, wantID: "once"},
+		{name: "never persistent approval", setting: PermissionAutoreplyApprove, choices: []InteractionChoice{{ID: "session", PermissionEffect: PermissionEffectAllowSession}, {ID: "always", PermissionEffect: PermissionEffectAllowAlways}}, wantErr: true},
+		{name: "never persistent denial", setting: PermissionAutoreplyDeny, choices: []InteractionChoice{{ID: "always", PermissionEffect: PermissionEffectDenyAlways}}, wantErr: true},
+		{name: "ambiguous", setting: PermissionAutoreplyApprove, choices: []InteractionChoice{{ID: "a", PermissionEffect: PermissionEffectAllowOnce}, {ID: "b", PermissionEffect: PermissionEffectAllowOnce}}, wantErr: true},
+		{name: "ambiguous once does not fall back to turn", setting: PermissionAutoreplyApprove, choices: []InteractionChoice{{ID: "a", PermissionEffect: PermissionEffectAllowOnce}, {ID: "b", PermissionEffect: PermissionEffectAllowOnce}, {ID: "turn", PermissionEffect: PermissionEffectAllowTurn}}, wantErr: true},
+		{name: "unknown", setting: PermissionAutoreplyApprove, choices: []InteractionChoice{{ID: "allow"}}, wantErr: true},
+		{name: "empty choice id", setting: PermissionAutoreplyApprove, choices: []InteractionChoice{{PermissionEffect: PermissionEffectAllowOnce}}, wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response, err := permissionAutoreplyResponse(test.setting, InteractionEvent{Kind: InteractionKindPermission, Choices: test.choices})
+			if (err != nil) != test.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, test.wantErr)
+			}
+			if !test.wantErr && !reflect.DeepEqual(response.ChoiceIDs, []string{test.wantID}) {
+				t.Fatalf("response = %#v", response)
+			}
+		})
 	}
 }
 

@@ -66,6 +66,7 @@ type Conversation struct {
 	deliveryBlockID      string
 	deliveryQueue        []streamDeliveryOperation
 	interactionHandler   InteractionHandler
+	permissionAutoreply  PermissionAutoreply
 	interactionMu        sync.Mutex
 	interactions         map[string]*conversationInteraction
 	streamRequested      bool

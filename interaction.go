@@ -19,7 +19,47 @@ var (
 	// ErrInteractionTransport identifies a provider transport or protocol failure
 	// while sending a response.
 	ErrInteractionTransport = errors.New("a3: interaction transport failure")
+	// ErrPermissionAutoreplyUnsupported identifies a request for autoreply on a
+	// provider transport without typed permission interactions.
+	ErrPermissionAutoreplyUnsupported = errors.New("a3: permission autoreply unsupported")
+	// ErrPermissionAutoreplyUnresolvable identifies a permission prompt without
+	// exactly one eligible ephemeral response.
+	ErrPermissionAutoreplyUnresolvable = errors.New("a3: permission autoreply unresolvable")
 )
+
+// PermissionAutoreplyUnsupportedError reports a provider that cannot expose
+// typed permission interactions. It contains no prompt or response material.
+type PermissionAutoreplyUnsupportedError struct {
+	Provider Provider
+}
+
+func (e *PermissionAutoreplyUnsupportedError) Error() string {
+	return fmt.Sprintf("%v: provider %q", ErrPermissionAutoreplyUnsupported, e.Provider)
+}
+
+// Unwrap makes PermissionAutoreplyUnsupportedError compatible with
+// ErrPermissionAutoreplyUnsupported.
+func (e *PermissionAutoreplyUnsupportedError) Unwrap() error {
+	return ErrPermissionAutoreplyUnsupported
+}
+
+// PermissionAutoreplyUnresolvableError reports a permission interaction that
+// did not offer one safe response for the configured autoreply. It deliberately
+// omits the prompt, choices, and native provider payload.
+type PermissionAutoreplyUnresolvableError struct {
+	Provider      Provider
+	InteractionID string
+}
+
+func (e *PermissionAutoreplyUnresolvableError) Error() string {
+	return fmt.Sprintf("%v: provider %q interaction %q", ErrPermissionAutoreplyUnresolvable, e.Provider, e.InteractionID)
+}
+
+// Unwrap makes PermissionAutoreplyUnresolvableError compatible with
+// ErrPermissionAutoreplyUnresolvable.
+func (e *PermissionAutoreplyUnresolvableError) Unwrap() error {
+	return ErrPermissionAutoreplyUnresolvable
+}
 
 // InteractionUnknownError reports a reply for an unknown or expired
 // interaction ID.
@@ -102,6 +142,7 @@ const (
 	interactionOwnerStream interactionOwner = iota
 	interactionOwnerHandler
 	interactionOwnerWait
+	interactionOwnerPermissionAutoreply
 )
 
 type interactionPhase uint8
@@ -239,7 +280,9 @@ func (r *Conversation) beginProviderInteraction(interaction providerInteraction)
 
 	owner := interactionOwnerStream
 	handler := r.interactionHandler
-	if handler != nil {
+	if permissionAutoreplyEnabled(r.permissionAutoreply) && event.Kind == InteractionKindPermission {
+		owner = interactionOwnerPermissionAutoreply
+	} else if handler != nil {
 		owner = interactionOwnerHandler
 	} else if r.waitOwnsInteractions {
 		owner = interactionOwnerWait
@@ -276,8 +319,10 @@ func (r *Conversation) beginProviderInteraction(interaction providerInteraction)
 	r.watchProviderInteractionCancellation(record, interaction.Canceled)
 	if owner == interactionOwnerHandler {
 		go r.runInteractionHandler(handlerCtx, record, handler)
-	} else {
+	} else if owner == interactionOwnerWait {
 		go r.runUnattendedInteraction(handlerCtx, record)
+	} else if owner == interactionOwnerPermissionAutoreply {
+		go r.runPermissionAutoreply(handlerCtx, record)
 	}
 	return event.ID
 }
@@ -330,30 +375,119 @@ func (r *Conversation) runInteractionHandler(ctx context.Context, record *conver
 		status = StatusFailed
 		providerResponse = InteractionResponse{Cancel: true}
 		publicResponse = nil
-	} else if reason := validateInteractionResponse(record.event, response); reason != "" {
-		status = StatusFailed
-		providerResponse = InteractionResponse{Cancel: true}
-		publicResponse = nil
-	} else if response.Cancel {
-		status = StatusStopped
 	}
 
+	r.settleOwnedInteraction(ctx, record, ownedInteractionSettlement{
+		status: status, providerResponse: providerResponse, publicResponse: publicResponse,
+	})
+}
+
+type ownedInteractionSettlement struct {
+	status             Status
+	providerResponse   InteractionResponse
+	publicResponse     *InteractionResponse
+	onDelivered        func()
+	onTransportFailure func()
+}
+
+// settleOwnedInteraction is the common exactly-once delivery and terminal
+// settlement path for request handlers and internal permission autoreplies.
+func (r *Conversation) settleOwnedInteraction(ctx context.Context, record *conversationInteraction, settlement ownedInteractionSettlement) {
+	r.interactionMu.Lock()
+	event := cloneInteractionEvent(record.event)
+	r.interactionMu.Unlock()
+	if reason := validateInteractionResponse(event, settlement.providerResponse); reason != "" {
+		settlement.status = StatusFailed
+		settlement.providerResponse = InteractionResponse{Cancel: true}
+		settlement.publicResponse = nil
+	} else if settlement.providerResponse.Cancel && settlement.status == StatusCompleted {
+		settlement.status = StatusStopped
+	}
 	if !r.claimInteractionReply(record) {
 		return
 	}
-	if err := sendInteractionReply(ctx, record.reply, providerResponse); err != nil {
+	if err := sendInteractionReply(ctx, record.reply, settlement.providerResponse); err != nil {
 		if interactionCancellationReady(record.canceled) {
 			r.expireInteraction(record)
 			return
 		}
 		if r.interactionShutdownStarted() {
-			status = StatusStopped
+			settlement.status = StatusStopped
 		} else {
-			status = StatusFailed
+			settlement.status = StatusFailed
+			if settlement.onTransportFailure != nil {
+				settlement.onTransportFailure()
+			}
 		}
+		settlement.publicResponse = nil
+	} else if settlement.onDelivered != nil {
+		settlement.onDelivered()
+	}
+	r.finishInteraction(record, settlement.status, settlement.publicResponse)
+}
+
+func permissionAutoreplyEnabled(setting PermissionAutoreply) bool {
+	return setting == PermissionAutoreplyApprove || setting == PermissionAutoreplyDeny
+}
+
+func permissionAutoreplyResponse(setting PermissionAutoreply, event InteractionEvent) (InteractionResponse, error) {
+	wanted := PermissionEffectDenyOnce
+	if setting == PermissionAutoreplyApprove {
+		wanted = PermissionEffectAllowOnce
+	}
+	selectUnique := func(effect PermissionEffect) (InteractionResponse, int) {
+		selected := ""
+		count := 0
+		for _, choice := range event.Choices {
+			if choice.PermissionEffect != effect {
+				continue
+			}
+			count++
+			selected = choice.ID
+		}
+		if count == 1 && selected == "" {
+			return InteractionResponse{}, 2
+		}
+		if count != 1 {
+			return InteractionResponse{}, count
+		}
+		return InteractionResponse{ChoiceIDs: []string{selected}}, count
+	}
+	if response, count := selectUnique(wanted); count == 1 {
+		return response, nil
+	} else if count > 1 {
+		return InteractionResponse{}, ErrPermissionAutoreplyUnresolvable
+	}
+	if setting == PermissionAutoreplyApprove {
+		if response, count := selectUnique(PermissionEffectAllowTurn); count == 1 {
+			return response, nil
+		}
+	}
+	return InteractionResponse{}, ErrPermissionAutoreplyUnresolvable
+}
+
+func (r *Conversation) runPermissionAutoreply(ctx context.Context, record *conversationInteraction) {
+	response, err := permissionAutoreplyResponse(r.permissionAutoreply, record.event)
+	status := StatusCompleted
+	providerResponse := response
+	publicResponse := &response
+	if err != nil {
+		status = StatusFailed
+		providerResponse = InteractionResponse{Cancel: true}
 		publicResponse = nil
 	}
-	r.finishInteraction(record, status, publicResponse)
+	settlement := ownedInteractionSettlement{
+		status: status, providerResponse: providerResponse, publicResponse: publicResponse,
+		onTransportFailure: func() {
+			r.setProtocolError(&InteractionTransportError{ID: record.event.ID})
+		},
+	}
+	if err != nil {
+		settlement.onDelivered = func() {
+			r.setProtocolError(&PermissionAutoreplyUnresolvableError{Provider: r.req.Provider, InteractionID: record.event.ID})
+		}
+	}
+	r.settleOwnedInteraction(ctx, record, settlement)
 }
 
 func (r *Conversation) runUnattendedInteraction(ctx context.Context, record *conversationInteraction) {

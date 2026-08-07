@@ -217,8 +217,8 @@ func TestPipeStreamProjectsAndReconcilesConversationLifecycle(t *testing.T) {
 	wantFrames := []string{
 		`{"type":"start","messageId":"assistant-1"}`,
 		`{"type":"start-step"}`,
-		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"running","provider":"codex","capabilities":{"interrupt":true,"followUp":false,"interactions":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
-		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"completed","provider":"codex","capabilities":{"interrupt":true,"followUp":false,"interactions":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
+		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"running","provider":"codex","capabilities":{"interrupt":true,"followUp":false,"interactions":false,"permissionInteractions":false},"pid":43122,"pgid":43122,"exitCode":-1,"time":"2026-08-04T22:00:01Z"}}`,
+		`{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"completed","provider":"codex","capabilities":{"interrupt":true,"followUp":false,"interactions":false,"permissionInteractions":false},"pid":43122,"pgid":43122,"exitCode":0,"time":"2026-08-04T22:00:02Z"}}`,
 		`{"type":"finish-step"}`,
 		`{"type":"finish","finishReason":"stop"}`,
 		`[DONE]`,
@@ -286,7 +286,7 @@ func TestPipeStreamProjectsFailedAndStoppedConversationStatesBeforeTransportTerm
 			}
 
 			frames := sseData(response.Body.String())
-			wantConversation := `{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"` + string(test.state) + `","provider":"codex","capabilities":{"interrupt":false,"followUp":false,"interactions":false},"pid":43122,"pgid":43122,"exitCode":` + fmt.Sprint(test.exitCode) + `,"time":"2026-08-04T22:00:00Z"}}`
+			wantConversation := `{"type":"data-conversation","id":"a3-conversation-1","data":{"state":"` + string(test.state) + `","provider":"codex","capabilities":{"interrupt":false,"followUp":false,"interactions":false,"permissionInteractions":false},"pid":43122,"pgid":43122,"exitCode":` + fmt.Sprint(test.exitCode) + `,"time":"2026-08-04T22:00:00Z"}}`
 			if len(frames) < 3 || frames[2] != wantConversation {
 				t.Fatalf("conversation frame = %#v, want %q", frames, wantConversation)
 			}

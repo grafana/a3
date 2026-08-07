@@ -102,6 +102,22 @@ func TestStartCommandRunsExactSpecWithRequestMetadata(t *testing.T) {
 	}
 }
 
+func TestStartCommandRejectsPermissionAutoreplyBeforeLaunch(t *testing.T) {
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+
+	conversation, err := client.StartCommand(context.Background(), Request{
+		Provider: Codex, PermissionAutoreply: PermissionAutoreplyDeny,
+	}, CommandSpec{Path: "codex"})
+	if conversation != nil || !errors.Is(err, ErrPermissionAutoreplyUnsupported) {
+		t.Fatalf("StartCommand = %#v, %v", conversation, err)
+	}
+	if got := fake.processCount(); got != 0 {
+		t.Fatalf("started processes = %d, want 0", got)
+	}
+}
+
 func TestStartCommandSupportsStopAndWait(t *testing.T) {
 	t.Parallel()
 

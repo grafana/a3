@@ -337,7 +337,6 @@ jobs:
           source-dir: ${{ github.workspace }}
           provider: claude
           install-provider-tools: claude
-          output-log-dir: ./.a3-logs
           provider-args: |
             --claude-permission-mode
             acceptEdits

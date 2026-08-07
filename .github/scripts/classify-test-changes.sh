@@ -18,7 +18,7 @@ fi
 
 while IFS= read "${read_args[@]}" path; do
   case "$path" in
-    *.go|go.mod|go.sum|*/go.mod|*/go.sum|go.work|go.work.sum|action.yml|.github/workflows/test.yml|.github/scripts/classify-test-changes.sh|.github/scripts/classify-test-changes_test.sh)
+    *.go|go.mod|go.sum|*/go.mod|*/go.sum|go.work|go.work.sum|action.yml|.github/workflows/test.yml|.github/scripts/classify-test-changes.sh|.github/scripts/classify-test-changes_test.sh|.github/scripts/install-a3-action.sh|.github/scripts/install-a3-action_test.sh)
       run_go=true
       ;;
   esac

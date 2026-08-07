@@ -26,6 +26,9 @@ jobs:
       - name: Test change classification
         run: .github/scripts/classify-test-changes_test.sh
 
+      - name: Test agent workflow contracts
+        run: .github/scripts/agent-workflows_test.sh
+
       - name: Classify changed files
         id: classify
         env:

@@ -41,4 +41,4 @@ jobs:
           comment_body="$(printf '%s\n\n%s\n' \
             "AGENT pull request is ready for human review: ${PR_URL}" \
             "This workflow never merges pull requests automatically.")"
-          gh issue comment "$PR_NUMBER" --body "$comment_body"
+          gh issue comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$comment_body"

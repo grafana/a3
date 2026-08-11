@@ -21,6 +21,7 @@ func TestDiscoverProvidersReportsProductionProvidersInStableOrder(t *testing.T) 
 	claudeBin := writeExecutable(t, binDir, "claude")
 	geminiBin := writeExecutable(t, binDir, "gemini")
 	piBin := writeExecutable(t, binDir, "pi")
+	gcxBin := writeExecutable(t, binDir, "gcx")
 	codexBin := writeExecutable(t, t.TempDir(), "codex-custom")
 	missingQwenBin := filepath.Join(t.TempDir(), executableName("qwen-custom"))
 
@@ -31,6 +32,7 @@ func TestDiscoverProvidersReportsProductionProvidersInStableOrder(t *testing.T) 
 	t.Setenv("A3_QWEN_BIN", missingQwenBin)
 	t.Setenv("A3_OPENCODE_BIN", "")
 	t.Setenv("A3_PI_BIN", "")
+	t.Setenv("A3_GCX_BIN", "")
 
 	got, err := DiscoverProviders(context.Background())
 	if err != nil {
@@ -49,6 +51,7 @@ func TestDiscoverProvidersReportsProductionProvidersInStableOrder(t *testing.T) 
 		Qwen,
 		Opencode,
 		Pi,
+		GrafanaAssistant,
 	}
 	if !reflect.DeepEqual(gotProviders, wantProviders) {
 		t.Fatalf("providers = %#v, want %#v", gotProviders, wantProviders)
@@ -89,6 +92,12 @@ func TestDiscoverProvidersReportsProductionProvidersInStableOrder(t *testing.T) 
 		Path:      piBin,
 		Available: true,
 	})
+	assertProviderInfo(t, got[7], ProviderInfo{
+		Provider:  GrafanaAssistant,
+		Command:   "gcx",
+		Path:      gcxBin,
+		Available: true,
+	})
 }
 
 func TestDiscoverProvidersReturnsUnavailableProvidersWithoutFailing(t *testing.T) {
@@ -101,6 +110,7 @@ func TestDiscoverProvidersReturnsUnavailableProvidersWithoutFailing(t *testing.T
 		"A3_QWEN_BIN",
 		"A3_OPENCODE_BIN",
 		"A3_PI_BIN",
+		"A3_GCX_BIN",
 	} {
 		t.Setenv(key, "")
 	}
@@ -109,8 +119,8 @@ func TestDiscoverProvidersReturnsUnavailableProvidersWithoutFailing(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 7 {
-		t.Fatalf("len(got) = %d, want 7", len(got))
+	if len(got) != 8 {
+		t.Fatalf("len(got) = %d, want 8", len(got))
 	}
 	for _, info := range got {
 		if info.Available {

@@ -6,6 +6,7 @@ import (
 	"github.com/grafana/a3/internal/providers/codex"
 	"github.com/grafana/a3/internal/providers/cursor"
 	"github.com/grafana/a3/internal/providers/gemini"
+	"github.com/grafana/a3/internal/providers/grafanaassistant"
 	"github.com/grafana/a3/internal/providers/opencode"
 	"github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/internal/providers/qwen"
@@ -28,6 +29,8 @@ func parseProviderStreamEvent(provider Provider, data string) providers.StreamEv
 		return opencode.Parse(data)
 	case Pi:
 		return pi.Parse(data)
+	case GrafanaAssistant:
+		return grafanaassistant.Parse(data)
 	case TestEcho:
 		return testecho.Parse(data)
 	default:

@@ -28,6 +28,7 @@ func TestBuildCommandSelectsNativeStructuredRuntime(t *testing.T) {
 		{name: "qwen", provider: Qwen, wantArgs: []string{"--acp"}},
 		{name: "opencode", provider: Opencode, wantArgs: []string{"acp"}},
 		{name: "pi", provider: Pi, wantArgs: []string{"--mode", "rpc"}},
+		{name: "grafana-assistant", provider: GrafanaAssistant, wantArgs: []string{"assistant", "prompt", "--agent-id", "grafana_assistant_cli", "--json", "--", "hello"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

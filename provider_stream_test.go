@@ -99,6 +99,15 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 				{ID: "pi:tool-1", Kind: ActivityKindCommand, Status: StatusCompleted, Label: "bash", Detail: `{"command":"go test ./..."}`, TextOffset: 5},
 			},
 		},
+		{
+			name: "grafana-assistant", provider: GrafanaAssistant, wantText: "hello",
+			lines: []string{
+				`{"type":"status","taskId":"task-1","contextId":"assistant-context","state":"working"}`,
+				`{"type":"message","taskId":"task-1","contextId":"assistant-context","text":"hello"}`,
+				`{"type":"tool_call","taskId":"task-1","contextId":"assistant-context","toolName":"query_prometheus"}`,
+				`{"type":"status","taskId":"task-1","contextId":"assistant-context","state":"completed","final":true}`,
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -181,6 +190,12 @@ func TestProviderStreamsSurfaceTerminalFailures(t *testing.T) {
 			provider: Cursor,
 			line:     `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"authentication failed"}`,
 			want:     "authentication failed",
+		},
+		{
+			name:     "grafana assistant error",
+			provider: GrafanaAssistant,
+			line:     `{"type":"gcx.error","schema_version":"1","error":{"summary":"OAuth login required","exitCode":3}}`,
+			want:     "OAuth login required",
 		},
 	}
 	for _, tt := range tests {
@@ -273,5 +288,50 @@ func TestClientAskFailsOnStructuredProviderErrorWithSuccessfulExit(t *testing.T)
 	}
 	if got.result.ExitCode != 0 {
 		t.Fatalf("exit code = %d, want provider's successful process exit", got.result.ExitCode)
+	}
+}
+
+func TestClientAskGrafanaAssistantStreamsResponseAndContinuation(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	type outcome struct {
+		result Result
+		err    error
+	}
+	answered := make(chan outcome, 1)
+	go func() {
+		result, err := client.Ask(context.Background(), Request{
+			Provider: GrafanaAssistant,
+			Prompt:   "What alerts are firing?",
+		})
+		answered <- outcome{result: result, err: err}
+	}()
+
+	process := fake.waitForProcess(t)
+	wantArgs := []string{
+		"assistant", "prompt", "--agent-id", "grafana_assistant_cli", "--json",
+		"--", "What alerts are firing?",
+	}
+	if !reflect.DeepEqual(process.spec.Args, wantArgs) {
+		t.Fatalf("Args = %#v, want %#v", process.spec.Args, wantArgs)
+	}
+	process.stdout.WriteString(`{"type":"status","taskId":"task-1","contextId":"ctx-1","state":"working"}` + "\n")
+	process.stdout.WriteString(`{"type":"message","taskId":"task-1","contextId":"ctx-1","text":"Alert A is firing."}` + "\n")
+	process.stdout.WriteString(`{"type":"message","taskId":"task-1","contextId":"ctx-1","text":"Alert B is pending."}` + "\n")
+	process.stdout.WriteString(`{"type":"status","taskId":"task-1","contextId":"ctx-1","state":"completed","final":true}` + "\n")
+	process.finish(nil)
+
+	got := <-answered
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	if got.result.Message != "Alert A is firing.\nAlert B is pending." {
+		t.Fatalf("Message = %q", got.result.Message)
+	}
+	if got.result.Continuation != "ctx-1" {
+		t.Fatalf("Continuation = %q, want ctx-1", got.result.Continuation)
 	}
 }

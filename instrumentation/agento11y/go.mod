@@ -4,7 +4,7 @@ go 1.25.7
 
 require (
 	github.com/grafana/a3 v0.6.0
-	github.com/grafana/agento11y/go v0.15.1-0.20260805120540-b72ed3e2baf0
+	github.com/grafana/agento11y/go v0.18.0
 	go.opentelemetry.io/otel/sdk v1.45.0
 )
 
@@ -16,6 +16,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel v1.45.0 // indirect
+	go.opentelemetry.io/otel/log v0.21.0 // indirect
 	go.opentelemetry.io/otel/metric v1.45.0 // indirect
 	go.opentelemetry.io/otel/trace v1.45.0 // indirect
 	golang.org/x/net v0.57.0 // indirect

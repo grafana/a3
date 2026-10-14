@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/grafana/a3 v0.6.0
-	github.com/grafana/agento11y/go v0.15.1-0.20260805120540-b72ed3e2baf0
+	github.com/grafana/agento11y/go v0.18.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 )
 

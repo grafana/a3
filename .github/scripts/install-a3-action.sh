@@ -41,5 +41,6 @@ go mod edit -modfile="$modfile" \
 
 (
   cd "$cli_dir"
+  GOWORK=off go mod tidy -modfile="$modfile"
   GOWORK=off go install -mod=readonly -modfile="$modfile" .
 )

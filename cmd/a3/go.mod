@@ -7,7 +7,7 @@ require (
 	github.com/grafana/a3 v0.6.1-0.20260807102754-1d57b2bf771b
 	github.com/grafana/a3/instrumentation/agento11y v0.0.0-20260806130004-514cfb01629a
 	github.com/grafana/agento11y/go v0.18.0
-	golang.org/x/sys v0.47.0
+	golang.org/x/sys v0.48.0
 )
 
 require (

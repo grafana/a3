@@ -29,6 +29,9 @@ jobs:
       - name: Test agent workflow contracts
         run: .github/scripts/agent-workflows_test.sh
 
+      - name: Test Go workspace toolchain contracts
+        run: .github/scripts/go-workspace_test.sh
+
       - name: Classify changed files
         id: classify
         env:
@@ -58,7 +61,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version-file: go.mod
+          go-version-file: go.work
 
       - name: Run tests
         run: GOWORK=off go test -mod=readonly ./...
@@ -81,7 +84,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version-file: instrumentation/agento11y/go.mod
+          go-version-file: go.work
 
       - name: Configure private module access
         env:
@@ -109,7 +112,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version-file: cmd/a3/go.mod
+          go-version-file: go.work
 
       - name: Configure private module access
         env:
@@ -134,7 +137,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version-file: cmd/a3/go.mod
+          go-version-file: go.work
 
       - name: Test source install without Git credentials
         run: .github/scripts/install-a3-action_test.sh
@@ -179,7 +182,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version-file: go.mod
+          go-version-file: go.work
 
       - name: Configure private module access
         env:

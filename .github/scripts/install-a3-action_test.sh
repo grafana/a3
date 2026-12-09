@@ -26,7 +26,13 @@ export GOMODCACHE="$test_dir/module-cache"
 export GOPRIVATE=github.com/grafana/a3
 export HOME="$test_dir/home"
 
+# The source checkout can have newer dependencies than the published CLI module.
+# Installing it must reconcile the temporary module without changing checkout metadata.
+cp "$repo_root/cmd/a3/go.mod" "$test_dir/cli.go.mod"
+cp "$repo_root/cmd/a3/go.sum" "$test_dir/cli.go.sum"
 bash "$installer"
+cmp "$repo_root/cmd/a3/go.mod" "$test_dir/cli.go.mod"
+cmp "$repo_root/cmd/a3/go.sum" "$test_dir/cli.go.sum"
 
 if [[ ! -x "$GOBIN/a3" ]]; then
   echo "installer did not create $GOBIN/a3" >&2

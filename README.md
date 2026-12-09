@@ -5,7 +5,7 @@ For direct cloud model APIs, use [grafana/ai-sdk](https://github.com/grafana/ai-
 
 ## License
 
-A3 is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE)
+a3 is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE)
 for attribution notices.
 
 <p align="left">

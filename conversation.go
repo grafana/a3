@@ -77,10 +77,10 @@ type Conversation struct {
 	streamEvents       []StreamEvent
 	streamNotify       chan struct{}
 	streamClosed       bool
-	streamText         string
+	streamText         strings.Builder
 	streamTextID       string
 	streamTextThreadID ThreadID
-	streamSegmentText  string
+	streamSegmentStart int
 	streamSegmentDone  bool
 	streamActive       map[string]ActivityEvent
 	streamThreads      map[ThreadID]ThreadEvent
@@ -479,6 +479,9 @@ func (r *Conversation) wait() {
 	processErr := r.proc.Wait()
 	r.capWG.Wait()
 	r.stopInteractions()
+	if r.claudeRPC != nil {
+		r.claudeRPC.DropUnansweredSteers()
+	}
 	if r.piRPC != nil && !r.piRPC.Completed() {
 		r.setProtocolError(errors.New("unexpected pi rpc EOF before session state was captured"))
 	}
@@ -593,7 +596,7 @@ func (r *Conversation) captureContinuation(id string) {
 func (r *Conversation) appendCodexActivity(event providercodex.Activity) {
 	r.appendActivityAtCurrentText(ActivityEvent{
 		ID: "codex:" + event.ID, ThreadID: ThreadID(event.ThreadID), Kind: ActivityKind(event.Kind), Status: Status(event.Status),
-		Label: event.Label, Detail: event.Detail, Time: time.Now(),
+		Label: event.Label, Detail: event.Detail, MCP: event.MCP, Time: time.Now(),
 	})
 }
 

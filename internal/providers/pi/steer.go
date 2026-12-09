@@ -1,0 +1,101 @@
+package pi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+)
+
+// ErrTurnSettled reports a steer with no running turn: before the first
+// prompt, or after the turn settled.
+var ErrTurnSettled = errors.New("pi has no running turn")
+
+// Steer adds text to the running turn and waits for Pi's answer. A refused
+// steer returns its error and leaves the turn running.
+func (p *Runtime) Steer(ctx context.Context, text string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	p.mu.Lock()
+	if p.failed != nil {
+		err := p.failed
+		p.mu.Unlock()
+		return err
+	}
+	// Input closes once the first prompt is sent, so closing alone does not
+	// end the turn; a settled turn has no run and no prompt to answer.
+	if p.stdinClosed || p.completed || (!p.active && p.pendingPromptResponses == 0) {
+		p.mu.Unlock()
+		return ErrTurnSettled
+	}
+	id := p.nextRequestIDLocked()
+	p.pendingPromptResponses++
+	answer := make(chan error, 1)
+	if p.steers == nil {
+		p.steers = make(map[string]chan error)
+	}
+	p.steers[id] = answer
+	p.mu.Unlock()
+
+	command := struct {
+		ID                string `json:"id"`
+		Type              string `json:"type"`
+		Message           string `json:"message"`
+		StreamingBehavior string `json:"streamingBehavior"`
+	}{ID: id, Type: "prompt", Message: text, StreamingBehavior: "steer"}
+	if err := p.writeJSON(command); err != nil {
+		p.mu.Lock()
+		delete(p.steers, id)
+		requestState := p.promptAnsweredLocked()
+		p.mu.Unlock()
+		if requestState {
+			if stateErr := p.requestState(); stateErr != nil {
+				p.fail(fmt.Errorf("request pi rpc state: %w", stateErr))
+			}
+		}
+		return fmt.Errorf("write pi rpc steer: %w", err)
+	}
+	select {
+	case err := <-answer:
+		return err
+	case <-ctx.Done():
+		// Pi still answers the prompt; keep the ID so a refusal does not fail
+		// the turn.
+		p.mu.Lock()
+		if _, ok := p.steers[id]; ok {
+			p.steers[id] = nil
+		}
+		p.mu.Unlock()
+		return ctx.Err()
+	}
+}
+
+// answerSteer delivers Pi's answer to a steer. It reports false for any other
+// response.
+func (p *Runtime) answerSteer(id string, success bool, errorMessage string) bool {
+	p.mu.Lock()
+	answer, ok := p.steers[id]
+	delete(p.steers, id)
+	p.mu.Unlock()
+	if !ok {
+		return false
+	}
+	if answer != nil {
+		if success {
+			answer <- nil
+		} else {
+			answer <- fmt.Errorf("pi rpc steer: %s", errorMessage)
+		}
+	}
+	return true
+}
+
+// endSteersLocked answers the steers still waiting when the runtime fails.
+func (p *Runtime) endSteersLocked(err error) {
+	for id, answer := range p.steers {
+		if answer != nil {
+			answer <- err
+		}
+		delete(p.steers, id)
+	}
+}

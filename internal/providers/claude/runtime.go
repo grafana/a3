@@ -56,16 +56,18 @@ type Runtime struct {
 	config    RuntimeConfig
 	callbacks RuntimeCallbacks
 
-	writeMu sync.Mutex
-	mu      sync.Mutex
-	started bool
-	ready   bool
-	closing bool
-	closed  bool
-	active  int
-	settled bool
-	pending map[string]*permissionRequest
-	queued  []string
+	writeMu         sync.Mutex
+	mu              sync.Mutex
+	started         bool
+	ready           bool
+	closing         bool
+	closed          bool
+	active          int
+	settled         bool
+	pending         map[string]*permissionRequest
+	queued          []string
+	reportsProgress bool
+	steers          map[string]*steer
 }
 
 func NewRuntime(stdin io.WriteCloser, config RuntimeConfig, callbacks RuntimeCallbacks) *Runtime {
@@ -102,9 +104,12 @@ func (r *Runtime) Start() error {
 
 func (r *Runtime) HandleLine(line string) {
 	var envelope struct {
-		Type      string `json:"type"`
-		RequestID string `json:"request_id"`
-		Response  struct {
+		CommandUUID      string   `json:"command_uuid"`
+		State            string   `json:"state"`
+		UserMessageUUIDs []string `json:"user_message_uuids"`
+		Type             string   `json:"type"`
+		RequestID        string   `json:"request_id"`
+		Response         struct {
 			Subtype   string `json:"subtype"`
 			RequestID string `json:"request_id"`
 			Error     string `json:"error"`
@@ -126,7 +131,12 @@ func (r *Runtime) HandleLine(line string) {
 		return
 	}
 
+	r.observePrompts(envelope.Type, envelope.CommandUUID, envelope.State, envelope.UserMessageUUIDs)
 	switch envelope.Type {
+	case "command_lifecycle":
+		if err := r.closeIfIdle(); err != nil {
+			r.callbacks.Error(fmt.Errorf("close Claude input: %w", err))
+		}
 	case "control_response":
 		if envelope.Response.RequestID != "a3-initialize" {
 			return
@@ -315,7 +325,11 @@ func (r *Runtime) initialize() error {
 	r.mu.Unlock()
 
 	for index, message := range messages {
-		if err := r.writeJSONLocked(userMessage(message)); err != nil {
+		payload := userMessage(message)
+		if index == 0 && r.config.Prompt != "" {
+			payload["uuid"] = newMessageUUID()
+		}
+		if err := r.writeJSONLocked(payload); err != nil {
 			r.mu.Lock()
 			r.active -= len(messages) - index
 			r.mu.Unlock()
@@ -336,19 +350,24 @@ func (r *Runtime) Stop() error {
 	r.mu.Lock()
 	r.closing = true
 	r.active = 0
+	r.settled = true
+	lost := r.endSteersLocked(ErrTurnSettled)
 	r.mu.Unlock()
+	for _, dropped := range lost {
+		dropped()
+	}
 	return r.closeIfIdle()
 }
 
 func (r *Runtime) Completed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.settled && r.active == 0 && len(r.queued) == 0
+	return r.settled && r.active == 0 && len(r.queued) == 0 && len(r.steers) == 0
 }
 
 func (r *Runtime) closeIfIdle() error {
 	r.mu.Lock()
-	closeNow := r.ready && r.closing && r.active == 0 && !r.closed
+	closeNow := r.ready && r.closing && r.active == 0 && len(r.steers) == 0 && !r.closed
 	r.mu.Unlock()
 	if !closeNow {
 		return nil
@@ -357,7 +376,7 @@ func (r *Runtime) closeIfIdle() error {
 	r.writeMu.Lock()
 	defer r.writeMu.Unlock()
 	r.mu.Lock()
-	if r.closed || !r.ready || !r.closing || r.active != 0 {
+	if r.closed || !r.ready || !r.closing || r.active != 0 || len(r.steers) != 0 {
 		r.mu.Unlock()
 		return nil
 	}

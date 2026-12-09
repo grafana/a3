@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/grafana/a3/internal/providers"
 	"io"
 	"runtime/debug"
 	"sort"
@@ -32,6 +33,7 @@ type Text struct {
 // Activity is an internal normalized activity update. The public a3 package
 // owns the exported enum types and validates this mapping at its boundary.
 type Activity struct {
+	MCP      *providers.MCPCall
 	ID       string
 	ThreadID string
 	Kind     string
@@ -80,6 +82,7 @@ type Runtime struct {
 	serverRequests   map[string]serverRequestLifecycle
 	settled          bool
 	interruptPending bool
+	steers           map[string]chan error
 }
 
 // New creates a Codex app-server runtime over stdin.
@@ -115,6 +118,9 @@ func (r *Runtime) HandleLine(line string) {
 	var message rpcMessage
 	if err := json.Unmarshal([]byte(line), &message); err != nil {
 		r.fail(fmt.Errorf("decode codex app-server JSON-RPC: %w", err))
+		return
+	}
+	if message.Method == "" && hasRPCID(message.ID) && r.answerSteer(message) {
 		return
 	}
 	if message.Error != nil {
@@ -363,23 +369,27 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 }
 
 type item struct {
-	ID                string   `json:"id"`
-	Type              string   `json:"type"`
-	Status            string   `json:"status"`
-	Text              string   `json:"text"`
-	Command           string   `json:"command"`
-	Cwd               string   `json:"cwd"`
-	Server            string   `json:"server"`
-	Tool              string   `json:"tool"`
-	Prompt            string   `json:"prompt"`
-	Query             string   `json:"query"`
-	Path              string   `json:"path"`
-	Result            string   `json:"result"`
-	DurationMS        int64    `json:"durationMs"`
-	SenderThreadID    string   `json:"senderThreadId"`
-	ReceiverThreadIDs []string `json:"receiverThreadIds"`
-	AgentThreadID     string   `json:"agentThreadId"`
-	AgentKind         string   `json:"kind"`
+	AppContext *struct {
+		AppName    string `json:"appName"`
+		ActionName string `json:"actionName"`
+	} `json:"appContext"`
+	ID                string          `json:"id"`
+	Type              string          `json:"type"`
+	Status            string          `json:"status"`
+	Text              string          `json:"text"`
+	Command           string          `json:"command"`
+	Cwd               string          `json:"cwd"`
+	Server            string          `json:"server"`
+	Tool              string          `json:"tool"`
+	Prompt            string          `json:"prompt"`
+	Query             string          `json:"query"`
+	Path              string          `json:"path"`
+	Result            json.RawMessage `json:"result"`
+	DurationMS        int64           `json:"durationMs"`
+	SenderThreadID    string          `json:"senderThreadId"`
+	ReceiverThreadIDs []string        `json:"receiverThreadIds"`
+	AgentThreadID     string          `json:"agentThreadId"`
+	AgentKind         string          `json:"kind"`
 	AgentsStates      map[string]struct {
 		Status string `json:"status"`
 	} `json:"agentsStates"`
@@ -484,6 +494,7 @@ func normalizeItem(value item, completed bool) (Activity, bool) {
 		}
 		event.Label = strings.Join(paths, ", ")
 	case "mcpToolCall":
+		event.MCP = mcpCallOf(value)
 		event.Kind, event.Label = "tool", strings.TrimPrefix(value.Server+"/"+value.Tool, "/")
 	case "dynamicToolCall":
 		event.Kind, event.Label = "tool", value.Tool
@@ -494,7 +505,10 @@ func normalizeItem(value item, completed bool) (Activity, bool) {
 	case "imageView":
 		event.Kind, event.Label = "image", value.Path
 	case "imageGeneration":
-		event.Kind, event.Label = "image", value.Result
+		event.Kind = "image"
+		if err := json.Unmarshal(value.Result, &event.Label); err != nil {
+			event.Label = ""
+		}
 	case "sleep":
 		event.Kind, event.Label = "waiting", fmt.Sprintf("Waiting %dms", value.DurationMS)
 	case "contextCompaction":
@@ -546,6 +560,7 @@ func (r *Runtime) complete(status string, err error) {
 		return
 	}
 	r.settled = true
+	r.endSteersLocked()
 	r.interruptPending = false
 	active := make([]Activity, 0, len(r.active))
 	ids := make([]string, 0, len(r.active))
@@ -644,4 +659,13 @@ func requestName(id json.RawMessage) string {
 	default:
 		return "request"
 	}
+}
+
+func mcpCallOf(value item) *providers.MCPCall {
+	call := &providers.MCPCall{Server: value.Server, Tool: value.Tool}
+	if app := value.AppContext; app != nil {
+		call.ServerTitle = providers.MCPTitle(app.AppName)
+		call.Title = providers.MCPTitle(app.ActionName)
+	}
+	return call
 }

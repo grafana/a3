@@ -3,6 +3,7 @@
 package codex
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -146,6 +147,7 @@ type Text struct {
 
 // Activity is one Codex activity normalized by the provider runtime.
 type Activity struct {
+	MCP      *providers.MCPCall
 	ID       string
 	ThreadID string
 	Kind     string
@@ -209,7 +211,7 @@ func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallback
 			if callbacks.Activity != nil {
 				callbacks.Activity(Activity{
 					ID: event.ID, ThreadID: event.ThreadID, Kind: event.Kind, Status: event.Status,
-					Label: event.Label, Detail: event.Detail,
+					Label: event.Label, Detail: event.Detail, MCP: event.MCP,
 				})
 			}
 		},
@@ -233,6 +235,9 @@ func (r *Runtime) HandleLine(line string) { r.inner.HandleLine(line) }
 
 // Interrupt asks app-server to interrupt the active turn.
 func (r *Runtime) Interrupt() error { return r.inner.Interrupt() }
+
+// Steer adds text to the active app-server turn.
+func (r *Runtime) Steer(ctx context.Context, text string) error { return r.inner.Steer(ctx, text) }
 
 // Stop interrupts and settles the active turn.
 func (r *Runtime) Stop() error { return r.inner.Stop() }

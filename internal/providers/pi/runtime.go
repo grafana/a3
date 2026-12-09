@@ -79,6 +79,7 @@ type Runtime struct {
 	failed                    error
 	failureRecorded           chan struct{}
 	pendingAborts             []string
+	steers                    map[string]chan error
 }
 
 // NewRuntime creates a managed Pi JSONL RPC runtime over stdin.
@@ -267,18 +268,14 @@ func (p *Runtime) handleResponse(id, command string, success *bool, errorMessage
 
 	p.mu.Lock()
 	requestState := false
-	if command == "prompt" && p.pendingPromptResponses > 0 {
-		p.pendingPromptResponses--
-		if p.pendingPromptResponses == 0 && p.closing && p.settledWhilePromptPending {
-			p.settledWhilePromptPending = false
-			p.active = false
-			requestState = true
-		}
+	if command == "prompt" {
+		requestState = p.promptAnsweredLocked()
 	}
 	isStateResponse := command == "get_state" && p.stateRequested && id == p.stateRequestID
 	p.mu.Unlock()
 
-	if !*success {
+	steered := command == "prompt" && p.answerSteer(id, *success, errorMessage)
+	if !*success && !steered {
 		if errorMessage == "" {
 			errorMessage = "command failed"
 		}
@@ -329,6 +326,18 @@ func (p *Runtime) handleResponse(id, command string, success *bool, errorMessage
 	p.mu.Lock()
 	p.completed = true
 	p.mu.Unlock()
+}
+
+func (p *Runtime) promptAnsweredLocked() bool {
+	if p.pendingPromptResponses > 0 {
+		p.pendingPromptResponses--
+		if p.pendingPromptResponses == 0 && p.closing && p.settledWhilePromptPending {
+			p.settledWhilePromptPending = false
+			p.active = false
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Runtime) handleSettled() {
@@ -490,6 +499,7 @@ func (p *Runtime) fail(err error) {
 		return
 	}
 	p.failed = err
+	p.endSteersLocked(err)
 	p.closing = true
 	recorded := p.failureRecorded
 	p.mu.Unlock()

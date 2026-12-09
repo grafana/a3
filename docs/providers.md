@@ -275,3 +275,15 @@ After completion, `Result.Continuation` remains the authoritative latest native
 ID. It is populated even when the same ID was delivered earlier in a
 `ContinuationEvent`; if a provider reports a newer ID later, the event is not
 repeated and the final result holds the newer value.
+
+## Steering an active turn
+
+Call `Conversation.Steer(ctx, text)` to add input to a running Claude Code,
+Codex, Pi, or OpenCode turn. Claude Code must report message lifecycle events.
+OpenCode responds when its prompt completes. Canceling the context stops the
+caller from waiting. The provider may already have read the message, so retrying
+on cancellation can deliver it twice.
+
+Use `SteerWithDrop` when you need to hear that Claude Code discarded a queued
+message before reading it. Keep the callback short. It can run on the provider's
+reader goroutine.

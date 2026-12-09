@@ -106,6 +106,10 @@ type Runtime struct {
 	loading      bool
 	sessionID    string
 	promptActive bool
+	promptSent   bool
+	promptReady  chan struct{}
+	steers       int
+	steersDone   chan struct{}
 	interrupt    bool
 
 	nextPermissionID int64
@@ -256,7 +260,7 @@ func (r *Runtime) Stop() error {
 	r.closing = true
 	r.queued = nil
 	sessionID := r.sessionID
-	inFlight := r.promptActive
+	inFlight := r.promptActive || r.steers > 0
 	r.mu.Unlock()
 
 	var cancelErr error
@@ -461,6 +465,8 @@ func (r *Runtime) runPrompts(sessionID string) {
 
 		r.mu.Lock()
 		r.promptActive = false
+		r.promptSent = false
+		steersDone := r.steersDone
 		settled := r.settled
 		closing := r.closing
 		queued := len(r.queued)
@@ -479,12 +485,20 @@ func (r *Runtime) runPrompts(sessionID string) {
 			r.endRequest(wait)
 			return
 		}
-		if closing && queued == 0 {
+		if closing && queued == 0 && steersDone == nil {
 			r.complete("completed", nil)
 			r.endRequest(wait)
 			return
 		}
+		// Release the response reader before waiting for a later prompt response.
 		r.endRequest(wait)
+		if steersDone != nil {
+			select {
+			case <-steersDone:
+			case <-r.ctx.Done():
+				return
+			}
+		}
 	}
 }
 
@@ -555,6 +569,13 @@ func (r *Runtime) observeClientWrite(data []byte) {
 	}
 	r.startOnce.Do(func() { close(r.startReady) })
 	r.mu.Lock()
+	if message.Method == acpsdk.AgentMethodSessionPrompt && r.promptActive {
+		r.promptSent = true
+		if r.promptReady != nil {
+			close(r.promptReady)
+			r.promptReady = nil
+		}
+	}
 	if r.request != nil && r.request.id == "" {
 		r.request.id = strings.TrimSpace(string(message.ID))
 	}

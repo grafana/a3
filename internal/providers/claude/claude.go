@@ -33,13 +33,15 @@ func Build(req providers.Request) (providers.CommandSpec, error) {
 }
 
 type envelope struct {
-	Type      string          `json:"type"`
-	Subtype   string          `json:"subtype"`
-	SessionID string          `json:"session_id"`
-	IsError   bool            `json:"is_error"`
-	Result    string          `json:"result"`
-	Error     json.RawMessage `json:"error"`
-	Event     struct {
+	ToolUseMeta []toolUseMeta   `json:"tool_use_meta"`
+	Errors      []string        `json:"errors"`
+	Type        string          `json:"type"`
+	Subtype     string          `json:"subtype"`
+	SessionID   string          `json:"session_id"`
+	IsError     bool            `json:"is_error"`
+	Result      string          `json:"result"`
+	Error       json.RawMessage `json:"error"`
+	Event       struct {
 		Type  string `json:"type"`
 		Delta struct {
 			Type string `json:"type"`
@@ -85,6 +87,7 @@ func Parse(data string) providers.StreamEvent {
 			event.Text = append(event.Text, providers.TextFragment{ID: "agent", Text: text, Complete: true})
 		}
 		event.Activities = append(event.Activities, messageActivities("claude:", native.Message.Content)...)
+		showToolUses("claude:", event.Activities, native.ToolUseMeta)
 	case "user":
 		event.Activities = append(event.Activities, messageActivities("claude:", native.Message.Content)...)
 	case "result":
@@ -92,7 +95,7 @@ func Parse(data string) providers.StreamEvent {
 			event.Text = append(event.Text, providers.TextFragment{ID: "agent", Text: native.Result, Complete: true, Summary: true})
 		}
 		if native.IsError {
-			detail := firstNonEmpty(errorDetail(native.Error), native.Result, native.Subtype)
+			detail := firstNonEmpty(errorDetail(native.Error), strings.Join(native.Errors, "; "), native.Result, native.Subtype)
 			if detail == "" {
 				event.Err = fmt.Errorf("claude result failed")
 			} else {
@@ -164,7 +167,7 @@ func toolActivity(id, name string, input map[string]any, status string) provider
 	if len(input) > 0 {
 		detail = boundedDetail(input)
 	}
-	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
+	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail, MCP: mcpCallOfUse(name)}
 }
 
 func classifyTool(name string) string {

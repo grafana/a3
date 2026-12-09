@@ -290,6 +290,13 @@ func assertClaudeWrite(t *testing.T, line string, want map[string]any) {
 	if err := json.Unmarshal([]byte(line), &got); err != nil {
 		t.Fatalf("decode %q: %v", line, err)
 	}
+	if want["type"] == "user" {
+		id, ok := got["uuid"].(string)
+		if !ok || len(id) != 36 {
+			t.Fatalf("missing message UUID: %#v", got)
+		}
+		delete(got, "uuid")
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("write = %#v, want %#v", got, want)
 	}

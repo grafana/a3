@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/grafana/a3/internal/providers"
 	"github.com/grafana/a3/pkg/codex"
 )
 
@@ -406,7 +407,9 @@ const (
 // TextOffset is the Unicode rune offset after assistant text emitted before the
 // update, allowing a UI to position activity among streamed text.
 type ActivityEvent struct {
-	ID string
+	// MCP identifies the MCP tool and server when the provider supplies them.
+	MCP *MCPCall
+	ID  string
 	// ThreadID identifies the thread that produced the activity. Use
 	// Conversation.IsRootThread to determine whether it is the root thread.
 	ThreadID   ThreadID
@@ -419,6 +422,9 @@ type ActivityEvent struct {
 }
 
 func (ActivityEvent) streamEvent() {}
+
+// MCPCall describes the tool and server behind an MCP activity.
+type MCPCall = providers.MCPCall
 
 // Result is the settled outcome of a conversation.
 //

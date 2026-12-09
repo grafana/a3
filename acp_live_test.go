@@ -454,7 +454,9 @@ func TestACPProtocolFailureIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	subprocess := fake.waitForProcess(t)
+	waitForRPCCommands(t, subprocess.stdin, 1)
 	subprocess.stdout.WriteString(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}` + "\n")
+	waitForRPCCommands(t, subprocess.stdin, 2)
 	subprocess.stdout.WriteString(`{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Gemini API key is missing"}}` + "\n")
 	subprocess.waitForSignal(t, syscall.SIGTERM)
 	subprocess.finish(errors.New("signal: terminated"))

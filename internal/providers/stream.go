@@ -1,5 +1,7 @@
 package providers
 
+import "strings"
+
 // StreamEvent is one provider package's interpretation of a native JSON line.
 // The root package projects these strings into its public event types.
 type StreamEvent struct {
@@ -31,6 +33,7 @@ type TextFragment struct {
 
 // Activity is one provider-normalized tool activity update.
 type Activity struct {
+	MCP *MCPCall
 	// ID is the provider-prefixed native activity identifier.
 	ID string
 	// Kind is the provider-neutral activity kind.
@@ -41,4 +44,19 @@ type Activity struct {
 	Label string
 	// Detail is bounded provider detail.
 	Detail string
+}
+
+// MCPCall identifies a tool and its server. Titles and IconURL are optional provider display metadata.
+type MCPCall struct {
+	Server, Tool                string
+	Title, ServerTitle, IconURL string
+}
+
+// MCPTitle normalizes a provider display name and discards oversized values.
+func MCPTitle(value string) string {
+	value = strings.Join(strings.Fields(value), " ")
+	if len(value) > 160 {
+		return ""
+	}
+	return value
 }

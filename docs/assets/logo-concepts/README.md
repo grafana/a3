@@ -1,7 +1,9 @@
-# Signal Echo Reference
+# Logo References
 
-`05-signal-echo.png` is the generated exploration selected as the visual
-reference for a3's production logo. The polished static dark, light, transparent,
-and icon artwork derived from it lives at the canonical paths under `docs/assets`.
-`a3-logo-transparent.png` preserves the dark artwork exactly while removing its
-background with the image-generation skill's soft-matte chroma-key helper.
+`06-coordinated-echo.png` is the generated reference for a3's current production
+logo. It keeps the lowercase `a3` wordmark and uses three connected signal paths
+to represent coordinated agents. The polished dark, light, transparent, and icon
+variants derived from it live at the canonical paths under `docs/assets`.
+
+`05-signal-echo.png` is retained as the historical reference for the first
+production mark.

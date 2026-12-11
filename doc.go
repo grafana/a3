@@ -1,5 +1,6 @@
-// Package a3 runs CLI coding agents — Claude, Codex, Gemini, Cursor, Qwen, opencode,
-// and Pi — behind one small, uniform Go API.
+// Package a3 runs CLI-backed agents — Claude, Codex, Gemini, Cursor, Qwen,
+// opencode, Pi, and Grafana Assistant through gcx — behind one small, uniform
+// Go API.
 //
 // To access cloud model APIs, you may be looking for https://github.com/grafana/ai-sdk.
 //
@@ -136,6 +137,8 @@
 // Gemini, Cursor, Qwen, and opencode are driven over the Agent Client Protocol,
 // which also carries their prompt, resumed session, model selection, and turn
 // cancellation, so a3 owns their process shutdown once the final turn settles.
+// Grafana Assistant uses gcx's one-shot JSON stream and explicit context IDs;
+// it does not advertise live follow-up, interactions, or remote interruption.
 //
 // See the project documentation for a concise walkthrough, or the generated
 // package reference for every exported type and method.

@@ -5,8 +5,8 @@ layout: home
 
 <section class="hero" aria-labelledby="hero-title">
   <img class="hero-logo" src="{{ '/assets/a3-logo-transparent.png' | relative_url }}" alt="a3 Signal Echo logo" width="400" height="282">
-  <h1 id="hero-title">One Go API for coding agents.</h1>
-  <p class="hero-copy">a3 runs local coding-agent CLIs as managed subprocesses; for direct cloud model APIs, use <a href="https://github.com/grafana/ai-sdk">grafana/ai-sdk</a>.</p>
+  <h1 id="hero-title">One Go API for CLI-backed agents.</h1>
+  <p class="hero-copy">a3 runs local agent CLIs as managed subprocesses, including Grafana Assistant through gcx; for direct cloud model APIs, use <a href="https://github.com/grafana/ai-sdk">grafana/ai-sdk</a>.</p>
   <div class="hero-actions">
     <a class="button button-primary" href="#start">Get started</a>
     <a class="button" href="{{ '/go/' | relative_url }}">Go API reference</a>

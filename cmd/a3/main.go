@@ -982,7 +982,16 @@ func extractProviderPrefixedArgs(args []string, selected a3.Provider) ([]string,
 
 func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagName string, hasValue bool) {
 	flagPart, value, hasValue := strings.Cut(arg, "=")
-	for _, provider := range []a3.Provider{a3.Claude, a3.Codex, a3.Gemini, a3.Cursor, a3.Qwen, a3.Opencode, a3.Pi} {
+	for _, provider := range []a3.Provider{
+		a3.Claude,
+		a3.Codex,
+		a3.Gemini,
+		a3.Cursor,
+		a3.Qwen,
+		a3.Opencode,
+		a3.Pi,
+		a3.GrafanaAssistant,
+	} {
 		prefix := "--" + string(provider) + "-"
 		if name, ok := strings.CutPrefix(flagPart, prefix); ok && name != "" {
 			nativeArg := "--" + name
@@ -1007,6 +1016,13 @@ var providerValueFlags = map[a3.Provider]map[string]bool{
 	a3.Cursor:   {"model": true, "api-key": true, "endpoint": true, "resume": true},
 	a3.Qwen:     {"model": true},
 	a3.Opencode: {"model": true},
+	a3.GrafanaAssistant: {
+		"agent-id":   true,
+		"config":     true,
+		"context":    true,
+		"context-id": true,
+		"timeout":    true,
+	},
 	a3.Pi: {
 		"api-key":              true,
 		"append-system-prompt": true,
@@ -1039,14 +1055,15 @@ func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|testecho [--continuation continuation] [--workdir dir] [--prompt-file path] ["prompt"]
+  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|testecho [--continuation continuation] [--workdir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|testecho [--continuation continuation] [--workdir dir] [--prompt-file path] ["prompt"]
   a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"
   a3 ask --provider cursor --cursor-<native-flag> [value] "prompt"
   a3 ask --provider qwen --qwen-<native-flag> [value] "prompt"
   a3 ask --provider pi --pi-<native-flag> [value] "prompt"
+  a3 ask --provider grafana-assistant --grafana-assistant-<native-flag> [value] "prompt"
   a3 ask --provider claude --o11y-endpoint endpoint [--o11y-tag key=value] "prompt"
   a3 providers
   a3 version

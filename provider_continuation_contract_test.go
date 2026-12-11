@@ -34,6 +34,14 @@ func TestJSONProvidersPublishNativeContinuationBeforeCompletion(t *testing.T) {
 			wantEvent:  "claude-session",
 			wantResult: "claude-final",
 		},
+		{
+			name:       "grafana-assistant",
+			provider:   GrafanaAssistant,
+			firstLine:  `{"type":"status","taskId":"task-1","contextId":"assistant-context","state":"working"}`,
+			finalLine:  `{"type":"status","taskId":"task-1","contextId":"assistant-final","state":"completed","final":true}`,
+			wantEvent:  "assistant-context",
+			wantResult: "assistant-final",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

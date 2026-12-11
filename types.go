@@ -10,7 +10,7 @@ import (
 	"github.com/grafana/a3/pkg/codex"
 )
 
-// Provider names the coding-agent CLI integration a request should run.
+// Provider names the CLI-backed agent integration a request should run.
 //
 // Production providers map to real executables such as claude, codex, or pi.
 // TestEcho is reserved for tests and examples that need deterministic
@@ -32,6 +32,8 @@ const (
 	Opencode Provider = "opencode"
 	// Pi runs Pi through its JSONL RPC transport.
 	Pi Provider = "pi"
+	// GrafanaAssistant runs Grafana Assistant through gcx.
+	GrafanaAssistant Provider = "grafana-assistant"
 	// TestEcho runs the internal deterministic echo helper.
 	TestEcho Provider = "testecho"
 )
@@ -51,7 +53,7 @@ const (
 	PermissionAutoreplyApprove PermissionAutoreply = "approve"
 )
 
-// Request describes one coding-agent conversation.
+// Request describes one agent conversation.
 //
 // A Request is a snapshot: Start and Ask copy the slice values they need and
 // do not observe later mutations. Prompt is the initial user message. ExtraArgs
@@ -59,7 +61,7 @@ const (
 type Request struct {
 	// Name is an optional human-readable conversation name.
 	Name string
-	// Provider selects the coding-agent CLI to run.
+	// Provider selects the CLI-backed agent integration to run.
 	Provider Provider
 	// Model selects the provider model. Empty uses the provider default.
 	Model string
@@ -384,7 +386,7 @@ type ThreadEvent struct {
 
 func (ThreadEvent) streamEvent() {}
 
-// ActivityKind classifies provider-neutral coding-agent work.
+// ActivityKind classifies provider-neutral agent work.
 type ActivityKind string
 
 const (
@@ -400,7 +402,7 @@ const (
 	ActivityKindDelegatedAgent ActivityKind = "delegated-agent"
 )
 
-// ActivityEvent is one provider-neutral coding-agent activity update.
+// ActivityEvent is one provider-neutral agent activity update.
 //
 // Providers reuse ID as an activity moves from running to a terminal status.
 // TextOffset is the Unicode rune offset after assistant text emitted before the
@@ -531,6 +533,9 @@ var (
 	// ErrStopped reports a conversation deliberately stopped by its owner, distinct
 	// from a provider or protocol failure.
 	ErrStopped = errors.New("a3: process stopped")
+	// ErrFollowUpUnsupported reports that a conversation cannot accept additional
+	// user messages through Input.
+	ErrFollowUpUnsupported = errors.New("a3: conversation follow-up unsupported")
 	// ErrInterruptUnsupported reports that a conversation has no provider-native
 	// agent interruption mechanism.
 	ErrInterruptUnsupported = errors.New("a3: agent interrupt unsupported")
@@ -539,7 +544,7 @@ var (
 	ErrInterruptUnavailable = errors.New("a3: agent interrupt unavailable")
 )
 
-// Client starts and tracks coding-agent subprocesses.
+// Client starts and tracks agent subprocesses.
 //
 // A Client is safe for concurrent use. It owns every Conversation it starts
 // until the conversation finishes or Close is called.

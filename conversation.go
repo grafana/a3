@@ -20,7 +20,7 @@ import (
 	"github.com/grafana/a3/pkg/proc"
 )
 
-// Conversation is one live coding-agent conversation.
+// Conversation is one live agent conversation.
 //
 // Callers can consume provider-neutral Stream events, answer provider prompts
 // with InteractionReply, write input to interactive providers, Stop the
@@ -163,8 +163,9 @@ func (r *Conversation) eventStream() <-chan Event {
 // automatic input closure first, later writes fail because input is closed.
 // For stdin-based providers, each write is normalized to end with a newline.
 // Pi uses its JSONL RPC transport and sends each write as a steering prompt.
-// Managed Codex app-server processes reject writes because their initial prompt
-// and protocol input are owned by a3.
+// Providers whose Capabilities.FollowUp is false reject writes with
+// ErrFollowUpUnsupported. Close remains available so callers can finish input
+// uniformly after inspecting capabilities.
 func (r *Conversation) Input() io.WriteCloser {
 	r.inputMu.Lock()
 	r.inputRequested = true
@@ -256,6 +257,9 @@ func (i processInput) Close() error {
 func (r *Conversation) writeInput(ctx context.Context, text string) error {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if !r.capabilities.FollowUp {
+		return ErrFollowUpUnsupported
 	}
 	select {
 	case <-r.ready:

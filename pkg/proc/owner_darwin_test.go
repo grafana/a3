@@ -4,6 +4,7 @@ package proc
 
 import (
 	"encoding/binary"
+	"errors"
 	"os"
 	"os/exec"
 	"slices"
@@ -68,7 +69,7 @@ func TestUnmarkedFindsAProcessWhoseEnvironmentTheSystemHides(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	owned, err := OwnedProcesses("a3-test")
-	if err != nil {
+	if err != nil && !errors.Is(err, errors.ErrUnsupported) {
 		t.Fatal(err)
 	}
 	if slices.ContainsFunc(owned, func(process OwnedProcess) bool { return process.PID == cmd.Process.Pid }) {

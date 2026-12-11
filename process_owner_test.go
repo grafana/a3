@@ -28,8 +28,11 @@ const ownerHelperEnv = "A3_OWNER_TEST_HELPER"
 func TestOwnerHelperProcess(t *testing.T) {
 	mode := os.Getenv(ownerHelperEnv)
 	switch mode {
-	case "exit", "hold", "hold-unmarked", "hold-pipes", "hold-unmarked-pipes":
+	case "exit", "exit-system", "hold", "hold-unmarked", "hold-pipes", "hold-unmarked-pipes":
 		child := exec.Command(os.Args[0], "-test.run=^TestOwnerHelperProcess$")
+		if mode == "exit-system" {
+			child = exec.Command("/bin/sleep", "30")
+		}
 		child.Env = append(os.Environ(), ownerHelperEnv+"=serve")
 		if strings.Contains(mode, "unmarked") {
 			child.Env = withoutOwnerMark(child.Env)
@@ -45,7 +48,7 @@ func TestOwnerHelperProcess(t *testing.T) {
 		if err := os.WriteFile(os.Getenv("A3_OWNER_TEST_PID_FILE"), []byte(strconv.Itoa(child.Process.Pid)), 0o600); err != nil {
 			os.Exit(2)
 		}
-		if mode != "exit" {
+		if mode != "exit" && mode != "exit-system" {
 			time.Sleep(time.Minute)
 		}
 		os.Exit(0)

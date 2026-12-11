@@ -59,7 +59,7 @@ func TaskListActivity(id, status string, steps []TaskStep) (Activity, bool) {
 			continue
 		}
 		if utf8.RuneCountInString(text) > maxTaskTextRune {
-			text = string([]rune(text)[:maxTaskTextRune]) + "…"
+			text = string([]rune(text)[:maxTaskTextRune-1]) + "…"
 		}
 		kept = append(kept, TaskStep{Text: text, Status: step.Status})
 		if len(kept) == maxTaskSteps {

@@ -542,6 +542,9 @@ func (r *Conversation) appendActivityLocked(event ActivityEvent) {
 		r.streamActive[event.ID] = event
 	} else {
 		if previous, ok := r.streamActive[event.ID]; ok {
+			if event.Tool == "" {
+				event.Tool = previous.Tool
+			}
 			if event.MCP == nil {
 				event.MCP = previous.MCP
 			} else if previous.MCP != nil && event.MCP.Server == "" {

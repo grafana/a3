@@ -7,7 +7,8 @@ import "strings"
 // process group or session of their own, and a dev server it leaves running
 // is detached on purpose, so a process group kill cannot reach them. The
 // variable survives both, and KillOwned finds the processes by it on Linux and
-// macOS. Windows retains kernel Job membership under the root's owner value,
+// macOS when the environment is readable. macOS reports errors.ErrUnsupported
+// if ownership inspection is incomplete. Windows retains kernel Job membership under the root's owner value,
 // including descendants that remove the variable.
 const OwnerEnv = "A3_PROCESS_OWNER"
 

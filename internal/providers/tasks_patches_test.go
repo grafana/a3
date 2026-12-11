@@ -1,8 +1,10 @@
 package providers
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestTaskListActivity(t *testing.T) {
@@ -28,6 +30,39 @@ func TestTaskListActivity(t *testing.T) {
 	long, _ := TaskListActivity("tasks", "completed", []TaskStep{{Text: strings.Repeat("é", 300), Status: TaskPending}})
 	if !strings.Contains(long.Detail, "…") {
 		t.Fatal("a long step is cut")
+	}
+}
+
+func TestTaskListActivityTextRuneLimit(t *testing.T) {
+	for _, test := range []struct {
+		name, text, want string
+	}{
+		{"ascii_below", strings.Repeat("x", 199), strings.Repeat("x", 199)},
+		{"ascii_exact", strings.Repeat("x", 200), strings.Repeat("x", 200)},
+		{"ascii_over", strings.Repeat("x", 201), strings.Repeat("x", 199) + "…"},
+		{"multibyte_below", strings.Repeat("界", 198) + "🙂", strings.Repeat("界", 198) + "🙂"},
+		{"multibyte_exact", strings.Repeat("界", 199) + "🙂", strings.Repeat("界", 199) + "🙂"},
+		{"multibyte_over", strings.Repeat("界", 199) + "🙂é", strings.Repeat("界", 199) + "…"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			activity, ok := TaskListActivity("tasks", "running", []TaskStep{{Text: test.text, Status: TaskRunning}})
+			if !ok {
+				t.Fatal("a task should produce an activity")
+			}
+			var steps []TaskStep
+			if err := json.Unmarshal([]byte(activity.Detail), &steps); err != nil {
+				t.Fatal(err)
+			}
+			if len(steps) != 1 {
+				t.Fatalf("got %d steps, want one", len(steps))
+			}
+			if got := steps[0].Text; got != test.want || !utf8.ValidString(got) || utf8.RuneCountInString(got) > 200 {
+				t.Errorf("task text has %d runes, want %d with exact bounded content", utf8.RuneCountInString(got), utf8.RuneCountInString(test.want))
+			}
+			if activity.Label != test.want {
+				t.Error("activity label must use the bounded task text")
+			}
+		})
 	}
 }
 

@@ -35,6 +35,31 @@ func TestActivitiesReplayThenFollowLive(t *testing.T) {
 	}
 }
 
+func TestTerminalActivityToolFallback(t *testing.T) {
+	for _, status := range []Status{StatusCompleted, StatusFailed, StatusStopped} {
+		for _, test := range []struct {
+			name, tool, want string
+		}{
+			{"omitted", "", "search"},
+			{"explicit_change", "fetch", "fetch"},
+		} {
+			t.Run(string(status)+"/"+test.name, func(t *testing.T) {
+				process := newActivityTestProcess()
+				defer process.closeStream()
+				process.appendActivity(ActivityEvent{ID: "tool-1", Kind: ActivityKindTool, Status: StatusRunning, Tool: "search"})
+				events := process.Stream(t.Context())
+				if got := receiveActivity(t, events); got.Tool != "search" {
+					t.Fatalf("running Tool = %q, want search", got.Tool)
+				}
+				process.appendActivity(ActivityEvent{ID: "tool-1", Status: status, Tool: test.tool})
+				if got := receiveActivity(t, events); got.Tool != test.want {
+					t.Fatalf("terminal Tool = %q, want %q", got.Tool, test.want)
+				}
+			})
+		}
+	}
+}
+
 func TestCancelingActivitySubscriberDoesNotAffectOthers(t *testing.T) {
 	t.Parallel()
 

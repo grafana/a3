@@ -75,7 +75,15 @@ until `Client.Close`. Close also ends descendants left by completed conversation
 and leaves unrelated processes alone. Concurrent and repeated Close calls wait
 for and return the same cleanup result, including any cleanup error.
 
-Linux and macOS discover inherited ownership marks. Windows assigns each root to
+Linux discovers inherited ownership marks. macOS can only prove ownership when
+the process environment is readable. A hidden, unreadable or malformed same-user
+environment makes inspection incomplete and returns an error matching
+`errors.ErrUnsupported`, even if that process is unrelated. Cleanup still attempts
+every proven match and preserves the inspection error. It never kills an
+unproven process; a hidden detached child may remain alive. Close reports this
+limit rather than claiming complete macOS cleanup.
+
+Windows assigns each root to
 a Job Object before it runs and retains nonempty jobs after normal root exit,
 so detached descendants remain available for later Close even if they remove the
 environment mark. Breakaway from the owner Job is not permitted; failure to

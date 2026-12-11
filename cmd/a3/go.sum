@@ -21,6 +21,8 @@ github.com/grafana/a3 v0.9.1-0.20261211133326-c02145d7c940 h1:SxFLOGUTmHpPjQj4+f
 github.com/grafana/a3 v0.9.1-0.20261211133326-c02145d7c940/go.mod h1:Jv1G72nrz3C94bp9INoWDKQdEXSJ+6S1HQiABO8TcG8=
 github.com/grafana/a3 v0.9.1-0.20261211160252-95cc717c8689 h1:BSPz0IxgCRuGNhECDDR3AiUf/+O7tHGzOfhrmH7V9/U=
 github.com/grafana/a3 v0.9.1-0.20261211160252-95cc717c8689/go.mod h1:Jv1G72nrz3C94bp9INoWDKQdEXSJ+6S1HQiABO8TcG8=
+github.com/grafana/a3 v0.9.1-0.20261211162041-1e57b90b5aed h1:jaKBK3fwWbJwPtfWOW/iFOG5/wP9DuDM/owjP2pbLuw=
+github.com/grafana/a3 v0.9.1-0.20261211162041-1e57b90b5aed/go.mod h1:Jv1G72nrz3C94bp9INoWDKQdEXSJ+6S1HQiABO8TcG8=
 github.com/grafana/a3/instrumentation/agento11y v0.0.0-20260806130004-514cfb01629a h1:+OSkeMxMi2bAcNconX08yxIWSFFXI/mN+gFAZtnu6Dg=
 github.com/grafana/a3/instrumentation/agento11y v0.0.0-20260806130004-514cfb01629a/go.mod h1:Cfrx80hxwa+mzqhXDEz+TxHAQpMj7G2uLvEvE/RN3Jo=
 github.com/grafana/agento11y/go v0.20.1 h1:UGQZ39cZjapPO+QhWAul9BmezcE2nLezQlStRai6/E4=

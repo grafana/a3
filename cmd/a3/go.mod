@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/creack/pty v1.1.24
-	github.com/grafana/a3 v0.9.1-0.20261211160252-95cc717c8689
+	github.com/grafana/a3 v0.9.1-0.20261211162041-1e57b90b5aed
 	github.com/grafana/a3/instrumentation/agento11y v0.0.0-20260806130004-514cfb01629a
 	github.com/grafana/agento11y/go v0.20.1
 	golang.org/x/sys v0.51.0

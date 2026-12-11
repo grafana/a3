@@ -103,11 +103,13 @@ func PipeStream(ctx context.Context, w http.ResponseWriter, chunks <-chan Chunk,
 }
 
 type projector struct {
-	writer      chunkWriter
-	options     ChatOptions
-	textID      string
-	textStarted bool
-	terminal    bool
+	writer       chunkWriter
+	options      ChatOptions
+	textID       string
+	baseTextID   string
+	textSequence int
+	textStarted  bool
+	terminal     bool
 }
 
 func newProjector(w http.ResponseWriter, options ChatOptions) (*projector, error) {
@@ -126,7 +128,7 @@ func newProjector(w http.ResponseWriter, options ChatOptions) (*projector, error
 	if textID == "" {
 		textID = messageID + "-text"
 	}
-	p := &projector{writer: writer, options: options, textID: textID}
+	p := &projector{writer: writer, options: options, textID: textID, baseTextID: textID, textSequence: 1}
 	if err := p.write(startChunk(messageID, options.MessageMetadata)); err != nil {
 		return p, err
 	}
@@ -208,6 +210,74 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			p.textStarted = true
 		}
 		return p.write(chunk{Type: chunkTextDelta, ID: p.textID, Delta: event.Delta})
+	case a3.TextEndEvent:
+		return p.endText()
+	case a3.ReasoningEvent:
+		data, err := newDataChunk(Data{Name: "reasoning", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.ContextUsageEvent:
+		data, err := newDataChunk(Data{Name: "contextUsage", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.CompactionEvent:
+		data, err := newDataChunk(Data{Name: "compaction", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.NoticeEvent:
+		data, err := newDataChunk(Data{Name: "notice", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.ExtensionStatusEvent:
+		data, err := newDataChunk(Data{Name: "extensionStatus", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.ExtensionWidgetEvent:
+		data, err := newDataChunk(Data{Name: "extensionWidget", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.EditorTextEvent:
+		data, err := newDataChunk(Data{Name: "editorText", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.SessionOptionsEvent:
+		data, err := newDataChunk(Data{Name: "sessionOptions", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.SessionTreeEvent:
+		data, err := newDataChunk(Data{Name: "sessionTree", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.ReplayGapEvent:
+		data, err := newDataChunk(Data{Name: "replayGap", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
+	case a3.SessionBusyEvent:
+		data, err := newDataChunk(Data{Name: "sessionBusy", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
 	case a3.ContinuationEvent:
 		continuation, err := newDataChunk(Data{
 			Name:  "continuation",
@@ -238,6 +308,7 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			Name: "activity",
 			ID:   event.ID,
 			Value: activityData{
+				Tool: event.Tool, ExitCode: event.ExitCode, Diff: event.Diff, MCP: event.MCP, Background: event.Background, Steps: event.Steps,
 				ThreadID:   event.ThreadID,
 				Kind:       event.Kind,
 				Status:     event.Status,
@@ -256,11 +327,16 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			return errors.New("ai-ui: interaction event has no ID")
 		}
 		var response *interactionResponseData
-		if event.Response != nil && !event.Secret {
+		secret := event.Secret
+		for _, question := range event.Questions {
+			secret = secret || question.Secret
+		}
+		if event.Response != nil && !secret {
 			response = &interactionResponseData{
 				ChoiceIDs: append([]string(nil), event.Response.ChoiceIDs...),
 				Text:      event.Response.Text,
 				Cancel:    event.Response.Cancel,
+				Answers:   event.Response.Answers, Feedback: event.Response.Feedback,
 			}
 		}
 		choices := make([]interactionChoiceData, len(event.Choices))
@@ -280,7 +356,7 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 				ThreadID: event.ThreadID, Kind: event.Kind, Status: event.Status,
 				Title: event.Title, Prompt: event.Prompt, Choices: choices,
 				AllowText: event.AllowText, Multiple: event.Multiple, Secret: event.Secret,
-				Response: response,
+				Response: response, Questions: event.Questions, Plan: event.Plan, Feedback: event.Feedback,
 			},
 		})
 		if err != nil {
@@ -319,6 +395,12 @@ type threadData struct {
 }
 
 type activityData struct {
+	Tool       string          `json:"tool,omitempty"`
+	ExitCode   *int            `json:"exitCode,omitempty"`
+	Diff       string          `json:"diff,omitempty"`
+	MCP        *a3.MCPCall     `json:"mcp,omitempty"`
+	Background bool            `json:"background,omitempty"`
+	Steps      []a3.TaskStep   `json:"steps,omitempty"`
 	ThreadID   a3.ThreadID     `json:"threadId,omitempty"`
 	Kind       a3.ActivityKind `json:"kind"`
 	Status     a3.Status       `json:"status"`
@@ -329,6 +411,9 @@ type activityData struct {
 }
 
 type interactionData struct {
+	Questions []a3.InteractionQuestion `json:"questions,omitempty"`
+	Plan      string                   `json:"plan,omitempty"`
+	Feedback  bool                     `json:"feedback,omitempty"`
 	ThreadID  string                   `json:"threadId,omitempty"`
 	Kind      a3.InteractionKind       `json:"kind"`
 	Status    a3.Status                `json:"status"`
@@ -349,9 +434,11 @@ type interactionChoiceData struct {
 }
 
 type interactionResponseData struct {
-	ChoiceIDs []string `json:"choiceIds,omitempty"`
-	Text      string   `json:"text,omitempty"`
-	Cancel    bool     `json:"cancel,omitempty"`
+	Answers   map[string]a3.QuestionAnswer `json:"answers,omitempty"`
+	Feedback  string                       `json:"feedback,omitempty"`
+	ChoiceIDs []string                     `json:"choiceIds,omitempty"`
+	Text      string                       `json:"text,omitempty"`
+	Cancel    bool                         `json:"cancel,omitempty"`
 }
 
 func (p *projector) finish(backendErr error) error {
@@ -411,7 +498,13 @@ func (p *projector) endText() error {
 	if !p.textStarted {
 		return nil
 	}
-	return p.write(chunk{Type: chunkTextEnd, ID: p.textID})
+	if err := p.write(chunk{Type: chunkTextEnd, ID: p.textID}); err != nil {
+		return err
+	}
+	p.textStarted = false
+	p.textSequence++
+	p.textID = fmt.Sprintf("%s-%d", p.baseTextID, p.textSequence)
+	return nil
 }
 
 func (p *projector) publicError() string {
@@ -426,7 +519,8 @@ func (p *projector) write(value chunk) error {
 }
 
 func newApplicationDataChunk(data Data) (chunk, error) {
-	if data.Name == "activity" || data.Name == "continuation" || data.Name == "conversation" || data.Name == "interaction" {
+	switch data.Name {
+	case "activity", "continuation", "conversation", "interaction", "reasoning", "contextUsage", "compaction", "notice", "extensionStatus", "extensionWidget", "editorText", "sessionOptions", "sessionTree", "replayGap", "sessionBusy":
 		return chunk{}, fmt.Errorf("ai-ui: data name %s is reserved for A3 stream events", data.Name)
 	}
 	dataChunk, err := newDataChunk(data)

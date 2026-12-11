@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/grafana/a3/internal/providers"
 )
 
 var (
@@ -26,6 +28,8 @@ type Response struct {
 	ChoiceIDs []string
 	Text      string
 	Cancel    bool
+	// Answers answers each question of a question prompt, by question ID.
+	Answers map[string]providers.QuestionAnswer
 }
 
 type Interaction struct {
@@ -38,6 +42,9 @@ type Interaction struct {
 	AllowText bool
 	Multiple  bool
 	Secret    bool
+	// Questions are the questions of a requestUserInput prompt, of kind
+	// "question".
+	Questions []providers.Question
 	Canceled  <-chan struct{}
 	Respond   func(context.Context, Response) error
 }
@@ -52,6 +59,9 @@ func (r *Runtime) handleInteractionRequest(id json.RawMessage, method string, pa
 		r.handlePermissionsApproval(id, params)
 	case "item/tool/requestUserInput":
 		r.handleUserInput(id, params)
+	case "mcpServer/elicitation/request":
+		// See mcp_elicitation.go.
+		r.handleMCPElicitation(id, params)
 	default:
 		return false
 	}
@@ -275,8 +285,9 @@ type userInputOptionRequest struct {
 	Description string `json:"description"`
 }
 
-// userInputGroup serializes grouped answers and native resolution around one
-// JSON-RPC result.
+// userInputPrompt answers all questions of one requestUserInput request in one JSON-RPC
+// result.  the request's questions are one question prompt instead of one interaction
+// each.
 type userInputGroup struct {
 	runtime   *Runtime
 	requestID json.RawMessage
@@ -295,6 +306,10 @@ type userInputQuestion struct {
 }
 
 func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
+	if r.config.GroupQuestions {
+		r.handleGroupedUserInput(id, raw)
+		return
+	}
 	var request userInputRequest
 	if err := json.Unmarshal(raw, &request); err != nil || request.ItemID == "" || len(request.Questions) == 0 {
 		r.fail(errors.New("decode codex user input request"))
@@ -331,6 +346,10 @@ func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
 			choices: choiceSet, allowText: question.IsOther, canceled: canceled,
 		}
 		questionID := question.ID
+		structured := providers.Question{ID: question.ID, Header: question.Header, Text: question.Question, AllowText: question.IsOther, Secret: question.IsSecret}
+		for _, c := range choices {
+			structured.Options = append(structured.Options, providers.QuestionOption{Label: c.Label, Description: c.Description})
+		}
 		interactions = append(interactions, Interaction{
 			ID:        request.ItemID + ":" + question.ID,
 			ThreadID:  r.publicThreadID(request.ThreadID),
@@ -338,10 +357,22 @@ func (r *Runtime) handleUserInput(id, raw json.RawMessage) {
 			Title:     question.Header,
 			Prompt:    question.Question,
 			Choices:   choices,
+			Questions: []providers.Question{structured},
 			AllowText: question.IsOther,
 			Secret:    question.IsSecret,
 			Canceled:  canceled,
 			Respond: func(ctx context.Context, response Response) error {
+				if len(response.Answers) > 0 {
+					if response.Text != "" || len(response.ChoiceIDs) > 0 || len(response.Answers) != 1 {
+						return ErrInvalidInteractionResponse
+					}
+					answer, ok := response.Answers[questionID]
+					if !ok {
+						return ErrInvalidInteractionResponse
+					}
+					response.Text = answer.Text
+					response.ChoiceIDs = answer.Selected
+				}
 				return group.respond(ctx, questionID, response)
 			},
 		})
@@ -624,4 +655,113 @@ func (r *Runtime) writeRPCError(id json.RawMessage, message string) error {
 			"message": message,
 		},
 	})
+}
+
+type userInputPrompt struct {
+	runtime   *Runtime
+	requestID json.RawMessage
+	questions []providers.Question
+	canceled  chan struct{}
+
+	mu   sync.Mutex
+	done bool
+}
+
+func (r *Runtime) handleGroupedUserInput(id, raw json.RawMessage) {
+	var request userInputRequest
+	if err := json.Unmarshal(raw, &request); err != nil || request.ItemID == "" || len(request.Questions) == 0 {
+		r.fail(errors.New("decode codex user input request"))
+		return
+	}
+	prompt := &userInputPrompt{
+		runtime:   r,
+		requestID: append(json.RawMessage(nil), id...),
+		questions: make([]providers.Question, 0, len(request.Questions)),
+		canceled:  make(chan struct{}),
+	}
+	secret := false
+	for _, question := range request.Questions {
+		if question.ID == "" {
+			r.fail(errors.New("decode codex user input request: missing question id"))
+			return
+		}
+		options := make([]providers.QuestionOption, 0, len(question.Options))
+		for _, option := range question.Options {
+			if option.Label == "" {
+				continue
+			}
+			options = append(options, providers.QuestionOption{Label: option.Label, Description: option.Description})
+		}
+		prompt.questions = append(prompt.questions, providers.Question{
+			ID: question.ID, Header: question.Header, Text: question.Question, Options: options,
+			// A question without options takes the user's own answer.
+			AllowText: question.IsOther || len(options) == 0,
+			Secret:    question.IsSecret,
+		})
+		secret = secret || question.IsSecret
+	}
+	r.registerServerRequest(id, prompt)
+	first := prompt.questions[0]
+	r.publishInteraction(Interaction{
+		ID:        request.ItemID,
+		ThreadID:  r.publicThreadID(request.ThreadID),
+		Kind:      "question",
+		Title:     first.Header,
+		Prompt:    first.Text,
+		Secret:    secret,
+		Questions: prompt.questions,
+		Canceled:  prompt.canceled,
+		Respond:   prompt.respond,
+	})
+}
+
+func (p *userInputPrompt) respond(ctx context.Context, response Response) error {
+	if err := interactionContextError(ctx); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.done {
+		return ErrInteractionResponded
+	}
+	if response.Text != "" || len(response.ChoiceIDs) > 0 {
+		return fmt.Errorf("%w: a question takes answers", ErrInvalidInteractionResponse)
+	}
+	if response.Cancel {
+		if len(response.Answers) > 0 {
+			return fmt.Errorf("%w: cancellation must not include an answer", ErrInvalidInteractionResponse)
+		}
+		if err := p.runtime.writeRPCError(p.requestID, "interaction cancelled"); err != nil {
+			return err
+		}
+		p.finishLocked()
+		return nil
+	}
+	if reason := providers.QuestionAnswersInvalid(p.questions, response.Answers); reason != "" {
+		return fmt.Errorf("%w: %s", ErrInvalidInteractionResponse, reason)
+	}
+	answers := make(map[string]any, len(response.Answers))
+	for id, answer := range response.Answers {
+		answers[id] = map[string]any{"answers": answer.Values()}
+	}
+	if err := p.runtime.writeResponse(p.requestID, map[string]any{"answers": answers}); err != nil {
+		return err
+	}
+	p.finishLocked()
+	return nil
+}
+
+func (p *userInputPrompt) finishLocked() {
+	p.done = true
+	p.runtime.unregisterServerRequest(p.requestID, p)
+}
+
+func (p *userInputPrompt) resolveExternally() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.done {
+		return
+	}
+	p.done = true
+	close(p.canceled)
 }

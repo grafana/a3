@@ -43,7 +43,7 @@ func TestBuildCursorCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The prompt, session, and model travel over ACP rather than argv.
-	want := []string{"acp", "--fullscreen"}
+	want := []string{"--fullscreen", "acp"}
 	if spec.Path != "cursor-agent" || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("got %q %#v, want cursor-agent %#v", spec.Path, spec.Args, want)
 	}

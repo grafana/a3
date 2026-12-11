@@ -3,20 +3,26 @@ package a3
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/grafana/a3/internal/providers"
 	provideracp "github.com/grafana/a3/internal/providers/acp"
 	providerclaude "github.com/grafana/a3/internal/providers/claude"
 	providercodex "github.com/grafana/a3/internal/providers/codex"
+	providercursorsdk "github.com/grafana/a3/internal/providers/cursorsdk"
 	providerpi "github.com/grafana/a3/internal/providers/pi"
 	providertestecho "github.com/grafana/a3/internal/providers/testecho"
+	"github.com/grafana/a3/pkg/codex"
+	"github.com/grafana/a3/pkg/cursorsdk"
 	"github.com/grafana/a3/pkg/proc"
 )
 
@@ -38,23 +44,41 @@ type Conversation struct {
 	native       bool
 	capabilities Capabilities
 	proc         proc.Process
-	client       *Client
-	hooks        []Hook
-	ownerCtx     context.Context
-	startedAt    time.Time
-	runCtx       context.Context
-	runCancel    context.CancelFunc
-	ready        chan struct{}
-	readyOnce    sync.Once
-	phase        processPhase
+	// stopChildren are the CLI's descendants when a stop began.
+	stopChildren []proc.ProcessRef
+	// onBackgroundOnly hears that the provider ended its reply and runs on only for
+	// background work; see OnBackgroundOnly.
+	backgroundOnlyMu sync.Mutex
+	onBackgroundOnly func()
+	client           *Client
+	hooks            []Hook
+	ownerCtx         context.Context
+	startedAt        time.Time
+	runCtx           context.Context
+	runCancel        context.CancelFunc
+	ready            chan struct{}
+	readyOnce        sync.Once
+	phase            processPhase
 
-	events         chan Event
-	done           chan struct{}
-	capWG          sync.WaitGroup
-	acpRPC         *provideracp.Runtime
-	claudeRPC      *providerclaude.Runtime
-	piRPC          *providerpi.Runtime
-	codexRPC       *providercodex.Runtime
+	// claudeTasks adds Claude Code's task list to its records.
+	claudeTasks *providerclaude.TaskList
+	// images are Request.Images, read for a provider that takes them inline.
+	images []providers.Image
+	// followSubagents starts the follow of Request.FollowSubagents once.
+
+	followSubagents sync.Once
+	// antigravityFollow is the run's follow of Antigravity's children, once it starts.
+	antigravityFollow atomic.Pointer[antigravityFollow]
+
+	events    chan Event
+	done      chan struct{}
+	capWG     sync.WaitGroup
+	acpRPC    *provideracp.Runtime
+	claudeRPC *providerclaude.Runtime
+	piRPC     *providerpi.Runtime
+	codexRPC  *providercodex.Runtime
+	// cursorSDK drives the Cursor SDK worker.
+	cursorSDK      *providercursorsdk.Runtime
 	testEchoRPC    *providertestecho.Runtime
 	eventsClosed   bool
 	inputMu        sync.Mutex
@@ -73,17 +97,28 @@ type Conversation struct {
 	waitOwnsInteractions bool
 	interactionsClosed   bool
 
-	streamMu           sync.Mutex
-	streamEvents       []StreamEvent
+	streamMu     sync.Mutex
+	streamEvents []StreamEvent
+	// streamEventBase is the logical index of streamEvents[0] after single-consumer
+	// prefix compaction. streamReaders counts active Stream/StreamDeltas readers so
+	// prefix compaction only runs when a single reader is active.
+
+	streamEventBase    int
+	streamReaders      int
 	streamNotify       chan struct{}
 	streamClosed       bool
-	streamText         strings.Builder
+	streamText         []byte
+	streamRuneCount    int
 	streamTextID       string
 	streamTextThreadID ThreadID
 	streamSegmentStart int
 	streamSegmentDone  bool
 	streamActive       map[string]ActivityEvent
 	streamThreads      map[ThreadID]ThreadEvent
+	// streamThreadText is each child thread's text so far.
+	//
+
+	streamThreadText map[ThreadID][]byte
 
 	mu               sync.Mutex
 	result           Result
@@ -96,14 +131,69 @@ type Conversation struct {
 	expectedShutdown bool
 	hookMu           sync.Mutex
 	hookCtxs         []context.Context
+	stdoutHookMu     sync.Mutex
 	stdout           bytes.Buffer
-	stderr           bytes.Buffer
+	stderr           boundedTailBuffer
+}
+
+// maxCapturedStderrBytes caps retained stderr per conversation so noisy
+// subprocess logging cannot grow memory unboundedly while preserving the
+// trailing error context.
+const maxCapturedStderrBytes = 256 << 10
+
+type boundedTailBuffer struct {
+	buf []byte
+}
+
+func (b *boundedTailBuffer) writeLine(line string) {
+	need := len(line) + 1
+	if need >= maxCapturedStderrBytes {
+		// Keep the trailing maxCapturedStderrBytes bytes of the single huge line.
+		tailLen := maxCapturedStderrBytes - 1
+		b.buf = append(b.buf[:0], line[len(line)-tailLen:]...)
+		b.buf = append(b.buf, '\n')
+		return
+	}
+	if len(b.buf)+need > maxCapturedStderrBytes {
+		drop := len(b.buf) + need - maxCapturedStderrBytes
+		copy(b.buf, b.buf[drop:])
+		b.buf = b.buf[:len(b.buf)-drop]
+	}
+	b.buf = append(b.buf, line...)
+	b.buf = append(b.buf, '\n')
+}
+
+func (b *boundedTailBuffer) String() string {
+	return string(b.buf)
+}
+
+func (b *boundedTailBuffer) takeString() string {
+	if len(b.buf) == 0 {
+		return ""
+	}
+	out := string(b.buf)
+	b.buf = nil
+	return out
 }
 
 func requestSnapshot(req Request) Request {
+	if req.Provider == CursorSDK && req.CursorSDK.SDKDir == "" {
+		req.CursorSDK.SDKDir = os.Getenv("A3_CURSOR_SDK_DIR")
+	}
 	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
 	req.Env = append([]string(nil), req.Env...)
 	req.Tags = cloneStringMap(req.Tags)
+	req.MCPServers = cloneMCPServers(req.MCPServers)
+	req.Images = append([]Image(nil), req.Images...)
+	req.AdditionalDirectories = append([]string(nil), req.AdditionalDirectories...)
+	req.Attachments = append([]Attachment(nil), req.Attachments...)
+	if req.Codex.Overrides != nil {
+		overrides := *req.Codex.Overrides
+		overrides.Config = cloneJSONMap(overrides.Config)
+		overrides.Skills = append([]codex.Skill(nil), overrides.Skills...)
+		req.Codex.Overrides = &overrides
+	}
+	req.CursorSDK.SettingSources = append([]cursorsdk.SettingSource(nil), req.CursorSDK.SettingSources...)
 	return req
 }
 
@@ -114,6 +204,33 @@ func cloneStringMap(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
 	for key, value := range in {
 		out[key] = value
+	}
+	return out
+}
+
+func cloneMCPServers(in []MCPServer) []MCPServer {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]MCPServer, len(in))
+	for i, server := range in {
+		server.Headers = cloneStringMap(server.Headers)
+		server.Env = cloneStringMap(server.Env)
+		server.Args = append([]string(nil), server.Args...)
+		server.PreapprovedTools = append([]string(nil), server.PreapprovedTools...)
+		out[i] = server
+	}
+	return out
+}
+
+// cloneJSONMap owns every encoded native option across asynchronous startup.
+func cloneJSONMap(in map[string]json.RawMessage) map[string]json.RawMessage {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]json.RawMessage, len(in))
+	for key, value := range in {
+		out[key] = append(json.RawMessage(nil), value...)
 	}
 	return out
 }
@@ -139,6 +256,11 @@ func (r *Conversation) pid() int {
 		return 0
 	}
 	return r.proc.PID()
+}
+
+// processOwner is the proc.OwnerEnv value of the conversation's processes.
+func (r *Conversation) processOwner() string {
+	return r.client.owner + "/" + r.id
 }
 
 func (r *Conversation) pgid() int {
@@ -233,6 +355,12 @@ func (r *Conversation) InterruptAgent(ctx context.Context) error {
 		}
 		return nil
 	}
+	if r.cursorSDK != nil {
+		if err := r.cursorSDK.Interrupt(); err != nil {
+			return fmt.Errorf("interrupt the Cursor run: %w", err)
+		}
+		return nil
+	}
 	return ErrInterruptUnavailable
 }
 
@@ -285,6 +413,9 @@ func (r *Conversation) writeInput(ctx context.Context, text string) error {
 	}
 	if r.codexRPC != nil {
 		return errors.New("process input is managed by the Codex runtime")
+	}
+	if r.cursorSDK != nil {
+		return errors.New("process input is managed by the Cursor SDK runtime")
 	}
 	if r.claudeRPC != nil {
 		return r.claudeRPC.Send(ctx, text)
@@ -368,9 +499,9 @@ func (r *Conversation) closeAttachedInputLocked() error {
 		r.inputDone = true
 		return nil
 	}
-	if r.codexRPC != nil {
-		// The app-server runtime continues writing JSON-RPC requests throughout
-		// the turn. Public input close is therefore logical for Codex.
+	if r.codexRPC != nil || r.cursorSDK != nil {
+		// The app-server runtime and the Cursor SDK worker take requests
+		// throughout the turn. Public input close is therefore logical.
 		r.inputDone = true
 		return nil
 	}
@@ -456,7 +587,7 @@ func (r *Conversation) Stop(ctx context.Context, force bool) error {
 		return nil
 	default:
 	}
-	stopErr := r.client.stopProcess(r, force)
+	stopErr := r.client.stopProcess(ctx, r, force)
 	waitErr := waitContext(ctx, r.done)
 	return errors.Join(stopErr, waitErr)
 }
@@ -482,6 +613,19 @@ func (r *Conversation) captureRPC(reader io.Reader, handleLine func(string)) {
 func (r *Conversation) wait() {
 	processErr := r.proc.Wait()
 	r.capWG.Wait()
+	// a stopped turn also ends what its CLI started outside the CLI's process group. A
+	// turn that ends normally leaves them running until Client.Close.
+	if r.wasStopped() {
+		r.mu.Lock()
+		children := r.stopChildren
+		r.mu.Unlock()
+		// The owner mark finds what the CLI started anywhere; the list finds its
+		// children that run without the mark, such as the commands Codex runs
+		// after an approval, which do not get the CLI's environment.
+		if err := errors.Join(proc.KillOwned(r.processOwner()), proc.KillRefs(children)); err != nil {
+			r.setCaptureError(fmt.Errorf("end processes left by the stopped conversation: %w", err))
+		}
+	}
 	r.stopInteractions()
 	if r.claudeRPC != nil {
 		r.claudeRPC.DropUnansweredSteers()
@@ -489,11 +633,18 @@ func (r *Conversation) wait() {
 	if r.piRPC != nil && !r.piRPC.Completed() {
 		r.setProtocolError(errors.New("unexpected pi rpc EOF before session state was captured"))
 	}
+	// a message that Claude Code took but never read goes back to its sender.
+	if r.claudeRPC != nil && !r.wasStopped() {
+		r.claudeRPC.DropUnansweredSteers()
+	}
 	if r.claudeRPC != nil && !r.claudeRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(errors.New("unexpected claude stream-json EOF before result"))
 	}
 	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(errors.New("unexpected codex app-server EOF before turn completion"))
+	}
+	if r.cursorSDK != nil && !r.cursorSDK.Completed() && !r.wasStopped() {
+		r.setProtocolError(errors.New("the Cursor SDK worker ended before the run did"))
 	}
 	if r.acpRPC != nil && !r.acpRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(fmt.Errorf("unexpected %s ACP EOF before turn completion", r.req.Provider))
@@ -521,8 +672,11 @@ func (r *Conversation) wait() {
 		waitErr = errors.Join(ErrStopped, r.captureErr)
 	}
 	r.result.Message = r.streamMessage()
-	r.result.Output = r.stdout.String()
-	r.result.Stderr = r.stderr.String()
+	if !r.req.DiscardOutput {
+		r.result.Output = r.stdout.String()
+	}
+	r.stdout = bytes.Buffer{}
+	r.result.Stderr = r.stderr.takeString()
 	if r.protocolErr != nil && !strings.Contains(r.result.Stderr, r.protocolErr.Error()) {
 		if r.result.Stderr != "" && !strings.HasSuffix(r.result.Stderr, "\n") {
 			r.result.Stderr += "\n"
@@ -538,6 +692,9 @@ func (r *Conversation) wait() {
 	r.finished = true
 	result := r.result
 	r.mu.Unlock()
+	if errors.Is(waitErr, ErrSessionBusy) {
+		r.appendSimpleStreamEvent(SessionBusyEvent{Continuation: r.req.Continuation})
+	}
 	r.finishProcessStream(waitErr, result.ExitCode, finishedAt)
 	if waitErr != nil {
 		r.emit(Event{Type: EventExit, Time: finishedAt, Data: fmt.Sprintf("exit=%d error=%v", code, waitErr)})
@@ -571,6 +728,10 @@ func (r *Conversation) updateCodexConversation(threadID string) error {
 
 func (r *Conversation) updateACPSession(sessionID string) error {
 	r.captureContinuation(sessionID)
+	// The session is open and has no prompt yet, so the follow misses no child.
+	if r.req.FollowSubagents {
+		r.followSubagents.Do(func() { r.startSubagentFollow(sessionID) })
+	}
 	return nil
 }
 
@@ -600,14 +761,14 @@ func (r *Conversation) captureContinuation(id string) {
 func (r *Conversation) appendCodexActivity(event providercodex.Activity) {
 	r.appendActivityAtCurrentText(ActivityEvent{
 		ID: "codex:" + event.ID, ThreadID: ThreadID(event.ThreadID), Kind: ActivityKind(event.Kind), Status: Status(event.Status),
-		Label: event.Label, Detail: event.Detail, MCP: event.MCP, Time: time.Now(),
+		Label: event.Label, Detail: event.Detail, ExitCode: event.ExitCode, Diff: event.Diff, MCP: event.MCP, Time: time.Now(),
 	})
 }
 
 func (r *Conversation) appendACPActivity(event provideracp.Activity) {
 	r.appendActivityAtCurrentText(ActivityEvent{
 		ID: string(r.req.Provider) + ":" + event.ID, Kind: ActivityKind(event.Kind), Status: Status(event.Status),
-		Label: event.Label, Detail: event.Detail, Time: time.Now(),
+		Label: event.Label, Detail: event.Detail, Tool: event.Tool, Steps: taskSteps(event.Steps), Time: time.Now(),
 	})
 }
 
@@ -616,6 +777,10 @@ func (r *Conversation) completeCodex(completion providercodex.Completion) {
 }
 
 func (r *Conversation) completeACP(completion provideracp.Completion) {
+
+	if follow := r.antigravityFollow.Load(); follow != nil {
+		follow.stopRunning()
+	}
 	r.completeProviderTurn(providerCompletion{Status: completion.Status, Err: completion.Err})
 }
 
@@ -641,35 +806,54 @@ func (r *Conversation) completeProviderTurn(completion providerCompletion) {
 	r.shutdownProvider()
 }
 
-func (r *Conversation) prepareStop() error {
+func (r *Conversation) prepareStop() (bool, error) {
 	r.markStopped()
 	r.cancelInteractions()
+	var handled bool
 	var stopErr error
 	if r.acpRPC != nil {
+		handled = true
 		if err := r.acpRPC.Stop(); err != nil {
 			r.setProtocolError(fmt.Errorf("cancel %s ACP session: %w", r.req.Provider, err))
 			stopErr = errors.Join(stopErr, err)
 		}
 	}
 	if r.codexRPC != nil {
+		handled = true
 		if err := r.codexRPC.Stop(); err != nil {
 			r.setProtocolError(fmt.Errorf("interrupt codex turn: %w", err))
 			stopErr = errors.Join(stopErr, err)
 		}
 	}
+	if r.cursorSDK != nil {
+		handled = true
+		if err := r.cursorSDK.Stop(); err != nil {
+			r.setProtocolError(fmt.Errorf("cancel the Cursor run: %w", err))
+			stopErr = errors.Join(stopErr, err)
+		}
+	}
 	if r.claudeRPC != nil {
+		handled = true
 		if err := r.claudeRPC.Stop(); err != nil {
 			r.setProtocolError(fmt.Errorf("stop claude stream: %w", err))
 			stopErr = errors.Join(stopErr, err)
 		}
 	}
+	if r.piRPC != nil {
+		handled = true
+		if err := r.piRPC.Stop(); err != nil {
+			r.setProtocolError(fmt.Errorf("stop pi session: %w", err))
+			stopErr = errors.Join(stopErr, err)
+		}
+	}
 	if r.testEchoRPC != nil {
+		handled = true
 		if err := r.testEchoRPC.Stop(); err != nil {
 			r.setProtocolError(fmt.Errorf("stop testecho interaction: %w", err))
 			stopErr = errors.Join(stopErr, err)
 		}
 	}
-	return stopErr
+	return handled, stopErr
 }
 
 // shutdownProvider asks a long-lived provider process to exit after its final
@@ -784,20 +968,26 @@ func (r *Conversation) emit(ev Event) {
 	}
 	switch ev.Type {
 	case EventStdout:
-		r.stdout.WriteString(ev.Data)
-		r.stdout.WriteByte('\n')
+		if !r.req.DiscardOutput {
+			r.stdout.WriteString(ev.Data)
+			r.stdout.WriteByte('\n')
+		}
 	case EventStderr:
-		r.stderr.WriteString(ev.Data)
-		r.stderr.WriteByte('\n')
+		r.stderr.writeLine(ev.Data)
 	}
 	select {
 	case r.events <- ev:
 	default:
 	}
 	r.mu.Unlock()
+	if ev.Type == EventStdout && r.req.OnStdoutLine != nil {
+		r.stdoutHookMu.Lock()
+		r.req.OnStdoutLine(ev.Data)
+		r.stdoutHookMu.Unlock()
+	}
 	// Runtimes that own their whole protocol project stream content from their
 	// own callbacks, so raw lines must not be parsed a second time.
-	if r.codexRPC == nil && r.acpRPC == nil {
+	if r.codexRPC == nil && r.acpRPC == nil && r.cursorSDK == nil {
 		r.appendStreamFromEvent(ev)
 	}
 	r.activityHooks(ev)
@@ -874,4 +1064,17 @@ func (r *Conversation) hookContext(index int) context.Context {
 		return r.hookCtxs[index]
 	}
 	return context.Background()
+}
+
+func (b *boundedTailBuffer) Len() int { return len(b.String()) }
+
+func taskSteps(steps []providers.TaskStep) []TaskStep {
+	if steps == nil {
+		return nil
+	}
+	out := make([]TaskStep, len(steps))
+	for i, step := range steps {
+		out[i] = TaskStep{Text: step.Text, Status: TaskStatus(step.Status)}
+	}
+	return out
 }

@@ -1,3 +1,4 @@
+// Tests for the Grafana-local turn/steer patch. Not in upstream github.com/grafana/a3.
 package codexapp
 
 import (

@@ -1,5 +1,9 @@
 package pi
 
+// Steering adds a user message to the running turn with a prompt whose
+// streamingBehavior is "steer": Pi reads it before its next model call, or starts a new
+// run with it when the last run just ended, so the message is never lost.
+
 import (
 	"context"
 	"errors"
@@ -28,6 +32,11 @@ func (p *Runtime) Steer(ctx context.Context, text string) error {
 		p.mu.Unlock()
 		return ErrTurnSettled
 	}
+	// A steer before the first command would start the run with it.
+	if p.start != nil {
+		p.mu.Unlock()
+		return ErrTurnStarting
+	}
 	id := p.nextRequestIDLocked()
 	p.pendingPromptResponses++
 	answer := make(chan error, 1)
@@ -46,7 +55,7 @@ func (p *Runtime) Steer(ctx context.Context, text string) error {
 	if err := p.writeJSON(command); err != nil {
 		p.mu.Lock()
 		delete(p.steers, id)
-		requestState := p.promptAnsweredLocked()
+		requestState := p.promptAnsweredLocked(false)
 		p.mu.Unlock()
 		if requestState {
 			if stateErr := p.requestState(); stateErr != nil {

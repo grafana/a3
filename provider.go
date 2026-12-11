@@ -7,9 +7,11 @@ import (
 	"strings"
 
 	providercmd "github.com/grafana/a3/internal/providers"
+	"github.com/grafana/a3/internal/providers/antigravity"
 	"github.com/grafana/a3/internal/providers/claude"
 	"github.com/grafana/a3/internal/providers/codex"
 	"github.com/grafana/a3/internal/providers/cursor"
+	"github.com/grafana/a3/internal/providers/cursorsdk"
 	"github.com/grafana/a3/internal/providers/gemini"
 	"github.com/grafana/a3/internal/providers/grafanaassistant"
 	"github.com/grafana/a3/internal/providers/opencode"
@@ -79,6 +81,10 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 		return publicCommandSpec(pi.Build(providerReq))
 	case GrafanaAssistant:
 		return publicCommandSpec(grafanaassistant.Build(providerReq))
+	case Antigravity:
+		return publicCommandSpec(antigravity.Build(providerReq))
+	case CursorSDK:
+		return publicCommandSpec(cursorsdk.Build(providerReq))
 	case TestEcho:
 		return publicCommandSpec(testecho.Build(providerReq))
 	case "":
@@ -92,7 +98,7 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 // Protocol rather than a one-way structured output stream.
 func usesACP(provider Provider) bool {
 	switch provider {
-	case Gemini, Cursor, Qwen, Opencode:
+	case Gemini, Cursor, Qwen, Opencode, Antigravity:
 		return true
 	default:
 		return false
@@ -101,9 +107,9 @@ func usesACP(provider Provider) bool {
 
 func internalProviderRequest(req Request) providercmd.Request {
 	extraArgs := append([]string(nil), req.ExtraArgs...)
-	// Codex and the ACP providers select their model over their own protocol.
-	// Grafana Assistant rejects model selection before reaching this point.
-	if req.Model != "" && req.Provider != Codex && req.Provider != GrafanaAssistant && !usesACP(req.Provider) {
+	// Codex, the Cursor SDK worker and the ACP providers select their model
+	// over their own protocol.
+	if req.Model != "" && req.Provider != Codex && req.Provider != CursorSDK && req.Provider != GrafanaAssistant && !usesACP(req.Provider) {
 		extraArgs = append([]string{"--model", req.Model}, extraArgs...)
 	}
 	return providercmd.Request{
@@ -133,6 +139,12 @@ func validateRequestRuntimeOptions(req Request) error {
 		if err := rejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
 			return fmt.Errorf("Pi model set by both Request.Model and ExtraArgs: %w", err)
 		}
+	}
+	if err := validateCodexApprovals(req); err != nil {
+		return err
+	}
+	if err := validatePiOptions(req); err != nil {
+		return err
 	}
 	if req.Codex.Sandbox == "" {
 		return nil

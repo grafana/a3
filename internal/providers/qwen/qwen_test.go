@@ -47,7 +47,7 @@ func TestParseOwnsQwenStreamEvents(t *testing.T) {
 		t.Fatalf("text = %#v, want %#v", event.Text, wantText)
 	}
 	event = Parse(`{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","id":"tool-1","name":"write_file","input":{"file_path":"main.go"}}}}`)
-	wantActivity := []providers.Activity{{ID: "qwen:tool-1", Kind: "file-change", Status: "running", Label: "main.go", Detail: `{"file_path":"main.go"}`}}
+	wantActivity := []providers.Activity{{ID: "qwen:tool-1", Tool: "write_file", Kind: "file-change", Status: "running", Label: "main.go", Detail: `{"file_path":"main.go"}`}}
 	if !reflect.DeepEqual(event.Activities, wantActivity) {
 		t.Fatalf("activities = %#v, want %#v", event.Activities, wantActivity)
 	}
@@ -64,5 +64,12 @@ func TestBuildRejectsManagedTransportArgs(t *testing.T) {
 		if _, err := Build(providers.Request{ExtraArgs: []string{arg}}); err == nil || !strings.Contains(err.Error(), "managed by a3") {
 			t.Fatalf("arg %q: error = %v, want managed argument error", arg, err)
 		}
+	}
+}
+
+func TestParseReadsThinkingDeltas(t *testing.T) {
+	event := Parse(`{"type":"stream_event","session_id":"s","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Plan"}}}`)
+	if len(event.Reasoning) != 1 || event.Reasoning[0].ID != "thinking-0" || event.Reasoning[0].Delta != "Plan" {
+		t.Fatalf("reasoning = %+v, want one thinking-0 fragment", event.Reasoning)
 	}
 }

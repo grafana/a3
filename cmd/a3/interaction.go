@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -202,6 +203,32 @@ func parseInteractionResponse(interaction a3.InteractionEvent, line string) (a3.
 		return a3.InteractionResponse{}, fmt.Errorf("%w: response is empty", a3.ErrInteractionInvalid)
 	}
 
+	if interaction.Kind == a3.InteractionKindQuestion {
+		if len(interaction.Questions) == 1 {
+			question := interaction.Questions[0]
+			single := questionInteraction(question)
+			answer, err := parseInteractionResponse(single, line)
+			if err != nil {
+				return a3.InteractionResponse{}, err
+			}
+			return a3.InteractionResponse{Answers: map[string]a3.QuestionAnswer{question.ID: {Selected: answer.ChoiceIDs, Text: answer.Text}}}, nil
+		}
+		var answers map[string]a3.QuestionAnswer
+		decoder := json.NewDecoder(strings.NewReader(line))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&answers); err != nil {
+			return a3.InteractionResponse{}, fmt.Errorf("%w: reply with a JSON object keyed by question ID, or /cancel", a3.ErrInteractionInvalid)
+		}
+		var extra any
+		if err := decoder.Decode(&extra); err != io.EOF {
+			return a3.InteractionResponse{}, fmt.Errorf("%w: reply with one JSON object", a3.ErrInteractionInvalid)
+		}
+		if err := a3.ValidateQuestionAnswers(interaction.Questions, answers); err != nil {
+			return a3.InteractionResponse{}, err
+		}
+		return a3.InteractionResponse{Answers: answers}, nil
+	}
+
 	if len(interaction.Choices) > 0 {
 		choiceIDs, ok := selectedChoiceIDs(interaction.Choices, trimmed)
 		if ok {
@@ -246,4 +273,12 @@ func selectedChoiceID(choices []a3.InteractionChoice, value string) (string, boo
 		}
 	}
 	return "", false
+}
+
+func questionInteraction(question a3.InteractionQuestion) a3.InteractionEvent {
+	event := a3.InteractionEvent{Kind: a3.InteractionKindSelection, AllowText: question.AllowText, Multiple: question.MultiSelect}
+	for _, choice := range question.Options {
+		event.Choices = append(event.Choices, a3.InteractionChoice{ID: choice.Label, Label: choice.Label, Description: choice.Description})
+	}
+	return event
 }

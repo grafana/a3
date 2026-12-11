@@ -107,10 +107,18 @@
 			<div id="manual-nav">
 			<dl>
 			
+				<dd><a href="#pkg-constants">Constants</a></dd>
+			
 			
 			
 				
 				<dd><a href="#ExitCode">func ExitCode(err error) int</a></dd>
+			
+				
+				<dd><a href="#KillOwned">func KillOwned(owner string) error</a></dd>
+			
+				
+				<dd><a href="#KillRefs">func KillRefs(refs []ProcessRef) error</a></dd>
 			
 			
 				
@@ -119,10 +127,26 @@
 				
 			
 				
+				<dd><a href="#OwnedProcess">type OwnedProcess</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#OwnedProcesses">func OwnedProcesses(owner string) ([]OwnedProcess, error)</a></dd>
+				
+				
+			
+				
 				<dd><a href="#Process">type Process</a></dd>
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#Start">func Start(ctx context.Context, spec Command) (Process, error)</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ProcessRef">type ProcessRef</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Descendants">func Descendants(pid int) ([]ProcessRef, error)</a></dd>
 				
 				
 			
@@ -137,6 +161,14 @@
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#RunnerFunc.Start">func (f RunnerFunc) Start(ctx context.Context, spec Command) (Process, error)</a></dd>
+				
+			
+				
+				<dd><a href="#UnmarkedProcess">type UnmarkedProcess</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#Unmarked">func Unmarked(int) (UnmarkedProcess, bool)</a></dd>
+				
 				
 			
 			
@@ -154,7 +186,19 @@
 			
 				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/os_unix.go">os_unix.go</a>
 			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner.go">owner.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_linux.go">owner_linux.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go">owner_unix.go</a>
+			
 				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go">proc.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/tree.go">tree.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/tree_linux.go">tree_linux.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/pkg/proc/tree_unix.go">tree_unix.go</a>
 			
 			</span>
 			</p>
@@ -164,6 +208,17 @@
 
 		
 
+		
+			<h2 id="pkg-constants">Constants</h2>
+			
+				<p>OwnerEnv names the environment variable that marks a started command and,
+by inheritance, every process it starts. A CLI often runs its commands in a
+process group or session of their own, and a dev server it leaves running
+is detached on purpose, so a process group kill cannot reach them. The
+variable survives both, and KillOwned finds the processes by it.
+
+				<pre>const <span id="OwnerEnv">OwnerEnv</span> = &#34;A3_PROCESS_OWNER&#34;</pre>
+			
 		
 		
 		
@@ -177,6 +232,38 @@
 			<pre>func ExitCode(err <a href="https://pkg.go.dev/builtin#error">error</a>) <a href="https://pkg.go.dev/builtin#int">int</a></pre>
 			<p>ExitCode returns the process exit code represented by err.
 <p>Nil errors map to 0. Non-exit errors map to -1.
+
+			
+			
+
+		
+			
+			
+			<h2 id="KillOwned">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=353:387#L5">KillOwned</a>
+				<a class="permalink" href="#KillOwned">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func KillOwned(owner <a href="https://pkg.go.dev/builtin#string">string</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+			<p>KillOwned sends SIGKILL to every process of the current user whose OwnerEnv
+value is owner or starts with owner + &quot;/&quot;. Owner values form a path, so a
+prefix selects everything below it. Processes that end meanwhile, or that
+this user cannot read, are skipped.
+
+			
+			
+
+		
+			
+			
+			<h2 id="KillRefs">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/tree_unix.go?s=556:594#L10">KillRefs</a>
+				<a class="permalink" href="#KillRefs">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func KillRefs(refs []<a href="#ProcessRef">ProcessRef</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
+			<p>KillRefs sends SIGKILL to each listed process that still runs with the
+same start time. Processes that ended meanwhile are skipped.
 
 			
 			
@@ -212,6 +299,50 @@
 			
 			
 
+			
+
+			
+		
+			
+			
+			<h2 id="OwnedProcess">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner.go?s=503:710#L3">OwnedProcess</a>
+				<a class="permalink" href="#OwnedProcess">&#xb6;</a>
+				
+				
+			</h2>
+			<p>OwnedProcess is a process that carries an owner&apos;s mark.
+
+			<pre>type OwnedProcess struct {
+<span id="OwnedProcess.PID"></span>    PID <a href="https://pkg.go.dev/builtin#int">int</a>
+<span id="OwnedProcess.Owner"></span>    <span class="comment">// Owner is the process&#39;s OwnerEnv value.</span>
+    Owner <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="OwnedProcess.Args"></span>    <span class="comment">// Args are its command line, the executable first. Empty when the</span>
+    <span class="comment">// system did not give them.</span>
+    Args []<a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="OwnedProcesses">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=814:871#L18">OwnedProcesses</a>
+					<a class="permalink" href="#OwnedProcesses">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func OwnedProcesses(owner <a href="https://pkg.go.dev/builtin#string">string</a>) ([]<a href="#OwnedProcess">OwnedProcess</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>OwnedProcesses lists the processes of the current user, other than this
+one, whose OwnerEnv value is owner or starts with owner + &quot;/&quot;.
+
+				
+				
 			
 
 			
@@ -261,6 +392,48 @@
 				</h3>
 				<pre>func Start(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, spec <a href="#Command">Command</a>) (<a href="#Process">Process</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
 				<p>Start launches spec with the default OS process runner.
+
+				
+				
+			
+
+			
+		
+			
+			
+			<h2 id="ProcessRef">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/tree.go?s=152:202#L1">ProcessRef</a>
+				<a class="permalink" href="#ProcessRef">&#xb6;</a>
+				
+				
+			</h2>
+			<p>ProcessRef names one running process by its ID and its start time, so a
+later kill cannot reach another process that reused the ID.
+
+			<pre>type ProcessRef struct {
+<span id="ProcessRef.PID"></span>    PID   <a href="https://pkg.go.dev/builtin#int">int</a>
+<span id="ProcessRef.Start"></span>    Start <a href="https://pkg.go.dev/builtin#int64">int64</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="Descendants">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/tree_unix.go?s=296:343#L3">Descendants</a>
+					<a class="permalink" href="#Descendants">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func Descendants(pid <a href="https://pkg.go.dev/builtin#int">int</a>) ([]<a href="#ProcessRef">ProcessRef</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>Descendants lists the running processes below pid, such as the commands a
+CLI started in process groups of their own. A CLI that a stop ends leaves
+them running under init, where only this list still finds them.
 
 				
 				
@@ -328,6 +501,48 @@
 				
 				
 				
+			
+		
+			
+			
+			<h2 id="UnmarkedProcess">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner.go?s=1327:1442#L31">UnmarkedProcess</a>
+				<a class="permalink" href="#UnmarkedProcess">&#xb6;</a>
+				
+				
+			</h2>
+			<p>UnmarkedProcess is a process of the current user whose environment the
+system does not show; see Unmarked.
+
+			<pre>type UnmarkedProcess struct {
+<span id="UnmarkedProcess.Ref"></span>    Ref <a href="#ProcessRef">ProcessRef</a>
+<span id="UnmarkedProcess.Args"></span>    <span class="comment">// Args are its command line, the executable first.</span>
+    Args []<a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+				
+				<h3 id="Unmarked">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_linux.go?s=941:983#L29">Unmarked</a>
+					<a class="permalink" href="#Unmarked">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func Unmarked(<a href="https://pkg.go.dev/builtin#int">int</a>) (<a href="#UnmarkedProcess">UnmarkedProcess</a>, <a href="https://pkg.go.dev/builtin#bool">bool</a>)</pre>
+				<p>Unmarked finds no process here: the system shows the environment of the
+current user&apos;s processes, so OwnedProcesses reads their marks.
+
+				
+				
+			
+
 			
 		
 	

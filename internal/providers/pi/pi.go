@@ -40,17 +40,38 @@ type envelope struct {
 	Args                  map[string]any `json:"args"`
 	IsError               bool           `json:"isError"`
 	AssistantMessageEvent struct {
-		Type  string `json:"type"`
-		Text  string `json:"text"`
-		Delta string `json:"delta"`
+		Type         string `json:"type"`
+		Text         string `json:"text"`
+		Delta        string `json:"delta"`
+		ContentIndex int    `json:"contentIndex"`
 	} `json:"assistantMessageEvent"`
-	Message struct {
-		Role    string `json:"role"`
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-	} `json:"message"`
+	Message json.RawMessage `json:"message"`
+}
+
+type contentBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// contentBlocks decodes message content, which Pi sends either as a string or
+// as an array of blocks. Pi 1.x sends user and system messages with string
+// content.
+func contentBlocks(raw json.RawMessage) ([]contentBlock, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	if raw[0] == '"' {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, err
+		}
+		return []contentBlock{{Type: "text", Text: text}}, nil
+	}
+	var blocks []contentBlock
+	if err := json.Unmarshal(raw, &blocks); err != nil {
+		return nil, err
+	}
+	return blocks, nil
 }
 
 // Parse interprets one Pi JSONL RPC event.
@@ -69,12 +90,29 @@ func Parse(data string) providers.StreamEvent {
 		if text != "" && (native.AssistantMessageEvent.Type == "text_delta" || native.AssistantMessageEvent.Type == "text_start") {
 			event.Text = append(event.Text, providers.TextFragment{ID: "agent", Delta: text})
 		}
+
+		if native.AssistantMessageEvent.Type == "thinking_delta" && native.AssistantMessageEvent.Delta != "" {
+			event.Reasoning = append(event.Reasoning, providers.ReasoningFragment{
+				ID: fmt.Sprintf("thinking-%d", native.AssistantMessageEvent.ContentIndex), Delta: native.AssistantMessageEvent.Delta,
+			})
+		}
 	case "message_end":
-		if native.Message.Role != "" && native.Message.Role != "assistant" {
+		var msg struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		}
+		if err := json.Unmarshal(native.Message, &msg); err != nil {
+			break
+		}
+		if msg.Role != "" && msg.Role != "assistant" {
+			break
+		}
+		blocks, err := contentBlocks(msg.Content)
+		if err != nil {
 			break
 		}
 		text := ""
-		for _, block := range native.Message.Content {
+		for _, block := range blocks {
 			if block.Type == "" || block.Type == "text" {
 				text += block.Text
 			}
@@ -114,7 +152,7 @@ func toolActivity(id, name string, input map[string]any, status string) provider
 	if len(input) > 0 {
 		detail = boundedDetail(input)
 	}
-	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
+	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail, Tool: name}
 }
 
 func classifyTool(name string) string {

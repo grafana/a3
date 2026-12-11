@@ -1,6 +1,30 @@
 package claude
 
-import "testing"
+import (
+	"testing"
+)
+
+func TestAnMCPToolCallCarriesItsServerToolArgumentsAndResult(t *testing.T) {
+	use := Parse(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__appmcp__show_counter","input":{"start":1}}]},"session_id":"s1"}`)
+	if len(use.Activities) != 1 || use.Activities[0].MCP == nil {
+		t.Fatalf("no MCP call: %+v", use.Activities)
+	}
+	call := use.Activities[0].MCP
+	if call.Server != "appmcp" || call.Tool != "show_counter" || string(call.Arguments) != `{"start":1}` {
+		t.Fatalf("got %+v", call)
+	}
+	result := Parse(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"42"}]}]},"session_id":"s1"}`)
+	if len(result.Activities) != 1 || result.Activities[0].MCP == nil {
+		t.Fatalf("no result: %+v", result.Activities)
+	}
+	if got := string(result.Activities[0].MCP.Result); got != `{"content":[{"text":"42","type":"text"}],"isError":false}` {
+		t.Fatalf("got %s", got)
+	}
+	plain := Parse(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls"}}]},"session_id":"s1"}`)
+	if plain.Activities[0].MCP != nil {
+		t.Fatal("a Bash call is no MCP call")
+	}
+}
 
 func TestAnMCPToolCallTakesItsNamesAndIconFromToolUseMeta(t *testing.T) {
 	use := Parse(`{"type":"assistant","message":{"role":"assistant","content":[` +

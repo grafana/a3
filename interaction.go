@@ -722,7 +722,7 @@ func (r *Conversation) appendInteractionStreamEvent(event InteractionEvent) int 
 	if r.streamClosed {
 		return -1
 	}
-	index := len(r.streamEvents)
+	index := r.streamEventBase + len(r.streamEvents)
 	r.appendStreamLocked(cloneInteractionEvent(event))
 	return index
 }
@@ -733,16 +733,28 @@ func (r *Conversation) replaceInteractionStreamEvent(index int, event Interactio
 	}
 	r.streamMu.Lock()
 	defer r.streamMu.Unlock()
-	if index >= len(r.streamEvents) {
+	rel := index - r.streamEventBase
+	if rel < 0 || rel >= len(r.streamEvents) {
 		return
 	}
-	if previous, ok := r.streamEvents[index].(InteractionEvent); !ok || previous.ID != event.ID {
+	if previous, ok := r.streamEvents[rel].(InteractionEvent); !ok || previous.ID != event.ID {
 		return
 	}
-	r.streamEvents[index] = cloneInteractionEvent(event)
+	r.streamEvents[rel] = cloneInteractionEvent(event)
 }
 
 func validateInteractionResponse(event InteractionEvent, response InteractionResponse) string {
+
+	if event.Kind == InteractionKindQuestion || len(event.Questions) > 0 && len(response.Answers) > 0 {
+		return validateQuestionResponse(event, response)
+	}
+	if len(response.Answers) != 0 {
+		return "answers need a question interaction"
+	}
+
+	if response.Feedback != "" && !deniesWithFeedback(event, response) {
+		return "feedback needs one deny choice of a prompt that takes it"
+	}
 	if response.Cancel {
 		if response.Text != "" || len(response.ChoiceIDs) != 0 {
 			return "cancellation cannot include text or choices"
@@ -778,6 +790,18 @@ func validateInteractionResponse(event InteractionEvent, response InteractionRes
 	return ""
 }
 
+func deniesWithFeedback(event InteractionEvent, response InteractionResponse) bool {
+	if !event.Feedback || response.Cancel || response.Text != "" || len(response.ChoiceIDs) != 1 {
+		return false
+	}
+	for _, choice := range event.Choices {
+		if choice.ID == response.ChoiceIDs[0] {
+			return choice.PermissionEffect == PermissionEffectDenyOnce
+		}
+	}
+	return false
+}
+
 func sendInteractionReply(ctx context.Context, reply func(context.Context, InteractionResponse) error, response InteractionResponse) error {
 	if reply == nil {
 		return errors.New("provider interaction reply transport is unavailable")
@@ -797,6 +821,14 @@ func callInteractionHandler(handler InteractionHandler, ctx context.Context, eve
 
 func cloneInteractionEvent(event InteractionEvent) InteractionEvent {
 	event.Choices = append([]InteractionChoice(nil), event.Choices...)
+
+	event.Questions = cloneQuestions(event.Questions)
+	for _, question := range event.Questions {
+		event.Secret = event.Secret || question.Secret
+	}
+	if event.Secret {
+		event.Response = nil
+	}
 	if event.Response != nil {
 		response := cloneInteractionResponse(*event.Response)
 		event.Response = &response
@@ -806,5 +838,7 @@ func cloneInteractionEvent(event InteractionEvent) InteractionEvent {
 
 func cloneInteractionResponse(response InteractionResponse) InteractionResponse {
 	response.ChoiceIDs = append([]string(nil), response.ChoiceIDs...)
+
+	response.Answers = cloneAnswers(response.Answers)
 	return response
 }

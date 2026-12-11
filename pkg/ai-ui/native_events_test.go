@@ -1,0 +1,71 @@
+package aiui
+
+import (
+	"context"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/grafana/a3"
+)
+
+func TestNativeEventsRemainProjectable(t *testing.T) {
+	tests := []struct {
+		name  string
+		event a3.StreamEvent
+	}{
+		{"reasoning", a3.ReasoningEvent{}}, {"contextUsage", a3.ContextUsageEvent{}},
+		{"compaction", a3.CompactionEvent{}}, {"notice", a3.NoticeEvent{}},
+		{"extensionStatus", a3.ExtensionStatusEvent{}}, {"extensionWidget", a3.ExtensionWidgetEvent{}},
+		{"editorText", a3.EditorTextEvent{}}, {"sessionOptions", a3.SessionOptionsEvent{}},
+		{"sessionTree", a3.SessionTreeEvent{}}, {"replayGap", a3.ReplayGapEvent{DroppedEvents: 3}},
+		{"sessionBusy", a3.SessionBusyEvent{Continuation: "busy"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			_, err := PipeStream(context.Background(), response, chunkStream(Event(test.event), Finish(a3.Result{}, nil)), ChatOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(response.Body.String(), `"type":"data-`+test.name+`"`) {
+				t.Fatalf("missing %s event: %s", test.name, response.Body.String())
+			}
+			if _, err := newApplicationDataChunk(Data{Name: test.name, Value: "spoof"}); err == nil {
+				t.Fatal("core event name available to application data")
+			}
+		})
+	}
+}
+
+func TestTextEndSeparatesAssistantParts(t *testing.T) {
+	response := httptest.NewRecorder()
+	_, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.TextEvent{Delta: "before"}), Event(a3.TextEndEvent{}), Event(a3.TextEvent{Delta: "after"}), Finish(a3.Result{}, nil),
+	), ChatOptions{TextPartID: "text"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := response.Body.String()
+	if strings.Count(body, `"type":"text-end"`) != 2 || !strings.Contains(body, `"type":"text-start","id":"text-2"`) {
+		t.Fatal(body)
+	}
+}
+
+func TestStructuredQuestionsAndTaskMetadataAreProjected(t *testing.T) {
+	response := httptest.NewRecorder()
+	_, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.ActivityEvent{ID: "task", Steps: []a3.TaskStep{{Text: "check", Status: a3.TaskStatusPending}}}),
+		Event(a3.InteractionEvent{ID: "question", Questions: []a3.InteractionQuestion{{ID: "secret", Secret: true}}, Response: &a3.InteractionResponse{Answers: map[string]a3.QuestionAnswer{"secret": {Text: "credential-secret"}}}}),
+		Finish(a3.Result{}, nil)), ChatOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, `"steps"`) || !strings.Contains(body, `"questions"`) {
+		t.Fatal(body)
+	}
+	if strings.Contains(body, "credential-secret") {
+		t.Fatal("secret answer was projected")
+	}
+}

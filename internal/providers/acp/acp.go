@@ -7,18 +7,24 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+
+	"github.com/grafana/a3/internal/providers"
 )
 
 // maxActivityDetailBytes bounds provider detail copied into activities.
@@ -36,6 +42,118 @@ type Config struct {
 	Session string
 	// Model is the native model ID applied before the first prompt.
 	Model string
+	// MCPServers are streamable HTTP MCP servers added to the session.
+	MCPServers []MCPServer
+	// UnadvertisedHTTPMCP reports an agent that accepts HTTP MCP servers
+	// without advertising mcpCapabilities.http, as Antigravity 1.5 does.
+	UnadvertisedHTTPMCP bool
+	// Mode is the native session mode ID applied before the first prompt.
+	Mode string
+	// ThoughtLevel is the value of the session option of category
+	// thought_level, applied after the model.
+	ThoughtLevel string
+	// ThoughtLevelIfOffered applies ThoughtLevel only when the model offers
+	// it; another model keeps its own level instead of failing the run.
+	ThoughtLevelIfOffered bool
+	// RewindSession returns the session to load in place of Session. It runs
+	// after initialize, so it may use a server the agent starts before its
+	// ACP connection, as OpenCode's does.
+	RewindSession func(ctx context.Context, session string) (string, error)
+	// SystemPromptAppend is sent in session/new and session/load through
+	// Antigravity's _meta.antigravity.systemPrompt.append extension.
+	SystemPromptAppend string
+	// AdditionalDirectories are sent in session/new and session/load when the
+	// agent advertises sessionCapabilities.additionalDirectories. Without it
+	// they are left out: the agent then asks before it uses them, as it did
+	// before.
+	AdditionalDirectories []string
+	// PreapprovedTitles are tool-call titles whose permission prompt is
+	// approved once without publishing an interaction.
+	PreapprovedTitles []string
+	// PreapprovedMCPTools maps preapproved MCP server names to their allowed
+	// tool names, for agents that also send proxied "MCP Tool <tool>" prompts
+	// naming ServerName and ToolName in rawInput.
+	PreapprovedMCPTools map[string][]string
+	// PreferResume uses session/resume instead of session/load when the agent
+	// advertises sessionCapabilities.resume, avoiding full history replay.
+	PreferResume bool
+	// Describe opens the session, reports its options through
+	// Callbacks.SessionOptions and completes without sending a prompt.
+	Describe bool
+	// AuthMethod is the sign-in method sent with authenticate when the agent refuses the
+	// session. Empty fails the run with the agent's error, because a method can start an
+	// interactive sign-in that opens a browser.  authenticates with the agent's first
+	// method.
+	AuthMethod string
+	// SignIn sends authenticate with AuthMethod right after initialize and
+	// completes, without a session.
+	SignIn bool
+	// SignOut sends logout right after initialize and completes, without a
+	// session. The run fails when the agent does not advertise
+	// agentCapabilities.auth.logout.
+	SignOut bool
+	// Images go after the text of Prompt. The run fails when the agent does
+	// not advertise promptCapabilities.image.
+	Images []providers.Image
+	// Attachments are non-image files sent with Prompt as native audio, PDF
+	// resource links, or embedded text resources when the agent advertises
+	// the matching promptCapabilities.
+	Attachments []providers.Attachment
+	// PendingQuestionTool is the agent's own question tool that the next
+	// prompt answers, such as Antigravity's ask_question. Nil leaves its calls
+	// as plain activity.
+	PendingQuestionTool *PendingQuestionTool
+	// HoldAfterPrompt reports work that the agent keeps after its last
+	// prompt ends, such as Antigravity's detached subagents. While it reports
+	// true, up to maxBackgroundHold, the run stays open, so the reply that the
+	// agent writes when that work reports back belongs to the run. Nil holds
+	// nothing.
+	HoldAfterPrompt func() bool
+}
+
+const (
+	// maxBackgroundHold bounds the time a run stays open after its last
+	// prompt for Config.HoldAfterPrompt.
+	//
+
+	maxBackgroundHold = 30 * time.Minute
+	// backgroundHoldPoll is how often the hold asks again.
+	backgroundHoldPoll = 250 * time.Millisecond
+)
+
+// SessionOptions are the choices an agent offers for a session, once its
+// model is selected: the thought levels depend on the model.
+type SessionOptions struct {
+	Models        []SessionChoice
+	CurrentModel  string
+	Modes         []SessionChoice
+	CurrentMode   string
+	ThoughtLevels []SessionChoice
+}
+
+// SessionChoice is one value of a session option.
+type SessionChoice struct {
+	ID   string
+	Name string
+}
+
+// MCPServer is one MCP server for session/new and session/load: a
+// streamable HTTP server at URL, or a stdio server that the agent starts
+// with Command, Args and Env.
+type MCPServer struct {
+	Name    string
+	URL     string
+	Headers []Header
+	Command string
+	Args    []string
+	Env     []Header
+}
+
+// Header is one HTTP header sent to an MCP server, or one environment
+// variable of a stdio server.
+type Header struct {
+	Name  string
+	Value string
 }
 
 // Text is one assistant text delta.
@@ -48,6 +166,7 @@ type Text struct {
 
 // Activity is one normalized agent activity update.
 type Activity struct {
+	Steps []providers.TaskStep
 	// ID is the native activity identifier.
 	ID string
 	// Kind is the provider-neutral activity kind.
@@ -58,6 +177,9 @@ type Activity struct {
 	Label string
 	// Detail is bounded provider detail.
 	Detail string
+	// Tool is the ACP tool kind, such as read or search, which Kind folds
+	// into tool.
+	Tool string
 }
 
 // Completion describes the terminal state of one ACP run.
@@ -70,12 +192,19 @@ type Completion struct {
 
 // Callbacks project ACP protocol events into root orchestration.
 type Callbacks struct {
-	Text         func(Text)
-	Activity     func(Activity)
-	Interaction  func(Interaction)
-	Continuation func(string) error
-	Complete     func(Completion)
-	Error        func(error)
+	Text func(Text)
+	// Reasoning receives thought chunks. When nil, thoughts are reported as a
+	// reasoning activity instead.
+	Reasoning func(Text)
+	// ContextUsage receives the context window after each model reply.
+	ContextUsage func(providers.ContextUsage)
+	// SessionOptions receives the session's choices before the first prompt.
+	SessionOptions func(SessionOptions)
+	Activity       func(Activity)
+	Interaction    func(Interaction)
+	Continuation   func(string) error
+	Complete       func(Completion)
+	Error          func(error)
 }
 
 type requestWait struct {
@@ -106,16 +235,51 @@ type Runtime struct {
 	loading      bool
 	sessionID    string
 	promptActive bool
-	promptSent   bool
-	promptReady  chan struct{}
-	steers       int
-	steersDone   chan struct{}
 	interrupt    bool
+	// promptSent reports that the active prompt reached the agent, so a
+	// steer cannot overtake it; steers counts the steers the agent has not
+	// answered yet, and steerDone wakes the run when one is answered.
+
+	promptSent bool
+	steers     int
+	steerDone  chan struct{}
+	// sentWait, when set, closes when the active prompt reaches the agent
+	// or the run settles: a steer that came before then waits on it.
+	sentWait chan struct{}
 
 	nextPermissionID int64
 	permissions      map[string]*permissionRequest
 	active           map[string]Activity
 	toolCalls        map[string]Activity
+	// toolInputs holds bounded approval fields extracted from the latest
+	// non-empty rawInput and file locations per active tool call ID.
+	// toolExitCodes retains a command's exit code across partial updates until
+	// the call reaches a terminal status.
+
+	toolInputs    map[string]trackedToolInput
+	toolExitCodes map[string]int
+	// plans holds the plan text of each running Cursor createPlan call.
+
+	plans map[string]string
+	// questions are the question interactions waiting for the caller;
+	// questionCalls names the native tool of each question tool call;
+	// askedCalls are the PendingQuestionTool calls already published, and
+	// unanswered counts those the next prompt has not answered yet, which
+	// keeps the run open.
+
+	questions     map[string]*questionPrompt
+	questionCalls map[string]string
+	askedCalls    map[string]bool
+	unanswered    int
+	promptCaps    acpsdk.PromptCapabilities
+	// manageTaskCalls, backgroundTasks, and taskSourceLabels format native
+	// manage_task activities and pair background task IDs with the command or
+	// workflow that started them.
+
+	manageTaskCalls  map[string]Activity
+	mcpToolCalls     map[string]bool
+	backgroundTasks  map[string]string
+	taskSourceLabels map[string]string
 }
 
 // NewRuntime creates an ACP runtime writing client messages to stdin.
@@ -131,6 +295,7 @@ func NewRuntime(stdin io.WriteCloser, config Config, callbacks Callbacks) *Runti
 		config:      config,
 		callbacks:   callbacks,
 		wake:        make(chan struct{}, 1),
+		steerDone:   make(chan struct{}, 1),
 		startReady:  make(chan struct{}),
 		permissions: make(map[string]*permissionRequest),
 		active:      make(map[string]Activity),
@@ -177,6 +342,11 @@ func (r *Runtime) HandleLine(line string) {
 	}
 	if err := json.Unmarshal([]byte(line), &message); err != nil {
 		r.fail(fmt.Errorf("decode %s ACP JSON-RPC: %w", r.config.Agent, err))
+		return
+	}
+
+	if message.Method == cursorAskQuestionMethod && hasJSONRPCID(message.ID) {
+		r.askCursorQuestions(message.ID, line)
 		return
 	}
 
@@ -232,7 +402,14 @@ func (r *Runtime) Interrupt(ctx context.Context) error {
 		return nil
 	}
 	sessionID := r.sessionID
+	// A run that waits for the answers to a pending question call has no prompt to cancel,
+	// so it stops.
+	waiting := !r.promptActive && r.unanswered > 0
 	r.mu.Unlock()
+	if waiting {
+		r.complete("stopped", nil)
+		return nil
+	}
 	return r.cancelSession(ctx, sessionID)
 }
 
@@ -260,7 +437,7 @@ func (r *Runtime) Stop() error {
 	r.closing = true
 	r.queued = nil
 	sessionID := r.sessionID
-	inFlight := r.promptActive || r.steers > 0
+	inFlight := r.promptActive
 	r.mu.Unlock()
 
 	var cancelErr error
@@ -285,15 +462,55 @@ func (r *Runtime) run() {
 	if !ok {
 		return
 	}
+	if r.config.SignIn {
+		r.signIn(initialized.AuthMethods)
+		return
+	}
+	if r.config.SignOut {
+		r.signOut(initialized.AgentCapabilities.Auth.Logout != nil)
+		return
+	}
 
-	sessionID, options, err, sessionWait := r.openSession(initialized.AgentCapabilities.LoadSession)
+	if r.hasHTTPMCPServer() && !initialized.AgentCapabilities.McpCapabilities.Http && !r.config.UnadvertisedHTTPMCP {
+		r.fail(fmt.Errorf("%s ACP agent does not support HTTP MCP servers", r.config.Agent))
+		return
+	}
+	if r.config.SystemPromptAppend != "" && !appendsAntigravitySystemPrompt(initialized.AgentCapabilities.Meta) {
+		r.fail(fmt.Errorf("%s ACP agent cannot append to its system prompt; update it", r.config.Agent))
+		return
+	}
+
+	directories := r.config.AdditionalDirectories
+	if initialized.AgentCapabilities.SessionCapabilities.AdditionalDirectories == nil {
+		directories = nil
+	}
+	if len(r.config.Images) > 0 && !initialized.AgentCapabilities.PromptCapabilities.Image {
+		r.fail(fmt.Errorf("%s ACP agent does not accept images", r.config.Agent))
+		return
+	}
+	r.promptCaps = initialized.AgentCapabilities.PromptCapabilities
+
+	if r.config.Session != "" && r.config.RewindSession != nil {
+		session, err := r.config.RewindSession(r.ctx, r.config.Session)
+		if err != nil {
+			if !r.Completed() {
+				r.fail(fmt.Errorf("rewind the %s session: %w", r.config.Agent, err))
+			}
+			return
+		}
+		r.config.Session = session
+	}
+	sessionID, options, modes, err, sessionWait := r.openSession(initialized.AgentCapabilities, directories)
 	if err != nil {
 		if r.Completed() {
 			r.endRequest(sessionWait)
 			return
 		}
 		sessionErr := fmt.Errorf("%s ACP session: %s", r.config.Agent, requestErrorMessage(err))
-		authMethod := firstAuthMethodID(initialized.AuthMethods)
+		authMethod := advertisedAuthMethod(initialized.AuthMethods, r.config.AuthMethod)
+		if authMethod == "" && r.config.Agent == "cursor" {
+			authMethod = advertisedAuthMethod(initialized.AuthMethods, "cursor_login")
+		}
 		if authMethod == "" {
 			r.fail(sessionErr)
 			r.endRequest(sessionWait)
@@ -311,7 +528,7 @@ func (r *Runtime) run() {
 			return
 		}
 		r.endRequest(authWait)
-		sessionID, options, err, sessionWait = r.openSession(initialized.AgentCapabilities.LoadSession)
+		sessionID, options, modes, err, sessionWait = r.openSession(initialized.AgentCapabilities, directories)
 		if err != nil {
 			if r.Completed() {
 				r.endRequest(sessionWait)
@@ -363,10 +580,15 @@ func (r *Runtime) run() {
 		}
 		modelConfig = configID
 	}
+	if r.config.Mode != "" && !offersMode(modes, options, r.config.Mode) {
+		r.fail(fmt.Errorf("%s cannot select mode %q: agent does not offer it", r.config.Agent, r.config.Mode))
+		r.endRequest(sessionWait)
+		return
+	}
 	r.endRequest(sessionWait)
 
 	if r.config.Model != "" {
-		modelErr, modelWait := r.setModel(sessionID, modelConfig, r.config.Model)
+		modelOptions, modelErr, modelWait := r.setModel(sessionID, modelConfig, r.config.Model)
 		if modelErr != nil {
 			if r.Completed() {
 				r.endRequest(modelWait)
@@ -377,9 +599,89 @@ func (r *Runtime) run() {
 			return
 		}
 		r.endRequest(modelWait)
+		// The model decides which thought levels the agent offers.
+		options = modelOptions
+	}
+	if r.config.ThoughtLevel != "" {
+		levelErr, levelWait := r.setThoughtLevel(sessionID, options, r.config.ThoughtLevel)
+		if levelErr != nil {
+			if r.Completed() {
+				r.endRequest(levelWait)
+				return
+			}
+			r.fail(fmt.Errorf("%s cannot select thought level %q: %s", r.config.Agent, r.config.ThoughtLevel, requestErrorMessage(levelErr)))
+			r.endRequest(levelWait)
+			return
+		}
+		r.endRequest(levelWait)
+	}
+	if r.config.Mode != "" {
+		modeErr, modeWait := r.setMode(sessionID, r.config.Mode)
+		if modeErr != nil {
+			if r.Completed() {
+				r.endRequest(modeWait)
+				return
+			}
+			r.fail(fmt.Errorf("%s cannot select mode %q: %s", r.config.Agent, r.config.Mode, requestErrorMessage(modeErr)))
+			r.endRequest(modeWait)
+			return
+		}
+		r.endRequest(modeWait)
 	}
 
+	if r.callbacks.SessionOptions != nil {
+		r.callbacks.SessionOptions(describeSession(options, modes))
+	}
+	if r.config.Describe {
+		r.complete("completed", nil)
+		return
+	}
 	r.runPrompts(sessionID)
+}
+
+// describeSession lists the select options of category model and
+// thought_level, and the session modes.
+func describeSession(options []acpsdk.SessionConfigOption, modes *acpsdk.SessionModeState) SessionOptions {
+	var described SessionOptions
+	for _, option := range options {
+		if option.Select == nil || option.Select.Category == nil {
+			continue
+		}
+		switch string(*option.Select.Category) {
+		case "model":
+			described.Models = selectChoices(option.Select.Options)
+			described.CurrentModel = string(option.Select.CurrentValue)
+		case "thought_level":
+			described.ThoughtLevels = selectChoices(option.Select.Options)
+		}
+	}
+	if modes != nil {
+		described.CurrentMode = string(modes.CurrentModeId)
+		for _, mode := range modes.AvailableModes {
+			described.Modes = append(described.Modes, SessionChoice{ID: string(mode.Id), Name: mode.Name})
+		}
+	}
+	return described
+}
+
+func selectChoices(options acpsdk.SessionConfigSelectOptions) []SessionChoice {
+	var choices []SessionChoice
+	add := func(option acpsdk.SessionConfigSelectOption) {
+		choices = append(choices, SessionChoice{ID: string(option.Value), Name: option.Name})
+	}
+	if options.Ungrouped != nil {
+		for _, option := range *options.Ungrouped {
+			add(option)
+		}
+	}
+	if options.Grouped != nil {
+		for _, group := range *options.Grouped {
+			for _, option := range group.Options {
+				add(option)
+			}
+		}
+	}
+	return choices
 }
 
 func (r *Runtime) initialize() (acpsdk.InitializeResponse, bool) {
@@ -412,64 +714,235 @@ func (r *Runtime) authenticate(methodID string) (error, *requestWait) {
 	return err, wait
 }
 
-func (r *Runtime) openSession(loadSupported bool) (string, []acpsdk.SessionConfigOption, error, *requestWait) {
-	if r.config.Session != "" && loadSupported {
+func (r *Runtime) openSession(caps acpsdk.AgentCapabilities, directories []string) (string, []acpsdk.SessionConfigOption, *acpsdk.SessionModeState, error, *requestWait) {
+	if r.config.Session != "" && r.config.PreferResume && caps.SessionCapabilities.Resume != nil {
+		wait := r.beginRequest()
+		response, err := r.conn.ResumeSession(r.ctx, acpsdk.ResumeSessionRequest{
+			Meta:                  r.sessionMeta(),
+			SessionId:             acpsdk.SessionId(r.config.Session),
+			Cwd:                   r.config.Workdir,
+			McpServers:            r.sessionMCPServers(),
+			AdditionalDirectories: directories,
+		})
+		if err == nil || !caps.LoadSession || r.Completed() {
+			return r.config.Session, response.ConfigOptions, response.Modes, err, wait
+		}
+		r.endRequest(wait)
+	}
+	if r.config.Session != "" && caps.LoadSession {
 		r.mu.Lock()
 		r.loading = true
 		r.mu.Unlock()
 
 		wait := r.beginRequest()
 		response, err := r.conn.LoadSession(r.ctx, acpsdk.LoadSessionRequest{
+			Meta:       r.sessionMeta(),
 			SessionId:  acpsdk.SessionId(r.config.Session),
 			Cwd:        r.config.Workdir,
-			McpServers: []acpsdk.McpServer{},
+			McpServers: r.sessionMCPServers(),
+
+			AdditionalDirectories: directories,
 		})
 		r.mu.Lock()
 		r.loading = false
 		r.mu.Unlock()
-		return r.config.Session, response.ConfigOptions, err, wait
+		return r.config.Session, response.ConfigOptions, response.Modes, err, wait
 	}
 
 	wait := r.beginRequest()
 	response, err := r.conn.NewSession(r.ctx, acpsdk.NewSessionRequest{
+		Meta:       r.sessionMeta(),
 		Cwd:        r.config.Workdir,
-		McpServers: []acpsdk.McpServer{},
+		McpServers: r.sessionMCPServers(),
+
+		AdditionalDirectories: directories,
 	})
-	return string(response.SessionId), response.ConfigOptions, err, wait
+	return string(response.SessionId), response.ConfigOptions, response.Modes, err, wait
 }
 
-func (r *Runtime) setModel(sessionID string, configID acpsdk.SessionConfigId, model string) (error, *requestWait) {
+// sessionMeta returns the session/new and session/load extension fields.
+func (r *Runtime) sessionMeta() map[string]any {
+	if r.config.SystemPromptAppend == "" {
+		return nil
+	}
+	return map[string]any{"antigravity": map[string]any{
+		"systemPrompt": map[string]any{"append": r.config.SystemPromptAppend},
+	}}
+}
+
+// appendsAntigravitySystemPrompt reports the initialize capability
+// _meta.antigravity.systemPrompt.append. An agent without it ignores the
+// session field, so the instructions would be lost silently.
+func appendsAntigravitySystemPrompt(meta map[string]any) bool {
+	extension, _ := meta["antigravity"].(map[string]any)
+	systemPrompt, _ := extension["systemPrompt"].(map[string]any)
+	supported, _ := systemPrompt["append"].(bool)
+	return supported
+}
+
+// offersMode reports a mode in the session's modes or, for an agent that
+// reports none, such as OpenCode 1.19, in its select option of category mode.
+// session/set_mode selects either.
+func offersMode(modes *acpsdk.SessionModeState, options []acpsdk.SessionConfigOption, mode string) bool {
+	if modes == nil {
+		for _, option := range options {
+			if option.Select != nil && option.Select.Category != nil && string(*option.Select.Category) == "mode" &&
+				slices.Contains(selectValues(option.Select.Options), mode) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, offered := range modes.AvailableModes {
+		if string(offered.Id) == mode {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Runtime) setMode(sessionID, mode string) (error, *requestWait) {
 	wait := r.beginRequest()
-	_, err := r.conn.SetSessionConfigOption(r.ctx, acpsdk.SetSessionConfigOptionRequest{
+	_, err := r.conn.SetSessionMode(r.ctx, acpsdk.SetSessionModeRequest{
+		SessionId: acpsdk.SessionId(sessionID),
+		ModeId:    acpsdk.SessionModeId(mode),
+	})
+	return err, wait
+}
+
+// hasHTTPMCPServer reports an HTTP server in the session's MCP servers,
+// which the agent must advertise it takes.
+func (r *Runtime) hasHTTPMCPServer() bool {
+	for _, server := range r.config.MCPServers {
+		if server.Command == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// sessionMCPServers returns a non-nil list because ACP requires the field.
+func (r *Runtime) sessionMCPServers() []acpsdk.McpServer {
+	servers := make([]acpsdk.McpServer, 0, len(r.config.MCPServers))
+	for _, server := range r.config.MCPServers {
+		if server.Command != "" {
+			// Every ACP agent must take a stdio server.
+			env := make([]acpsdk.EnvVariable, 0, len(server.Env))
+			for _, variable := range server.Env {
+				env = append(env, acpsdk.EnvVariable{Name: variable.Name, Value: variable.Value})
+			}
+			args := server.Args
+			if args == nil {
+				args = []string{}
+			}
+			servers = append(servers, acpsdk.McpServer{Stdio: &acpsdk.McpServerStdio{
+				Name: server.Name, Command: server.Command, Args: args, Env: env,
+			}})
+			continue
+		}
+		headers := make([]acpsdk.HttpHeader, 0, len(server.Headers))
+		for _, header := range server.Headers {
+			headers = append(headers, acpsdk.HttpHeader{Name: header.Name, Value: header.Value})
+		}
+		servers = append(servers, acpsdk.McpServer{Http: &acpsdk.McpServerHttpInline{
+			Type:    "http",
+			Name:    server.Name,
+			Url:     server.URL,
+			Headers: headers,
+		}})
+	}
+	return servers
+}
+
+// setModel selects the model and returns the session options it leaves.
+func (r *Runtime) setModel(sessionID string, configID acpsdk.SessionConfigId, model string) ([]acpsdk.SessionConfigOption, error, *requestWait) {
+	wait := r.beginRequest()
+	response, err := r.conn.SetSessionConfigOption(r.ctx, acpsdk.SetSessionConfigOptionRequest{
 		ValueId: &acpsdk.SetSessionConfigOptionValueId{
 			SessionId: acpsdk.SessionId(sessionID),
 			ConfigId:  configID,
 			Value:     acpsdk.SessionConfigValueId(model),
 		},
 	})
+	return response.ConfigOptions, err, wait
+}
+
+// setThoughtLevel selects level on the session option of category
+// thought_level, which must offer it.
+func (r *Runtime) setThoughtLevel(sessionID string, options []acpsdk.SessionConfigOption, level string) (error, *requestWait) {
+	wait := r.beginRequest()
+	configID, offered := thoughtLevelConfig(options)
+	if r.config.ThoughtLevelIfOffered && !slices.Contains(offered, level) {
+		return nil, wait
+	}
+	if configID == "" {
+		return errors.New("the agent offers no thought level for this model"), wait
+	}
+	if !slices.Contains(offered, level) {
+		return fmt.Errorf("this model offers %s", strings.Join(offered, ", ")), wait
+	}
+	_, err := r.conn.SetSessionConfigOption(r.ctx, acpsdk.SetSessionConfigOptionRequest{
+		ValueId: &acpsdk.SetSessionConfigOptionValueId{
+			SessionId: acpsdk.SessionId(sessionID),
+			ConfigId:  configID,
+			Value:     acpsdk.SessionConfigValueId(level),
+		},
+	})
 	return err, wait
 }
 
+// thoughtLevelConfig returns the thought_level option and its values.
+func thoughtLevelConfig(options []acpsdk.SessionConfigOption) (acpsdk.SessionConfigId, []string) {
+	for _, option := range options {
+		if option.Select == nil || option.Select.Category == nil || string(*option.Select.Category) != "thought_level" {
+			continue
+		}
+		return option.Select.Id, selectValues(option.Select.Options)
+	}
+	return "", nil
+}
+
 func (r *Runtime) runPrompts(sessionID string) {
+	// The images and attachments belong to Config.Prompt, the first prompt queued.
+	images := r.config.Images
+	attachments := r.config.Attachments
 	for {
 		text, ok := r.nextPrompt()
 		if !ok {
 			return
 		}
+		prompt := []acpsdk.ContentBlock{acpsdk.TextBlock(text)}
+		imageBytes := 0
+		for _, image := range images {
+			prompt = append(prompt, acpsdk.ImageBlock(image.Data, image.MediaType))
+			imageBytes += len(image.Data) * 3 / 4
+		}
+		if len(attachments) > 0 {
+			prompt = append(prompt, attachmentBlocks(attachments, r.promptCaps, imageBytes)...)
+		}
+		images = nil
+		attachments = nil
 
 		wait := r.beginRequest()
 		response, err := r.conn.Prompt(r.ctx, acpsdk.PromptRequest{
 			SessionId: acpsdk.SessionId(sessionID),
-			Prompt:    []acpsdk.ContentBlock{acpsdk.TextBlock(text)},
+			Prompt:    prompt,
 		})
+		// A steer that came as this prompt ended runs as one more turn of the agent, and
+		// detached work such as Antigravity's subagents or background tasks keeps the run
+		// open until it finishes and the root replies. A steer can also arrive during that
+		// hold.
+		if err == nil && response.StopReason != acpsdk.StopReasonCancelled {
+			wait = r.settlePromptWork(wait)
+		}
 
 		r.mu.Lock()
 		r.promptActive = false
 		r.promptSent = false
-		steersDone := r.steersDone
 		settled := r.settled
 		closing := r.closing
-		queued := len(r.queued)
+		// The answers to a pending question call come as the next prompt.
+		queued := len(r.queued) + r.unanswered
 		r.mu.Unlock()
 		if settled {
 			r.endRequest(wait)
@@ -485,19 +958,82 @@ func (r *Runtime) runPrompts(sessionID string) {
 			r.endRequest(wait)
 			return
 		}
-		if closing && queued == 0 && steersDone == nil {
+		if response.StopReason == acpsdk.StopReasonRefusal {
+			r.fail(fmt.Errorf("%s refused the prompt", r.config.Agent))
+			r.endRequest(wait)
+			return
+		}
+		if closing && queued == 0 {
 			r.complete("completed", nil)
 			r.endRequest(wait)
 			return
 		}
-		// Release the response reader before waiting for a later prompt response.
 		r.endRequest(wait)
-		if steersDone != nil {
-			select {
-			case <-steersDone:
-			case <-r.ctx.Done():
-				return
-			}
+	}
+}
+
+// holdsAfterPrompt reports a last prompt that ended while the agent keeps
+// work of its own.
+func (r *Runtime) holdsAfterPrompt() bool {
+	if r.config.HoldAfterPrompt == nil {
+		return false
+	}
+	r.mu.Lock()
+	last := r.closing && !r.settled && len(r.queued) == 0 && r.unanswered == 0
+	r.mu.Unlock()
+	return last && r.config.HoldAfterPrompt()
+}
+
+// settlePromptWork waits for in-flight steers and detached agent work after a
+// prompt returns, releasing wait before blocking so agent updates and steer
+// responses can be read.
+func (r *Runtime) settlePromptWork(wait *requestWait) *requestWait {
+	deadline := time.Now().Add(maxBackgroundHold)
+	released := false
+	release := func() {
+		if released {
+			return
+		}
+		r.endRequest(wait)
+		wait = &requestWait{done: make(chan struct{})}
+		released = true
+	}
+	for {
+		if r.ctx.Err() != nil {
+			return wait
+		}
+		switch {
+		case r.awaitingSteers():
+			release()
+			r.awaitSteers()
+			deadline = time.Now().Add(maxBackgroundHold)
+		case r.holdsAfterPrompt() && time.Now().Before(deadline):
+			release()
+			r.holdAfterPrompt(deadline)
+		default:
+			return wait
+		}
+	}
+}
+
+// holdAfterPrompt waits until Config.HoldAfterPrompt reports no work, the
+// run ends, or deadline passes.
+func (r *Runtime) holdAfterPrompt(deadline time.Time) {
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return
+	}
+	limit := time.NewTimer(remaining)
+	defer limit.Stop()
+	poll := time.NewTicker(backgroundHoldPoll)
+	defer poll.Stop()
+	for r.config.HoldAfterPrompt() {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-limit.C:
+			return
+		case <-poll.C:
 		}
 	}
 }
@@ -516,7 +1052,8 @@ func (r *Runtime) nextPrompt() (string, bool) {
 			r.mu.Unlock()
 			return text, true
 		}
-		if r.closing {
+
+		if r.closing && r.unanswered == 0 {
 			r.mu.Unlock()
 			r.complete("completed", nil)
 			return "", false
@@ -569,12 +1106,10 @@ func (r *Runtime) observeClientWrite(data []byte) {
 	}
 	r.startOnce.Do(func() { close(r.startReady) })
 	r.mu.Lock()
+
 	if message.Method == acpsdk.AgentMethodSessionPrompt && r.promptActive {
 		r.promptSent = true
-		if r.promptReady != nil {
-			close(r.promptReady)
-			r.promptReady = nil
-		}
+		r.releaseSteerWaitLocked()
 	}
 	if r.request != nil && r.request.id == "" {
 		r.request.id = strings.TrimSpace(string(message.ID))
@@ -599,18 +1134,63 @@ func hasJSONRPCID(id json.RawMessage) bool {
 	return value != "" && value != "null"
 }
 
-func firstAuthMethodID(methods []acpsdk.AuthMethod) string {
+// advertisedAuthMethod returns want when the agent offers it, and "" when it
+// does not or want is empty.
+func advertisedAuthMethod(methods []acpsdk.AuthMethod, want string) string {
+	if want == "" {
+		return ""
+	}
 	for _, method := range methods {
+		var id string
 		switch {
 		case method.Agent != nil:
-			return method.Agent.Id
+			id = method.Agent.Id
 		case method.EnvVar != nil:
-			return method.EnvVar.Id
+			id = method.EnvVar.Id
 		case method.Terminal != nil:
-			return method.Terminal.Id
+			id = method.Terminal.Id
+		}
+		if id == want {
+			return id
 		}
 	}
 	return ""
+}
+
+// signIn sends authenticate with the configured method and completes.
+func (r *Runtime) signIn(methods []acpsdk.AuthMethod) {
+	method := advertisedAuthMethod(methods, r.config.AuthMethod)
+	if method == "" {
+		r.fail(fmt.Errorf("%s ACP agent does not offer the sign-in method %q", r.config.Agent, r.config.AuthMethod))
+		return
+	}
+	err, wait := r.authenticate(method)
+	defer r.endRequest(wait)
+	if err != nil {
+		if !r.Completed() {
+			r.fail(fmt.Errorf("%s ACP sign-in: %s", r.config.Agent, requestErrorMessage(err)))
+		}
+		return
+	}
+	r.complete("completed", nil)
+}
+
+// signOut sends logout and completes.
+func (r *Runtime) signOut(advertised bool) {
+	if !advertised {
+		r.fail(fmt.Errorf("%s ACP agent cannot sign out", r.config.Agent))
+		return
+	}
+	wait := r.beginRequest()
+	_, err := r.conn.Logout(r.ctx, acpsdk.LogoutRequest{})
+	defer r.endRequest(wait)
+	if err != nil {
+		if !r.Completed() {
+			r.fail(fmt.Errorf("%s ACP sign-out: %s", r.config.Agent, requestErrorMessage(err)))
+		}
+		return
+	}
+	r.complete("completed", nil)
 }
 
 func modelConfigID(options []acpsdk.SessionConfigOption) (acpsdk.SessionConfigId, bool) {
@@ -641,13 +1221,24 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 	r.mu.Lock()
 	loading := r.loading
 	settled := r.settled
+	unanswered := r.unanswered
 	r.mu.Unlock()
+	update := notification.Update
+	// A reply ends with usage_update, which can arrive after the prompt settles.
+	if usage := update.UsageUpdate; usage != nil && !loading {
+		if r.callbacks.ContextUsage != nil {
+			r.callbacks.ContextUsage(providers.ContextUsage{Used: usage.Used, Limit: usage.Size})
+		}
+		return nil
+	}
 	if loading || settled {
 		return nil
 	}
 
-	update := notification.Update
 	switch {
+	// While a pending question call waits, Antigravity writes its questions as the reply,
+	// which the question interaction already shows.
+	case update.AgentMessageChunk != nil && unanswered > 0:
 	case update.AgentMessageChunk != nil:
 		chunk := update.AgentMessageChunk
 		if text := contentBlockText(chunk.Content); text != "" && r.callbacks.Text != nil {
@@ -658,7 +1249,9 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 			r.callbacks.Text(Text{ID: messageID, Delta: text})
 		}
 	case update.AgentThoughtChunk != nil:
-		if text := contentBlockText(update.AgentThoughtChunk.Content); text != "" {
+		if text := contentBlockText(update.AgentThoughtChunk.Content); text != "" && r.callbacks.Reasoning != nil {
+			r.callbacks.Reasoning(Text{ID: "thought", Delta: text})
+		} else if text != "" {
 			r.trackActivity(Activity{
 				ID: "thought", Kind: "reasoning", Status: "running", Label: "Reasoning", Detail: boundedDetail(text),
 			})
@@ -668,19 +1261,29 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 		if toolCall.ToolCallId == "" {
 			return nil
 		}
-		kind, label := r.rememberToolCall(string(toolCall.ToolCallId), string(toolCall.Kind), toolCall.Title)
+		id := string(toolCall.ToolCallId)
+		call := r.rememberToolCall(id, string(toolCall.Kind), toolCall.Title)
+		r.rememberToolInput(id, toolCall.RawInput, toolCall.Locations)
+		output := toolCallOutputText(toolCall.Content, toolCall.RawOutput)
+		r.observeBackgroundTask(id, call.Label, toolCall.RawInput, output)
+		call = r.refineManageTask(id, call, toolCall.RawInput, toolCall.Meta)
+		resolvedStatus := r.resolveToolCallStatus(id, call.Kind, string(toolCall.Status), toolCall.RawOutput)
 		r.trackActivity(Activity{
-			ID:     string(toolCall.ToolCallId),
-			Kind:   kind,
-			Status: activityStatus(string(toolCall.Status)),
-			Label:  label,
-			Detail: boundedDetail(rawInputDetail(toolCall.RawInput)),
+			ID:     id,
+			Kind:   call.Kind,
+			Status: resolvedStatus,
+			Label:  call.Label,
+			Detail: boundedDetail(cmp.Or(output, rawInputDetail(toolCall.RawInput))),
+			Tool:   r.activityTool(id, call, toolCall.RawInput),
 		})
+		r.followProposedPlan(id, toolCall.RawInput, string(toolCall.Status))
+		r.followQuestionCall(id, call.Label, toolCall.RawInput, string(toolCall.Status))
 	case update.ToolCallUpdate != nil:
 		toolCall := update.ToolCallUpdate
 		if toolCall.ToolCallId == "" {
 			return nil
 		}
+		id := string(toolCall.ToolCallId)
 		kind := ""
 		if toolCall.Kind != nil {
 			kind = string(*toolCall.Kind)
@@ -693,30 +1296,37 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 		if toolCall.Status != nil {
 			status = string(*toolCall.Status)
 		}
-		kind, label = r.rememberToolCall(string(toolCall.ToolCallId), kind, label)
+		call := r.rememberToolCall(id, kind, label)
+		r.rememberToolInput(id, toolCall.RawInput, toolCall.Locations)
+		output := toolCallOutputText(toolCall.Content, toolCall.RawOutput)
+		r.observeBackgroundTask(id, call.Label, toolCall.RawInput, output)
+		call = r.refineManageTask(id, call, toolCall.RawInput, toolCall.Meta)
+		resolvedStatus := r.resolveToolCallStatus(id, call.Kind, status, toolCall.RawOutput)
 		r.trackActivity(Activity{
-			ID:     string(toolCall.ToolCallId),
-			Kind:   kind,
-			Status: activityStatus(status),
-			Label:  label,
-			Detail: boundedDetail(rawInputDetail(toolCall.RawInput)),
+			ID:     id,
+			Kind:   call.Kind,
+			Status: resolvedStatus,
+			Label:  call.Label,
+			Detail: boundedDetail(cmp.Or(output, rawInputDetail(toolCall.RawInput))),
+			Tool:   r.activityTool(id, call, toolCall.RawInput),
 		})
+		r.followProposedPlan(id, toolCall.RawInput, status)
+		r.followQuestionCall(id, call.Label, toolCall.RawInput, status)
 	case update.Plan != nil:
-		entries := update.Plan.Entries
-		if len(entries) == 0 {
-			return nil
-		}
-		labels := make([]string, 0, len(entries))
-		label := entries[0].Content
-		for _, entry := range entries {
+		var labels []string
+		var steps []providers.TaskStep
+		for _, entry := range update.Plan.Entries {
 			labels = append(labels, entry.Content)
-			if entry.Status == acpsdk.PlanEntryStatusInProgress {
-				label = entry.Content
+			if state, ok := providers.TaskStatus(string(entry.Status)); ok {
+				steps = append(steps, providers.TaskStep{Text: entry.Content, Status: state})
 			}
 		}
-		r.trackActivity(Activity{
-			ID: "plan", Kind: "plan", Status: "running", Label: label, Detail: boundedDetail(strings.Join(labels, ", ")),
-		})
+		label := ""
+		if len(labels) > 0 {
+			label = labels[0]
+		}
+		r.trackActivity(Activity{ID: "plan", Kind: "plan", Status: "running", Label: label, Detail: strings.Join(labels, ", "), Steps: steps})
+
 	}
 	return nil
 }
@@ -755,6 +1365,97 @@ func activityStatus(status string) string {
 	}
 }
 
+// resolveToolCallStatus retains any integer exit code across partial updates
+// and maps a completed execute call with a non-zero exit code to failed,
+// clearing per-call caches once the call reaches a terminal status.
+func (r *Runtime) resolveToolCallStatus(id, kind, rawStatus string, rawOutput any) string {
+	code, hasCode := rawOutputExitCode(rawOutput)
+	status := activityStatus(rawStatus)
+	r.mu.Lock()
+	if hasCode {
+		if r.toolExitCodes == nil {
+			r.toolExitCodes = make(map[string]int)
+		}
+		r.toolExitCodes[id] = code
+	} else if cached, ok := r.toolExitCodes[id]; ok {
+		code, hasCode = cached, true
+	}
+	if kind == "command" && status == "completed" {
+		if hasCode && code != 0 {
+			status = "failed"
+		} else if !hasCode && r.toolCalls[id].Status == "failed" {
+			status = "failed"
+		}
+	}
+	if call, ok := r.toolCalls[id]; ok {
+		call.Status = status
+		r.toolCalls[id] = call
+	}
+	if status != "running" {
+		delete(r.toolExitCodes, id)
+		delete(r.toolInputs, id)
+	}
+	r.mu.Unlock()
+	return status
+}
+
+func rawOutputExitCode(raw any) (int, bool) {
+	output, ok := raw.(map[string]any)
+	if !ok {
+		return 0, false
+	}
+	for _, key := range []string{"exit_code", "exitCode"} {
+		switch value := output[key].(type) {
+		case float64:
+			if !math.IsNaN(value) && !math.IsInf(value, 0) && math.Trunc(value) == value {
+				return int(value), true
+			}
+		case int:
+			return value, true
+		case int64:
+			return int(value), true
+		case json.Number:
+			if parsed, err := value.Int64(); err == nil {
+				return int(parsed), true
+			}
+		}
+	}
+	return 0, false
+}
+
+// followProposedPlan keeps the plan of a Cursor createPlan call and adds it
+// to the reply when the call completes. Cursor's plan mode writes its plan
+// with that tool, not as message text, so without it the reply is empty.
+func (r *Runtime) followProposedPlan(id string, rawInput any, status string) {
+	r.mu.Lock()
+	if plan := cursorPlanText(rawInput); plan != "" {
+		if r.plans == nil {
+			r.plans = make(map[string]string)
+		}
+		r.plans[id] = plan
+	}
+	plan, ok := r.plans[id]
+	done := status == string(acpsdk.ToolCallStatusCompleted) || status == string(acpsdk.ToolCallStatusFailed)
+	if done {
+		delete(r.plans, id)
+	}
+	r.mu.Unlock()
+	if ok && status == string(acpsdk.ToolCallStatusCompleted) && r.callbacks.Text != nil {
+		r.callbacks.Text(Text{ID: "plan:" + id, Delta: plan})
+	}
+}
+
+// cursorPlanText reads the plan from a createPlan call's raw input. Cursor
+// streams the input as it grows, and the plan starts with a "---" line.
+func cursorPlanText(raw any) string {
+	input, ok := raw.(map[string]any)
+	if !ok || input["_toolName"] != "createPlan" {
+		return ""
+	}
+	plan, _ := input["plan"].(string)
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(plan), "---"))
+}
+
 func rawInputDetail(raw any) string {
 	if raw == nil {
 		return ""
@@ -777,26 +1478,25 @@ func boundedDetail(detail string) string {
 	return detail[:end] + "…"
 }
 
-// rememberToolCall resolves a tool call's kind and label. ACP tool_call_update
-// records carry only what changed, so later updates inherit both from the
-// opening tool_call record.
-func (r *Runtime) rememberToolCall(id, kind, title string) (string, string) {
+// rememberToolCall resolves a tool call's kind, label and ACP tool kind.
+// ACP tool_call_update records carry only what changed, so later updates
+// inherit them from the opening tool_call record.
+func (r *Runtime) rememberToolCall(id, toolKind, title string) Activity {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	remembered := r.toolCalls[id]
-	if kind == "" {
-		kind = remembered.Kind
-	} else {
-		kind = activityKind(kind)
+	call := Activity{Kind: remembered.Kind, Status: remembered.Status, Label: title, Tool: remembered.Tool}
+	if toolKind != "" {
+		call.Kind, call.Tool = activityKind(toolKind), toolKind
 	}
-	if kind == "" {
-		kind = activityKind("")
+	if call.Kind == "" {
+		call.Kind = activityKind("")
 	}
-	if title == "" {
-		title = remembered.Label
+	if call.Label == "" {
+		call.Label = remembered.Label
 	}
-	r.toolCalls[id] = Activity{Kind: kind, Label: title}
-	return kind, title
+	r.toolCalls[id] = call
+	return call
 }
 
 func (r *Runtime) trackActivity(event Activity) {
@@ -827,6 +1527,7 @@ func (r *Runtime) complete(status string, err error) bool {
 	r.settled = true
 	r.closing = true
 	r.queued = nil
+	r.releaseSteerWaitLocked()
 	ids := make([]string, 0, len(r.active))
 	for id := range r.active {
 		ids = append(ids, id)
@@ -837,11 +1538,19 @@ func (r *Runtime) complete(status string, err error) bool {
 		open = append(open, r.active[id])
 	}
 	r.active = make(map[string]Activity)
+	r.toolInputs = nil
+	r.toolExitCodes = nil
 	permissions := make([]*permissionRequest, 0, len(r.permissions))
 	for _, permission := range r.permissions {
 		permissions = append(permissions, permission)
 	}
 	r.permissions = make(map[string]*permissionRequest)
+
+	questions := make([]*questionPrompt, 0, len(r.questions))
+	for _, question := range r.questions {
+		questions = append(questions, question)
+	}
+	r.questions = nil
 	r.mu.Unlock()
 
 	r.cancel()
@@ -857,6 +1566,9 @@ func (r *Runtime) complete(status string, err error) bool {
 	}
 	for _, permission := range permissions {
 		permission.resolveExternally()
+	}
+	for _, question := range questions {
+		question.resolveExternally()
 	}
 	if closeErr := r.stdin.Close(); closeErr != nil && err == nil && !errors.Is(closeErr, io.ErrClosedPipe) {
 		err = fmt.Errorf("close %s ACP input: %w", r.config.Agent, closeErr)
@@ -890,7 +1602,6 @@ func (r *Runtime) fail(err error) {
 
 // Methods below satisfy acpsdk.Client. a3 deliberately advertises no client-
 // side filesystem or terminal delegation.
-
 func (r *Runtime) ReadTextFile(context.Context, acpsdk.ReadTextFileRequest) (acpsdk.ReadTextFileResponse, error) {
 	return acpsdk.ReadTextFileResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodFsReadTextFile)
 }
@@ -952,4 +1663,22 @@ func (w *lockedWriteCloser) closed() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.isClosed
+}
+
+// selectValues lists the values of a select option, grouped or not.
+func selectValues(options acpsdk.SessionConfigSelectOptions) []string {
+	var values []string
+	if options.Ungrouped != nil {
+		for _, option := range *options.Ungrouped {
+			values = append(values, string(option.Value))
+		}
+	}
+	if options.Grouped != nil {
+		for _, group := range *options.Grouped {
+			for _, option := range group.Options {
+				values = append(values, string(option.Value))
+			}
+		}
+	}
+	return values
 }

@@ -1,3 +1,4 @@
+// Tests for the Grafana-local steering patch. Not in upstream github.com/grafana/a3.
 package pi
 
 import (
@@ -28,6 +29,11 @@ type piCommand struct {
 	Type              string `json:"type"`
 	Message           string `json:"message"`
 	StreamingBehavior string `json:"streamingBehavior"`
+	// CustomInstructions is on compact.
+	CustomInstructions string `json:"customInstructions"`
+	// EntryID is on fork, and Since on get_entries.
+	EntryID string `json:"entryId"`
+	Since   string `json:"since"`
 }
 
 func (l *lineInput) next(t *testing.T) piCommand {

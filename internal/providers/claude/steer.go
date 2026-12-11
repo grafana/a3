@@ -1,5 +1,15 @@
 package claude
 
+// Steering adds a user message to the running turn. Claude Code reads a message that
+// comes while it works after its running tool calls, in the same reply. When the
+// message comes during a reply that then ends, Claude Code answers it with a second
+// reply and a second result; the input stays open for that result. After a result,
+// while Claude Code runs background tasks, the input stays open too, and a message gets
+// its own reply (see background_patches.go).  Each message carries a UUID. Claude Code
+// reports a message's progress with command_lifecycle records (queued, started,
+// completed, or dropped as cancelled, discarded or refused) and lists the messages a
+// result answers in its user_message_uuids. A CLI that reports neither cannot steer.
+
 import (
 	"context"
 	"crypto/rand"
@@ -33,9 +43,12 @@ type steer struct {
 }
 
 // Steer adds text to the running turn and waits until Claude Code takes or
-// drops it. A dropped steer returns ErrSteerDropped and leaves the turn
-// running. Claude Code can still drop a message after it queued it, or stop
-// before reading it. In that case the runtime calls dropped once, if supplied.
+// drops it. A steer that arrives while Claude Code is still initializing or
+// before it has reported its first prompt progress waits until the turn is
+// ready, settles, or proves unsupported. A dropped steer returns
+// ErrSteerDropped and leaves the turn running. Claude Code can still drop a
+// message after it queued it, or end or stop before it reads it; dropped,
+// when not nil, is then called once, after Steer returned nil.
 func (r *Runtime) Steer(ctx context.Context, text string, dropped func()) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -45,13 +58,32 @@ func (r *Runtime) Steer(ctx context.Context, text string, dropped func()) error 
 	}
 	id := newMessageUUID()
 	r.mu.Lock()
+	if !r.started {
+		r.mu.Unlock()
+		return ErrTurnNotStarted
+	}
+	for !r.turnEndedLocked() && (!r.ready || (!r.reportsProgress && !r.progressChecked)) {
+		if r.steerWait == nil {
+			r.steerWait = make(chan struct{})
+		}
+		wait := r.steerWait
+		r.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-wait:
+		}
+		r.mu.Lock()
+	}
 	switch {
+	// A turn that runs on only for background tasks keeps its input open,
+	// and takes the message as a new reply.
+	case r.turnEndedLocked():
+		r.mu.Unlock()
+		return ErrTurnSettled
 	case !r.ready:
 		r.mu.Unlock()
 		return ErrTurnNotStarted
-	case r.closed || (r.settled && r.active == 0 && len(r.steers) == 0):
-		r.mu.Unlock()
-		return ErrTurnSettled
 	case !r.reportsProgress:
 		r.mu.Unlock()
 		return ErrSteerUnsupported
@@ -85,13 +117,38 @@ func (r *Runtime) Steer(ctx context.Context, text string, dropped func()) error 
 	}
 }
 
+func (r *Runtime) turnEndedLocked() bool {
+	return r.closed || r.stopped || r.initFailed || (r.settled && r.active == 0 && len(r.steers) == 0 && len(r.background) == 0)
+}
+
+// wakeSteersLocked wakes steers waiting for Claude Code to finish
+// initializing and report its first prompt progress. The caller holds r.mu.
+func (r *Runtime) wakeSteersLocked() {
+	if r.steerWait != nil {
+		close(r.steerWait)
+		r.steerWait = nil
+	}
+}
+
 // observePrompts records that Claude Code reports the progress of messages,
 // and settles the steers that a result answered or a lifecycle record ended.
 func (r *Runtime) observePrompts(recordType, commandUUID, state string, answered []string) {
 	var lost []func()
+	defer func() {
+		for _, dropped := range lost {
+			dropped()
+		}
+	}()
 	r.mu.Lock()
 	if recordType == "command_lifecycle" || len(answered) > 0 {
 		r.reportsProgress = true
+		r.wakeSteersLocked()
+	} else if recordType == "stream_event" || recordType == "assistant" || recordType == "result" {
+		// Claude Code began answering the prompt without reporting
+		// command_lifecycle; an older CLI that never emits progress wakes
+		// waiting steers with ErrSteerUnsupported instead of blocking them.
+		r.progressChecked = true
+		r.wakeSteersLocked()
 	}
 	if recordType == "result" {
 		for _, id := range answered {
@@ -122,9 +179,6 @@ func (r *Runtime) observePrompts(recordType, commandUUID, state string, answered
 		}
 	}
 	r.mu.Unlock()
-	for _, dropped := range lost {
-		dropped()
-	}
 }
 
 func (r *Runtime) ackSteerLocked(pending *steer, err error) {
@@ -159,11 +213,13 @@ func takenSteer(pending *steer) []func() {
 // had taken.
 func (r *Runtime) DropUnansweredSteers() {
 	r.mu.Lock()
+	r.stopped = true
 	var lost []func()
 	for id, pending := range r.steers {
 		lost = append(lost, takenSteer(pending)...)
 		r.endSteerLocked(id, ErrTurnSettled)
 	}
+	r.wakeSteersLocked()
 	r.mu.Unlock()
 	for _, dropped := range lost {
 		dropped()
@@ -185,7 +241,7 @@ func (r *Runtime) endSteersLocked(err error) []func() {
 // newMessageUUID returns a random version 4 UUID for a user message.
 func newMessageUUID() string {
 	var b [16]byte
-	rand.Read(b[:])
+	_, _ = rand.Read(b[:])
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])

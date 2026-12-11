@@ -1,0 +1,40 @@
+//go:build darwin || linux
+
+package proc
+
+import (
+	"errors"
+	"os"
+	"syscall"
+)
+
+// KillOwned sends SIGKILL to every process of the current user whose OwnerEnv
+// value is owner or starts with owner + "/". Owner values form a path, so a
+// prefix selects everything below it. Processes that end meanwhile, or that
+// this user cannot read, are skipped.
+func KillOwned(owner string) error {
+	processes, err := OwnedProcesses(owner)
+	var killErr error
+	for _, process := range processes {
+		if err := syscall.Kill(process.PID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			killErr = errors.Join(killErr, err)
+		}
+	}
+	return errors.Join(err, killErr)
+}
+
+// OwnedProcesses lists the processes of the current user, other than this
+// one, whose OwnerEnv value is owner or starts with owner + "/".
+func OwnedProcesses(owner string) ([]OwnedProcess, error) {
+	if owner == "" {
+		return nil, errors.New("proc: empty process owner")
+	}
+	all, err := ownedProcesses(owner)
+	owned := all[:0]
+	for _, process := range all {
+		if process.PID != os.Getpid() {
+			owned = append(owned, process)
+		}
+	}
+	return owned, err
+}

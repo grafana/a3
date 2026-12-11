@@ -1,3 +1,4 @@
+// Tests for the Grafana-local steering patch. Not in upstream github.com/grafana/a3.
 package claude
 
 import (
@@ -165,9 +166,92 @@ func TestADroppedSteerIsRefusedAndLetsTheTurnEnd(t *testing.T) {
 
 func TestSteerNeedsAClaudeCodeThatReportsProgress(t *testing.T) {
 	runtime, _, _ := claudeTurn(t, false)
+	// An older Claude Code begins answering without emitting command_lifecycle.
+	runtime.HandleLine(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}`)
 	if err := runtime.Steer(context.Background(), "hi", nil); !errors.Is(err, ErrSteerUnsupported) {
 		t.Fatalf("Steer() error = %v, want ErrSteerUnsupported", err)
 	}
+}
+
+func TestSteerWaitsForInitializeAndInitialPromptProgress(t *testing.T) {
+	t.Run("before initialize finishes", func(t *testing.T) {
+		stdin := &closingWriter{lines: make(chan string, 8)}
+		runtime := NewRuntime(stdin, RuntimeConfig{Prompt: "Run the tests."}, RuntimeCallbacks{})
+		if err := runtime.Start(); err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		_ = stdin.next(t) // a3-initialize
+
+		done := make(chan error, 1)
+		go func() { done <- runtime.Steer(context.Background(), "Also check the README.", nil) }()
+		select {
+		case err := <-done:
+			t.Fatalf("Steer() returned before initialize: %v", err)
+		case <-time.After(30 * time.Millisecond):
+		}
+
+		runtime.HandleLine(`{"type":"control_response","response":{"subtype":"success","request_id":"a3-initialize","response":{}}}`)
+		prompt := stdin.next(t)
+		if err := runtime.FinishInput(); err != nil {
+			t.Fatalf("FinishInput() error = %v", err)
+		}
+		runtime.HandleLine(lifecycle(prompt.UUID, "started"))
+
+		steer := stdin.next(t)
+		if steer.Message.Content != "Also check the README." {
+			t.Fatalf("steer = %+v, want steered text", steer)
+		}
+		runtime.HandleLine(lifecycle(steer.UUID, "queued"))
+		if err := steerResult(t, done); err != nil {
+			t.Fatalf("Steer() error = %v", err)
+		}
+	})
+
+	t.Run("after initialize before first command_lifecycle", func(t *testing.T) {
+		runtime, stdin, prompt := claudeTurn(t, false)
+		done := make(chan error, 1)
+		go func() { done <- runtime.Steer(context.Background(), "Also check the README.", nil) }()
+		select {
+		case err := <-done:
+			t.Fatalf("Steer() returned before initial command_lifecycle: %v", err)
+		case <-time.After(30 * time.Millisecond):
+		}
+
+		runtime.HandleLine(lifecycle(prompt, "started"))
+		steer := stdin.next(t)
+		runtime.HandleLine(lifecycle(steer.UUID, "queued"))
+		if err := steerResult(t, done); err != nil {
+			t.Fatalf("Steer() error = %v", err)
+		}
+	})
+
+	t.Run("stop before initialize wakes waiting steer", func(t *testing.T) {
+		stdin := &closingWriter{lines: make(chan string, 8)}
+		runtime := NewRuntime(stdin, RuntimeConfig{Prompt: "Run the tests."}, RuntimeCallbacks{})
+		if err := runtime.Start(); err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		_ = stdin.next(t)
+
+		done := make(chan error, 1)
+		go func() { done <- runtime.Steer(context.Background(), "Also check the README.", nil) }()
+		if err := runtime.Stop(); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+		if err := steerResult(t, done); !errors.Is(err, ErrTurnSettled) {
+			t.Fatalf("Steer() error = %v, want ErrTurnSettled", err)
+		}
+	})
+
+	t.Run("older Claude Code answering wakes waiting steer with ErrSteerUnsupported", func(t *testing.T) {
+		runtime, _, _ := claudeTurn(t, false)
+		done := make(chan error, 1)
+		go func() { done <- runtime.Steer(context.Background(), "Also check the README.", nil) }()
+		runtime.HandleLine(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"working"}]}}`)
+		if err := steerResult(t, done); !errors.Is(err, ErrSteerUnsupported) {
+			t.Fatalf("Steer() error = %v, want ErrSteerUnsupported", err)
+		}
+	})
 }
 
 func TestSteerBeforeTheTurnOrAfterItEndedIsRefused(t *testing.T) {

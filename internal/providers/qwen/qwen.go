@@ -46,9 +46,11 @@ type envelope struct {
 	Error     json.RawMessage `json:"error"`
 	Event     struct {
 		Type  string `json:"type"`
+		Index int    `json:"index"`
 		Delta struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Thinking string `json:"thinking"`
 		} `json:"delta"`
 		ContentBlock contentBlock `json:"content_block"`
 	} `json:"event"`
@@ -80,6 +82,12 @@ func Parse(data string) providers.StreamEvent {
 	case "stream_event":
 		if native.Event.Type == "content_block_delta" && native.Event.Delta.Type == "text_delta" && native.Event.Delta.Text != "" {
 			event.Text = append(event.Text, providers.TextFragment{ID: "agent", Delta: native.Event.Delta.Text})
+		}
+		// Qwen Code streams thinking as Claude Code does.
+		if native.Event.Type == "content_block_delta" && native.Event.Delta.Type == "thinking_delta" && native.Event.Delta.Thinking != "" {
+			event.Reasoning = append(event.Reasoning, providers.ReasoningFragment{
+				ID: fmt.Sprintf("thinking-%d", native.Event.Index), Delta: native.Event.Delta.Thinking,
+			})
 		}
 		if native.Event.Type == "content_block_start" && native.Event.ContentBlock.Type == "tool_use" {
 			block := native.Event.ContentBlock
@@ -169,7 +177,7 @@ func toolActivity(id, name string, input map[string]any, status string) provider
 	if len(input) > 0 {
 		detail = boundedDetail(input)
 	}
-	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
+	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail, Tool: name}
 }
 
 func classifyTool(name string) string {

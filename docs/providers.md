@@ -3,9 +3,10 @@ title: Providers
 layout: page
 ---
 
-a3 runs eight production agent providers behind the root `a3.Provider` string
+a3 runs ten production agent providers behind the root `a3.Provider` string
 type. Select one with `a3.Claude`, `a3.Codex`, `a3.Gemini`, `a3.Cursor`,
-`a3.Qwen`, `a3.Opencode`, `a3.Pi`, or `a3.GrafanaAssistant`.
+`a3.Qwen`, `a3.Opencode`, `a3.Pi`, `a3.Antigravity`, `a3.CursorSDK`, or
+`a3.GrafanaAssistant`.
 
 Provider-specific command construction, resume behavior, structured event
 parsing, continuation capture, and error interpretation live in a3's internal
@@ -22,6 +23,8 @@ used by `Request.Codex`.
 | Codex | `codex` | `A3_CODEX_BIN` | app-server JSON-RPC | app-server thread resume |
 | Gemini | `gemini` | `A3_GEMINI_BIN` | Agent Client Protocol | `session/load` |
 | Cursor | `cursor-agent` | `A3_CURSOR_BIN` | Agent Client Protocol | `session/load` |
+| Antigravity | `agy` | `A3_ANTIGRAVITY_BIN` | Agent Client Protocol | `session/load` |
+| Cursor SDK | `node` | `A3_CURSOR_SDK_NODE` | embedded Node worker | SDK conversation ID |
 | Qwen | `qwen` | `A3_QWEN_BIN` | Agent Client Protocol | `session/load` |
 | OpenCode | `opencode` | `A3_OPENCODE_BIN` | Agent Client Protocol | `session/load` |
 | Pi | `pi` | `A3_PI_BIN` | JSONL RPC | `--session <session-id>` |
@@ -114,7 +117,7 @@ provider-login workflow.
 
 ## Agent Client Protocol providers
 
-Gemini, Cursor, Qwen, and OpenCode expose an [Agent Client
+Gemini, Cursor, Qwen, OpenCode, and Antigravity expose an [Agent Client
 Protocol](https://agentclientprotocol.com) agent over stdio, and a3 selects it
 for every conversation started by `Client.Start` or `Client.Ask`. ACP is a
 JSON-RPC 2.0 protocol. a3 stays inside its subprocess-and-stdio boundary and
@@ -372,3 +375,11 @@ on cancellation can deliver it twice.
 Use `SteerWithDrop` when you need to hear that Claude Code discarded a queued
 message before reading it. Keep the callback short. It can run on the provider's
 reader goroutine.
+
+## Native sessions, attachments and MCP Apps
+
+See [session controls](session-controls.md) for structured questions, native
+fork/compaction options, attachment fallbacks, MCP Apps and bounded replay.
+Cursor SDK needs a Node installation and an SDK directory containing
+`node_modules/@cursor/sdk`, selected by `Request.CursorSDK.SDKDir` or
+`A3_CURSOR_SDK_DIR`. Its authentication and sandbox options live in `pkg/cursorsdk`.

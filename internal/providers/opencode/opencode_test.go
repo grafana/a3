@@ -64,8 +64,8 @@ func TestParseOwnsOpenCodeStreamEvents(t *testing.T) {
 	}
 	event = Parse(`{"type":"tool_use","part":{"id":"part-1","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"go test ./..."}}}}`)
 	wantActivities := []providers.Activity{
-		{ID: "opencode:part-1", Kind: "command", Status: "running", Label: "go test ./...", Detail: `{"command":"go test ./..."}`},
-		{ID: "opencode:part-1", Kind: "command", Status: "completed", Label: "go test ./..."},
+		{ID: "opencode:part-1", Tool: "bash", Kind: "command", Status: "running", Label: "go test ./...", Detail: `{"command":"go test ./..."}`},
+		{ID: "opencode:part-1", Tool: "bash", Kind: "command", Status: "completed", Label: "go test ./..."},
 	}
 	if !reflect.DeepEqual(event.Activities, wantActivities) {
 		t.Fatalf("activities = %#v, want %#v", event.Activities, wantActivities)

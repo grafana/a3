@@ -3,69 +3,96 @@ package acp
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 )
 
-// Steer joins an active OpenCode turn with another session/prompt. The shared
-// runtime's other ACP providers continue to send follow-ups sequentially.
+// ErrTurnSettled reports a steer with no active prompt turn to join.
+var ErrTurnSettled = errors.New("acp turn already ended")
+
+// Steer sends text as another session/prompt while the active prompt turn
+// runs, for an agent that adds it to that turn, as OpenCode does: OpenCode
+// reads the new message at its next step and answers both prompts when the
+// turn ends. Steer returns once the prompt is on its way; the run settles
+// after the agent answered it, so a steer that reached the agent just after
+// the turn ended still gets its own reply. A steer that comes while the
+// session starts, before the turn's prompt reached the agent, waits for it,
+// so that it cannot overtake the prompt.
 func (r *Runtime) Steer(ctx context.Context, text string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	for !r.settled && !r.promptSent && (r.promptActive || len(r.queued) > 0) {
-		if r.promptReady == nil {
-			r.promptReady = make(chan struct{})
+		if r.sentWait == nil {
+			r.sentWait = make(chan struct{})
 		}
-		ready := r.promptReady
+		sent := r.sentWait
 		r.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-r.ctx.Done():
-			return r.ctx.Err()
-		case <-ready:
+			return ErrTurnSettled
+		case <-sent:
 		}
 		r.mu.Lock()
 	}
-	if err := ctx.Err(); err != nil {
+	if r.settled || !r.promptActive || !r.promptSent || r.sessionID == "" {
 		r.mu.Unlock()
-		return err
-	}
-	if r.settled || !r.promptSent {
-		r.mu.Unlock()
-		return errors.New("acp: no active prompt to steer")
+		return ErrTurnSettled
 	}
 	sessionID := r.sessionID
-	if r.steers == 0 {
-		r.steersDone = make(chan struct{})
-	}
 	r.steers++
 	r.mu.Unlock()
-
-	// The provider may execute the message after its caller stops waiting.
-	// Keep it part of the turn until the provider answers or the runtime ends.
-	answer := make(chan error, 1)
 	go func() {
-		response, err := r.conn.Prompt(r.ctx, acpsdk.PromptRequest{
+		// The answer comes when the turn ends; the turn's own prompt reports
+		// how it ended.
+		_, _ = r.conn.Prompt(r.ctx, acpsdk.PromptRequest{
 			SessionId: acpsdk.SessionId(sessionID),
 			Prompt:    []acpsdk.ContentBlock{acpsdk.TextBlock(text)},
 		})
-		if err == nil && (response.StopReason == acpsdk.StopReasonRefusal || response.StopReason == acpsdk.StopReasonCancelled) {
-			err = fmt.Errorf("acp: steer ended with %s", response.StopReason)
-		}
-		answer <- err
 		r.mu.Lock()
 		r.steers--
-		if r.steers == 0 {
-			close(r.steersDone)
-			r.steersDone = nil
-		}
 		r.mu.Unlock()
+		select {
+		case r.steerDone <- struct{}{}:
+		default:
+		}
 	}()
-	select {
-	case err := <-answer:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
+	return nil
+}
+
+// releaseSteerWaitLocked wakes the steers that wait for the prompt to reach
+// the agent. The caller holds r.mu.
+func (r *Runtime) releaseSteerWaitLocked() {
+	if r.sentWait != nil {
+		close(r.sentWait)
+		r.sentWait = nil
+	}
+}
+
+// PromptRunning reports that the agent works on a prompt that it has not
+// answered yet.
+func (r *Runtime) PromptRunning() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.settled && r.promptActive && r.promptSent && r.sessionID != ""
+}
+
+func (r *Runtime) awaitingSteers() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.steers > 0
+}
+
+// awaitSteers waits until the agent answered every steer, or the run ends.
+func (r *Runtime) awaitSteers() {
+	for r.awaitingSteers() {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-r.steerDone:
+		}
 	}
 }

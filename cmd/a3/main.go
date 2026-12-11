@@ -489,7 +489,7 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 	renderer := newStreamRenderer(stdout, flags.rawOutput, !flags.rawOutput && cfg.color)
 	inputCtx, cancelInput := context.WithCancel(ctx)
 	defer cancelInput()
-	interactions := make(chan a3.InteractionEvent, 64)
+	interactions := make(chan a3.InteractionEvent)
 	stream := run.Stream(context.Background())
 	eventsDone := make(chan struct{})
 	go func() {
@@ -500,16 +500,16 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 			defer wg.Done()
 			defer close(interactions)
 			for event := range stream {
+				if interaction, ok := event.(a3.InteractionEvent); ok && interaction.Status == a3.StatusRunning {
+					// Register the prompt before displaying it so an immediate reply
+					// cannot become ordinary input to the agent.
+					select {
+					case interactions <- interaction:
+					case <-inputCtx.Done():
+					}
+				}
 				if !flags.rawOutput {
 					renderer.Stream(event)
-				}
-				interaction, ok := event.(a3.InteractionEvent)
-				if !ok || interaction.Status != a3.StatusRunning {
-					continue
-				}
-				select {
-				case interactions <- interaction:
-				case <-inputCtx.Done():
 				}
 			}
 		}()
@@ -991,6 +991,8 @@ func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagN
 		a3.Opencode,
 		a3.Pi,
 		a3.GrafanaAssistant,
+		a3.Antigravity,
+		a3.CursorSDK,
 	} {
 		prefix := "--" + string(provider) + "-"
 		if name, ok := strings.CutPrefix(flagPart, prefix); ok && name != "" {
@@ -1010,12 +1012,13 @@ func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagN
 // fall back to a conservative rule that reserves the final token as the
 // positional prompt, so an unrecognized boolean flag does not swallow it.
 var providerValueFlags = map[a3.Provider]map[string]bool{
-	a3.Claude:   {"model": true},
-	a3.Codex:    {"model": true},
-	a3.Gemini:   {"model": true},
-	a3.Cursor:   {"model": true, "api-key": true, "endpoint": true, "resume": true},
-	a3.Qwen:     {"model": true},
-	a3.Opencode: {"model": true},
+	a3.Antigravity: {"model": true},
+	a3.Claude:      {"model": true},
+	a3.Codex:       {"model": true},
+	a3.Gemini:      {"model": true},
+	a3.Cursor:      {"model": true, "api-key": true, "endpoint": true, "resume": true},
+	a3.Qwen:        {"model": true},
+	a3.Opencode:    {"model": true},
 	a3.GrafanaAssistant: {
 		"agent-id":   true,
 		"config":     true,
@@ -1055,8 +1058,8 @@ func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|testecho [--continuation continuation] [--workdir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|testecho [--continuation continuation] [--workdir dir] [--prompt-file path] ["prompt"]
+  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|antigravity|cursor-sdk|testecho [--continuation continuation] [--workdir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|antigravity|cursor-sdk|testecho [--continuation continuation] [--workdir dir] [--prompt-file path] ["prompt"]
   a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"

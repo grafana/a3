@@ -3,12 +3,20 @@ package a3
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
 
-	"github.com/grafana/a3/internal/providers"
+	providercursorsdk "github.com/grafana/a3/internal/providers/cursorsdk"
+	"github.com/grafana/a3/pkg/claude"
 	"github.com/grafana/a3/pkg/codex"
+	"github.com/grafana/a3/pkg/cursorsdk"
+	"github.com/grafana/a3/pkg/opencode"
+	"github.com/grafana/a3/pkg/pi"
+	"github.com/grafana/a3/pkg/proc"
+
+	"github.com/grafana/a3/internal/providers"
 )
 
 // Provider names the CLI-backed agent integration a request should run.
@@ -35,6 +43,14 @@ const (
 	Pi Provider = "pi"
 	// GrafanaAssistant runs Grafana Assistant through gcx.
 	GrafanaAssistant Provider = "grafana-assistant"
+	// Antigravity runs Google's Antigravity CLI (agy) as an Agent Client
+	// Protocol agent.
+	Antigravity Provider = "antigravity"
+	// CursorSDK runs Cursor's local agent through the official @cursor/sdk
+	// package, in a Node worker that a3 starts for each conversation.
+	// Request.CommandPath is the Node executable and Request.CursorSDK
+	// configures it.
+	CursorSDK Provider = "cursor-sdk"
 	// TestEcho runs the internal deterministic echo helper.
 	TestEcho Provider = "testecho"
 )
@@ -60,6 +76,12 @@ const (
 // do not observe later mutations. Prompt is the initial user message. ExtraArgs
 // are native provider arguments and are passed after the arguments managed by a3.
 type Request struct {
+	// EventHistoryLimit bounds retained stream events. Zero retains all events.
+	// Subscribers that fall behind receive ReplayGapEvent before available history.
+	EventHistoryLimit int
+	// GroupQuestions requests a single interaction for native question groups.
+	// The default preserves individual Codex selection and text interactions.
+	GroupQuestions bool
 	// Name is an optional human-readable conversation name.
 	Name string
 	// Provider selects the CLI-backed agent integration to run.
@@ -68,6 +90,17 @@ type Request struct {
 	Model string
 	// Codex configures the Codex provider. It is ignored by other providers.
 	Codex codex.Options
+	// Claude configures the Claude Code provider. It is ignored by other
+	// providers.
+	Claude claude.Options
+	// CursorSDK configures the CursorSDK provider. It is ignored by other
+	// providers.
+	CursorSDK cursorsdk.Options
+	// Pi configures the Pi provider. It is ignored by other providers.
+	Pi pi.Options
+	// OpenCode configures the OpenCode provider. It is ignored by other
+	// providers.
+	OpenCode opencode.Options
 	// Prompt is the initial user message.
 	Prompt string
 	// Workdir is the provider subprocess working directory. Empty means the
@@ -90,6 +123,132 @@ type Request struct {
 	// PermissionAutoreply optionally answers typed permission interactions for
 	// this request. It never answers questions or persists provider grants.
 	PermissionAutoreply PermissionAutoreply
+	// MCPServers are HTTP or stdio MCP servers added to the provider session
+	// through its protocol, so their headers never reach argv or the
+	// environment. ACP providers and Cursor SDK accept them; Start rejects them for other
+	// providers.
+	MCPServers []MCPServer
+	// SessionMode is the ACP session mode ID, such as "auto", selected before
+	// the first prompt. Only ACP providers accept it, and the conversation
+	// fails when the agent does not offer the mode. Empty keeps the agent's
+	// current mode.
+	SessionMode string
+	// ThoughtLevel is the value of the ACP session option of category
+	// thought_level, such as "high", selected after the model, because the
+	// levels an agent offers depend on its model. Only ACP providers accept
+	// it, and the conversation fails when the model does not offer the level;
+	// OpenCode, whose levels differ by model, keeps the model's own level
+	// instead. Empty keeps the agent's current level.
+	ThoughtLevel string
+	// SystemPromptAppend is appended to the agent's own system prompt through
+	// the session/new or session/load request, so it never reaches argv or
+	// the conversation. Only Antigravity accepts it, and the conversation
+	// fails when the agent does not advertise the extension.
+	SystemPromptAppend string
+	// AdditionalDirectories are absolute folders that an ACP session adds to
+	// its workspace roots, through additionalDirectories in session/new and
+	// session/load. Only ACP providers accept them, and an agent that does
+	// not advertise sessionCapabilities.additionalDirectories does not get
+	// them. What the agent allows in a root, such as edits, is its own policy.
+	AdditionalDirectories []string
+	// Images are sent with Prompt as native image input, after its text.
+	// Claude reads them inline, Codex by path, and an ACP agent inline when
+	// it advertises image prompts; the conversation fails when it does not.
+	// Start rejects them for the other providers and without a Prompt.
+	Images []Image
+	// Attachments are non-image files sent with Prompt to ACP agents whose
+	// prompt capabilities accept them (native audio, PDF resource links, or
+	// embedded text resources). Files outside an agent's capabilities or size
+	// budget stay path-only in Prompt.
+	Attachments []Attachment
+	// FollowSubagents reports the subagents of an ACP agent that keeps them
+	// outside ACP as child threads: ThreadEvent snapshots, and TextEvent and
+	// ActivityEvent with their ThreadID. OpenCode's come from the events of
+	// the server that `opencode acp` starts, which a3 then starts on loopback
+	// with a password made for the run. Antigravity's come from the files that
+	// agy writes for each child conversation under its app data folder. Only
+	// OpenCode and Antigravity accept it. A follow that fails leaves the
+	// subagents out of the stream and adds one line to Result.Stderr; the turn
+	// goes on.
+	FollowSubagents bool
+	// OnStdoutLine is called sequentially for each captured stdout line before
+	// it is discarded or buffered. Callers that parse usage, marks, or traces
+	// incrementally can pair this with DiscardOutput to avoid retaining raw
+	// JSONL stdout in memory.
+	OnStdoutLine func(line string) `json:"-"`
+	// DiscardOutput skips buffering raw stdout into Result.Output.
+	DiscardOutput bool
+
+	// describe ends an ACP conversation once its session is described. Only
+	// DescribeSession sets it.
+	//
+	describe bool
+	// signInMethod makes an ACP conversation sign the agent in with this
+	// method and end. Only SignIn sets it.
+	//
+	signInMethod string
+	// signOut makes an ACP conversation sign the agent out and end. Only
+	// SignOut sets it.
+	//
+	signOut bool
+	// cursorSDKLogin makes a CursorSDK conversation sign the user in, and
+	// cursorSDKLoginURL hears the sign-in page. Only SignIn sets
+	// them.
+	//
+	cursorSDKLogin    *providercursorsdk.Login
+	cursorSDKLoginURL func(string)
+	// openCodeServer is the OpenCode server that a rewind and a subagent
+	// follow use. Only Start sets it, for OpenCode.RewindAfterMessage and
+	// FollowSubagents.
+	//
+	openCodeServer *openCodeServer
+}
+
+// MCPServer is one MCP server for a provider session: a streamable HTTP
+// server at URL, or a stdio server that the agent starts with Command.
+type MCPServer struct {
+	// Name is the server name the provider shows and prefixes tool names with.
+	Name string
+	// URL is the streamable HTTP endpoint. It is empty for a stdio server.
+	URL string
+	// Command, Args and Env start a stdio server. Command is empty for an
+	// HTTP server.
+	Command string
+	Args    []string
+	Env     map[string]string
+	// Headers are sent with every request to the server, for example
+	// Authorization.
+	Headers map[string]string
+	// PreapprovedTools names tools of this server that run without a
+	// permission prompt. a3 approves the agent's prompt for one of them once,
+	// so it reaches neither the interaction handler nor the stream. Only
+	// Antigravity, Cursor and CursorSDK accept it, for an HTTP server; the other ACP providers
+	// take a native setting. CursorSDK cannot ask before an MCP call, so its
+	// worker offers these tools as the SDK's custom tools, which run without
+	// approval also in the sandbox, and offers none of the server's other
+	// tools.
+	PreapprovedTools []string
+}
+
+// Image is one image file for Request.Images.
+type Image struct {
+	// Path is the absolute path of the file.
+	Path string
+	// MediaType is its image/* type, such as image/png.
+	MediaType string
+}
+
+// Attachment is one non-image file for Request.Attachments.
+type Attachment struct {
+	// Path is the absolute path of the file.
+	Path string
+	// Name is the user-visible file name.
+	Name string
+	// MediaType is its base MIME type, such as audio/mpeg or application/pdf.
+	MediaType string
+	// PathOnly keeps the file out of inline or embedded prompt blocks, such as
+	// folded pasted text that agents inspect selectively.
+	PathOnly bool
 }
 
 // EventType classifies raw provider lifecycle and stream events.
@@ -228,6 +387,61 @@ type TextEvent struct {
 
 func (TextEvent) streamEvent() {}
 
+// TextEndEvent ends the assistant message ID while the turn goes on: the
+// provider marked it as mid-turn commentary, so more work follows. Text that
+// comes later belongs to a new message. Codex reports it.
+type TextEndEvent struct {
+	ID       string
+	ThreadID ThreadID
+}
+
+func (TextEndEvent) streamEvent() {}
+
+// ReasoningEvent streams the model's thinking or its reasoning summary, apart
+// from the assistant text. Consecutive deltas with the same ID belong to one
+// block.
+type ReasoningEvent struct {
+	ID       string   `json:"id"`
+	ThreadID ThreadID `json:"threadId"`
+	Delta    string   `json:"delta"`
+}
+
+func (ReasoningEvent) streamEvent() {}
+
+// ContextUsageEvent reports how full the model's context window is. Claude
+// Code reports it when a turn ends, Codex and ACP agents after each model
+// call, and Pi after each model call and when a turn ends.
+type ContextUsageEvent struct {
+	ThreadID ThreadID `json:"threadId"`
+	// Used is the number of tokens in the context window.
+	Used int `json:"used"`
+	// Input is the prompt size of the latest model call, when the provider
+	// reports it apart from Used. Zero when unknown.
+	Input int `json:"input"`
+	// Limit is the size of the model's context window. Zero when the event
+	// does not report it.
+	Limit int `json:"limit"`
+	// Categories split Used by source, when the provider reports them, as
+	// Claude Code's /context does.
+	Categories []ContextCategory `json:"categories"`
+	// PromptCacheTTL is how long the provider keeps the prompt cache that
+	// the turn's last request wrote: one hour or five minutes for Claude,
+	// by how Claude Code signs in. Zero when unknown, as after a request
+	// that the cache served whole.
+	PromptCacheTTL time.Duration `json:"promptCacheTTL"`
+}
+
+// ContextCategory is one provider-reported part of a context window.
+type ContextCategory struct {
+
+	// ID is the provider's own category ID, such as Claude Code's
+	// "system_tools".
+	ID     string `json:"id"`
+	Tokens int    `json:"tokens"`
+}
+
+func (ContextUsageEvent) streamEvent() {}
+
 // ContinuationEvent reports the provider-native continuation ID as soon as it
 // becomes known. A conversation emits at most one ContinuationEvent. The event
 // is retained in Stream's replay journal, so late subscribers receive it too.
@@ -311,6 +525,15 @@ type InteractionEvent struct {
 	// Response records a safe terminal decision. It is nil while running and
 	// never reveals secret answers.
 	Response *InteractionResponse
+	// Questions are the questions of an InteractionKindQuestion prompt.
+	Questions []InteractionQuestion
+	// Plan is the plan of a prompt that asks to carry it out, such as Claude
+	// Code's ExitPlanMode, whatever its length: Prompt may hold the tool's
+	// input only up to a bound.
+	Plan string
+	// Feedback reports a permission prompt whose deny choice takes
+	// InteractionResponse.Feedback, which the agent reads with the denial.
+	Feedback bool
 }
 
 func (InteractionEvent) streamEvent() {}
@@ -358,6 +581,12 @@ type InteractionResponse struct {
 	Text string
 	// Cancel requests cancellation instead of answering or selecting a choice.
 	Cancel bool
+	// Answers answers each question of an InteractionKindQuestion prompt, by
+	// InteractionQuestion.ID. Such a prompt takes neither Text nor ChoiceIDs.
+	Answers map[string]QuestionAnswer
+	// Feedback is the user's reason with a deny choice, for a prompt with
+	// InteractionEvent.Feedback.
+	Feedback string
 }
 
 // InteractionHandler answers a provider prompt while ordered public stream
@@ -383,6 +612,18 @@ type ThreadEvent struct {
 	ParentID ThreadID
 	// Status is the child thread lifecycle state represented by this snapshot.
 	Status Status
+	// Title names the child thread for the user, such as a subagent's task.
+	// It is empty when the provider names none, and a later snapshot without
+	// one keeps the earlier title.
+	Title string
+	// Prompt is the task the parent gave the child thread, when the provider
+	// reports it. A later snapshot without one keeps the earlier prompt.
+	Prompt string
+	// Progress is what a running child thread does now, such as its latest
+	// step, when the provider reports it. A later running snapshot without
+	// one keeps the earlier progress; a snapshot that ends the thread has
+	// none.
+	Progress string
 }
 
 func (ThreadEvent) streamEvent() {}
@@ -401,6 +642,12 @@ const (
 	ActivityKindWaiting        ActivityKind = "waiting"
 	ActivityKindContext        ActivityKind = "context"
 	ActivityKindDelegatedAgent ActivityKind = "delegated-agent"
+	// ActivityKindTasks is the agent's task list: Detail is a JSON array of
+	// {text, status} steps, with status pending, running or completed.
+	ActivityKindTasks ActivityKind = providers.TaskListKind
+	// ActivityKindImageGeneration is an image the agent made: Label is the
+	// file it saved, empty until it has one, and Detail the prompt it drew.
+	ActivityKindImageGeneration ActivityKind = "image-generation"
 )
 
 // ActivityEvent is one provider-neutral agent activity update.
@@ -409,23 +656,43 @@ const (
 // TextOffset is the Unicode rune offset after assistant text emitted before the
 // update, allowing a UI to position activity among streamed text.
 type ActivityEvent struct {
-	// MCP identifies the MCP tool and server when the provider supplies them.
-	MCP *MCPCall
-	ID  string
+	// Steps is structured task progress, when the activity carries a plan.
+	Steps []TaskStep
+	ID    string
 	// ThreadID identifies the thread that produced the activity. Use
 	// Conversation.IsRootThread to determine whether it is the root thread.
-	ThreadID   ThreadID
-	Kind       ActivityKind
-	Status     Status
-	Label      string
-	Detail     string
+	ThreadID ThreadID
+	Kind     ActivityKind
+	Status   Status
+	Label    string
+	Detail   string
+	// Tool is the provider-native tool name, when the activity is a tool call.
+	// Status updates to the same activity may leave it empty.
+	Tool string
+	// ExitCode is a finished command's exit code, when the provider reports
+	// it.
+	ExitCode *int
+	// Diff is the unified diff of a file change, with a "--- "/"+++ " header
+	// for each file, when the provider tells it. Empty for a diff longer
+	// than the bound.
+	Diff string
+	// MCP is the activity's MCP tool call, for an MCP Apps host. Status
+	// updates to the same activity may carry only the result.
+	MCP *MCPCall
+	// Background marks work that runs on after the call that started it,
+	// such as a background shell command. It stays running until the
+	// provider reports its end, and status updates keep the mark.
+	Background bool
 	TextOffset int
 	Time       time.Time
 }
 
 func (ActivityEvent) streamEvent() {}
 
-// MCPCall describes the tool and server behind an MCP activity.
+// MCPCall is an MCP tool call of the conversation: its server, tool and
+// arguments, and once it finished, its MCP result. ResourceURI is the ui://
+// resource of the tool's view, when the provider names it with the call;
+// see Conversation.MCPToolResource otherwise.
 type MCPCall = providers.MCPCall
 
 // Result is the settled outcome of a conversation.
@@ -559,9 +826,20 @@ type Client struct {
 	hooks              []Hook
 	interactionHandler InteractionHandler
 
-	mu      sync.Mutex
-	tracked map[*Conversation]struct{}
-	cleaned bool
+	// owner marks every process the client's conversations start; see
+	owner string
+
+	mu           sync.Mutex
+	tracked      map[*Conversation]struct{}
+	cleaned      bool
+	leftScanMu   sync.Mutex
+	leftScanWait *leftProcessScan
+}
+
+type leftProcessScan struct {
+	done []LeftProcess
+	err  error
+	wait chan struct{}
 }
 
 // New returns a client with the supplied options. Call Close on the returned
@@ -573,6 +851,7 @@ type Client struct {
 //   - [WithInteractionHandler] configures the default interaction handler.
 func New(opts ...Option) *Client {
 	c := &Client{
+		owner:   newProcessOwner(),
 		tracked: make(map[*Conversation]struct{}),
 	}
 	for _, opt := range opts {
@@ -585,7 +864,9 @@ func New(opts ...Option) *Client {
 }
 
 // Close stops every conversation the client still owns and permanently closes the
-// client. It is safe to call more than once.
+// client. It is safe to call more than once.  Close also ends the processes that
+// finished conversations left running, such as a dev server a CLI started detached, so
+// none outlives the client.
 func (c *Client) Close() error {
 	return c.cleanup()
 }
@@ -617,6 +898,9 @@ func (c *Client) cleanup() error {
 		if err := process.Stop(context.Background(), true); err != nil {
 			cleanupErr = errors.Join(cleanupErr, err)
 		}
+	}
+	if err := proc.KillOwned(c.owner); err != nil {
+		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("end processes left by conversations: %w", err))
 	}
 	return cleanupErr
 }
@@ -678,4 +962,26 @@ func (c *Client) Ask(ctx context.Context, req Request) (Result, error) {
 
 func askUsesStdin(req Request) bool {
 	return req.Provider == TestEcho && req.Prompt != "" && (len(req.ExtraArgs) == 0 || req.ExtraArgs[0] == "echo")
+}
+
+// ReplayGapEvent reports events no longer retained for this subscriber.
+type ReplayGapEvent struct {
+	DroppedEvents int `json:"droppedEvents"`
+}
+
+func (ReplayGapEvent) streamEvent() {}
+
+// TaskStatus is the progress of a step in a task list.
+type TaskStatus string
+
+const (
+	TaskStatusPending   TaskStatus = providers.TaskPending
+	TaskStatusRunning   TaskStatus = providers.TaskRunning
+	TaskStatusCompleted TaskStatus = providers.TaskCompleted
+)
+
+// TaskStep is one item of a provider's plan.
+type TaskStep struct {
+	Text   string     `json:"text"`
+	Status TaskStatus `json:"status"`
 }

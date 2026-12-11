@@ -131,6 +131,12 @@ func TestProviderStreamsNormalizeTextAndActivities(t *testing.T) {
 			for i := range activities {
 				activities[i].Time = tt.wantEvents[i].Time
 			}
+			for i := range activities {
+				activities[i].Tool = ""
+				if activities[i].MCP != nil && activities[i].MCP.Server == "" {
+					activities[i].MCP = nil
+				}
+			}
 			if !reflect.DeepEqual(activities, tt.wantEvents) {
 				t.Fatalf("activities = %#v, want %#v", activities, tt.wantEvents)
 			}

@@ -11,36 +11,50 @@ import (
 )
 
 func acpProviderInteraction(event provideracp.Interaction) providerInteraction {
+	public := interactionEvent(event.ID, event.ThreadID, event.Kind, event.Title, event.Prompt, acpInteractionChoices(event.Choices), event.AllowText, event.Multiple, event.Secret)
+
+	public.Questions = interactionQuestions(event.Questions)
 	return providerInteraction{
-		Event:    interactionEvent(event.ID, event.ThreadID, event.Kind, event.Title, event.Prompt, acpInteractionChoices(event.Choices), event.AllowText, event.Multiple, event.Secret),
+		Event:    public,
 		Canceled: event.Canceled,
 		Reply: func(ctx context.Context, response InteractionResponse) error {
 			return event.Respond(ctx, provideracp.Response{
 				ChoiceIDs: append([]string(nil), response.ChoiceIDs...), Text: response.Text, Cancel: response.Cancel,
+				Answers: providerAnswers(response.Answers),
 			})
 		},
 	}
 }
 
 func claudeProviderInteraction(event providerclaude.Interaction) providerInteraction {
+	public := interactionEvent(event.ID, event.ThreadID, event.Kind, event.Title, event.Prompt, claudeInteractionChoices(event.Choices), event.AllowText, event.Multiple, event.Secret)
+
+	public.Questions = interactionQuestions(event.Questions)
+	public.Plan = event.Plan
+	public.Feedback = event.Feedback
 	return providerInteraction{
-		Event:    interactionEvent(event.ID, event.ThreadID, event.Kind, event.Title, event.Prompt, claudeInteractionChoices(event.Choices), event.AllowText, event.Multiple, event.Secret),
+		Event:    public,
 		Canceled: event.Canceled,
 		Reply: func(ctx context.Context, response InteractionResponse) error {
 			return event.Respond(ctx, providerclaude.Response{
 				ChoiceIDs: append([]string(nil), response.ChoiceIDs...), Text: response.Text, Cancel: response.Cancel,
+				Answers: providerAnswers(response.Answers), Feedback: response.Feedback,
 			})
 		},
 	}
 }
 
 func codexProviderInteraction(event providercodex.Interaction) providerInteraction {
+	public := interactionEvent(event.ID, event.ThreadID, event.Kind, event.Title, event.Prompt, codexInteractionChoices(event.Choices), event.AllowText, event.Multiple, event.Secret)
+
+	public.Questions = interactionQuestions(event.Questions)
 	return providerInteraction{
-		Event:    interactionEvent(event.ID, event.ThreadID, event.Kind, event.Title, event.Prompt, codexInteractionChoices(event.Choices), event.AllowText, event.Multiple, event.Secret),
+		Event:    public,
 		Canceled: event.Canceled,
 		Reply: func(ctx context.Context, response InteractionResponse) error {
 			return event.Respond(ctx, providercodex.Response{
 				ChoiceIDs: append([]string(nil), response.ChoiceIDs...), Text: response.Text, Cancel: response.Cancel,
+				Answers: providerAnswers(response.Answers),
 			})
 		},
 	}

@@ -133,7 +133,7 @@ func TestRuntimeMapsAndAnswersPermissionPrompt(t *testing.T) {
 	interaction.Respond = nil
 	interaction.Canceled = nil
 	want := Interaction{
-		ID: "permission-1", ThreadID: "child-1", Kind: "permission",
+		Feedback: true, ID: "permission-1", ThreadID: "child-1", Kind: "permission",
 		Title: "Bash command", Prompt: "Run a command?",
 		Choices: []Choice{
 			{ID: "allow", Label: "Allow", PermissionEffect: "allow_once"},

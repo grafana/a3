@@ -1,5 +1,7 @@
 package codexapp
 
+// Steering adds user input to the active turn with turn/steer.
+
 import (
 	"context"
 	"errors"
@@ -50,7 +52,8 @@ func (r *Runtime) Steer(ctx context.Context, text string) error {
 	case err := <-answer:
 		return err
 	case <-ctx.Done():
-		return ctx.Err() // Keep the request registered to consume a late refusal.
+		r.dropSteer(key)
+		return ctx.Err()
 	}
 }
 
@@ -66,7 +69,7 @@ func (r *Runtime) answerSteer(message rpcMessage) bool {
 		return false
 	}
 	if answer == nil {
-		return true // The turn settled before this response arrived.
+		return true
 	}
 	if message.Error != nil {
 		answer <- fmt.Errorf("codex turn/steer: %s", message.Error.Message)

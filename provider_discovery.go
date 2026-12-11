@@ -33,6 +33,9 @@ var productionProviderExecutables = []providerExecutable{
 	{provider: Opencode, envKey: "A3_OPENCODE_BIN", command: "opencode"},
 	{provider: Pi, envKey: "A3_PI_BIN", command: "pi"},
 	{provider: GrafanaAssistant, envKey: "A3_GCX_BIN", command: "gcx"},
+
+	{provider: CursorSDK, envKey: "A3_CURSOR_SDK_NODE", command: "node"},
+	{provider: Antigravity, envKey: "A3_ANTIGRAVITY_BIN", command: "agy"},
 }
 
 // DiscoverProviders reports the availability of every supported production

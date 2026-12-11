@@ -529,6 +529,9 @@ walkthrough, or the generated package reference for every exported type and meth
 					
 					<dd>&nbsp; &nbsp; <a href="#WithInteractionHandler">func WithInteractionHandler(handler InteractionHandler) Option</a></dd>
 				
+					
+					<dd>&nbsp; &nbsp; <a href="#WithWarningHandler">func WithWarningHandler(handler func(operation string, fields []string)) Option</a></dd>
+				
 				
 			
 				
@@ -731,6 +734,8 @@ walkthrough, or the generated package reference for every exported type and meth
 				<a href="https://github.com/grafana/a3/blob/main/mcp_servers.go">mcp_servers.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/opencode_rewind.go">opencode_rewind.go</a>
+			
+				<a href="https://github.com/grafana/a3/blob/main/operation_request.go">operation_request.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/pi_events.go">pi_events.go</a>
 			
@@ -1085,7 +1090,7 @@ authoritative because conversation state can change after a capability check.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=34288:34635#L814">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=34288:34695#L814">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -1109,7 +1114,7 @@ until the conversation finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=35059:35091#L842">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=35194:35226#L844">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -1121,6 +1126,7 @@ client when it is no longer needed to stop and release owned conversations.
 <ul>
 <li><a href="#WithHook">WithHook</a> adds a passive lifecycle callback for every conversation.
 <li><a href="#WithInteractionHandler">WithInteractionHandler</a> configures the default interaction handler.
+<li><a href="#WithWarningHandler">WithWarningHandler</a> handles warnings about ignored request fields.
 </ul>
 
 				
@@ -1129,7 +1135,7 @@ client when it is no longer needed to stop and release owned conversations.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=37579:37649#L929">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=38309:38379#L943">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -1144,7 +1150,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=35578:35608#L860">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=35713:35743#L862">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -1160,7 +1166,7 @@ none outlives the client.
 				
 			
 				
-				<h3 id="Client.DescribeSession">func (*Client) <a href="https://github.com/grafana/a3/blob/main/session_options.go?s=1914:2004#L45">DescribeSession</a>
+				<h3 id="Client.DescribeSession">func (*Client) <a href="https://github.com/grafana/a3/blob/main/session_options.go?s=2165:2255#L48">DescribeSession</a>
 					<a class="permalink" href="#Client.DescribeSession">&#xb6;</a>
 					
 					
@@ -1168,8 +1174,11 @@ none outlives the client.
 				<pre>func (c *<a href="#Client">Client</a>) DescribeSession(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, req <a href="#Request">Request</a>) (<a href="#SessionOptions">SessionOptions</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
 				<p>DescribeSession opens a session of an ACP provider and returns the choices
 it offers, without sending a prompt. The provider may keep the empty session
-in its own history. Prompt and Continuation are ignored. For CursorSDK it
-lists the account&apos;s models, as the SDK&apos;s Cursor.models.list() does.
+in its own history. Prompt content, continuation and turn-only controls are
+ignored and reported through WithWarningHandler. ACP model, mode and thought
+level selections are retained. For CursorSDK it lists the account&apos;s models,
+as the SDK&apos;s Cursor.models.list() does, ignoring those session selections too.
+Launch, provider and security configuration retain their normal validation.
 
 				
 				
@@ -1193,26 +1202,30 @@ own; Close ends them all.
 				
 			
 				
-				<h3 id="Client.SignIn">func (*Client) <a href="https://github.com/grafana/a3/blob/main/authentication.go?s=510:618#L15">SignIn</a>
+				<h3 id="Client.SignIn">func (*Client) <a href="https://github.com/grafana/a3/blob/main/authentication.go?s=767:875#L18">SignIn</a>
 					<a class="permalink" href="#Client.SignIn">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func (c *<a href="#Client">Client</a>) SignIn(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, req <a href="#Request">Request</a>, options <a href="#AuthenticationOptions">AuthenticationOptions</a>) (<a href="#Credential">Credential</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
-				<p>SignIn authenticates the selected provider.
+				<p>SignIn authenticates the selected provider. It ignores prompt content,
+continuation and turn-only controls, and model, session mode and thought
+level selections, reporting supplied fields through WithWarningHandler.
+Launch, provider and security configuration retain their normal validation.
 
 				
 				
 				
 			
 				
-				<h3 id="Client.SignOut">func (*Client) <a href="https://github.com/grafana/a3/blob/main/authentication.go?s=1239:1303#L34">SignOut</a>
+				<h3 id="Client.SignOut">func (*Client) <a href="https://github.com/grafana/a3/blob/main/authentication.go?s=1630:1694#L39">SignOut</a>
 					<a class="permalink" href="#Client.SignOut">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func (c *<a href="#Client">Client</a>) SignOut(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, req <a href="#Request">Request</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
-				<p>SignOut asks the selected provider to end its stored login session.
+				<p>SignOut asks the selected provider to end its stored login session. It ignores
+the same request fields as SignIn and reports them through WithWarningHandler.
 
 				
 				
@@ -2967,7 +2980,7 @@ retry status, or cleared-queue receipt.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=36612:36637#L899">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=36747:36772#L901">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -2986,7 +2999,7 @@ retry status, or cleared-queue receipt.
 
 			
 				
-				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=36910:36941#L908">WithHook</a>
+				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=37045:37076#L910">WithHook</a>
 					<a class="permalink" href="#WithHook">&#xb6;</a>
 					
 					
@@ -3000,7 +3013,7 @@ every conversation.
 				
 			
 				
-				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=37225:37287#L919">WithInteractionHandler</a>
+				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=37360:37422#L921">WithInteractionHandler</a>
 					<a class="permalink" href="#WithInteractionHandler">&#xb6;</a>
 					
 					
@@ -3009,6 +3022,23 @@ every conversation.
 				<p>WithInteractionHandler configures the default provider-initiated interaction
 handler for every conversation started by the client. A non-nil
 Request.InteractionHandler overrides it.
+
+				
+				
+			
+				
+				<h3 id="WithWarningHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=37942:38021#L933">WithWarningHandler</a>
+					<a class="permalink" href="#WithWarningHandler">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func WithWarningHandler(handler func(operation <a href="https://pkg.go.dev/builtin#string">string</a>, fields []<a href="https://pkg.go.dev/builtin#string">string</a>)) <a href="#Option">Option</a></pre>
+				<p>WithWarningHandler handles warnings about request fields ignored by SignIn,
+SignOut and DescribeSession. The handler receives the operation name and a
+sorted list of field names, never their values, once per call with ignored
+fields. It runs synchronously and may be called concurrently by concurrent
+operations. A nil handler uses slog.Warn with operation and fields attributes;
+pass an explicit no-op function to suppress warnings.
 
 				
 				
@@ -3394,7 +3424,7 @@ block.
 		
 			
 			
-			<h2 id="ReplayGapEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=38379:38451#L958">ReplayGapEvent</a>
+			<h2 id="ReplayGapEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=39109:39181#L972">ReplayGapEvent</a>
 				<a class="permalink" href="#ReplayGapEvent">&#xb6;</a>
 				
 				
@@ -3896,7 +3926,7 @@ and InteractionEvent values with a type switch:
 		
 			
 			
-			<h2 id="TaskStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=38549:38571#L965">TaskStatus</a>
+			<h2 id="TaskStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=39279:39301#L979">TaskStatus</a>
 				<a class="permalink" href="#TaskStatus">&#xb6;</a>
 				
 				
@@ -3926,7 +3956,7 @@ and InteractionEvent values with a type switch:
 		
 			
 			
-			<h2 id="TaskStep">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=38800:38892#L974">TaskStep</a>
+			<h2 id="TaskStep">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=39530:39622#L988">TaskStep</a>
 				<a class="permalink" href="#TaskStep">&#xb6;</a>
 				
 				

@@ -31,6 +31,33 @@ models, modes and thought levels. Treat returned choice IDs as opaque values.
 `SignIn` and `SignOut` expose supported provider authentication flows; callers
 own storage of any returned credential.
 
+These three operations accept the existing `Request`, but ignore `Prompt`,
+`Continuation`, `Images`, `Attachments`, `GroupQuestions` and `FollowSubagents`.
+They also ignore turn actions: `OpenCode.RewindAfterMessage`,
+`CursorSDK.Summarize`, Codex's `ForkOnBusy`, `Compact`, `CollaborationMode` and
+`RevertBeforeTurn`, and all Pi turn options. Ignored image and attachment paths
+are never opened. The caller's request is unchanged.
+
+Authentication also ignores `Model`, `SessionMode` and `ThoughtLevel`. ACP
+discovery retains these choices because it opens a session; Cursor SDK discovery
+ignores them because it lists account models without opening a session.
+
+Each call with supplied ignored fields emits one warning containing the operation
+and sorted field names, never values, paths or content. Configure a client with
+`a3.WithWarningHandler(func(operation string, fields []string) { ... })` to handle
+it. The default and a nil handler use standard `slog.Warn`; an explicit no-op
+function suppresses warnings. Handlers run synchronously and must support
+concurrent calls when the client is used concurrently. Calls without ignored
+fields emit no warning.
+
+Launch settings (`Provider`, `CommandPath`, `Workdir`, `ExtraArgs`, `Env`),
+remaining provider configuration, permissions, MCP servers and workspace roots
+retain their existing validation. This deliberately preserves checks for
+provider mismatches, malformed security settings, managed argument conflicts and
+invalid workspace paths, even during authentication. Metadata, interaction
+handlers, event retention and output controls are also retained. Unsupported
+providers, missing sign-in methods and unsupported logout still return errors.
+
 Pi options support native model/thinking changes, compaction, forks before an
 entry, extension navigation and entry reads. Entry reads emit `SessionTreeEvent`;
 compaction and extension UI requests emit typed events. Codex supports native

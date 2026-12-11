@@ -50,14 +50,16 @@ type SessionParam struct {
 
 // DescribeSession opens a session of an ACP provider and returns the choices
 // it offers, without sending a prompt. The provider may keep the empty session
-// in its own history. Prompt and Continuation are ignored. For CursorSDK it
-// lists the account's models, as the SDK's Cursor.models.list() does.
+// in its own history. Prompt content, continuation and turn-only controls are
+// ignored and reported through WithWarningHandler. ACP model, mode and thought
+// level selections are retained. For CursorSDK it lists the account's models,
+// as the SDK's Cursor.models.list() does, ignoring those session selections too.
+// Launch, provider and security configuration retain their normal validation.
 func (c *Client) DescribeSession(ctx context.Context, req Request) (SessionOptions, error) {
+	req = c.operationRequest("DescribeSession", req)
 	if !usesACP(req.Provider) && req.Provider != CursorSDK {
 		return SessionOptions{}, fmt.Errorf("provider %q has no session options to describe", req.Provider)
 	}
-	req.Prompt = ""
-	req.Continuation = ""
 	req.describe = true
 	req.Env = describeEnv(req)
 	conversation, err := c.Start(ctx, req)

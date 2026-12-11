@@ -825,6 +825,7 @@ type Client struct {
 	runner             processRunner
 	hooks              []Hook
 	interactionHandler InteractionHandler
+	warningHandler     func(operation string, fields []string)
 
 	// owner marks every process the client's conversations start; see
 	owner string
@@ -849,6 +850,7 @@ type leftProcessScan struct {
 //
 //   - [WithHook] adds a passive lifecycle callback for every conversation.
 //   - [WithInteractionHandler] configures the default interaction handler.
+//   - [WithWarningHandler] handles warnings about ignored request fields.
 func New(opts ...Option) *Client {
 	c := &Client{
 		owner:   newProcessOwner(),
@@ -929,6 +931,18 @@ func WithHook(hook Hook) Option {
 func WithInteractionHandler(handler InteractionHandler) Option {
 	return func(c *Client) {
 		c.interactionHandler = handler
+	}
+}
+
+// WithWarningHandler handles warnings about request fields ignored by SignIn,
+// SignOut and DescribeSession. The handler receives the operation name and a
+// sorted list of field names, never their values, once per call with ignored
+// fields. It runs synchronously and may be called concurrently by concurrent
+// operations. A nil handler uses slog.Warn with operation and fields attributes;
+// pass an explicit no-op function to suppress warnings.
+func WithWarningHandler(handler func(operation string, fields []string)) Option {
+	return func(c *Client) {
+		c.warningHandler = handler
 	}
 }
 

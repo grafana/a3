@@ -21,8 +21,12 @@ type Credential struct {
 	ExpiresAt time.Time
 }
 
-// SignIn authenticates the selected provider.
+// SignIn authenticates the selected provider. It ignores prompt content,
+// continuation and turn-only controls, and model, session mode and thought
+// level selections, reporting supplied fields through WithWarningHandler.
+// Launch, provider and security configuration retain their normal validation.
 func (c *Client) SignIn(ctx context.Context, req Request, options AuthenticationOptions) (Credential, error) {
+	req = c.operationRequest("SignIn", req)
 	if req.Provider == CursorSDK {
 		native, err := c.signInCursorSDK(ctx, req, options.CredentialName, options.OpenURL)
 		if err != nil {
@@ -40,7 +44,9 @@ func (c *Client) SignIn(ctx context.Context, req Request, options Authentication
 	return Credential{}, c.signInACP(ctx, req, options.Method)
 }
 
-// SignOut asks the selected provider to end its stored login session.
+// SignOut asks the selected provider to end its stored login session. It ignores
+// the same request fields as SignIn and reports them through WithWarningHandler.
 func (c *Client) SignOut(ctx context.Context, req Request) error {
+	req = c.operationRequest("SignOut", req)
 	return c.signOutACP(ctx, req)
 }

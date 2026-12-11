@@ -698,9 +698,10 @@ type MCPCall = providers.MCPCall
 // Result is the settled outcome of a conversation.
 //
 // Message is the provider-neutral assistant response assembled from Stream.
-// Output and Stderr preserve the raw captured subprocess streams. ExitCode and
-// ExitOK are always populated once Wait returns, even when the returned error is
-// non-nil.
+// Output holds captured stdout unless discarded. Stderr retains a bounded tail;
+// StderrTruncated reports whether earlier captured bytes were omitted. ExitCode
+// and ExitOK are always populated once Wait returns, even when the returned
+// error is non-nil.
 type Result struct {
 	// ID is the durable conversation identifier.
 	//
@@ -713,8 +714,13 @@ type Result struct {
 	Message string
 	// Output is the raw captured stdout, including line endings.
 	Output string
-	// Stderr is the raw captured stderr, including line endings.
+	// Stderr retains the trailing 256 KiB of captured stderr, including line
+	// endings. A protocol error may append a diagnostic after this tail.
 	Stderr string
+	// StderrTruncated reports whether any captured stderr bytes were omitted
+	// to retain the bounded tail. It is false for empty or complete capture,
+	// including capture that exactly fills the bound.
+	StderrTruncated bool
 	// ExitCode is the process exit code, or -1 when no process code is available.
 	ExitCode int
 	// ExitOK reports whether the conversation settled without an unexpected

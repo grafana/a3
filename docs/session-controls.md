@@ -90,7 +90,10 @@ number of retained events. A subscriber that falls behind receives
 This bounds event history, while the accumulated final reply remains available
 in `Result.Message`. `StreamDeltas` avoids repeated cumulative text copies.
 `DiscardOutput` and `OnStdoutLine` control raw stdout capture separately; stderr
-keeps a bounded tail. These options do not impose a total process memory limit.
+keeps its trailing 256 KiB in `Result.Stderr`. `Result.StderrTruncated` is true
+once tail retention omits any captured bytes, and false for empty or complete
+capture, including exactly 256 KiB. A protocol error can append a diagnostic
+after the retained tail. These options do not impose a total process memory limit.
 
 The AI UI adapter projects the additional events as named data parts, preserves
 question/task metadata, and starts a new text part after mid-turn commentary.

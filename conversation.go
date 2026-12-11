@@ -142,12 +142,14 @@ type Conversation struct {
 const maxCapturedStderrBytes = 256 << 10
 
 type boundedTailBuffer struct {
-	buf []byte
+	buf       []byte
+	truncated bool
 }
 
 func (b *boundedTailBuffer) writeLine(line string) {
 	need := len(line) + 1
 	if need >= maxCapturedStderrBytes {
+		b.truncated = b.truncated || len(b.buf) > 0 || need > maxCapturedStderrBytes
 		// Keep the trailing maxCapturedStderrBytes bytes of the single huge line.
 		tailLen := maxCapturedStderrBytes - 1
 		b.buf = append(b.buf[:0], line[len(line)-tailLen:]...)
@@ -155,6 +157,7 @@ func (b *boundedTailBuffer) writeLine(line string) {
 		return
 	}
 	if len(b.buf)+need > maxCapturedStderrBytes {
+		b.truncated = true
 		drop := len(b.buf) + need - maxCapturedStderrBytes
 		copy(b.buf, b.buf[drop:])
 		b.buf = b.buf[:len(b.buf)-drop]
@@ -677,6 +680,7 @@ func (r *Conversation) wait() {
 	}
 	r.stdout = bytes.Buffer{}
 	r.result.Stderr = r.stderr.takeString()
+	r.result.StderrTruncated = r.stderr.truncated
 	if r.protocolErr != nil && !strings.Contains(r.result.Stderr, r.protocolErr.Error()) {
 		if r.result.Stderr != "" && !strings.HasSuffix(r.result.Stderr, "\n") {
 			r.result.Stderr += "\n"

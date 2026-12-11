@@ -7,6 +7,7 @@ package a3
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,11 +28,15 @@ const ownerHelperEnv = "A3_OWNER_TEST_HELPER"
 func TestOwnerHelperProcess(t *testing.T) {
 	mode := os.Getenv(ownerHelperEnv)
 	switch mode {
-	case "exit", "hold", "hold-unmarked":
+	case "exit", "hold", "hold-unmarked", "hold-pipes", "hold-unmarked-pipes":
 		child := exec.Command(os.Args[0], "-test.run=^TestOwnerHelperProcess$")
 		child.Env = append(os.Environ(), ownerHelperEnv+"=serve")
-		if mode == "hold-unmarked" {
+		if strings.Contains(mode, "unmarked") {
 			child.Env = withoutOwnerMark(child.Env)
+		}
+		if strings.HasSuffix(mode, "-pipes") {
+			child.Stdout = os.Stdout
+			child.Stderr = os.Stderr
 		}
 		child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if err := child.Start(); err != nil {
@@ -134,6 +139,38 @@ func TestStopEndsOnlyItsOwnDetachedProcesses(t *testing.T) {
 	waitFor(t, func() bool { return !processAlive(server) }, "Stop left the turn's detached server running")
 	if !processAlive(kept) {
 		t.Fatal("Stop ended a process that another conversation left running")
+	}
+}
+
+func TestStopEndsDetachedChildrenHoldingCapturePipes(t *testing.T) {
+	for _, mode := range []string{"hold-pipes", "hold-unmarked-pipes"} {
+		for _, force := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/force=%v", mode, force), func(t *testing.T) {
+				client := New()
+				t.Cleanup(func() {
+					if err := client.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				finished, kept := startOwnerHelper(t, client, "exit")
+				if _, err := finished.Wait(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				stopped, server := startOwnerHelper(t, client, mode)
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+				defer cancel()
+				if err := stopped.Stop(ctx, force); err != nil {
+					t.Fatalf("Stop with a detached child holding capture pipes: %v", err)
+				}
+				if _, err := stopped.Wait(ctx); !errors.Is(err, ErrStopped) {
+					t.Fatalf("Wait after Stop = %v, want ErrStopped", err)
+				}
+				waitFor(t, func() bool { return !processAlive(server) }, "Stop left the detached child running")
+				if !processAlive(kept) {
+					t.Fatal("Stop ended another conversation's detached child")
+				}
+			})
+		}
 	}
 }
 

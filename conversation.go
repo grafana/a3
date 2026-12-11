@@ -621,7 +621,6 @@ func (r *Conversation) captureRPC(reader io.Reader, handleLine func(string)) {
 
 func (r *Conversation) wait() {
 	processErr := r.proc.Wait()
-	r.capWG.Wait()
 	// a stopped turn also ends what its CLI started outside the CLI's process group. A
 	// turn that ends normally leaves them running until Client.Close.
 	if r.wasStopped() {
@@ -635,6 +634,9 @@ func (r *Conversation) wait() {
 			r.setCaptureError(fmt.Errorf("end processes left by the stopped conversation: %w", err))
 		}
 	}
+	// Detached children can retain the capture pipes after the provider exits.
+	// End a stopped turn's children before waiting for those pipes to close.
+	r.capWG.Wait()
 	r.stopInteractions()
 	if r.claudeRPC != nil {
 		r.claudeRPC.DropUnansweredSteers()

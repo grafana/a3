@@ -205,12 +205,12 @@ func killRef(ref ProcessRef) (err error) {
 	if ref.PID <= 0 || ref.Start <= 0 {
 		return errors.New("proc: invalid process identity")
 	}
-	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, uint32(ref.PID))
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, uint32(ref.PID))
 	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		return nil
 	} // Already gone.
 	if err != nil {
-		return err
+		return fmt.Errorf("open process %d for identity cleanup: %w", ref.PID, err)
 	}
 	defer func() { err = errors.Join(err, windows.CloseHandle(handle)) }()
 	start, err := processStart(handle)
@@ -220,7 +220,25 @@ func killRef(ref ProcessRef) (err error) {
 	if start != ref.Start {
 		return nil
 	}
-	return windows.TerminateProcess(handle, 1)
+	state, err := windows.WaitForSingleObject(handle, 0)
+	if err != nil {
+		return err
+	}
+	if state == windows.WAIT_OBJECT_0 {
+		return nil
+	}
+	err = windows.TerminateProcess(handle, 1)
+	if err != nil {
+		// A concurrent Job termination can finish between the exit check and
+		// TerminateProcess, which reports access denied for an exited process.
+		// Only a signaled process handle establishes that cleanup succeeded.
+		state, waitErr := windows.WaitForSingleObject(handle, 1000)
+		if waitErr == nil && state == windows.WAIT_OBJECT_0 {
+			return nil
+		}
+		return fmt.Errorf("terminate process %d: %w", ref.PID, errors.Join(err, waitErr))
+	}
+	return nil
 }
 
 // Unmarked is a macOS-specific fallback; Windows tracks membership with jobs.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -150,5 +151,42 @@ func TestWindowsKillRefsLeavesADifferentProcessIdentityAlive(t *testing.T) {
 	// prevent termination even though the PID is live and accessible.
 	if err := KillRefs([]ProcessRef{{PID: os.Getpid(), Start: 1}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWindowsKillRefsAcceptsConfirmedExitedProcess(t *testing.T) {
+	p, err := start(t.Context(), Command{Path: "powershell.exe", Args: []string{"-NoProfile", "-Command", "Start-Sleep -Seconds 30"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(p.PID()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := windows.CloseHandle(h); err != nil {
+			t.Error(err)
+		}
+	}()
+	startTime, err := processStart(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := ProcessRef{PID: p.PID(), Start: startTime}
+	if err := p.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	var exitErr *exec.ExitError
+	if err := p.Wait(); err != nil && !errors.As(err, &exitErr) {
+		t.Fatal(err)
+	}
+	state, err := windows.WaitForSingleObject(h, 5000)
+	if err != nil || state != windows.WAIT_OBJECT_0 {
+		t.Fatalf("process did not exit: %d %v", state, err)
+	}
+	for range 2 {
+		if err := KillRefs([]ProcessRef{ref}); err != nil {
+			t.Errorf("already-exited identity cleanup: %v", err)
+		}
 	}
 }

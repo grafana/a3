@@ -321,19 +321,10 @@ package reference for every exported type and method.
 					<dd>&nbsp; &nbsp; <a href="#Conversation.IsRootThread">func (r *Conversation) IsRootThread(id ThreadID) bool</a></dd>
 				
 					
-					<dd>&nbsp; &nbsp; <a href="#Conversation.Steer">func (r *Conversation) Steer(ctx context.Context, text string) error</a></dd>
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#Conversation.SteerWithDrop">func (r *Conversation) SteerWithDrop(ctx context.Context, text string, dropped func()) error</a></dd>
-				
-					
 					<dd>&nbsp; &nbsp; <a href="#Conversation.Stop">func (r *Conversation) Stop(ctx context.Context, force bool) error</a></dd>
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#Conversation.Stream">func (r *Conversation) Stream(ctx context.Context) &lt;-chan StreamEvent</a></dd>
-				
-					
-					<dd>&nbsp; &nbsp; <a href="#Conversation.StreamDeltas">func (r *Conversation) StreamDeltas(ctx context.Context) &lt;-chan StreamEvent</a></dd>
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#Conversation.Wait">func (r *Conversation) Wait(ctx context.Context) (Result, error)</a></dd>
@@ -445,11 +436,6 @@ package reference for every exported type and method.
 			
 				
 				<dd><a href="#LifecycleEvent">type LifecycleEvent</a></dd>
-				
-				
-			
-				
-				<dd><a href="#MCPCall">type MCPCall</a></dd>
 				
 				
 			
@@ -591,8 +577,6 @@ package reference for every exported type and method.
 			
 				<a href="https://github.com/grafana/a3/blob/main/start.go">start.go</a>
 			
-				<a href="https://github.com/grafana/a3/blob/main/steer.go">steer.go</a>
-			
 				<a href="https://github.com/grafana/a3/blob/main/stream.go">stream.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/types.go">types.go</a>
@@ -650,10 +634,6 @@ package reference for every exported type and method.
     <span id="ErrInterruptUnavailable">ErrInterruptUnavailable</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: agent interrupt unavailable&#34;)
 )</pre>
 			
-				<p>ErrSteerUnsupported reports that the provider cannot accept input during a turn.
-
-				<pre>var <span id="ErrSteerUnsupported">ErrSteerUnsupported</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: steering unsupported&#34;)</pre>
-			
 				
 				<pre>var (
     <span class="comment">// ErrUnknownProvider is returned when Request.Provider is empty or not one</span>
@@ -666,7 +646,7 @@ package reference for every exported type and method.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16568:16981#L401">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16524:16846#L400">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -677,9 +657,7 @@ TextOffset is the Unicode rune offset after assistant text emitted before the
 update, allowing a UI to position activity among streamed text.
 
 			<pre>type ActivityEvent struct {
-<span id="ActivityEvent.MCP"></span>    <span class="comment">// MCP identifies the MCP tool and server when the provider supplies them.</span>
-    MCP *<a href="#MCPCall">MCPCall</a>
-<span id="ActivityEvent.ID"></span>    ID  <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="ActivityEvent.ID"></span>    ID <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="ActivityEvent.ThreadID"></span>    <span class="comment">// ThreadID identifies the thread that produced the activity. Use</span>
     <span class="comment">// Conversation.IsRootThread to determine whether it is the root thread.</span>
     ThreadID   <a href="#ThreadID">ThreadID</a>
@@ -706,7 +684,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15699:15723#L381">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15655:15679#L380">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -743,7 +721,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6313:6939#L159">Capabilities</a>
+			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=6269:6895#L158">Capabilities</a>
 				<a class="permalink" href="#Capabilities">&#xb6;</a>
 				
 				
@@ -783,7 +761,7 @@ authoritative because conversation state can change after a capability check.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=22173:22366#L547">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=21939:22132#L541">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -807,7 +785,7 @@ until the conversation finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=22705:22737#L564">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=22471:22503#L558">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -827,7 +805,7 @@ client when it is no longer needed to stop and release owned conversations.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=24891:24961#L645">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=24657:24727#L639">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -842,7 +820,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=23041:23071#L579">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=22807:22837#L573">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -982,7 +960,7 @@ opaque string is a legacy bundle or a valid native ID.
 		
 			
 			
-			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9282:9415#L228">ContinuationEvent</a>
+			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9238:9371#L227">ContinuationEvent</a>
 				<a class="permalink" href="#ContinuationEvent">&#xb6;</a>
 				
 				
@@ -1014,7 +992,7 @@ determines where this event appears relative to text and activities.
 		
 			
 			
-			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=897:2949#L20">Conversation</a>
+			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=897:2943#L20">Conversation</a>
 				<a class="permalink" href="#Conversation">&#xb6;</a>
 				
 				
@@ -1046,7 +1024,7 @@ goroutines unless a provider-specific transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3730:3764#L121">ID</a>
+				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=3724:3758#L121">ID</a>
 					<a class="permalink" href="#Conversation.ID">&#xb6;</a>
 					
 					
@@ -1061,7 +1039,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4898:4943#L159">Input</a>
+				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=4892:4937#L159">Input</a>
 					<a class="permalink" href="#Conversation.Input">&#xb6;</a>
 					
 					
@@ -1104,7 +1082,7 @@ ErrInteractionTransport and never expose response material.
 				
 			
 				
-				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=5520:5584#L174">InterruptAgent</a>
+				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=5514:5578#L174">InterruptAgent</a>
 					<a class="permalink" href="#Conversation.InterruptAgent">&#xb6;</a>
 					
 					
@@ -1123,7 +1101,7 @@ Exact commands and other providers return ErrInterruptUnsupported.
 				
 			
 				
-				<h3 id="Conversation.IsRootThread">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=2037:2090#L77">IsRootThread</a>
+				<h3 id="Conversation.IsRootThread">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=1421:1474#L58">IsRootThread</a>
 					<a class="permalink" href="#Conversation.IsRootThread">&#xb6;</a>
 					
 					
@@ -1161,36 +1139,7 @@ false
 				
 			
 				
-				<h3 id="Conversation.Steer">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=490:558#L6">Steer</a>
-					<a class="permalink" href="#Conversation.Steer">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (r *<a href="#Conversation">Conversation</a>) Steer(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, text <a href="https://pkg.go.dev/builtin#string">string</a>) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
-				<p>Steer asks Claude Code, Codex, Pi, or OpenCode to read text during the running turn.
-Cancellation stops waiting for acknowledgement. The provider may already
-have received the message. OpenCode acknowledges when its prompt completes.
-
-				
-				
-				
-			
-				
-				<h3 id="Conversation.SteerWithDrop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=757:849#L12">SteerWithDrop</a>
-					<a class="permalink" href="#Conversation.SteerWithDrop">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (r *<a href="#Conversation">Conversation</a>) SteerWithDrop(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, text <a href="https://pkg.go.dev/builtin#string">string</a>, dropped func()) <a href="https://pkg.go.dev/builtin#error">error</a></pre>
-				<p>SteerWithDrop also reports when Claude Code drops an acknowledged message
-before reading it. The callback may run concurrently and must not block.
-
-				
-				
-				
-			
-				
-				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=11534:11600#L440">Stop</a>
+				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=11528:11594#L440">Stop</a>
 					<a class="permalink" href="#Conversation.Stop">&#xb6;</a>
 					
 					
@@ -1222,21 +1171,7 @@ subscriber only; it does not stop the process.
 				
 			
 				
-				<h3 id="Conversation.StreamDeltas">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=680:755#L16">StreamDeltas</a>
-					<a class="permalink" href="#Conversation.StreamDeltas">&#xb6;</a>
-					
-					
-				</h3>
-				<pre>func (r *<a href="#Conversation">Conversation</a>) StreamDeltas(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>) &lt;-chan <a href="#StreamEvent">StreamEvent</a></pre>
-				<p>StreamDeltas replays and follows the same events as Stream, leaving TextEvent.Text
-empty for consumers that accumulate Delta themselves.
-
-				
-				
-				
-			
-				
-				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=10672:10736#L418">Wait</a>
+				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=10666:10730#L418">Wait</a>
 					<a class="permalink" href="#Conversation.Wait">&#xb6;</a>
 					
 					
@@ -1257,7 +1192,7 @@ completes.
 		
 			
 			
-			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7304:7943#L180">ConversationEvent</a>
+			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=7260:7899#L179">ConversationEvent</a>
 				<a class="permalink" href="#ConversationEvent">&#xb6;</a>
 				
 				
@@ -1302,7 +1237,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18807:19987#L460">ConversationInfo</a>
+			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18573:19753#L454">ConversationInfo</a>
 				<a class="permalink" href="#ConversationInfo">&#xb6;</a>
 				
 				
@@ -1359,7 +1294,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5427:5456#L141">ConversationState</a>
+			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5383:5412#L140">ConversationState</a>
 				<a class="permalink" href="#ConversationState">&#xb6;</a>
 				
 				
@@ -1394,7 +1329,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4247:4475#L105">Event</a>
+			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=4203:4431#L104">Event</a>
 				<a class="permalink" href="#Event">&#xb6;</a>
 				
 				
@@ -1429,7 +1364,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3557:3578#L86">EventType</a>
+			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=3513:3534#L85">EventType</a>
 				<a class="permalink" href="#EventType">&#xb6;</a>
 				
 				
@@ -1464,7 +1399,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=21039:21102#L523">Hook</a>
+			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=20805:20868#L517">Hook</a>
 				<a class="permalink" href="#Hook">&#xb6;</a>
 				
 				
@@ -1491,7 +1426,7 @@ the next event in the conversation. Returning nil keeps the incoming context.
 		
 			
 			
-			<h2 id="InteractionChoice">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12440:12915#L309">InteractionChoice</a>
+			<h2 id="InteractionChoice">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12396:12871#L308">InteractionChoice</a>
 				<a class="permalink" href="#InteractionChoice">&#xb6;</a>
 				
 				
@@ -1581,7 +1516,7 @@ ErrInteractionCompleted.
 		
 			
 			
-			<h2 id="InteractionEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11182:12320#L276">InteractionEvent</a>
+			<h2 id="InteractionEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11138:12276#L275">InteractionEvent</a>
 				<a class="permalink" href="#InteractionEvent">&#xb6;</a>
 				
 				
@@ -1635,7 +1570,7 @@ applies only to selected choice IDs.
 		
 			
 			
-			<h2 id="InteractionHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14875:14967#L361">InteractionHandler</a>
+			<h2 id="InteractionHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14831:14923#L360">InteractionHandler</a>
 				<a class="permalink" href="#InteractionHandler">&#xb6;</a>
 				
 				
@@ -1722,7 +1657,7 @@ interaction.
 		
 			
 			
-			<h2 id="InteractionKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10453:10480#L260">InteractionKind</a>
+			<h2 id="InteractionKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10409:10436#L259">InteractionKind</a>
 				<a class="permalink" href="#InteractionKind">&#xb6;</a>
 				
 				
@@ -1758,7 +1693,7 @@ payload.
 		
 			
 			
-			<h2 id="InteractionResponse">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13956:14285#L343">InteractionResponse</a>
+			<h2 id="InteractionResponse">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13912:14241#L342">InteractionResponse</a>
 				<a class="permalink" href="#InteractionResponse">&#xb6;</a>
 				
 				
@@ -1902,7 +1837,7 @@ interaction ID.
 		
 			
 			
-			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=20072:20093#L496">Lifecycle</a>
+			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19838:19859#L490">Lifecycle</a>
 				<a class="permalink" href="#Lifecycle">&#xb6;</a>
 				
 				
@@ -1936,7 +1871,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=20578:20688#L510">LifecycleEvent</a>
+			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=20344:20454#L504">LifecycleEvent</a>
 				<a class="permalink" href="#LifecycleEvent">&#xb6;</a>
 				
 				
@@ -1966,30 +1901,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="MCPCall">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17087:17119#L419">MCPCall</a>
-				<a class="permalink" href="#MCPCall">&#xb6;</a>
-				
-				
-			</h2>
-			<p>MCPCall describes the tool and server behind an MCP activity.
-
-			<pre>type MCPCall = <a href="https://pkg.go.dev/github.com/grafana/a3/internal/providers">providers</a>.<a href="https://pkg.go.dev/github.com/grafana/a3/internal/providers#MCPCall">MCPCall</a></pre>
-
-			
-
-			
-
-			
-			
-			
-
-			
-
-			
-		
-			
-			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=23924:23949#L615">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=23690:23715#L609">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -2008,7 +1920,7 @@ lifecycle callback.
 
 			
 				
-				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=24222:24253#L624">WithHook</a>
+				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=23988:24019#L618">WithHook</a>
 					<a class="permalink" href="#WithHook">&#xb6;</a>
 					
 					
@@ -2022,7 +1934,7 @@ every conversation.
 				
 			
 				
-				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=24537:24599#L635">WithInteractionHandler</a>
+				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=24303:24365#L629">WithInteractionHandler</a>
 					<a class="permalink" href="#WithInteractionHandler">&#xb6;</a>
 					
 					
@@ -2040,7 +1952,7 @@ Request.InteractionHandler overrides it.
 		
 			
 			
-			<h2 id="PermissionAutoreply">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1182:1213#L34">PermissionAutoreply</a>
+			<h2 id="PermissionAutoreply">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1138:1169#L33">PermissionAutoreply</a>
 				<a class="permalink" href="#PermissionAutoreply">&#xb6;</a>
 				
 				
@@ -2184,7 +2096,7 @@ ErrPermissionAutoreplyUnsupported.
 		
 			
 			
-			<h2 id="PermissionEffect">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12996:13024#L323">PermissionEffect</a>
+			<h2 id="PermissionEffect">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12952:12980#L322">PermissionEffect</a>
 				<a class="permalink" href="#PermissionEffect">&#xb6;</a>
 				
 				
@@ -2223,7 +2135,7 @@ ErrPermissionAutoreplyUnsupported.
 		
 			
 			
-			<h2 id="Provider">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=399:419#L9">Provider</a>
+			<h2 id="Provider">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=355:375#L8">Provider</a>
 				<a class="permalink" href="#Provider">&#xb6;</a>
 				
 				
@@ -2319,7 +2231,7 @@ reported as unavailable entries instead of errors.
 		
 			
 			
-			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=2028:3489#L52">Request</a>
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=1984:3445#L51">Request</a>
 				<a class="permalink" href="#Request">&#xb6;</a>
 				
 				
@@ -2377,7 +2289,7 @@ are native provider arguments and are passed after the arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17427:18685#L427">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17193:18451#L421">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
@@ -2433,7 +2345,7 @@ non-nil.
 		
 			
 			
-			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9856:9874#L244">Status</a>
+			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9812:9830#L243">Status</a>
 				<a class="permalink" href="#Status">&#xb6;</a>
 				
 				
@@ -2470,7 +2382,7 @@ interaction.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5293:5338#L136">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=5249:5294#L135">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
@@ -2515,7 +2427,7 @@ and InteractionEvent values with a type switch:
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8360:8773#L207">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=8316:8729#L206">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				
@@ -2553,7 +2465,7 @@ message, so callers can use the same API either way.
 		
 			
 			
-			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15285:15604#L368">ThreadEvent</a>
+			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15241:15560#L367">ThreadEvent</a>
 				<a class="permalink" href="#ThreadEvent">&#xb6;</a>
 				
 				
@@ -2588,7 +2500,7 @@ not duplicated here; TextEvent and ActivityEvent use ThreadID to attribute it.
 		
 			
 			
-			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9746:9766#L240">ThreadID</a>
+			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9702:9722#L239">ThreadID</a>
 				<a class="permalink" href="#ThreadID">&#xb6;</a>
 				
 				

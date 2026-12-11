@@ -3,9 +3,9 @@ title: Providers
 layout: page
 ---
 
-a3 runs seven production coding-agent providers behind the root `a3.Provider`
-string type. Select one with `a3.Claude`, `a3.Codex`, `a3.Gemini`,
-`a3.Cursor`, `a3.Qwen`, `a3.Opencode`, or `a3.Pi`.
+a3 runs eight production agent providers behind the root `a3.Provider` string
+type. Select one with `a3.Claude`, `a3.Codex`, `a3.Gemini`, `a3.Cursor`,
+`a3.Qwen`, `a3.Opencode`, `a3.Pi`, or `a3.GrafanaAssistant`.
 
 Provider-specific command construction, resume behavior, structured event
 parsing, continuation capture, and error interpretation live in a3's internal
@@ -25,10 +25,92 @@ used by `Request.Codex`.
 | Qwen | `qwen` | `A3_QWEN_BIN` | Agent Client Protocol | `session/load` |
 | OpenCode | `opencode` | `A3_OPENCODE_BIN` | Agent Client Protocol | `session/load` |
 | Pi | `pi` | `A3_PI_BIN` | JSONL RPC | `--session <session-id>` |
+| Grafana Assistant | `gcx` | `A3_GCX_BIN` | Assistant NDJSON over gcx | `--context-id <context-id>` |
 
 `Request.CommandPath` overrides both the environment setting and the default
 binary. `Request.ExtraArgs` remains the escape hatch for provider-native
 arguments that a3 does not manage itself.
+
+## Grafana Assistant through gcx
+
+`a3.GrafanaAssistant` is the provider name exposed by a3. It runs the `gcx`
+binary and targets gcx's `grafana_assistant_cli` backend agent; these two names
+are intentionally different. Install `gcx`, then authenticate a Grafana Cloud
+stack with browser OAuth before starting a request:
+
+```sh
+gcx login my-stack \
+  --server https://YOUR-STACK.grafana.net \
+  --oauth
+
+a3 ask --provider grafana-assistant "What alerts are firing?"
+```
+
+OAuth requires `grafana-assistant-app.tokens.gcx:access`, normally supplied by
+the gcx User role to Viewer-or-higher users. Assistant access through gcx does
+not support service-account tokens, so this provider is not suitable for an
+ordinary unattended GitHub Actions login. See Grafana's [gcx authentication
+documentation](https://grafana.com/docs/grafana/latest/as-code/observability-as-code/grafana-cli/gcx/configuration/).
+
+The provider invokes the stable explicit JSON stream:
+
+```text
+gcx assistant prompt --agent-id grafana_assistant_cli --json \
+  [--context-id <continuation>] -- <prompt>
+```
+
+Each streamed `contextId` becomes an a3 `Continuation`. Pass
+`Result.Continuation` into a later request to continue the conversation:
+
+```go
+first, err := client.Ask(ctx, a3.Request{
+	Provider: a3.GrafanaAssistant,
+	Prompt:   "What alerts are firing?",
+})
+if err != nil {
+	return err
+}
+
+followUp, err := client.Ask(ctx, a3.Request{
+	Provider:     a3.GrafanaAssistant,
+	Continuation: first.Continuation,
+	Prompt:       "Investigate the most urgent one.",
+})
+```
+
+a3 deliberately uses explicit `--context-id`, not gcx's `--continue`, because
+gcx stores only one user-global persisted last context and concurrent
+conversations can replace it. `--json`, `--no-stream`, `--agent`, `--agent-id`,
+`--context-id`, and `--continue` are transport-owned and rejected in
+`Request.ExtraArgs`. Other gcx flags, such as `--timeout`, `--context`, and
+`--config`, remain available through `Request.ExtraArgs` or their prefixed CLI
+forms, for example `--grafana-assistant-timeout 60`.
+
+This integration is intentionally one-shot:
+
+- `Capabilities` is empty. Continue with a new request rather than writing a
+  live follow-up to `Conversation.Input()`; writes return
+  `ErrFollowUpUnsupported`.
+- gcx machine output auto-denies Assistant approval requests and omits the IDs
+  needed for a3 to answer them, so interactions and permission autoreply are
+  unsupported.
+- Stopping the gcx subprocess closes the local request, but gcx has no prompt
+  task-cancellation command and the remote task can continue processing.
+- The Assistant can use its Grafana-side tools, but gcx exposes only tool names,
+  without stable call IDs or completion events. a3 therefore does not fabricate
+  `ActivityEvent` values for them.
+- `Request.Workdir` controls the gcx subprocess and config discovery only. It
+  does not give the remote Assistant access to local files, commands, or the
+  checkout. `Request.Model` is rejected because gcx Assistant has no model
+  selector.
+
+Use `a3 ask` for the CLI workflow. `a3 run` can start the same one-shot prompt,
+but typed stdin cannot become a live follow-up. Assistant requests consume
+billable Grafana Assistant tokens.
+
+The `grafana/a3` GitHub Action deliberately does not install gcx: Assistant's
+browser OAuth requirement is incompatible with its ordinary unattended
+provider-login workflow.
 
 ## Agent Client Protocol providers
 
@@ -84,6 +166,7 @@ prompts from plain process output.
 | Qwen | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
 | OpenCode | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
 | Pi | Yes | Extension UI select, confirm, input, and editor requests | One offered choice, text for input/editor, or cancel |
+| Grafana Assistant | No | gcx machine mode auto-denies Assistant approvals | None |
 
 ACP permission prompts offer only the options the agent supplies, so `AllowText`
 is always false for them and applications must not invent a free-text answer.
@@ -191,6 +274,7 @@ identifies child work inside the current conversation and is not a resume token.
 | Qwen | No | No | Qwen has sub-agent hooks, but a3 does not consume a separate hook transport. |
 | OpenCode | No | No | Child sessions are not mapped from a3's current JSON process stream. |
 | Pi | No | No | Sub-agent behavior is extension-dependent and has no stable core RPC mapping in a3. |
+| Grafana Assistant | No | No | gcx exposes no child-agent identity in its Assistant stream. |
 
 Providers without structured child identity keep their existing output. a3
 does not infer or fabricate thread IDs. Consumers should therefore treat child
@@ -242,6 +326,7 @@ depend on when the native CLI or protocol reveals an ID:
 | Qwen | Session ID | Yes, from `session_id` in stream JSON | Expected when Qwen emits `session_id`; otherwise it does not fire | The first structured record carrying `session_id`, often the first streamed content record |
 | OpenCode | Session ID | Yes, from `sessionID` in JSON output | Expected when OpenCode emits `sessionID`; otherwise it does not fire | The first JSON output record carrying `sessionID`, often a text or tool record |
 | Pi | Session ID | Yes, from `sessionId` in RPC state | Expected after a successful state response that includes `sessionId`; otherwise it does not fire | The `get_state` response after the turn settles |
+| Grafana Assistant | Context ID | Yes, from `contextId` in gcx JSON events | Expected when gcx emits the initial Assistant status or message; otherwise it does not fire | Usually the first working status from the Assistant stream |
 
 For a resumed conversation, a non-empty `Request.Continuation` is already
 known. a3 emits its `ContinuationEvent` promptly after the running lifecycle

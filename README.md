@@ -1,6 +1,7 @@
 <p align="left"><img alt="a3 Signal Echo logo" src="docs/assets/a3-logo-transparent.png" width="160"></p>
 
-a3 (Agent Abstraction API) is a Go API for local coding-agent CLIs.
+a3 (Agent Abstraction API) is a Go API for CLI-backed agents, including local
+coding agents and Grafana Assistant through `gcx`.
 For direct cloud model APIs, use [grafana/ai-sdk](https://github.com/grafana/ai-sdk).
 
 ## License
@@ -100,10 +101,18 @@ Provider-neutral conversations · Streamed events · [Provider interactions](doc
 | Qwen | Yes | — | Yes | Yes | Permission |
 | OpenCode | Yes | — | Yes | Yes | Permission |
 | Pi | Yes | — | Yes | Yes | Selection, text, editor |
+| Grafana Assistant | Yes | — | — | — | — |
 
 Gemini, Cursor, Qwen, and OpenCode run over the [Agent Client
 Protocol](https://agentclientprotocol.com), so one shared a3 runtime gives all
 four the same prompts, cancellation, and session resume.
+
+Grafana Assistant is an intentionally narrower provider. It streams one
+observability prompt through `gcx`, resumes with the returned Assistant context
+ID, and requires an existing browser OAuth login. It has no local checkout
+access, live stdin follow-up, structured approval bridge, or remote task
+cancellation. See [provider compatibility](docs/providers.md#grafana-assistant-through-gcx)
+for setup and limitations.
 
 See [provider compatibility](docs/providers.md) for the native mappings and
 event timing behind this summary.

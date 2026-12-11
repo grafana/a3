@@ -135,6 +135,9 @@ func processCapabilities(provider Provider, native bool) Capabilities {
 	if !native {
 		return Capabilities{FollowUp: true}
 	}
+	if provider == GrafanaAssistant {
+		return Capabilities{}
+	}
 	return Capabilities{
 		Interrupt:              provider == Codex || provider == Pi || usesACP(provider),
 		FollowUp:               provider != Codex,

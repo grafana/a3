@@ -31,6 +31,7 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 		{provider: Qwen, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true, PermissionInteractions: true}},
 		{provider: Opencode, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true, PermissionInteractions: true}},
 		{provider: Pi, want: Capabilities{Interrupt: true, FollowUp: true, Interactions: true}},
+		{provider: GrafanaAssistant, want: Capabilities{}},
 		{provider: TestEcho, want: Capabilities{FollowUp: true, Interactions: true, PermissionInteractions: true}},
 	}
 	for _, tt := range tests {
@@ -67,6 +68,38 @@ func TestProcessSupportMatchesNativeTransport(t *testing.T) {
 				t.Fatalf("process events = %d, want running, terminal", processEvents)
 			}
 		})
+	}
+}
+
+func TestProcessInputRejectsUnsupportedFollowUp(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeRunner()
+	client, cleanup := newTestClient(withProcessRunner(fake))
+	defer cleanup()
+	conversation, err := client.Start(context.Background(), Request{
+		Provider: GrafanaAssistant,
+		Prompt:   "What alerts are firing?",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subprocess := fake.waitForProcess(t)
+	<-conversation.ready
+
+	if _, err := conversation.Input().Write([]byte("Investigate the most urgent one")); !errors.Is(err, ErrFollowUpUnsupported) {
+		t.Fatalf("Input Write error = %v, want ErrFollowUpUnsupported", err)
+	}
+	if got := subprocess.stdin.String(); got != "" {
+		t.Fatalf("stdin = %q, want no unsupported follow-up", got)
+	}
+	if err := conversation.Input().Close(); err != nil {
+		t.Fatalf("Input Close error = %v", err)
+	}
+
+	subprocess.finish(nil)
+	if _, err := conversation.Wait(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
 

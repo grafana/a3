@@ -5,6 +5,8 @@ package proc
 import (
 	"bufio"
 	"context"
+	"errors"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -101,5 +103,20 @@ func TestWindowsJobClosePreservesBackgroundChildOnNormalExit(t *testing.T) {
 	}
 	if event != uint32(windows.WAIT_TIMEOUT) {
 		t.Fatalf("expected background child %d to stay alive after normal Wait, got event=%d", childPID, event)
+	}
+}
+
+func TestWindowsOwnershipRejectsUnsafeOrUnsupportedRequests(t *testing.T) {
+	if err := KillOwned(""); err == nil {
+		t.Error("KillOwned accepted empty owner")
+	}
+	if _, err := OwnedProcesses(""); err == nil {
+		t.Error("OwnedProcesses accepted empty owner")
+	}
+	if _, err := Descendants(os.Getpid()); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("unmanaged Descendants = %v, want ErrUnsupported", err)
+	}
+	if err := KillRefs([]ProcessRef{{PID: -1, Start: 1}}); err == nil {
+		t.Error("KillRefs accepted invalid process identity")
 	}
 }

@@ -80,6 +80,20 @@ func startOwnerHelperWith(t *testing.T, ctx context.Context, client *Client, mod
 }
 
 func TestCloseEndsProcessesThatFinishedConversationsLeft(t *testing.T) {
+	unrelated := exec.Command(os.Args[0], "-test.run=^TestOwnerHelperProcess$")
+	unrelated.Env = append(os.Environ(), ownerHelperEnv+"=serve")
+	if err := unrelated.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := unrelated.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Error(err)
+		}
+		var exitErr *exec.ExitError
+		if err := unrelated.Wait(); err != nil && !errors.As(err, &exitErr) {
+			t.Error(err)
+		}
+	})
 	client := New()
 	conversation, server := startOwnerHelper(t, client, "exit")
 	if _, err := conversation.Wait(t.Context()); err != nil {
@@ -93,6 +107,13 @@ func TestCloseEndsProcessesThatFinishedConversationsLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return !processAlive(server) }, "Close left the detached server running")
+	if !processAlive(unrelated.Process.Pid) {
+		t.Error("Close ended an unrelated process")
+	}
+	if err := client.Close(); err != nil {
+		t.Errorf("second Close: %v", err)
+	}
+
 }
 
 func TestStopEndsOnlyItsOwnDetachedProcesses(t *testing.T) {

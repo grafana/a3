@@ -14,7 +14,7 @@ for module in "$repo_root/go.mod" "$repo_root/cmd/a3/go.mod" "$repo_root/instrum
   fi
 done
 
-if [[ "$(grep -c 'go-version-file: go.work' "$workflow")" -ne 5 ]]; then
+if [[ "$(grep -c 'go-version-file: go.work' "$workflow")" -ne 6 ]]; then
   echo "all Go CI jobs must select the workspace toolchain" >&2
   exit 1
 fi

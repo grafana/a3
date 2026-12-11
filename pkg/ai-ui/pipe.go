@@ -211,6 +211,9 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 		}
 		return p.write(chunk{Type: chunkTextDelta, ID: p.textID, Delta: event.Delta})
 	case a3.TextEndEvent:
+		if event.ThreadID != "" {
+			return nil
+		}
 		return p.endText()
 	case a3.ReasoningEvent:
 		data, err := newDataChunk(Data{Name: "reasoning", Value: event})

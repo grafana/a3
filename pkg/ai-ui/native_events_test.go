@@ -52,6 +52,33 @@ func TestTextEndSeparatesAssistantParts(t *testing.T) {
 	}
 }
 
+func TestChildTextEndDoesNotSplitRootAssistantPart(t *testing.T) {
+	response := httptest.NewRecorder()
+	_, err := PipeStream(context.Background(), response, chunkStream(
+		Event(a3.TextEvent{ID: "root-message", Delta: "before"}),
+		Event(a3.TextEndEvent{ID: "child-message", ThreadID: "child"}),
+		Event(a3.TextEvent{ID: "root-message", Delta: "after"}),
+		Finish(a3.Result{}, nil),
+	), ChatOptions{MessageID: "assistant", TextPartID: "text"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`{"type":"start","messageId":"assistant"}`,
+		`{"type":"start-step"}`,
+		`{"type":"text-start","id":"text"}`,
+		`{"type":"text-delta","id":"text","delta":"before"}`,
+		`{"type":"text-delta","id":"text","delta":"after"}`,
+		`{"type":"text-end","id":"text"}`,
+		`{"type":"finish-step"}`,
+		`{"type":"finish","finishReason":"stop"}`,
+		`[DONE]`,
+	}
+	if got := sseData(response.Body.String()); !equalStrings(got, want) {
+		t.Fatalf("frames = %#v, want %#v", got, want)
+	}
+}
+
 func TestStructuredQuestionsAndTaskMetadataAreProjected(t *testing.T) {
 	response := httptest.NewRecorder()
 	_, err := PipeStream(context.Background(), response, chunkStream(

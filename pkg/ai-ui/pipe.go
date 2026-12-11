@@ -39,8 +39,8 @@ func Event(event a3.StreamEvent) Chunk {
 }
 
 // NamedData projects one application-owned named data update. The activity,
-// continuation, conversation, and interaction names are reserved for
-// normalized a3 stream events.
+// continuation, conversation, interaction and concrete a3.<name> library
+// event names are reserved; other names, including other a3.* names, are allowed.
 func NamedData(data Data) Chunk {
 	return Chunk{kind: projectData, data: data}
 }
@@ -216,67 +216,67 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 		}
 		return p.endText()
 	case a3.ReasoningEvent:
-		data, err := newDataChunk(Data{Name: "reasoning", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.reasoning", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.ContextUsageEvent:
-		data, err := newDataChunk(Data{Name: "contextUsage", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.contextUsage", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.CompactionEvent:
-		data, err := newDataChunk(Data{Name: "compaction", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.compaction", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.NoticeEvent:
-		data, err := newDataChunk(Data{Name: "notice", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.notice", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.ExtensionStatusEvent:
-		data, err := newDataChunk(Data{Name: "extensionStatus", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.extensionStatus", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.ExtensionWidgetEvent:
-		data, err := newDataChunk(Data{Name: "extensionWidget", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.extensionWidget", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.EditorTextEvent:
-		data, err := newDataChunk(Data{Name: "editorText", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.editorText", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.SessionOptionsEvent:
-		data, err := newDataChunk(Data{Name: "sessionOptions", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.sessionOptions", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.SessionTreeEvent:
-		data, err := newDataChunk(Data{Name: "sessionTree", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.sessionTree", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.ReplayGapEvent:
-		data, err := newDataChunk(Data{Name: "replayGap", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.replayGap", Value: event})
 		if err != nil {
 			return err
 		}
 		return p.write(data)
 	case a3.SessionBusyEvent:
-		data, err := newDataChunk(Data{Name: "sessionBusy", Value: event})
+		data, err := newDataChunk(Data{Name: "a3.sessionBusy", Value: event})
 		if err != nil {
 			return err
 		}
@@ -523,7 +523,8 @@ func (p *projector) write(value chunk) error {
 
 func newApplicationDataChunk(data Data) (chunk, error) {
 	switch data.Name {
-	case "activity", "continuation", "conversation", "interaction", "reasoning", "contextUsage", "compaction", "notice", "extensionStatus", "extensionWidget", "editorText", "sessionOptions", "sessionTree", "replayGap", "sessionBusy":
+	case "activity", "continuation", "conversation", "interaction",
+		"a3.reasoning", "a3.contextUsage", "a3.compaction", "a3.notice", "a3.extensionStatus", "a3.extensionWidget", "a3.editorText", "a3.sessionOptions", "a3.sessionTree", "a3.replayGap", "a3.sessionBusy":
 		return chunk{}, fmt.Errorf("ai-ui: data name %s is reserved for A3 stream events", data.Name)
 	}
 	dataChunk, err := newDataChunk(data)

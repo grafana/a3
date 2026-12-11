@@ -133,8 +133,44 @@ persistent `data-activity`, and an `InteractionEvent` becomes persistent
 by `InteractionReplies`; terminal response data is omitted whenever `secret` is
 true. `NamedData` emits application-owned `data-{name}` updates but reserves
 `conversation`, `continuation`, `activity`, and `interaction` for a3's
-normalized schemas. `FinishMetadata` lets a durable stream replace partial
-message metadata with settled metadata on the final chunk.
+normalized schemas. New library events use the following literal names; only
+these concrete keys are additionally reserved:
+
+| Go event | Data name | Wire part type |
+| --- | --- | --- |
+| `ReasoningEvent` | `a3.reasoning` | `data-a3.reasoning` |
+| `ContextUsageEvent` | `a3.contextUsage` | `data-a3.contextUsage` |
+| `CompactionEvent` | `a3.compaction` | `data-a3.compaction` |
+| `NoticeEvent` | `a3.notice` | `data-a3.notice` |
+| `ExtensionStatusEvent` | `a3.extensionStatus` | `data-a3.extensionStatus` |
+| `ExtensionWidgetEvent` | `a3.extensionWidget` | `data-a3.extensionWidget` |
+| `EditorTextEvent` | `a3.editorText` | `data-a3.editorText` |
+| `SessionOptionsEvent` | `a3.sessionOptions` | `data-a3.sessionOptions` |
+| `SessionTreeEvent` | `a3.sessionTree` | `data-a3.sessionTree` |
+| `ReplayGapEvent` | `a3.replayGap` | `data-a3.replayGap` |
+| `SessionBusyEvent` | `a3.sessionBusy` | `data-a3.sessionBusy` |
+
+The existing `data-conversation`, `data-continuation`, `data-activity`,
+`data-interaction` and `data-thread` spellings stay unchanged. Bare names such as
+`notice` remain available to applications, so an application `data-notice` and
+library `data-a3.notice` can appear in the same stream. Other `a3.*` names are
+also available unless explicitly reserved above.
+
+Vercel treats the entire suffix after `data-` as a literal key. Match
+`part.type === "data-a3.notice"` in a browser consumer and use the quoted key
+`"a3.notice"` in `UIMessage` data types and `dataSchemas`/`dataPartSchemas`;
+it is not a nested `a3.notice` property path:
+
+```ts
+type ChatMessage = UIMessage<unknown, {
+  notice: { message: string }; // application-owned
+  "a3.notice": { id: string; level: string; title: string; message: string;
+    source: string; customType: string };
+}>;
+```
+
+`FinishMetadata` lets a durable stream replace partial message metadata with
+settled metadata on the final chunk.
 `PipeStream` returns when it receives a terminal `Finish` or `Abort`; a source
 that closes without one returns an error. Detailed errors remain in the return
 value while only `PublicError` is sent to the browser.
@@ -231,4 +267,13 @@ The wire fixtures are tested in Go and against the pinned Vercel client itself:
 ```sh
 go test ./pkg/ai-ui
 (cd pkg/ai-ui/testdata && npm ci && npm test)
+```
+
+`testdata/namespaced-events.sse` is checked against the Go projector and the
+pinned Vercel SDK transport, runtime message parts and literal schema keys.
+`testdata/namespace-types.ts` also checks the SDK's TypeScript data-part types;
+with an existing TypeScript compiler, run from `testdata`:
+
+```sh
+tsc --noEmit --strict --skipLibCheck --module NodeNext --target ES2022 namespace-types.ts
 ```

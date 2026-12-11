@@ -3,6 +3,7 @@ package aiui
 import (
 	"context"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -28,11 +29,14 @@ func TestNativeEventsRemainProjectable(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(response.Body.String(), `"type":"data-`+test.name+`"`) {
+			if !strings.Contains(response.Body.String(), `"type":"data-a3.`+test.name+`"`) {
 				t.Fatalf("missing %s event: %s", test.name, response.Body.String())
 			}
-			if _, err := newApplicationDataChunk(Data{Name: test.name, Value: "spoof"}); err == nil {
+			if _, err := newApplicationDataChunk(Data{Name: "a3." + test.name, Value: "spoof"}); err == nil {
 				t.Fatal("core event name available to application data")
+			}
+			if _, err := newApplicationDataChunk(Data{Name: test.name, Value: "application-owned"}); err != nil {
+				t.Fatalf("previously valid application name rejected: %v", err)
 			}
 		})
 	}
@@ -94,5 +98,24 @@ func TestStructuredQuestionsAndTaskMetadataAreProjected(t *testing.T) {
 	}
 	if strings.Contains(body, "credential-secret") {
 		t.Fatal("secret answer was projected")
+	}
+}
+
+func TestApplicationNoticeAndLibraryNoticeShareStream(t *testing.T) {
+	response := httptest.NewRecorder()
+	_, err := PipeStream(context.Background(), response, chunkStream(
+		NamedData(Data{Name: "notice", ID: "application-1", Value: map[string]string{"message": "application notice"}}),
+		Event(a3.NoticeEvent{ID: "library-1", Level: "info", Message: "library notice"}),
+		Finish(a3.Result{}, nil),
+	), ChatOptions{MessageID: "namespace-test", InitialData: []Data{{Name: "a3.application", Value: "still application-owned"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile("testdata/namespaced-events.sse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := response.Body.String(), string(fixture)+"\n"; got != want {
+		t.Fatalf("body:\n%s\nwant:\n%s", got, want)
 	}
 }

@@ -84,41 +84,69 @@ func (r *Conversation) SteerWithDrop(ctx context.Context, text string, dropped f
 	return nil
 }
 
-// PromptRunning reports that an ACP agent works on the turn's prompt: its
-// session exists, and the prompt reached the agent and has no answer yet. It
-// reports false for the other providers, and before the conversation is
-// ready.
-func (r *Conversation) PromptRunning() bool {
-	select {
-	case <-r.ready:
-	default:
-		return false
-	}
-	return r.acpRPC != nil && r.acpRPC.PromptRunning()
+// SupportedValue is a boolean observation from a supported conversation transport.
+// Supported reports capability, independently of readiness or current activity.
+// When Supported is false, Value is false. When Supported is true, Value reports
+// whether the condition has been observed; false does not establish inactivity
+// while startup is incomplete or provider state is unknown. This two-field type
+// cannot distinguish an unknown observation from an observed false condition.
+type SupportedValue struct {
+	Value     bool
+	Supported bool
 }
 
-// BackgroundOnly reports that the provider ended its reply and runs on only
-// for its background work, as Claude Code does for its background tasks
-// after its result. Its turn then takes a steered message as a new reply. It
-// reports false for the other providers, before the conversation is ready
-// and after it finished.
-func (r *Conversation) BackgroundOnly() bool {
-	select {
-	case <-r.ready:
-	default:
-		return false
+// PromptRunning reports whether the native ACP transport observes an unanswered
+// prompt in an existing session. Supported is true for native ACP conversations
+// (Gemini, Cursor, Qwen, OpenCode and Antigravity), including before readiness and
+// after completion. Exact commands and other providers return the zero value.
+// Value is false before readiness, without a runtime, and after completion; during
+// startup or protocol failure this is not proof that the agent is idle.
+func (r *Conversation) PromptRunning() SupportedValue {
+	value := SupportedValue{Supported: r.native && usesACP(r.req.Provider)}
+	if !value.Supported {
+		return value
 	}
 	select {
 	case <-r.done:
-		return false
+		return value
 	default:
 	}
-	return r.claudeRPC != nil && r.claudeRPC.BackgroundOnly()
+	select {
+	case <-r.ready:
+		value.Value = r.acpRPC != nil && r.acpRPC.PromptRunning()
+	default:
+	}
+	return value
+}
+
+// BackgroundOnly reports whether the native Claude Code transport observes that
+// every reply ended while background tasks keep its input open for a steered
+// message. Supported is true for native Claude Code conversations, including
+// before readiness and after completion. Exact commands and other providers
+// return the zero value. Value is false before readiness, without a runtime, and
+// after completion; during startup or protocol failure this is not proof that
+// there is no background work.
+func (r *Conversation) BackgroundOnly() SupportedValue {
+	value := SupportedValue{Supported: r.native && r.req.Provider == Claude}
+	if !value.Supported {
+		return value
+	}
+	select {
+	case <-r.done:
+		return value
+	default:
+	}
+	select {
+	case <-r.ready:
+		value.Value = r.claudeRPC != nil && r.claudeRPC.BackgroundOnly()
+	default:
+	}
+	return value
 }
 
 // OnBackgroundOnly sets the function that hears each time the provider ends
 // a reply while it runs on for background work; BackgroundOnly then reports
-// true. fn runs on the provider's reader goroutine, so it must not block.
+// Value true with Supported true. fn runs on the provider's reader goroutine, so it must not block.
 // Providers other than Claude Code never call it.
 func (r *Conversation) OnBackgroundOnly(fn func()) {
 	r.backgroundOnlyMu.Lock()

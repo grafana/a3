@@ -376,6 +376,41 @@ Use `SteerWithDrop` when you need to hear that Claude Code discarded a queued
 message before reading it. Keep the callback short. It can run on the provider's
 reader goroutine.
 
+### Observing prompt and background work
+
+`Conversation.PromptRunning()` and `Conversation.BackgroundOnly()` return the
+non-generic `a3.SupportedValue` (`Value bool`, `Supported bool`). `Supported`
+denotes transport capability, including during startup and after completion:
+
+| Getter | Supported native conversations |
+| --- | --- |
+| `PromptRunning` | ACP: Gemini, Cursor, Qwen, OpenCode, Antigravity |
+| `BackgroundOnly` | Claude Code |
+
+Other providers and exact `StartCommand` conversations return the zero value.
+`Value` is true only when the transport observes the condition: an unanswered
+ACP prompt in an existing session, or all Claude replies ended while background
+tasks keep input open. It is false before readiness, without a runtime, and after
+completion. During startup or protocol failure, false means no positive
+observation; it does **not** confirm that the agent is idle. The two booleans
+cannot distinguish unknown state from an observed false condition. These getters
+are observations, not completion signals; retain the existing `Wait` lifecycle.
+
+Migration from the previous boolean getters: check `Supported` before consuming
+`Value`. Replace `if conversation.PromptRunning()` with:
+
+```go
+if state := conversation.PromptRunning(); state.Supported && state.Value {
+    // The ACP transport observes an unanswered prompt.
+}
+if state := conversation.BackgroundOnly(); state.Supported && state.Value {
+    // Claude Code answered every message and still runs background work.
+}
+```
+
+Code needing to display unknown separately must keep its own lifecycle/error
+context; `Supported` must never be treated as a readiness or activity flag.
+
 ## Native sessions, attachments and MCP Apps
 
 See [session controls](session-controls.md) for structured questions, native

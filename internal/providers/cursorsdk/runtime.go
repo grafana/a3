@@ -25,7 +25,7 @@ type Config struct {
 	Workdir        string
 	Model          string
 	Mode           string
-	Sandbox        bool
+	Sandbox        *bool
 	LocalNetwork   bool
 	AutoReview     bool
 	SettingSources []string

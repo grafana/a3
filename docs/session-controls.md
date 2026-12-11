@@ -89,6 +89,39 @@ On other platforms, ownership inspection and cleanup return errors matching
 descendant cleanup. Process inspection and termination failures are returned,
 not treated as an empty process inventory.
 
+## Cursor SDK sandbox selection
+
+`pkg/cursorsdk.Sandbox` is a provider-specific tri-state option on the existing
+flat `Request.CursorSDK` field; no constructor is required:
+
+```go
+request := a3.Request{
+    Provider: a3.CursorSDK,
+    CursorSDK: cursorsdk.Options{Sandbox: cursorsdk.SandboxEnabled},
+}
+```
+
+| Go value | CLI `--cursor-sdk-sandbox` | SDK override |
+| --- | --- | --- |
+| Omitted or `cursorsdk.SandboxDefault` (the zero value) | Omitted or `default` | `local.sandboxOptions` omitted |
+| `cursorsdk.SandboxEnabled` | `on` | `enabled: true` |
+| `cursorsdk.SandboxDisabled` | `off` | `enabled: false` |
+
+For example: `a3 ask --provider cursor-sdk --cursor-sdk-sandbox on "Inspect this repository"`.
+Existing Go callers using `Sandbox: true` or `false` must choose the named
+Enabled or Disabled value; leaving it unset now delegates to the provider.
+`LocalNetwork` and `AutoReview` require explicit `SandboxEnabled`; they never
+silently enable sandboxing for a default request. Existing helper/platform and
+user sandbox-file handling for LocalNetwork remains in place.
+
+Default means the caller's installed SDK and configuration decide, not a promise
+of sandboxing. a3 loads the caller-selected SDK directory and does not pin or
+install an SDK version. Published source for `@cursor/sdk` 1.5.2 and 1.5.7 shows
+that omission can preserve a configured per-user sandbox policy; without an
+applicable policy the runtime selects `insecure_none`. Explicit Disabled bypasses
+that policy. Use explicit Enabled when sandboxing is required. These are source
+inspection results for those versions, not an authenticated live-provider test.
+
 ## MCP Apps
 
 `Request.MCPServers` configures additional servers where supported. Activities

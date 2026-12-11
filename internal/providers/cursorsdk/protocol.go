@@ -32,7 +32,7 @@ package cursorsdk
 // login message; a cancel request ends the sign-in. A secret, the API key or
 // an MCP header, only ever travels in a request on stdin or in that file,
 // never on stdout, which a3 keeps as the conversation's output.
-const protocolVersion = 2
+const protocolVersion = 3
 
 // Request types, a3 to worker.
 const (
@@ -69,7 +69,7 @@ type startRequest struct {
 	Cwd            string               `json:"cwd"`
 	Model          *modelSelection      `json:"model,omitempty"`
 	Mode           string               `json:"mode"`
-	Sandbox        bool                 `json:"sandbox"`
+	Sandbox        *bool                `json:"sandbox,omitempty"`
 	LocalNetwork   bool                 `json:"localNetwork,omitempty"`
 	AutoReview     bool                 `json:"autoReview"`
 	SettingSources []string             `json:"settingSources"`

@@ -33,10 +33,19 @@ func (r *Conversation) configureCursorSDK(subprocess proc.Process) {
 	if mode == "" {
 		mode = cursorsdk.ModeAgent
 	}
+	var sandbox *bool
+	switch options.Sandbox {
+	case cursorsdk.SandboxEnabled:
+		enabled := true
+		sandbox = &enabled
+	case cursorsdk.SandboxDisabled:
+		enabled := false
+		sandbox = &enabled
+	}
 	r.cursorSDK = providercursorsdk.New(subprocess.Stdin(), providercursorsdk.Config{
 		SDKDir: options.SDKDir, APIKey: options.APIKey, AgentID: string(r.req.Continuation),
 		Workdir: r.spec.Workdir, Model: r.req.Model, Mode: string(mode),
-		Sandbox: options.Sandbox, LocalNetwork: options.LocalNetwork, AutoReview: options.AutoReview, SettingSources: sources,
+		Sandbox: sandbox, LocalNetwork: options.LocalNetwork, AutoReview: options.AutoReview, SettingSources: sources,
 		MCPServers: servers, Prompt: r.req.Prompt, Images: r.images, Summarize: options.Summarize,
 		Models: r.req.describe, Login: r.req.cursorSDKLogin,
 	}, providercursorsdk.Callbacks{

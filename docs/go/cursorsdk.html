@@ -118,6 +118,11 @@
 				
 			
 				
+				<dd><a href="#Sandbox">type Sandbox</a></dd>
+				
+				
+			
+				
 				<dd><a href="#SettingSource">type SettingSource</a></dd>
 				
 				
@@ -181,7 +186,7 @@
 		
 			
 			
-			<h2 id="Options">type <a href="https://github.com/grafana/a3/blob/main/pkg/cursorsdk/options.go?s=985:2360#L23">Options</a>
+			<h2 id="Options">type <a href="https://github.com/grafana/a3/blob/main/pkg/cursorsdk/options.go?s=1456:2984#L36">Options</a>
 				<a class="permalink" href="#Options">&#xb6;</a>
 				
 				
@@ -199,18 +204,19 @@ Node executable that runs the worker.
     APIKey <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Options.Mode"></span>    <span class="comment">// Mode is the run&#39;s conversation mode. Empty is ModeAgent.</span>
     Mode <a href="#Mode">Mode</a>
-<span id="Options.Sandbox"></span>    <span class="comment">// Sandbox runs commands in Cursor&#39;s sandbox. A command that needs to</span>
-    <span class="comment">// leave it is refused: the SDK cannot ask the user.</span>
-    Sandbox <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="Options.Sandbox"></span>    <span class="comment">// Sandbox selects the sandbox policy. Zero/SandboxDefault leaves the SDK</span>
+    <span class="comment">// default untouched; it is not a guarantee of sandboxing. Explicit Enabled</span>
+    <span class="comment">// confines commands to Cursor&#39;s sandbox, which cannot ask to leave it.</span>
+    Sandbox <a href="#Sandbox">Sandbox</a>
 <span id="Options.LocalNetwork"></span>    <span class="comment">// LocalNetwork lets a sandboxed command bind and reach loopback</span>
     <span class="comment">// addresses (127.0.0.0/8, ::1 and localhost), so a local server can</span>
     <span class="comment">// start and answer. Other network and the file limits stay. The SDK has</span>
     <span class="comment">// no option for it, so the worker runs Cursor&#39;s sandbox helper through a</span>
     <span class="comment">// script that adds a loopback-only network policy. It needs Sandbox, and</span>
-    <span class="comment">// a shell: on Windows loopback stays blocked.</span>
+    <span class="comment">// a shell: on Windows loopback stays blocked. Requires SandboxEnabled.</span>
     LocalNetwork <a href="https://pkg.go.dev/builtin#bool">bool</a>
 <span id="Options.AutoReview"></span>    <span class="comment">// AutoReview lets Cursor&#39;s classifier approve the actions the sandbox</span>
-    <span class="comment">// would refuse when it judges them routine.</span>
+    <span class="comment">// would refuse when it judges them routine. Requires SandboxEnabled.</span>
     AutoReview <a href="https://pkg.go.dev/builtin#bool">bool</a>
 <span id="Options.SettingSources"></span>    <span class="comment">// SettingSources are the settings layers to load. Empty loads none.</span>
     SettingSources []<a href="#SettingSource">SettingSource</a>
@@ -234,7 +240,41 @@ Node executable that runs the worker.
 		
 			
 			
-			<h2 id="SettingSource">type <a href="https://github.com/grafana/a3/blob/main/pkg/cursorsdk/options.go?s=630:655#L11">SettingSource</a>
+			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/pkg/cursorsdk/options.go?s=572:591#L10">Sandbox</a>
+				<a class="permalink" href="#Sandbox">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Sandbox selects an explicit sandbox override or the SDK&apos;s own default.
+
+			<pre>type Sandbox <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// SandboxDefault omits the override and uses the installed SDK&#39;s policy.</span>
+    <span class="comment">// It does not promise sandboxing; the SDK and user configuration decide.</span>
+    <span id="SandboxDefault">SandboxDefault</span> <a href="#Sandbox">Sandbox</a> = &#34;&#34;
+    <span class="comment">// SandboxEnabled explicitly enables the SDK sandbox.</span>
+    <span id="SandboxEnabled">SandboxEnabled</span> <a href="#Sandbox">Sandbox</a> = &#34;enabled&#34;
+    <span class="comment">// SandboxDisabled explicitly disables the SDK sandbox.</span>
+    <span id="SandboxDisabled">SandboxDisabled</span> <a href="#Sandbox">Sandbox</a> = &#34;disabled&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="SettingSource">type <a href="https://github.com/grafana/a3/blob/main/pkg/cursorsdk/options.go?s=1101:1126#L24">SettingSource</a>
 				<a class="permalink" href="#SettingSource">&#xb6;</a>
 				
 				

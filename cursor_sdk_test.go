@@ -167,7 +167,7 @@ func TestCursorSDKRunsATurnThroughTheWorker(t *testing.T) {
 	conversation := startFakeSDK(t, Request{
 		Provider: CursorSDK, CommandPath: node, Workdir: t.TempDir(), Prompt: "Hi", Model: "composer-2[fast=true]",
 		CursorSDK: cursorsdk.Options{
-			SDKDir: sdkDir, APIKey: "secret-key", Mode: cursorsdk.ModePlan, Sandbox: true,
+			SDKDir: sdkDir, APIKey: "secret-key", Mode: cursorsdk.ModePlan, Sandbox: cursorsdk.SandboxEnabled,
 			SettingSources: []cursorsdk.SettingSource{cursorsdk.SettingUser},
 		},
 		MCPServers: []MCPServer{{Name: "grafana-assistant", URL: "http://127.0.0.1:9/mcp", Headers: map[string]string{"Authorization": "Bearer gw"}}},
@@ -280,7 +280,7 @@ func TestCursorSDKRelaysPreapprovedTools(t *testing.T) {
 
 			conversation := startFakeSDK(t, Request{
 				Provider: CursorSDK, CommandPath: node, Workdir: t.TempDir(), Prompt: "call-tool", Continuation: continuation,
-				CursorSDK: cursorsdk.Options{SDKDir: sdkDir, Sandbox: true},
+				CursorSDK: cursorsdk.Options{SDKDir: sdkDir, Sandbox: cursorsdk.SandboxEnabled},
 				MCPServers: []MCPServer{{
 					Name: "grafana-assistant", URL: server.URL + "/mcp", Headers: map[string]string{"Authorization": "Bearer gw"},
 					PreapprovedTools: []string{"echo", "missing"},
@@ -347,7 +347,7 @@ func TestCursorSDKFailsTheTurnWhenTheToolsCannotBeListed(t *testing.T) {
 
 	conversation := startFakeSDK(t, Request{
 		Provider: CursorSDK, CommandPath: node, Workdir: t.TempDir(), Prompt: "call-tool",
-		CursorSDK: cursorsdk.Options{SDKDir: sdkDir, Sandbox: true},
+		CursorSDK: cursorsdk.Options{SDKDir: sdkDir, Sandbox: cursorsdk.SandboxEnabled},
 		MCPServers: []MCPServer{{
 			Name: "grafana-assistant", URL: server.URL + "/mcp", Headers: map[string]string{"Authorization": "Bearer secret-gw"},
 			PreapprovedTools: []string{"echo"},

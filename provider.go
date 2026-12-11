@@ -19,6 +19,7 @@ import (
 	"github.com/grafana/a3/internal/providers/qwen"
 	"github.com/grafana/a3/internal/providers/testecho"
 	codexoptions "github.com/grafana/a3/pkg/codex"
+	cursorsdkoptions "github.com/grafana/a3/pkg/cursorsdk"
 )
 
 // CommandSpec is an exact process command supplied to StartCommand.
@@ -123,6 +124,16 @@ func internalProviderRequest(req Request) providercmd.Request {
 }
 
 func validateRequestRuntimeOptions(req Request) error {
+	if req.Provider == CursorSDK {
+		switch req.CursorSDK.Sandbox {
+		case cursorsdkoptions.SandboxDefault, cursorsdkoptions.SandboxEnabled, cursorsdkoptions.SandboxDisabled:
+		default:
+			return fmt.Errorf("unsupported cursor-sdk sandbox %q", req.CursorSDK.Sandbox)
+		}
+		if (req.CursorSDK.LocalNetwork || req.CursorSDK.AutoReview) && req.CursorSDK.Sandbox != cursorsdkoptions.SandboxEnabled {
+			return errors.New("cursor-sdk LocalNetwork and AutoReview require an explicitly enabled sandbox")
+		}
+	}
 	if req.Provider == GrafanaAssistant && req.Model != "" {
 		return errors.New("grafana-assistant does not support model selection")
 	}

@@ -297,7 +297,7 @@ walkthrough, or the generated package reference for every exported type and meth
 				
 				
 					
-					<dd>&nbsp; &nbsp; <a href="#Conversation.BackgroundOnly">func (r *Conversation) BackgroundOnly() bool</a></dd>
+					<dd>&nbsp; &nbsp; <a href="#Conversation.BackgroundOnly">func (r *Conversation) BackgroundOnly() SupportedValue</a></dd>
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#Conversation.CallMCPTool">func (r *Conversation) CallMCPTool(ctx context.Context, server, tool string, arguments json.RawMessage) (json.RawMessage, error)</a></dd>
@@ -324,7 +324,7 @@ walkthrough, or the generated package reference for every exported type and meth
 					<dd>&nbsp; &nbsp; <a href="#Conversation.OnBackgroundOnly">func (r *Conversation) OnBackgroundOnly(fn func())</a></dd>
 				
 					
-					<dd>&nbsp; &nbsp; <a href="#Conversation.PromptRunning">func (r *Conversation) PromptRunning() bool</a></dd>
+					<dd>&nbsp; &nbsp; <a href="#Conversation.PromptRunning">func (r *Conversation) PromptRunning() SupportedValue</a></dd>
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#Conversation.ReadMCPResource">func (r *Conversation) ReadMCPResource(ctx context.Context, request MCPResourceRequest) ([]MCPResourceContent, error)</a></dd>
@@ -651,6 +651,11 @@ walkthrough, or the generated package reference for every exported type and meth
 			
 				
 				<dd><a href="#StreamEvent">type StreamEvent</a></dd>
+				
+				
+			
+				
+				<dd><a href="#SupportedValue">type SupportedValue</a></dd>
 				
 				
 			
@@ -1280,7 +1285,7 @@ that still run.
 		
 			
 			
-			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/provider.go?s=993:1287#L19">CommandSpec</a>
+			<h2 id="CommandSpec">type <a href="https://github.com/grafana/a3/blob/main/provider.go?s=1049:1343#L20">CommandSpec</a>
 				<a class="permalink" href="#CommandSpec">&#xb6;</a>
 				
 				
@@ -1546,17 +1551,19 @@ goroutines unless a provider-specific transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.BackgroundOnly">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=3622:3666#L95">BackgroundOnly</a>
+				<h3 id="Conversation.BackgroundOnly">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=4782:4836#L119">BackgroundOnly</a>
 					<a class="permalink" href="#Conversation.BackgroundOnly">&#xb6;</a>
 					
 					
 				</h3>
-				<pre>func (r *<a href="#Conversation">Conversation</a>) BackgroundOnly() <a href="https://pkg.go.dev/builtin#bool">bool</a></pre>
-				<p>BackgroundOnly reports that the provider ended its reply and runs on only
-for its background work, as Claude Code does for its background tasks
-after its result. Its turn then takes a steered message as a new reply. It
-reports false for the other providers, before the conversation is ready
-and after it finished.
+				<pre>func (r *<a href="#Conversation">Conversation</a>) BackgroundOnly() <a href="#SupportedValue">SupportedValue</a></pre>
+				<p>BackgroundOnly reports whether the native Claude Code transport observes that
+every reply ended while background tasks keep its input open for a steered
+message. Supported is true for native Claude Code conversations, including
+before readiness and after completion. Exact commands and other providers
+return the zero value. Value is false before readiness, without a runtime, and
+after completion; during startup or protocol failure this is not proof that
+there is no background work.
 
 				
 				
@@ -1707,7 +1714,7 @@ tool has no view.
 				
 			
 				
-				<h3 id="Conversation.OnBackgroundOnly">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=4120:4170#L113">OnBackgroundOnly</a>
+				<h3 id="Conversation.OnBackgroundOnly">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=5438:5488#L141">OnBackgroundOnly</a>
 					<a class="permalink" href="#Conversation.OnBackgroundOnly">&#xb6;</a>
 					
 					
@@ -1715,7 +1722,7 @@ tool has no view.
 				<pre>func (r *<a href="#Conversation">Conversation</a>) OnBackgroundOnly(fn func())</pre>
 				<p>OnBackgroundOnly sets the function that hears each time the provider ends
 a reply while it runs on for background work; BackgroundOnly then reports
-true. fn runs on the provider&apos;s reader goroutine, so it must not block.
+Value true with Supported true. fn runs on the provider&apos;s reader goroutine, so it must not block.
 Providers other than Claude Code never call it.
 
 				
@@ -1723,16 +1730,18 @@ Providers other than Claude Code never call it.
 				
 			
 				
-				<h3 id="Conversation.PromptRunning">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=3137:3180#L81">PromptRunning</a>
+				<h3 id="Conversation.PromptRunning">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=3934:3987#L94">PromptRunning</a>
 					<a class="permalink" href="#Conversation.PromptRunning">&#xb6;</a>
 					
 					
 				</h3>
-				<pre>func (r *<a href="#Conversation">Conversation</a>) PromptRunning() <a href="https://pkg.go.dev/builtin#bool">bool</a></pre>
-				<p>PromptRunning reports that an ACP agent works on the turn&apos;s prompt: its
-session exists, and the prompt reached the agent and has no answer yet. It
-reports false for the other providers, and before the conversation is
-ready.
+				<pre>func (r *<a href="#Conversation">Conversation</a>) PromptRunning() <a href="#SupportedValue">SupportedValue</a></pre>
+				<p>PromptRunning reports whether the native ACP transport observes an unanswered
+prompt in an existing session. Supported is true for native ACP conversations
+(Gemini, Cursor, Qwen, OpenCode and Antigravity), including before readiness and
+after completion. Exact commands and other providers return the zero value.
+Value is false before readiness, without a runtime, and after completion; during
+startup or protocol failure this is not proof that the agent is idle.
 
 				
 				
@@ -3920,6 +3929,38 @@ and InteractionEvent values with a type switch:
 			<pre>type StreamEvent interface {
     <span class="comment">// contains filtered or unexported methods</span>
 }</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="SupportedValue">type <a href="https://github.com/grafana/a3/blob/main/steer.go?s=3388:3450#L83">SupportedValue</a>
+				<a class="permalink" href="#SupportedValue">&#xb6;</a>
+				
+				
+			</h2>
+			<p>SupportedValue is a boolean observation from a supported conversation transport.
+Supported reports capability, independently of readiness or current activity.
+When Supported is false, Value is false. When Supported is true, Value reports
+whether the condition has been observed; false does not establish inactivity
+while startup is incomplete or provider state is unknown. This two-field type
+cannot distinguish an unknown observation from an observed false condition.
+
+			<pre>type SupportedValue struct {
+<span id="SupportedValue.Value"></span>    Value     <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="SupportedValue.Supported"></span>    Supported <a href="https://pkg.go.dev/builtin#bool">bool</a>
+}
+</pre>
 
 			
 

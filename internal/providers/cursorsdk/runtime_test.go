@@ -70,10 +70,11 @@ func (b *syncBuffer) lines() []map[string]any {
 }
 
 func TestStartSendsTheTurnOnStdin(t *testing.T) {
+	enabled := true
 	stdin := &syncBuffer{}
 	runtime := New(stdin, Config{
 		SDKDir: "/sdk", APIKey: "key-value", AgentID: "agent-1", Workdir: "/work",
-		Model: "claude-opus-5-5[effort=medium,context=300k]", Mode: "plan", Sandbox: true, LocalNetwork: true,
+		Model: "claude-opus-5-5[effort=medium,context=300k]", Mode: "plan", Sandbox: &enabled, LocalNetwork: true,
 		AutoReview: true, SettingSources: []string{"user", "project"}, Prompt: "Hello",
 		MCPServers: []MCPServer{{Name: "grafana-assistant", URL: "http://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": "Bearer t"}}},
 		Images:     []providers.Image{{MediaType: "image/png", Data: "AAAA"}},
@@ -508,5 +509,20 @@ func TestUpdateTodosIsTheTaskList(t *testing.T) {
 	want := `[{"text":"Fix the bug","status":"running"},{"text":"Run the tests","status":"pending"}]`
 	if activity.Kind != "tasks" || activity.Label != "Fix the bug" || activity.Detail != want {
 		t.Errorf("activity = %+v", activity)
+	}
+}
+
+func TestDefaultSandboxIsAbsentFromWorkerRequest(t *testing.T) {
+	stdin := &syncBuffer{}
+	runtime := New(stdin, Config{SDKDir: "/sdk", Prompt: "Hello"}, Callbacks{})
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := stdin.lines()
+	if len(lines) != 1 {
+		t.Fatalf("requests=%d, want 1", len(lines))
+	}
+	if value, present := lines[0]["sandbox"]; present {
+		t.Errorf("default worker request includes sandbox=%v", value)
 	}
 }

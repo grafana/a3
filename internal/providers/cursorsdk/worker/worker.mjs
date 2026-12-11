@@ -57,6 +57,9 @@ function checkVersion(request) {
 
 async function start(request) {
   checkVersion(request);
+  if ((request.localNetwork || request.autoReview) && request.sandbox !== true) {
+    throw new Error("LocalNetwork and AutoReview require an explicitly enabled sandbox");
+  }
   const sdk = await loadSdk(request.sdkDir);
   // The SDK reads custom tools from local.customTools only, and keeps none
   // across a resume. Set on the agent, they reach every run of it, also a
@@ -70,7 +73,7 @@ async function start(request) {
       cwd: request.cwd,
       autoReview: request.autoReview,
       settingSources: request.settingSources,
-      sandboxOptions: sandboxOptions(request),
+      ...(request.sandbox === undefined ? {} : { sandboxOptions: sandboxOptions(request) }),
       enableAgentRetries: true,
       ...(Object.keys(customTools).length > 0 ? { customTools } : {}),
     },
@@ -112,7 +115,8 @@ async function start(request) {
 // In the sandbox, localNetwork runs the SDK's commands through a helper that
 // allows loopback; refer to sandbox.mjs.
 function sandboxOptions(request) {
-  if (!request.sandbox) return { enabled: false };
+  if (request.sandbox === false) return { enabled: false };
+  if (request.sandbox !== true) throw new Error("invalid sandbox selection");
   const binaryPath = request.localNetwork ? loopbackHelper(request.sdkDir, request.cwd) : undefined;
   return { enabled: true, ...(binaryPath ? { binaryPath } : {}) };
 }

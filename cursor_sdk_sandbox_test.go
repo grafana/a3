@@ -87,7 +87,7 @@ func TestCursorSDKLocalNetworkRunsTheHelperWithLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reply, sandboxOptions := sandboxTurn(t, node, sdkDir, record, cursorsdk.Options{Sandbox: true, LocalNetwork: true}, "/bin/echo", "it's")
+	reply, sandboxOptions := sandboxTurn(t, node, sdkDir, record, cursorsdk.Options{Sandbox: cursorsdk.SandboxEnabled, LocalNetwork: true}, "/bin/echo", "it's")
 	helper, _ := sandboxOptions["binaryPath"].(string)
 	if sandboxOptions["enabled"] != true || !filepath.IsAbs(helper) || strings.HasPrefix(helper, sdkDir) {
 		t.Fatalf("sandboxOptions = %v, want the worker's own helper", sandboxOptions)
@@ -113,12 +113,12 @@ func TestCursorSDKLocalNetworkRunsTheHelperWithLoopback(t *testing.T) {
 	// runs the one it finds.
 	t.Setenv("FAKE_SANDBOX_HELPER", filepath.Join(bin, "cursorsandbox"))
 	for name, options := range map[string]cursorsdk.Options{
-		"sandbox only": {Sandbox: true},
-		"no sandbox":   {LocalNetwork: true},
+		"sandbox only": {Sandbox: cursorsdk.SandboxEnabled},
+		"no sandbox":   {Sandbox: cursorsdk.SandboxDisabled},
 	} {
 		t.Run(name, func(t *testing.T) {
 			reply, sandboxOptions := sandboxTurn(t, node, sdkDir, record, options, "/bin/echo", "hi")
-			if _, ok := sandboxOptions["binaryPath"]; ok || sandboxOptions["enabled"] != options.Sandbox {
+			if _, ok := sandboxOptions["binaryPath"]; ok || sandboxOptions["enabled"] != (options.Sandbox == cursorsdk.SandboxEnabled) {
 				t.Errorf("sandboxOptions = %v, want the SDK's own helper", sandboxOptions)
 			}
 			if !strings.Contains(reply, `"networkAccess":false`) {
@@ -187,7 +187,7 @@ func localNetworkTurn(t *testing.T, node, sdkDir, workdir string) string {
 	t.Setenv("FAKE_SANDBOX_COMMAND", `["hi"]`)
 	conversation := startFakeSDK(t, Request{
 		Provider: CursorSDK, CommandPath: node, Workdir: workdir, Prompt: "sandbox",
-		CursorSDK: cursorsdk.Options{SDKDir: sdkDir, Sandbox: true, LocalNetwork: true},
+		CursorSDK: cursorsdk.Options{SDKDir: sdkDir, Sandbox: cursorsdk.SandboxEnabled, LocalNetwork: true},
 	})
 	result, err := conversation.Wait(t.Context())
 	if err != nil {
@@ -251,8 +251,8 @@ function probeRest() {
 		options cursorsdk.Options
 		want    string
 	}{
-		"default":       {cursorsdk.Options{Sandbox: true}, "bind:EPERM outside:EPERM inside:written external:EPERM"},
-		"local network": {cursorsdk.Options{Sandbox: true, LocalNetwork: true}, "serve:200 outside:EPERM inside:written external:EPERM"},
+		"default":       {cursorsdk.Options{Sandbox: cursorsdk.SandboxEnabled}, "bind:EPERM outside:EPERM inside:written external:EPERM"},
+		"local network": {cursorsdk.Options{Sandbox: cursorsdk.SandboxEnabled, LocalNetwork: true}, "serve:200 outside:EPERM inside:written external:EPERM"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("FAKE_SANDBOX_HELPER", filepath.Join(platform, "bin", "cursorsandbox"))

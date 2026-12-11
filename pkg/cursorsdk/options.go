@@ -16,6 +16,19 @@ const (
 	ModePlan Mode = "plan"
 )
 
+// Sandbox selects an explicit sandbox override or the SDK's own default.
+type Sandbox string
+
+const (
+	// SandboxDefault omits the override and uses the installed SDK's policy.
+	// It does not promise sandboxing; the SDK and user configuration decide.
+	SandboxDefault Sandbox = ""
+	// SandboxEnabled explicitly enables the SDK sandbox.
+	SandboxEnabled Sandbox = "enabled"
+	// SandboxDisabled explicitly disables the SDK sandbox.
+	SandboxDisabled Sandbox = "disabled"
+)
+
 // SettingSource is one layer of the user's Cursor settings that the agent
 // loads: rules, skills, hooks, MCP servers and plugins.
 type SettingSource string
@@ -40,18 +53,19 @@ type Options struct {
 	APIKey string
 	// Mode is the run's conversation mode. Empty is ModeAgent.
 	Mode Mode
-	// Sandbox runs commands in Cursor's sandbox. A command that needs to
-	// leave it is refused: the SDK cannot ask the user.
-	Sandbox bool
+	// Sandbox selects the sandbox policy. Zero/SandboxDefault leaves the SDK
+	// default untouched; it is not a guarantee of sandboxing. Explicit Enabled
+	// confines commands to Cursor's sandbox, which cannot ask to leave it.
+	Sandbox Sandbox
 	// LocalNetwork lets a sandboxed command bind and reach loopback
 	// addresses (127.0.0.0/8, ::1 and localhost), so a local server can
 	// start and answer. Other network and the file limits stay. The SDK has
 	// no option for it, so the worker runs Cursor's sandbox helper through a
 	// script that adds a loopback-only network policy. It needs Sandbox, and
-	// a shell: on Windows loopback stays blocked.
+	// a shell: on Windows loopback stays blocked. Requires SandboxEnabled.
 	LocalNetwork bool
 	// AutoReview lets Cursor's classifier approve the actions the sandbox
-	// would refuse when it judges them routine.
+	// would refuse when it judges them routine. Requires SandboxEnabled.
 	AutoReview bool
 	// SettingSources are the settings layers to load. Empty loads none.
 	SettingSources []SettingSource

@@ -9,11 +9,12 @@
 //
 // Requests (a3 → worker):
 //   {type:"start", version, sdkDir, apiKey?, agentId?, cwd, model, mode,
-//    sandbox, localNetwork?, autoReview, settingSources, mcpServers?,
+//    sandbox?, localNetwork?, autoReview, settingSources, mcpServers?,
 //    relayedServers?:[{name, url, headers?, tools}], message:{text, images?},
 //    summarize?}
 //   {type:"steer", id, text}
 //   {type:"cancel"}
+// Omitted sandbox delegates to the SDK; true/false are explicit overrides.
 //   {type:"models", version, sdkDir, apiKey?}
 //   {type:"login", version, sdkDir, apiKeyName, credentialFile}
 //
@@ -26,6 +27,7 @@
 //   {type:"done", status, usage?, error?}  status: finished | cancelled | error;
 //                                      usage: the SDK's TokenUsage, summed over
 //                                      the turn's runs, when Cursor reported it
+// Omitted sandbox delegates to the SDK; true/false are explicit overrides.
 //   {type:"models", models?, error?}
 //   {type:"loginUrl", url}             the sign-in page for the user to open
 //   {type:"login", error?}             the sign-in ended; on success the
@@ -33,7 +35,7 @@
 //
 // The credential never goes to stdout: a3 keeps stdout as output.
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 const writeStdout = process.stdout.write.bind(process.stdout);
 

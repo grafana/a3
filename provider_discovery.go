@@ -32,10 +32,11 @@ var productionProviderExecutables = []providerExecutable{
 	{provider: Qwen, envKey: "A3_QWEN_BIN", command: "qwen"},
 	{provider: Opencode, envKey: "A3_OPENCODE_BIN", command: "opencode"},
 	{provider: Pi, envKey: "A3_PI_BIN", command: "pi"},
+	{provider: GrafanaAssistant, envKey: "A3_GCX_BIN", command: "gcx"},
 }
 
 // DiscoverProviders reports the availability of every supported production
-// coding-agent provider in stable provider order. Missing executables are
+// agent provider in stable provider order. Missing executables are
 // reported as unavailable entries instead of errors.
 func DiscoverProviders(ctx context.Context) ([]ProviderInfo, error) {
 	if err := ctx.Err(); err != nil {

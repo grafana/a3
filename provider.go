@@ -11,6 +11,7 @@ import (
 	"github.com/grafana/a3/internal/providers/codex"
 	"github.com/grafana/a3/internal/providers/cursor"
 	"github.com/grafana/a3/internal/providers/gemini"
+	"github.com/grafana/a3/internal/providers/grafanaassistant"
 	"github.com/grafana/a3/internal/providers/opencode"
 	"github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/internal/providers/qwen"
@@ -76,6 +77,8 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 		return publicCommandSpec(opencode.Build(providerReq))
 	case Pi:
 		return publicCommandSpec(pi.Build(providerReq))
+	case GrafanaAssistant:
+		return publicCommandSpec(grafanaassistant.Build(providerReq))
 	case TestEcho:
 		return publicCommandSpec(testecho.Build(providerReq))
 	case "":
@@ -99,7 +102,8 @@ func usesACP(provider Provider) bool {
 func internalProviderRequest(req Request) providercmd.Request {
 	extraArgs := append([]string(nil), req.ExtraArgs...)
 	// Codex and the ACP providers select their model over their own protocol.
-	if req.Model != "" && req.Provider != Codex && !usesACP(req.Provider) {
+	// Grafana Assistant rejects model selection before reaching this point.
+	if req.Model != "" && req.Provider != Codex && req.Provider != GrafanaAssistant && !usesACP(req.Provider) {
 		extraArgs = append([]string{"--model", req.Model}, extraArgs...)
 	}
 	return providercmd.Request{
@@ -113,6 +117,9 @@ func internalProviderRequest(req Request) providercmd.Request {
 }
 
 func validateRequestRuntimeOptions(req Request) error {
+	if req.Provider == GrafanaAssistant && req.Model != "" {
+		return errors.New("grafana-assistant does not support model selection")
+	}
 	if permissionAutoreplyEnabled(req.PermissionAutoreply) && req.Provider == Claude {
 		if arg := claudePermissionPromptSuppressingArg(req.ExtraArgs); arg != "" {
 			return fmt.Errorf("Claude argument %q suppresses the permission prompt channel required by permission autoreply", arg)

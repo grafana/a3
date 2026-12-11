@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"reflect"
 	"sync"
 	"testing"
@@ -59,6 +60,21 @@ func TestRuntimeDefersCloseForPendingInteraction(t *testing.T) {
 	}
 }
 
+func TestRuntimeIgnoresAlreadyClosedStdinAfterReply(t *testing.T) {
+	stdin := &runtimeWriteCloser{closeErr: os.ErrClosed}
+	interactions := make(chan Interaction, 1)
+	runtime := NewRuntime(stdin, RuntimeCallbacks{
+		Interaction: func(interaction Interaction) { interactions <- interaction },
+	})
+	runtime.HandleLine(`{"type":"a3_interaction","id":"permission-1","kind":"permission"}`)
+	if err := runtime.FinishInput(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (<-interactions).Respond(context.Background(), Response{ChoiceIDs: []string{"allow"}}); err != nil {
+		t.Fatalf("respond after provider exit: %v", err)
+	}
+}
+
 func TestParseRecognizesInteractionProtocol(t *testing.T) {
 	event := Parse(`{"type":"a3_interaction","id":"question-1"}`)
 	if !event.Recognized || len(event.Text) != 0 || len(event.Activities) != 0 || event.Err != nil {
@@ -70,6 +86,7 @@ type runtimeWriteCloser struct {
 	mu       sync.Mutex
 	buffer   bytes.Buffer
 	isClosed bool
+	closeErr error
 }
 
 func (w *runtimeWriteCloser) Write(data []byte) (int, error) {
@@ -85,7 +102,7 @@ func (w *runtimeWriteCloser) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.isClosed = true
-	return nil
+	return w.closeErr
 }
 
 func (w *runtimeWriteCloser) String() string {

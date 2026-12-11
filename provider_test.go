@@ -178,6 +178,37 @@ func TestBuildPiCommandUsesEnvOverride(t *testing.T) {
 	}
 }
 
+func TestBuildGrafanaAssistantCommand(t *testing.T) {
+	t.Parallel()
+
+	spec, err := buildCommand(Request{
+		Provider:     GrafanaAssistant,
+		CommandPath:  "gcx",
+		Prompt:       "What alerts are firing?",
+		Continuation: "assistant-context",
+		ExtraArgs:    []string{"--timeout", "60"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"assistant", "prompt", "--agent-id", "grafana_assistant_cli", "--json",
+		"--context-id", "assistant-context", "--timeout", "60", "--", "What alerts are firing?",
+	}
+	if spec.Path != "gcx" || !reflect.DeepEqual(spec.Args, want) {
+		t.Fatalf("got %q %#v, want gcx %#v", spec.Path, spec.Args, want)
+	}
+}
+
+func TestBuildGrafanaAssistantCommandRejectsModel(t *testing.T) {
+	t.Parallel()
+
+	_, err := buildCommand(Request{Provider: GrafanaAssistant, Model: "claude-sonnet"})
+	if err == nil || !strings.Contains(err.Error(), "does not support model selection") {
+		t.Fatalf("error = %v, want unsupported model selection", err)
+	}
+}
+
 func TestBuildGeminiAndQwenCommandsUseEnvOverrides(t *testing.T) {
 	t.Setenv("A3_GEMINI_BIN", "/opt/bin/gemini")
 	t.Setenv("A3_QWEN_BIN", "/opt/bin/qwen")

@@ -66,6 +66,9 @@ jobs:
       - name: Run tests
         run: GOWORK=off go test -mod=readonly ./...
 
+      - name: Test unsupported-platform cleanup contracts
+        run: GOWORK=off go test -mod=readonly pkg/proc/owner_other.go pkg/proc/owner.go pkg/proc/tree.go pkg/proc/owner_other_test.go
+
   windows-process-test:
     name: Windows native process cleanup
     needs: changes

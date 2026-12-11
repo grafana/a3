@@ -215,7 +215,9 @@
 by inheritance, every process it starts. A CLI often runs its commands in a
 process group or session of their own, and a dev server it leaves running
 is detached on purpose, so a process group kill cannot reach them. The
-variable survives both, and KillOwned finds the processes by it.
+variable survives both, and KillOwned finds the processes by it on Linux and
+macOS. Windows retains kernel Job membership under the root&apos;s owner value,
+including descendants that remove the variable.
 
 				<pre>const <span id="OwnerEnv">OwnerEnv</span> = &#34;A3_PROCESS_OWNER&#34;</pre>
 			
@@ -224,7 +226,7 @@ variable survives both, and KillOwned finds the processes by it.
 		
 			
 			
-			<h2 id="ExitCode">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=1771:1799#L56">ExitCode</a>
+			<h2 id="ExitCode">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=1845:1873#L57">ExitCode</a>
 				<a class="permalink" href="#ExitCode">&#xb6;</a>
 				
 				
@@ -239,7 +241,7 @@ variable survives both, and KillOwned finds the processes by it.
 		
 			
 			
-			<h2 id="KillOwned">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=353:387#L5">KillOwned</a>
+			<h2 id="KillOwned">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=458:492#L6">KillOwned</a>
 				<a class="permalink" href="#KillOwned">&#xb6;</a>
 				
 				
@@ -248,7 +250,8 @@ variable survives both, and KillOwned finds the processes by it.
 			<p>KillOwned sends SIGKILL to every process of the current user whose OwnerEnv
 value is owner or starts with owner + &quot;/&quot;. Owner values form a path, so a
 prefix selects everything below it. Processes that end meanwhile, or that
-this user cannot read, are skipped.
+this user cannot read, are skipped. Windows uses retained a3 Job Objects;
+other platforms return an error matching errors.ErrUnsupported.
 
 			
 			
@@ -305,16 +308,17 @@ same start time. Processes that ended meanwhile are skipped.
 		
 			
 			
-			<h2 id="OwnedProcess">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner.go?s=503:710#L3">OwnedProcess</a>
+			<h2 id="OwnedProcess">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner.go?s=648:921#L5">OwnedProcess</a>
 				<a class="permalink" href="#OwnedProcess">&#xb6;</a>
 				
 				
 			</h2>
-			<p>OwnedProcess is a process that carries an owner&apos;s mark.
+			<p>OwnedProcess is a running process associated with an owner.
 
 			<pre>type OwnedProcess struct {
 <span id="OwnedProcess.PID"></span>    PID <a href="https://pkg.go.dev/builtin#int">int</a>
-<span id="OwnedProcess.Owner"></span>    <span class="comment">// Owner is the process&#39;s OwnerEnv value.</span>
+<span id="OwnedProcess.Owner"></span>    <span class="comment">// Owner is the inherited OwnerEnv value on Unix, or the registered root</span>
+    <span class="comment">// owner of a Windows Job member.</span>
     Owner <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="OwnedProcess.Args"></span>    <span class="comment">// Args are its command line, the executable first. Empty when the</span>
     <span class="comment">// system did not give them.</span>
@@ -332,14 +336,15 @@ same start time. Processes that ended meanwhile are skipped.
 
 			
 				
-				<h3 id="OwnedProcesses">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=814:871#L18">OwnedProcesses</a>
+				<h3 id="OwnedProcesses">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=1012:1069#L20">OwnedProcesses</a>
 					<a class="permalink" href="#OwnedProcesses">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func OwnedProcesses(owner <a href="https://pkg.go.dev/builtin#string">string</a>) ([]<a href="#OwnedProcess">OwnedProcess</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
 				<p>OwnedProcesses lists the processes of the current user, other than this
-one, whose OwnerEnv value is owner or starts with owner + &quot;/&quot;.
+one, whose OwnerEnv value is owner or starts with owner + &quot;/&quot;. Windows lists
+a3 Job members instead; unsupported platforms return errors.ErrUnsupported.
 
 				
 				
@@ -349,7 +354,7 @@ one, whose OwnerEnv value is owner or starts with owner + &quot;/&quot;.
 		
 			
 			
-			<h2 id="Process">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=947:1501#L29">Process</a>
+			<h2 id="Process">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=947:1575#L29">Process</a>
 				<a class="permalink" href="#Process">&#xb6;</a>
 				
 				
@@ -371,7 +376,8 @@ one, whose OwnerEnv value is owner or starts with owner + &quot;/&quot;.
     Wait() <a href="https://pkg.go.dev/builtin#error">error</a>
     <span class="comment">// Signal sends sig to the process or process group.</span>
     Signal(<a href="https://pkg.go.dev/os">os</a>.<a href="https://pkg.go.dev/os#Signal">Signal</a>) <a href="https://pkg.go.dev/builtin#error">error</a>
-    <span class="comment">// Kill forcefully terminates the process or process group.</span>
+    <span class="comment">// Kill forcefully terminates the process or process group. On Windows it</span>
+    <span class="comment">// also ends retained Job descendants after a normal Wait.</span>
     Kill() <a href="https://pkg.go.dev/builtin#error">error</a>
 }</pre>
 
@@ -385,7 +391,7 @@ one, whose OwnerEnv value is owner or starts with owner + &quot;/&quot;.
 
 			
 				
-				<h3 id="Start">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=1562:1624#L49">Start</a>
+				<h3 id="Start">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/proc.go?s=1636:1698#L50">Start</a>
 					<a class="permalink" href="#Start">&#xb6;</a>
 					
 					
@@ -505,7 +511,7 @@ them running under init, where only this list still finds them.
 		
 			
 			
-			<h2 id="UnmarkedProcess">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner.go?s=1327:1442#L31">UnmarkedProcess</a>
+			<h2 id="UnmarkedProcess">type <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner.go?s=1538:1653#L34">UnmarkedProcess</a>
 				<a class="permalink" href="#UnmarkedProcess">&#xb6;</a>
 				
 				

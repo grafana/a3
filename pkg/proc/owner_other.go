@@ -1,31 +1,33 @@
-//go:build !darwin && !linux
+//go:build !darwin && !linux && !windows
 
 package proc
 
-// KillOwned does nothing where reading another process's environment is not
-// supported, so those processes keep running, as before the patch.
+import (
+	"errors"
+	"fmt"
+)
+
+// KillOwned cannot guarantee owner cleanup on this platform.
 func KillOwned(string) error {
-	return nil
+	return fmt.Errorf("proc: owner cleanup: %w", errors.ErrUnsupported)
 }
 
-// OwnedProcesses finds no process where reading another process's
-// environment is not supported.
+// OwnedProcesses cannot inspect ownership on this platform.
 func OwnedProcesses(string) ([]OwnedProcess, error) {
-	return nil, nil
+	return nil, fmt.Errorf("proc: owner inspection: %w", errors.ErrUnsupported)
 }
 
-// Descendants finds no process where the process table is not read.
+// Descendants cannot inspect descendant identity on this platform.
 func Descendants(int) ([]ProcessRef, error) {
-	return nil, nil
+	return nil, fmt.Errorf("proc: descendant inspection: %w", errors.ErrUnsupported)
 }
 
-// KillRefs does nothing where the process table is not read.
+// KillRefs cannot safely terminate process identities on this platform.
 func KillRefs([]ProcessRef) error {
-	return nil
+	return fmt.Errorf("proc: process identity cleanup: %w", errors.ErrUnsupported)
 }
 
-// Unmarked finds no process here: the system shows the environment of the
-// current user's processes, so OwnedProcesses reads their marks.
+// Unmarked is a macOS-specific fallback; it is unavailable on this platform.
 func Unmarked(int) (UnmarkedProcess, bool) {
 	return UnmarkedProcess{}, false
 }

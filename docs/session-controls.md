@@ -70,8 +70,24 @@ Child threads and background work remain visible through `ThreadEvent` and
 `ActivityEvent`, with typed task steps, command exit codes and file diffs when
 reported. `StopThread` stops a native child task where supported. OpenCode and
 Antigravity child activity is followed internally. Stopping a conversation cleans
-up owned processes; normal completion can leave intentional background work alive.
-Windows uses job objects for process ownership.
+up owned processes; normal completion can leave intentional background work alive
+until `Client.Close`. Close also ends descendants left by completed conversations
+and leaves unrelated processes alone. Concurrent and repeated Close calls wait
+for and return the same cleanup result, including any cleanup error.
+
+Linux and macOS discover inherited ownership marks. Windows assigns each root to
+a Job Object before it runs and retains nonempty jobs after normal root exit,
+so detached descendants remain available for later Close even if they remove the
+environment mark. Breakaway from the owner Job is not permitted; failure to
+establish ownership fails launch. `LeftProcesses` on Windows lists a3 Job members,
+but their command arguments are unavailable. Low-level Windows `Descendants`
+inspection is limited to launchers in this process's retained a3 Job registry;
+unmanaged roots return an error matching `errors.ErrUnsupported`.
+
+On other platforms, ownership inspection and cleanup return errors matching
+`errors.ErrUnsupported`; Close reports that limit rather than claiming successful
+descendant cleanup. Process inspection and termination failures are returned,
+not treated as an empty process inventory.
 
 ## MCP Apps
 

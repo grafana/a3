@@ -26,7 +26,8 @@ type LeftProcess struct {
 // and that still run, with one scan of the process table. Concurrent callers
 // share an in-flight scan so periodic observers and simultaneous turn finishes
 // do not duplicate whole-user process scans. A stopped conversation ends its
-// own; Close ends them all.
+// own; Close ends them all. Windows lists retained a3 job members, without
+// command arguments. Unsupported platforms return errors.ErrUnsupported.
 func (c *Client) LeftProcesses() ([]LeftProcess, error) {
 	c.leftScanMu.Lock()
 	if active := c.leftScanWait; active != nil {

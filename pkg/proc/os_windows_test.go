@@ -59,7 +59,7 @@ func TestWindowsJobObjectKillsGrandchildOnKill(t *testing.T) {
 	}
 }
 
-func TestWindowsJobClosePreservesBackgroundChildOnNormalExit(t *testing.T) {
+func TestWindowsNormalWaitRetainsBackgroundChildUntilKill(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -104,6 +104,17 @@ func TestWindowsJobClosePreservesBackgroundChildOnNormalExit(t *testing.T) {
 	if event != uint32(windows.WAIT_TIMEOUT) {
 		t.Fatalf("expected background child %d to stay alive after normal Wait, got event=%d", childPID, event)
 	}
+
+	if err := p.Kill(); err != nil {
+		t.Fatalf("Kill after normal Wait: %v", err)
+	}
+	event, err = windows.WaitForSingleObject(h, 5000)
+	if err != nil || event != windows.WAIT_OBJECT_0 {
+		t.Fatalf("background child survived later Kill: state=%d error=%v", event, err)
+	}
+	if err := p.Kill(); err != nil {
+		t.Fatalf("repeated Kill: %v", err)
+	}
 }
 
 func TestWindowsOwnershipRejectsUnsafeOrUnsupportedRequests(t *testing.T) {
@@ -118,5 +129,26 @@ func TestWindowsOwnershipRejectsUnsafeOrUnsupportedRequests(t *testing.T) {
 	}
 	if err := KillRefs([]ProcessRef{{PID: -1, Start: 1}}); err == nil {
 		t.Error("KillRefs accepted invalid process identity")
+	}
+}
+
+func TestWindowsJobOperationsReturnRealHandleErrors(t *testing.T) {
+	job := &windowsJob{handle: windows.InvalidHandle}
+	if _, err := job.pidsLocked(); err == nil {
+		t.Error("invalid job inspection reported success")
+	}
+	if err := job.killLocked(); err == nil {
+		t.Error("invalid job termination reported success")
+	}
+	if _, err := attachJobObject(0); err == nil {
+		t.Error("invalid root assignment reported success")
+	}
+}
+
+func TestWindowsKillRefsLeavesADifferentProcessIdentityAlive(t *testing.T) {
+	// The test runner is never a target: the deliberately stale start time must
+	// prevent termination even though the PID is live and accessible.
+	if err := KillRefs([]ProcessRef{{PID: os.Getpid(), Start: 1}}); err != nil {
+		t.Fatal(err)
 	}
 }

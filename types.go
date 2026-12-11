@@ -839,6 +839,8 @@ type Client struct {
 	mu           sync.Mutex
 	tracked      map[*Conversation]struct{}
 	cleaned      bool
+	cleanupDone  chan struct{}
+	cleanupErr   error
 	leftScanMu   sync.Mutex
 	leftScanWait *leftProcessScan
 }
@@ -874,7 +876,9 @@ func New(opts ...Option) *Client {
 // Close stops every conversation the client still owns and permanently closes the
 // client. It is safe to call more than once.  Close also ends the processes that
 // finished conversations left running, such as a dev server a CLI started detached, so
-// none outlives the client.
+// none outlives the client. On platforms without ownership cleanup, Close returns
+// an error matching errors.ErrUnsupported instead of reporting success.
+// Concurrent and repeated calls wait for and return the same cleanup result.
 func (c *Client) Close() error {
 	return c.cleanup()
 }
@@ -887,14 +891,17 @@ func (c *Client) trackedCount() int {
 }
 
 // cleanup stops every still-tracked Conversation and stops tracking it. It is safe to
-// call more than once; calls after the first are no-ops.
+// call more than once; all calls wait for and return the same cleanup result.
 func (c *Client) cleanup() error {
 	c.mu.Lock()
 	if c.cleaned {
+		done := c.cleanupDone
 		c.mu.Unlock()
-		return nil
+		<-done
+		return c.cleanupErr
 	}
 	c.cleaned = true
+	c.cleanupDone = make(chan struct{})
 	processes := make([]*Conversation, 0, len(c.tracked))
 	for process := range c.tracked {
 		processes = append(processes, process)
@@ -910,6 +917,10 @@ func (c *Client) cleanup() error {
 	if err := proc.KillOwned(c.owner); err != nil {
 		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("end processes left by conversations: %w", err))
 	}
+	c.mu.Lock()
+	c.cleanupErr = cleanupErr
+	close(c.cleanupDone)
+	c.mu.Unlock()
 	return cleanupErr
 }
 

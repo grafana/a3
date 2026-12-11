@@ -221,8 +221,8 @@ func (r *Conversation) cancelOwner() {
 
 // rememberChildren lists the CLI's descendants for the end of a stopped
 // conversation, before the CLI can end: they move to init after it. Each
-// way to stop a conversation calls it first. A failed read leaves the list
-// empty; the owner mark still applies.
+// way to stop a conversation calls it first. Failed inspection is recorded
+// for Stop and Wait; owner-based cleanup is still attempted.
 func (r *Conversation) rememberChildren() {
 	r.mu.Lock()
 	subprocess := r.proc
@@ -231,7 +231,10 @@ func (r *Conversation) rememberChildren() {
 	if subprocess == nil || known {
 		return
 	}
-	children, _ := proc.Descendants(subprocess.PID())
+	children, err := proc.Descendants(subprocess.PID())
+	if err != nil {
+		r.setCaptureError(fmt.Errorf("inspect descendants before stopping: %w", err))
+	}
 	if children == nil {
 		children = []proc.ProcessRef{}
 	}

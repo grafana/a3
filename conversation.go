@@ -592,7 +592,13 @@ func (r *Conversation) Stop(ctx context.Context, force bool) error {
 	}
 	stopErr := r.client.stopProcess(ctx, r, force)
 	waitErr := waitContext(ctx, r.done)
-	return errors.Join(stopErr, waitErr)
+	if waitErr != nil {
+		return errors.Join(stopErr, waitErr)
+	}
+	r.mu.Lock()
+	captureErr := r.captureErr
+	r.mu.Unlock()
+	return errors.Join(stopErr, captureErr)
 }
 
 func (r *Conversation) capture(reader io.Reader, typ EventType) {

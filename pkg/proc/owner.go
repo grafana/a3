@@ -6,13 +6,16 @@ import "strings"
 // by inheritance, every process it starts. A CLI often runs its commands in a
 // process group or session of their own, and a dev server it leaves running
 // is detached on purpose, so a process group kill cannot reach them. The
-// variable survives both, and KillOwned finds the processes by it.
+// variable survives both, and KillOwned finds the processes by it on Linux and
+// macOS. Windows retains kernel Job membership under the root's owner value,
+// including descendants that remove the variable.
 const OwnerEnv = "A3_PROCESS_OWNER"
 
-// OwnedProcess is a process that carries an owner's mark.
+// OwnedProcess is a running process associated with an owner.
 type OwnedProcess struct {
 	PID int
-	// Owner is the process's OwnerEnv value.
+	// Owner is the inherited OwnerEnv value on Unix, or the registered root
+	// owner of a Windows Job member.
 	Owner string
 	// Args are its command line, the executable first. Empty when the
 	// system did not give them.

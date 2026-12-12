@@ -30,6 +30,7 @@ func TestTodoWriteIsTheTaskList(t *testing.T) {
 
 // The records are trimmed from a Claude Code 2.1.326 run.
 func TestATaskToolAddsTheSavedTaskList(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_TASK_LIST_ID", "")
 	config := t.TempDir()
 	dir := filepath.Join(config, "tasks", "session-1")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

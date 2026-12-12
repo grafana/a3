@@ -303,6 +303,9 @@ walkthrough, or the generated package reference for every exported type and meth
 					<dd>&nbsp; &nbsp; <a href="#Conversation.CallMCPTool">func (r *Conversation) CallMCPTool(ctx context.Context, server, tool string, arguments json.RawMessage) (json.RawMessage, error)</a></dd>
 				
 					
+					<dd>&nbsp; &nbsp; <a href="#Conversation.ControlGoal">func (r *Conversation) ControlGoal(ctx context.Context, action GoalAction) (*Goal, error)</a></dd>
+				
+					
 					<dd>&nbsp; &nbsp; <a href="#Conversation.ID">func (r *Conversation) ID() string</a></dd>
 				
 					
@@ -393,6 +396,26 @@ walkthrough, or the generated package reference for every exported type and meth
 			
 				
 				<dd><a href="#ExtensionWidgetEvent">type ExtensionWidgetEvent</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Goal">type Goal</a></dd>
+				
+				
+			
+				
+				<dd><a href="#GoalAction">type GoalAction</a></dd>
+				
+				
+			
+				
+				<dd><a href="#GoalActionKind">type GoalActionKind</a></dd>
+				
+				
+			
+				
+				<dd><a href="#GoalEvent">type GoalEvent</a></dd>
 				
 				
 			
@@ -726,6 +749,8 @@ walkthrough, or the generated package reference for every exported type and meth
 			
 				<a href="https://github.com/grafana/a3/blob/main/doc.go">doc.go</a>
 			
+				<a href="https://github.com/grafana/a3/blob/main/goal.go">goal.go</a>
+			
 				<a href="https://github.com/grafana/a3/blob/main/id.go">id.go</a>
 			
 				<a href="https://github.com/grafana/a3/blob/main/images.go">images.go</a>
@@ -840,6 +865,11 @@ for an MCP Apps host.
 
 				<pre>var <span id="ErrMCPAppsUnsupported">ErrMCPAppsUnsupported</span> = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>(&#34;a3: MCP Apps are unsupported for this provider&#34;)</pre>
 			
+				<p>ErrNativeGoalsUnsupported reports a provider, operation or installed runtime
+without the requested native goal support. No fallback agent loop runs.
+
+				<pre>var <span id="ErrNativeGoalsUnsupported">ErrNativeGoalsUnsupported</span> = <a href="https://pkg.go.dev/github.com/grafana/a3/internal/providers">providers</a>.<a href="https://pkg.go.dev/github.com/grafana/a3/internal/providers#ErrNativeGoalsUnsupported">ErrNativeGoalsUnsupported</a></pre>
+			
 				<p>ErrSessionBusy reports that another client holds the write lock on the
 session the provider tried to resume, so the turn did not start.
 
@@ -895,7 +925,7 @@ The error never holds an answer.
 		
 			
 			
-			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=27695:28890#L648">ActivityEvent</a>
+			<h2 id="ActivityEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=28164:29359#L657">ActivityEvent</a>
 				<a class="permalink" href="#ActivityEvent">&#xb6;</a>
 				
 				
@@ -952,7 +982,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=26416:26440#L622">ActivityKind</a>
+			<h2 id="ActivityKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=26885:26909#L631">ActivityKind</a>
 				<a class="permalink" href="#ActivityKind">&#xb6;</a>
 				
 				
@@ -995,7 +1025,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Attachment">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10436:10813#L232">Attachment</a>
+			<h2 id="Attachment">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10905:11282#L241">Attachment</a>
 				<a class="permalink" href="#Attachment">&#xb6;</a>
 				
 				
@@ -1057,7 +1087,7 @@ update, allowing a UI to position activity among streamed text.
 		
 			
 			
-			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13637:14263#L318">Capabilities</a>
+			<h2 id="Capabilities">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14106:14732#L327">Capabilities</a>
 				<a class="permalink" href="#Capabilities">&#xb6;</a>
 				
 				
@@ -1097,7 +1127,7 @@ authoritative because conversation state can change after a capability check.
 		
 			
 			
-			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=34681:35180#L820">Client</a>
+			<h2 id="Client">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=35150:35649#L829">Client</a>
 				<a class="permalink" href="#Client">&#xb6;</a>
 				
 				
@@ -1121,7 +1151,7 @@ until the conversation finishes or Close is called.
 
 			
 				
-				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=35679:35711#L853">New</a>
+				<h3 id="New">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=36148:36180#L862">New</a>
 					<a class="permalink" href="#New">&#xb6;</a>
 					
 					
@@ -1142,7 +1172,7 @@ client when it is no longer needed to stop and release owned conversations.
 
 			
 				
-				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=39233:39303#L962">Ask</a>
+				<h3 id="Client.Ask">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=39702:39772#L971">Ask</a>
 					<a class="permalink" href="#Client.Ask">&#xb6;</a>
 					
 					
@@ -1157,7 +1187,7 @@ explicit stopping. Ask closes provider input after submitting the request.
 				
 			
 				
-				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=36403:36433#L873">Close</a>
+				<h3 id="Client.Close">func (*Client) <a href="https://github.com/grafana/a3/blob/main/types.go?s=36872:36902#L882">Close</a>
 					<a class="permalink" href="#Client.Close">&#xb6;</a>
 					
 					
@@ -1256,7 +1286,7 @@ conversation. Startup failures are returned directly.
 				
 			
 				
-				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=1908:2012#L65">StartCommand</a>
+				<h3 id="Client.StartCommand">func (*Client) <a href="https://github.com/grafana/a3/blob/main/start.go?s=2010:2114#L69">StartCommand</a>
 					<a class="permalink" href="#Client.StartCommand">&#xb6;</a>
 					
 					
@@ -1356,7 +1386,7 @@ provider such as Pi (both manual /compact and auto-compaction).
 		
 			
 			
-			<h2 id="ContextCategory">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17953:18127#L425">ContextCategory</a>
+			<h2 id="ContextCategory">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18422:18596#L434">ContextCategory</a>
 				<a class="permalink" href="#ContextCategory">&#xb6;</a>
 				
 				
@@ -1386,7 +1416,7 @@ provider such as Pi (both manual /compact and auto-compaction).
 		
 			
 			
-			<h2 id="ContextUsageEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17001:17881#L404">ContextUsageEvent</a>
+			<h2 id="ContextUsageEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17470:18350#L413">ContextUsageEvent</a>
 				<a class="permalink" href="#ContextUsageEvent">&#xb6;</a>
 				
 				
@@ -1489,7 +1519,7 @@ opaque string is a legacy bundle or a valid native ID.
 		
 			
 			
-			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=18644:18777#L442">ContinuationEvent</a>
+			<h2 id="ContinuationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19113:19246#L451">ContinuationEvent</a>
 				<a class="permalink" href="#ContinuationEvent">&#xb6;</a>
 				
 				
@@ -1521,7 +1551,7 @@ determines where this event appears relative to text and activities.
 		
 			
 			
-			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=1119:4445#L26">Conversation</a>
+			<h2 id="Conversation">type <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=1119:4486#L26">Conversation</a>
 				<a class="permalink" href="#Conversation">&#xb6;</a>
 				
 				
@@ -1553,16 +1583,16 @@ goroutines unless a provider-specific transport documents otherwise.
 
 			
 				
-				<h3 id="Conversation.BackgroundOnly">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=4782:4836#L119">BackgroundOnly</a>
+				<h3 id="Conversation.BackgroundOnly">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=4801:4855#L119">BackgroundOnly</a>
 					<a class="permalink" href="#Conversation.BackgroundOnly">&#xb6;</a>
 					
 					
 				</h3>
 				<pre>func (r *<a href="#Conversation">Conversation</a>) BackgroundOnly() <a href="#SupportedValue">SupportedValue</a></pre>
-				<p>BackgroundOnly reports whether the native Claude Code transport observes that
-every reply ended while background tasks keep its input open for a steered
-message. Supported is true for native Claude Code conversations, including
-before readiness and after completion. Exact commands and other providers
+				<p>BackgroundOnly reports whether the provider ended its reply and waits only
+for background work. Supported is true for native Claude Code and Antigravity
+conversations, including before readiness and after completion. Antigravity
+holds for detached work when FollowSubagents is enabled. Exact commands and other providers
 return the zero value. Value is false before readiness, without a runtime, and
 after completion; during startup or protocol failure this is not proof that
 there is no background work.
@@ -1586,7 +1616,26 @@ returns its MCP result. The CLI checks the call as it checks its own.
 				
 			
 				
-				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=7824:7858#L243">ID</a>
+				<h3 id="Conversation.ControlGoal">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/goal.go?s=2914:3003#L74">ControlGoal</a>
+					<a class="permalink" href="#Conversation.ControlGoal">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (r *<a href="#Conversation">Conversation</a>) ControlGoal(ctx <a href="https://pkg.go.dev/context">context</a>.<a href="https://pkg.go.dev/context#Context">Context</a>, action <a href="#GoalAction">GoalAction</a>) (*<a href="#Goal">Goal</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</pre>
+				<p>ControlGoal runs a live native goal operation on Codex and waits for its
+acknowledgement. It returns the acknowledged snapshot, or nil when cleared or absent.
+Other providers return ErrNativeGoalsUnsupported; use a new Request with
+Continuation for their supported idle controls. Cancellation stops waiting,
+not a mutation already delivered to the provider. A late native notification
+can still report that mutation. Calls before thread startup or after settlement
+fail; errors remain authoritative regardless of the provider&apos;s capabilities.
+
+				
+				
+				
+			
+				
+				<h3 id="Conversation.ID">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=7979:8013#L249">ID</a>
 					<a class="permalink" href="#Conversation.ID">&#xb6;</a>
 					
 					
@@ -1601,7 +1650,7 @@ timestamp is UTC and the suffix is 12 lowercase hex characters.
 				
 			
 				
-				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9154:9199#L286">Input</a>
+				<h3 id="Conversation.Input">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9309:9354#L292">Input</a>
 					<a class="permalink" href="#Conversation.Input">&#xb6;</a>
 					
 					
@@ -1644,7 +1693,7 @@ ErrInteractionTransport and never expose response material.
 				
 			
 				
-				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9776:9840#L301">InterruptAgent</a>
+				<h3 id="Conversation.InterruptAgent">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=9931:9995#L307">InterruptAgent</a>
 					<a class="permalink" href="#Conversation.InterruptAgent">&#xb6;</a>
 					
 					
@@ -1663,7 +1712,7 @@ Exact commands and other providers return ErrInterruptUnsupported.
 				
 			
 				
-				<h3 id="Conversation.IsRootThread">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=4561:4614#L155">IsRootThread</a>
+				<h3 id="Conversation.IsRootThread">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/stream.go?s=4653:4706#L159">IsRootThread</a>
 					<a class="permalink" href="#Conversation.IsRootThread">&#xb6;</a>
 					
 					
@@ -1716,7 +1765,7 @@ tool has no view.
 				
 			
 				
-				<h3 id="Conversation.OnBackgroundOnly">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=5438:5488#L141">OnBackgroundOnly</a>
+				<h3 id="Conversation.OnBackgroundOnly">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/steer.go?s=5507:5557#L142">OnBackgroundOnly</a>
 					<a class="permalink" href="#Conversation.OnBackgroundOnly">&#xb6;</a>
 					
 					
@@ -1724,8 +1773,8 @@ tool has no view.
 				<pre>func (r *<a href="#Conversation">Conversation</a>) OnBackgroundOnly(fn func())</pre>
 				<p>OnBackgroundOnly sets the function that hears each time the provider ends
 a reply while it runs on for background work; BackgroundOnly then reports
-Value true with Supported true. fn runs on the provider&apos;s reader goroutine, so it must not block.
-Providers other than Claude Code never call it.
+Value true with Supported true. fn runs on the provider&apos;s reader or hold
+goroutine, so it must not block.
 
 				
 				
@@ -1798,7 +1847,7 @@ returned nil, and never after Stop. Other providers never call it.
 				
 			
 				
-				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=16061:16127#L576">Stop</a>
+				<h3 id="Conversation.Stop">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=16216:16282#L582">Stop</a>
 					<a class="permalink" href="#Conversation.Stop">&#xb6;</a>
 					
 					
@@ -1862,7 +1911,7 @@ avoid O(N^2) string copies across long replies.
 				
 			
 				
-				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=15199:15263#L554">Wait</a>
+				<h3 id="Conversation.Wait">func (*Conversation) <a href="https://github.com/grafana/a3/blob/main/conversation.go?s=15354:15418#L560">Wait</a>
 					<a class="permalink" href="#Conversation.Wait">&#xb6;</a>
 					
 					
@@ -1883,7 +1932,7 @@ completes.
 		
 			
 			
-			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=14628:15267#L339">ConversationEvent</a>
+			<h2 id="ConversationEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15097:15736#L348">ConversationEvent</a>
 				<a class="permalink" href="#ConversationEvent">&#xb6;</a>
 				
 				
@@ -1928,7 +1977,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=31315:32495#L733">ConversationInfo</a>
+			<h2 id="ConversationInfo">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=31784:32964#L742">ConversationInfo</a>
 				<a class="permalink" href="#ConversationInfo">&#xb6;</a>
 				
 				
@@ -1985,7 +2034,7 @@ for a successful managed shutdown.
 		
 			
 			
-			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12751:12780#L300">ConversationState</a>
+			<h2 id="ConversationState">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13220:13249#L309">ConversationState</a>
 				<a class="permalink" href="#ConversationState">&#xb6;</a>
 				
 				
@@ -2076,7 +2125,7 @@ set_editor_text UI request).
 		
 			
 			
-			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11571:11799#L264">Event</a>
+			<h2 id="Event">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12040:12268#L273">Event</a>
 				<a class="permalink" href="#Event">&#xb6;</a>
 				
 				
@@ -2111,7 +2160,7 @@ Hook receives these values in LifecycleEvent.Activity.
 		
 			
 			
-			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10881:10902#L245">EventType</a>
+			<h2 id="EventType">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=11350:11371#L254">EventType</a>
 				<a class="permalink" href="#EventType">&#xb6;</a>
 				
 				
@@ -2203,7 +2252,132 @@ Empty Lines clears Key.
 		
 			
 			
-			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=33547:33610#L796">Hook</a>
+			<h2 id="Goal">type <a href="https://github.com/grafana/a3/blob/main/goal.go?s=1496:1679#L34">Goal</a>
+				<a class="permalink" href="#Goal">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Goal is the latest observed native state. Status may be active, paused,
+blocked, usage_limited, budget_limited or complete; unknown native values are
+preserved. Zero counters and a nil TokenBudget can mean unreported usage.
+Checks and LastCheck describe Claude&apos;s native Stop-hook evaluations.
+
+			<pre>type Goal struct {
+<span id="Goal.Objective"></span>    Objective       <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Goal.Status"></span>    Status          <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Goal.TokensUsed"></span>    TokensUsed      <a href="https://pkg.go.dev/builtin#int64">int64</a>
+<span id="Goal.TokenBudget"></span>    TokenBudget     *<a href="https://pkg.go.dev/builtin#int64">int64</a>
+<span id="Goal.TimeUsedSeconds"></span>    TimeUsedSeconds <a href="https://pkg.go.dev/builtin#int64">int64</a>
+<span id="Goal.Checks"></span>    Checks          <a href="https://pkg.go.dev/builtin#int">int</a>
+<span id="Goal.LastCheck"></span>    LastCheck       <a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="GoalAction">type <a href="https://github.com/grafana/a3/blob/main/goal.go?s=1119:1189#L25">GoalAction</a>
+				<a class="permalink" href="#GoalAction">&#xb6;</a>
+				
+				
+			</h2>
+			<p>GoalAction requests a native goal operation. Codex supports every kind;
+Claude supports set/get/clear; Antigravity supports set for one turn only.
+Installed runtimes can refuse operations, including when a feature is disabled.
+Objective is required only for set. A set/resume may carry Prompt on Codex;
+Claude and Antigravity generate their own slash-command prompt.
+Get/pause/clear do not send a user turn on Codex.
+
+			<pre>type GoalAction struct {
+<span id="GoalAction.Kind"></span>    Kind      <a href="#GoalActionKind">GoalActionKind</a>
+<span id="GoalAction.Objective"></span>    Objective <a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="GoalActionKind">type <a href="https://github.com/grafana/a3/blob/main/goal.go?s=463:489#L9">GoalActionKind</a>
+				<a class="permalink" href="#GoalActionKind">&#xb6;</a>
+				
+				
+			</h2>
+			<p>GoalActionKind names a native goal operation.
+
+			<pre>type GoalActionKind <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span id="GoalSet">GoalSet</span>    <a href="#GoalActionKind">GoalActionKind</a> = &#34;set&#34;
+    <span id="GoalGet">GoalGet</span>    <a href="#GoalActionKind">GoalActionKind</a> = &#34;get&#34;
+    <span id="GoalPause">GoalPause</span>  <a href="#GoalActionKind">GoalActionKind</a> = &#34;pause&#34;
+    <span id="GoalResume">GoalResume</span> <a href="#GoalActionKind">GoalActionKind</a> = &#34;resume&#34;
+    <span id="GoalClear">GoalClear</span>  <a href="#GoalActionKind">GoalActionKind</a> = &#34;clear&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="GoalEvent">type <a href="https://github.com/grafana/a3/blob/main/goal.go?s=1914:1949#L47">GoalEvent</a>
+				<a class="permalink" href="#GoalEvent">&#xb6;</a>
+				
+				
+			</h2>
+			<p>GoalEvent reports a native goal change. Nil means cleared. Antigravity&apos;s
+turn-scoped goal emits active when its command is sent, then nil at turn end;
+this does not assert persisted goal state or successful goal completion.
+
+			<pre>type GoalEvent struct{ Goal *<a href="#Goal">Goal</a> }
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Hook">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=34016:34079#L805">Hook</a>
 				<a class="permalink" href="#Hook">&#xb6;</a>
 				
 				
@@ -2230,7 +2404,7 @@ the next event in the conversation. Returning nil keeps the incoming context.
 		
 			
 			
-			<h2 id="Image">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10224:10373#L224">Image</a>
+			<h2 id="Image">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=10693:10842#L233">Image</a>
 				<a class="permalink" href="#Image">&#xb6;</a>
 				
 				
@@ -2259,7 +2433,7 @@ the next event in the conversation. Returning nil keeps the incoming context.
 		
 			
 			
-			<h2 id="InteractionChoice">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=22249:22724#L532">InteractionChoice</a>
+			<h2 id="InteractionChoice">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=22718:23193#L541">InteractionChoice</a>
 				<a class="permalink" href="#InteractionChoice">&#xb6;</a>
 				
 				
@@ -2349,7 +2523,7 @@ ErrInteractionCompleted.
 		
 			
 			
-			<h2 id="InteractionEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=20544:22129#L490">InteractionEvent</a>
+			<h2 id="InteractionEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=21013:22598#L499">InteractionEvent</a>
 				<a class="permalink" href="#InteractionEvent">&#xb6;</a>
 				
 				
@@ -2412,7 +2586,7 @@ applies only to selected choice IDs.
 		
 			
 			
-			<h2 id="InteractionHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=24990:25082#L590">InteractionHandler</a>
+			<h2 id="InteractionHandler">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=25459:25551#L599">InteractionHandler</a>
 				<a class="permalink" href="#InteractionHandler">&#xb6;</a>
 				
 				
@@ -2499,7 +2673,7 @@ interaction.
 		
 			
 			
-			<h2 id="InteractionKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19815:19842#L474">InteractionKind</a>
+			<h2 id="InteractionKind">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=20284:20311#L483">InteractionKind</a>
 				<a class="permalink" href="#InteractionKind">&#xb6;</a>
 				
 				
@@ -2584,7 +2758,7 @@ cancels the prompt.
 		
 			
 			
-			<h2 id="InteractionResponse">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=23765:24400#L566">InteractionResponse</a>
+			<h2 id="InteractionResponse">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=24234:24869#L575">InteractionResponse</a>
 				<a class="permalink" href="#InteractionResponse">&#xb6;</a>
 				
 				
@@ -2767,7 +2941,7 @@ caller knows which conversations ended.
 		
 			
 			
-			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=32580:32601#L769">Lifecycle</a>
+			<h2 id="Lifecycle">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=33049:33070#L778">Lifecycle</a>
 				<a class="permalink" href="#Lifecycle">&#xb6;</a>
 				
 				
@@ -2801,7 +2975,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=33086:33196#L783">LifecycleEvent</a>
+			<h2 id="LifecycleEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=33555:33665#L792">LifecycleEvent</a>
 				<a class="permalink" href="#LifecycleEvent">&#xb6;</a>
 				
 				
@@ -2831,7 +3005,7 @@ lifecycle callback.
 		
 			
 			
-			<h2 id="MCPCall">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=29202:29234#L686">MCPCall</a>
+			<h2 id="MCPCall">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=29671:29703#L695">MCPCall</a>
 				<a class="permalink" href="#MCPCall">&#xb6;</a>
 				
 				
@@ -2915,7 +3089,7 @@ base64 blob.
 		
 			
 			
-			<h2 id="MCPServer">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9145:10175#L199">MCPServer</a>
+			<h2 id="MCPServer">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=9614:10644#L208">MCPServer</a>
 				<a class="permalink" href="#MCPServer">&#xb6;</a>
 				
 				
@@ -2994,7 +3168,7 @@ retry status, or cleared-queue receipt.
 		
 			
 			
-			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=37671:37696#L920">Option</a>
+			<h2 id="Option">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=38140:38165#L929">Option</a>
 				<a class="permalink" href="#Option">&#xb6;</a>
 				
 				
@@ -3013,7 +3187,7 @@ retry status, or cleared-queue receipt.
 
 			
 				
-				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=37969:38000#L929">WithHook</a>
+				<h3 id="WithHook">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=38438:38469#L938">WithHook</a>
 					<a class="permalink" href="#WithHook">&#xb6;</a>
 					
 					
@@ -3027,7 +3201,7 @@ every conversation.
 				
 			
 				
-				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=38284:38346#L940">WithInteractionHandler</a>
+				<h3 id="WithInteractionHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=38753:38815#L949">WithInteractionHandler</a>
 					<a class="permalink" href="#WithInteractionHandler">&#xb6;</a>
 					
 					
@@ -3041,7 +3215,7 @@ Request.InteractionHandler overrides it.
 				
 			
 				
-				<h3 id="WithWarningHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=38866:38945#L952">WithWarningHandler</a>
+				<h3 id="WithWarningHandler">func <a href="https://github.com/grafana/a3/blob/main/types.go?s=39335:39414#L961">WithWarningHandler</a>
 					<a class="permalink" href="#WithWarningHandler">&#xb6;</a>
 					
 					
@@ -3206,7 +3380,7 @@ ErrPermissionAutoreplyUnsupported.
 		
 			
 			
-			<h2 id="PermissionEffect">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=22805:22833#L546">PermissionEffect</a>
+			<h2 id="PermissionEffect">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=23274:23302#L555">PermissionEffect</a>
 				<a class="permalink" href="#PermissionEffect">&#xb6;</a>
 				
 				
@@ -3408,7 +3582,7 @@ reported as unavailable entries instead of errors.
 		
 			
 			
-			<h2 id="ReasoningEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16616:16748#L393">ReasoningEvent</a>
+			<h2 id="ReasoningEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=17085:17217#L402">ReasoningEvent</a>
 				<a class="permalink" href="#ReasoningEvent">&#xb6;</a>
 				
 				
@@ -3438,7 +3612,7 @@ block.
 		
 			
 			
-			<h2 id="ReplayGapEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=40033:40105#L991">ReplayGapEvent</a>
+			<h2 id="ReplayGapEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=40502:40574#L1000">ReplayGapEvent</a>
 				<a class="permalink" href="#ReplayGapEvent">&#xb6;</a>
 				
 				
@@ -3464,7 +3638,7 @@ block.
 		
 			
 			
-			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=2680:8998#L68">Request</a>
+			<h2 id="Request">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=2680:9467#L68">Request</a>
 				<a class="permalink" href="#Request">&#xb6;</a>
 				
 				
@@ -3475,6 +3649,15 @@ do not observe later mutations. Prompt is the initial user message. ExtraArgs
 are native provider arguments and are passed after the arguments managed by a3.
 
 			<pre>type Request struct {
+<span id="Request.Goal"></span>    <span class="comment">// Goal requests a provider-native goal operation. Set starts work; get,</span>
+    <span class="comment">// pause and clear are control-only and require Continuation. Resume starts</span>
+    <span class="comment">// another native Codex turn. See GoalAction for provider support.</span>
+    Goal *<a href="#GoalAction">GoalAction</a>
+<span id="Request.InitialGoal"></span>    <span class="comment">// InitialGoal is a caller-supplied tracking seed for a resumed Claude</span>
+    <span class="comment">// session. It is not sent to Claude or emitted as authoritative state.</span>
+    <span class="comment">// Native acknowledgements replace it. Other providers reject it.</span>
+    InitialGoal *<a href="#Goal">Goal</a>
+
 <span id="Request.EventHistoryLimit"></span>    <span class="comment">// EventHistoryLimit bounds retained stream events. Zero retains all events.</span>
     <span class="comment">// Subscribers that fall behind receive ReplayGapEvent before available history.</span>
     EventHistoryLimit <a href="https://pkg.go.dev/builtin#int">int</a>
@@ -3595,7 +3778,7 @@ are native provider arguments and are passed after the arguments managed by a3.
 		
 			
 			
-			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=29628:31193#L695">Result</a>
+			<h2 id="Result">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=30097:31662#L704">Result</a>
 				<a class="permalink" href="#Result">&#xb6;</a>
 				
 				
@@ -3864,7 +4047,7 @@ selected, because the thought levels depend on the model.
 		
 			
 			
-			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19218:19236#L458">Status</a>
+			<h2 id="Status">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19687:19705#L467">Status</a>
 				<a class="permalink" href="#Status">&#xb6;</a>
 				
 				
@@ -3901,7 +4084,7 @@ interaction.
 		
 			
 			
-			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=12617:12662#L295">StreamEvent</a>
+			<h2 id="StreamEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=13086:13131#L304">StreamEvent</a>
 				<a class="permalink" href="#StreamEvent">&#xb6;</a>
 				
 				
@@ -3978,7 +4161,7 @@ cannot distinguish an unknown observation from an observed false condition.
 		
 			
 			
-			<h2 id="TaskStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=40203:40225#L998">TaskStatus</a>
+			<h2 id="TaskStatus">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=40672:40694#L1007">TaskStatus</a>
 				<a class="permalink" href="#TaskStatus">&#xb6;</a>
 				
 				
@@ -4008,7 +4191,7 @@ cannot distinguish an unknown observation from an observed false condition.
 		
 			
 			
-			<h2 id="TaskStep">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=40454:40546#L1007">TaskStep</a>
+			<h2 id="TaskStep">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=40923:41015#L1016">TaskStep</a>
 				<a class="permalink" href="#TaskStep">&#xb6;</a>
 				
 				
@@ -4035,7 +4218,7 @@ cannot distinguish an unknown observation from an observed false condition.
 		
 			
 			
-			<h2 id="TextEndEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16345:16409#L383">TextEndEvent</a>
+			<h2 id="TextEndEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16814:16878#L392">TextEndEvent</a>
 				<a class="permalink" href="#TextEndEvent">&#xb6;</a>
 				
 				
@@ -4064,7 +4247,7 @@ comes later belongs to a new message. Codex reports it.
 		
 			
 			
-			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=15684:16097#L366">TextEvent</a>
+			<h2 id="TextEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=16153:16566#L375">TextEvent</a>
 				<a class="permalink" href="#TextEvent">&#xb6;</a>
 				
 				
@@ -4102,7 +4285,7 @@ message, so callers can use the same API either way.
 		
 			
 			
-			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=25400:26321#L597">ThreadEvent</a>
+			<h2 id="ThreadEvent">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=25869:26790#L606">ThreadEvent</a>
 				<a class="permalink" href="#ThreadEvent">&#xb6;</a>
 				
 				
@@ -4149,7 +4332,7 @@ not duplicated here; TextEvent and ActivityEvent use ThreadID to attribute it.
 		
 			
 			
-			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19108:19128#L454">ThreadID</a>
+			<h2 id="ThreadID">type <a href="https://github.com/grafana/a3/blob/main/types.go?s=19577:19597#L463">ThreadID</a>
 				<a class="permalink" href="#ThreadID">&#xb6;</a>
 				
 				

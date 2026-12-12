@@ -383,3 +383,189 @@ func TestSettlePromptWorkExitsOnCancelDuringActiveSteerAndHold(t *testing.T) {
 		t.Fatal("settlePromptWork spun after r.ctx was canceled while steer/hold remained active")
 	}
 }
+
+func TestHoldAfterPromptWakesWhenSteerStarts(t *testing.T) {
+	entered := make(chan struct{})
+	var once sync.Once
+	runtime := NewRuntime(&channelWriter{lines: make(chan string, 8)}, Config{
+		HoldAfterPrompt: func() bool {
+			once.Do(func() { close(entered) })
+			return true
+		},
+	}, Callbacks{})
+	t.Cleanup(runtime.cancel)
+	runtime.sessionID, runtime.promptActive, runtime.promptSent = "session", true, true
+	done := make(chan struct{})
+	go func() {
+		runtime.holdAfterPrompt(time.Now().Add(10 * time.Second))
+		close(done)
+	}()
+	<-entered
+	if err := runtime.Steer(t.Context(), "follow up"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("holdAfterPrompt did not wake when a steer started")
+	}
+}
+
+func TestHoldAfterPromptReportsBackgroundOnlyAndClearsDuringSteer(t *testing.T) {
+	var holding atomic.Bool
+	holding.Store(true)
+	bgEvents := make(chan struct{}, 4)
+
+	stdin := &channelWriter{lines: make(chan string, 64)}
+	done := make(chan Completion, 1)
+	agent := &openCodeAgent{prompts: make(chan json.RawMessage, 8)}
+	runtime := NewRuntime(stdin, Config{
+		Agent:           "antigravity",
+		Workdir:         "/work",
+		Prompt:          "hello",
+		HoldAfterPrompt: holding.Load,
+	}, Callbacks{
+		Complete:       func(completion Completion) { done <- completion },
+		BackgroundOnly: func() { bgEvents <- struct{}{} },
+	})
+	agent.runtime = runtime
+	go agent.run(t, stdin.lines)
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.FinishInput(); err != nil {
+		t.Fatal(err)
+	}
+
+	first := receive(t, agent.prompts, "prompt")
+	waitForPromptSent(t, runtime)
+	if runtime.BackgroundOnly() {
+		t.Fatal("BackgroundOnly() = true while initial prompt is running")
+	}
+
+	// Ending the initial prompt while HoldAfterPrompt is true enters
+	// background-only mode and notifies Callbacks.BackgroundOnly once.
+	agent.reply(first, `{"stopReason":"end_turn"}`)
+	receive(t, bgEvents, "first BackgroundOnly notification")
+	if !runtime.BackgroundOnly() {
+		t.Fatal("BackgroundOnly() = false while holding after prompt")
+	}
+
+	// Steering clears BackgroundOnly while the steered prompt runs.
+	if err := runtime.Steer(t.Context(), "follow up"); err != nil {
+		t.Fatalf("Steer = %v", err)
+	}
+	steer := receive(t, agent.prompts, "steer")
+	if runtime.BackgroundOnly() {
+		t.Fatal("BackgroundOnly() = true while steer is active")
+	}
+
+	// Answering the steer while detached work still runs re-enters
+	// background-only mode and notifies again for the next queued message.
+	agent.reply(steer, `{"stopReason":"end_turn"}`)
+	receive(t, bgEvents, "second BackgroundOnly notification")
+	if !runtime.BackgroundOnly() {
+		t.Fatal("BackgroundOnly() = false after steer finished while hold remained active")
+	}
+
+	// Once detached work ends, the run settles and BackgroundOnly is false.
+	holding.Store(false)
+	if completion := receive(t, done, "completion"); completion.Status != "completed" || completion.Err != nil {
+		t.Fatalf("completion = %+v", completion)
+	}
+	if runtime.BackgroundOnly() {
+		t.Fatal("BackgroundOnly() = true after run settled")
+	}
+}
+
+func TestHoldAfterPromptEmitsTextEndBeforeBackgroundOnly(t *testing.T) {
+	var holding atomic.Bool
+	holding.Store(true)
+	events := make(chan string, 8)
+
+	stdin := &channelWriter{lines: make(chan string, 64)}
+	done := make(chan Completion, 1)
+	agent := &openCodeAgent{prompts: make(chan json.RawMessage, 8)}
+	runtime := NewRuntime(stdin, Config{
+		Agent:           "antigravity",
+		Workdir:         "/work",
+		Prompt:          "hello",
+		HoldAfterPrompt: holding.Load,
+	}, Callbacks{
+		Complete:       func(completion Completion) { done <- completion },
+		TextEnd:        func() { events <- "text-end" },
+		BackgroundOnly: func() { events <- "background-only" },
+	})
+	agent.runtime = runtime
+	go agent.run(t, stdin.lines)
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.FinishInput(); err != nil {
+		t.Fatal(err)
+	}
+
+	first := receive(t, agent.prompts, "prompt")
+	waitForPromptSent(t, runtime)
+	agent.reply(first, `{"stopReason":"end_turn"}`)
+
+	if got := receive(t, events, "first hold event"); got != "text-end" {
+		t.Fatalf("first event = %q, want text-end before background-only", got)
+	}
+	if got := receive(t, events, "second hold event"); got != "background-only" {
+		t.Fatalf("second event = %q, want background-only", got)
+	}
+
+	// Re-entering hold after a steer emits TextEnd again before BackgroundOnly.
+	if err := runtime.Steer(t.Context(), "follow up"); err != nil {
+		t.Fatalf("Steer = %v", err)
+	}
+	steer := receive(t, agent.prompts, "steer")
+	agent.reply(steer, `{"stopReason":"end_turn"}`)
+	if got := receive(t, events, "third hold event"); got != "text-end" {
+		t.Fatalf("third event = %q, want text-end after steer", got)
+	}
+	if got := receive(t, events, "fourth hold event"); got != "background-only" {
+		t.Fatalf("fourth event = %q, want background-only after steer", got)
+	}
+
+	holding.Store(false)
+	if completion := receive(t, done, "completion"); completion.Status != "completed" || completion.Err != nil {
+		t.Fatalf("completion = %+v", completion)
+	}
+}
+
+func TestPromptWithoutHoldDoesNotEmitTextEnd(t *testing.T) {
+	textEnded := make(chan struct{}, 1)
+	stdin := &channelWriter{lines: make(chan string, 64)}
+	done := make(chan Completion, 1)
+	agent := &openCodeAgent{prompts: make(chan json.RawMessage, 8)}
+	runtime := NewRuntime(stdin, Config{
+		Agent:   "antigravity",
+		Workdir: "/work",
+		Prompt:  "hello",
+	}, Callbacks{
+		Complete: func(completion Completion) { done <- completion },
+		TextEnd:  func() { textEnded <- struct{}{} },
+	})
+	agent.runtime = runtime
+	go agent.run(t, stdin.lines)
+	if err := runtime.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.FinishInput(); err != nil {
+		t.Fatal(err)
+	}
+
+	first := receive(t, agent.prompts, "prompt")
+	waitForPromptSent(t, runtime)
+	agent.reply(first, `{"stopReason":"end_turn"}`)
+	if completion := receive(t, done, "completion"); completion.Status != "completed" || completion.Err != nil {
+		t.Fatalf("completion = %+v", completion)
+	}
+	select {
+	case <-textEnded:
+		t.Fatal("TextEnd emitted for a prompt that did not enter holdAfterPrompt")
+	default:
+	}
+}

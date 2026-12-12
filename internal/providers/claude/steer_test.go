@@ -144,9 +144,33 @@ func TestSteerAfterTheReplyKeepsTheTurnForTheSecondReply(t *testing.T) {
 		t.Fatal("the turn ended before the steered message's reply")
 	}
 	runtime.HandleLine(lifecycle(steer.UUID, "started"))
+	runtime.HandleLine(lifecycle(steer.UUID, "completed"))
+	if stdin.closed.Load() || runtime.Completed() {
+		t.Fatal("the turn ended at command_lifecycle completed before the second reply's result")
+	}
 	runtime.HandleLine(result(steer.UUID))
 	if !stdin.closed.Load() || !runtime.Completed() {
 		t.Fatal("the turn did not end after the second reply")
+	}
+}
+
+func TestSteerStartedThenCancelledStillClosesInput(t *testing.T) {
+	runtime, stdin, prompt := claudeTurn(t, true)
+
+	steer, done := startSteer(t, runtime, stdin)
+	runtime.HandleLine(lifecycle(steer.UUID, "queued"))
+	if err := steerResult(t, done); err != nil {
+		t.Fatalf("Steer() error = %v", err)
+	}
+	runtime.HandleLine(result(prompt))
+	runtime.HandleLine(lifecycle(prompt, "completed"))
+	runtime.HandleLine(lifecycle(steer.UUID, "started"))
+	if stdin.closed.Load() || runtime.Completed() {
+		t.Fatal("input closed while the started steer was still active")
+	}
+	runtime.HandleLine(lifecycle(steer.UUID, "cancelled"))
+	if !stdin.closed.Load() || !runtime.Completed() {
+		t.Fatal("input stayed open after a started steer was cancelled without a result")
 	}
 }
 

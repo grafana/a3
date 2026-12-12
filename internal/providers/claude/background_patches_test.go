@@ -44,6 +44,10 @@ func TestBackgroundTasksKeepTheInputOpenForANewMessage(t *testing.T) {
 		t.Fatal("BackgroundOnly while Claude Code answers the new message")
 	}
 	runtime.HandleLine(lifecycle(steer.UUID, "started"))
+	runtime.HandleLine(lifecycle(steer.UUID, "completed"))
+	if runtime.BackgroundOnly() {
+		t.Fatal("BackgroundOnly became true at command_lifecycle completed before the second reply's result")
+	}
 	runtime.HandleLine(result(steer.UUID))
 	if stdin.closed.Load() || backgroundOnly.Load() != 2 {
 		t.Fatalf("closed=%v calls=%d after the second reply, want the input open and a second call", stdin.closed.Load(), backgroundOnly.Load())

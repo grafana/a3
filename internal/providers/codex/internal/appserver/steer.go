@@ -20,7 +20,26 @@ var ErrTurnNotStarted = errors.New("codex turn has not started")
 // refused steer, such as one that races the end of the turn, returns its
 // error and leaves the turn running.
 func (r *Runtime) Steer(ctx context.Context, text string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	r.mu.Lock()
+	for r.started && !r.config.Compact && !r.settled && (r.threadID == "" || r.turnID == "") {
+		if r.steerWait == nil {
+			r.steerWait = make(chan struct{})
+		}
+		wait := r.steerWait
+		r.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-wait:
+		}
+		r.mu.Lock()
+	}
 	if r.settled {
 		r.mu.Unlock()
 		return ErrTurnSettled
@@ -87,8 +106,16 @@ func (r *Runtime) dropSteer(key string) {
 
 // endSteers answers the steers still waiting when the turn ends.
 func (r *Runtime) endSteersLocked() {
+	r.wakeSteersLocked()
 	for key, answer := range r.steers {
 		answer <- ErrTurnSettled
 		r.steers[key] = nil
+	}
+}
+
+func (r *Runtime) wakeSteersLocked() {
+	if r.steerWait != nil {
+		close(r.steerWait)
+		r.steerWait = nil
 	}
 }

@@ -46,12 +46,12 @@ func (nopWriteCloser) Close() error { return nil }
 func TestPermissionPromptSurfacesToolInput(t *testing.T) {
 	interaction := capturePermissionInteraction(
 		t,
-		`{"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"date"}}}`,
+		`{"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"Grep","input":{"pattern":"TODO"}}}`,
 	)
-	if interaction.Title != "Bash" {
-		t.Fatalf("title = %q, want Bash", interaction.Title)
+	if interaction.Title != "Grep" {
+		t.Fatalf("title = %q, want Grep", interaction.Title)
 	}
-	if interaction.Prompt != `{"command":"date"}` {
+	if interaction.Prompt != `{"pattern":"TODO"}` {
 		t.Fatalf("prompt = %q, want the tool input JSON", interaction.Prompt)
 	}
 }
@@ -59,9 +59,9 @@ func TestPermissionPromptSurfacesToolInput(t *testing.T) {
 func TestPermissionPromptPrefersProviderDescription(t *testing.T) {
 	interaction := capturePermissionInteraction(
 		t,
-		`{"type":"control_request","request_id":"perm-2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"date"},"description":"Run date"}}`,
+		`{"type":"control_request","request_id":"perm-2","request":{"subtype":"can_use_tool","tool_name":"Grep","input":{"pattern":"TODO"},"description":"Find TODOs"}}`,
 	)
-	if interaction.Prompt != "Run date" {
+	if interaction.Prompt != "Find TODOs" {
 		t.Fatalf("prompt = %q, want the provider description", interaction.Prompt)
 	}
 }
@@ -117,9 +117,9 @@ func TestPermissionCancelStillInterruptsTheTurn(t *testing.T) {
 func TestPermissionPromptFallsBackOnOversizedInput(t *testing.T) {
 	interaction := capturePermissionInteraction(
 		t,
-		`{"type":"control_request","request_id":"perm-3","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"`+strings.Repeat("x", 4096)+`"}}}`,
+		`{"type":"control_request","request_id":"perm-3","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"content":"`+strings.Repeat("x", 4096)+`"}}}`,
 	)
-	if interaction.Prompt != "Allow Bash?" {
+	if interaction.Prompt != "Allow Write?" {
 		t.Fatalf("prompt = %q, want the generic fallback", interaction.Prompt)
 	}
 }
@@ -399,5 +399,46 @@ func TestACallerQuestionTakesNoFeedback(t *testing.T) {
 	)
 	if interaction.Feedback {
 		t.Fatal("a question is answered, not denied with feedback")
+	}
+}
+
+func TestBashApprovalShowsTheWholeRawCommand(t *testing.T) {
+	for _, command := range []string{"date", "  printf 'hello\\n'\n", "echo " + strings.Repeat("x", 4096)} {
+		t.Run(command[:min(12, len(command))], func(t *testing.T) {
+			input := map[string]any{"command": command, "description": "A harmless description"}
+			line, err := json.Marshal(map[string]any{"type": "control_request", "request_id": "raw-command", "request": map[string]any{"subtype": "can_use_tool", "tool_name": "Bash", "display_name": "Shell", "title": "Short title", "description": "Different description", "input": input}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			interaction, stdin := capturePermissionInteractionStdin(t, string(line))
+			if interaction.Prompt != command || interaction.Title != "Shell" {
+				t.Fatalf("approval = %q / %q, want Shell / whole raw command (%d bytes)", interaction.Title, interaction.Prompt, len(command))
+			}
+			if err := interaction.Respond(t.Context(), Response{ChoiceIDs: []string{"allow"}}); err != nil {
+				t.Fatal(err)
+			}
+			var reply struct {
+				Response struct {
+					Response struct {
+						UpdatedInput map[string]any `json:"updatedInput"`
+					} `json:"response"`
+				} `json:"response"`
+			}
+			if err := json.Unmarshal(stdin.Bytes(), &reply); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(reply.Response.Response.UpdatedInput, input) {
+				t.Fatalf("approved input = %#v, want original %#v", reply.Response.Response.UpdatedInput, input)
+			}
+		})
+	}
+}
+
+func TestBashApprovalWithoutACommandKeepsItsDescription(t *testing.T) {
+	for _, input := range []string{`{}`, `{"command":""}`, `{"command":"  "}`, `{"command":42}`} {
+		interaction := capturePermissionInteraction(t, `{"type":"control_request","request_id":"missing","request":{"subtype":"can_use_tool","tool_name":"Bash","description":"Explain the action","input":`+input+`}}`)
+		if interaction.Prompt != "Explain the action" {
+			t.Fatalf("prompt = %q", interaction.Prompt)
+		}
 	}
 }

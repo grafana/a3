@@ -11,6 +11,8 @@ import (
 type StreamEvent struct {
 	// Recognized reports whether the line belongs to the provider's structured protocol.
 	Recognized bool
+	// GoalUpdate is a native goal change. A nil Goal means cleared.
+	GoalUpdate *GoalUpdate
 	// Continuation is a provider-native session or thread ID revealed by the line.
 	Continuation string
 	// Text contains assistant text updates revealed by the line.

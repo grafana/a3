@@ -119,15 +119,15 @@ func (r *Conversation) PromptRunning() SupportedValue {
 	return value
 }
 
-// BackgroundOnly reports whether the native Claude Code transport observes that
-// every reply ended while background tasks keep its input open for a steered
-// message. Supported is true for native Claude Code conversations, including
-// before readiness and after completion. Exact commands and other providers
+// BackgroundOnly reports whether the provider ended its reply and waits only
+// for background work. Supported is true for native Claude Code and Antigravity
+// conversations, including before readiness and after completion. Antigravity
+// holds for detached work when FollowSubagents is enabled. Exact commands and other providers
 // return the zero value. Value is false before readiness, without a runtime, and
 // after completion; during startup or protocol failure this is not proof that
 // there is no background work.
 func (r *Conversation) BackgroundOnly() SupportedValue {
-	value := SupportedValue{Supported: r.native && r.req.Provider == Claude}
+	value := SupportedValue{Supported: r.native && (r.req.Provider == Claude || r.req.Provider == Antigravity)}
 	if !value.Supported {
 		return value
 	}
@@ -138,7 +138,8 @@ func (r *Conversation) BackgroundOnly() SupportedValue {
 	}
 	select {
 	case <-r.ready:
-		value.Value = r.claudeRPC != nil && r.claudeRPC.BackgroundOnly()
+		value.Value = (r.claudeRPC != nil && r.claudeRPC.BackgroundOnly()) ||
+			(r.acpRPC != nil && r.acpRPC.BackgroundOnly())
 	default:
 	}
 	return value
@@ -146,8 +147,8 @@ func (r *Conversation) BackgroundOnly() SupportedValue {
 
 // OnBackgroundOnly sets the function that hears each time the provider ends
 // a reply while it runs on for background work; BackgroundOnly then reports
-// Value true with Supported true. fn runs on the provider's reader goroutine, so it must not block.
-// Providers other than Claude Code never call it.
+// Value true with Supported true. fn runs on the provider's reader or hold
+// goroutine, so it must not block.
 func (r *Conversation) OnBackgroundOnly(fn func()) {
 	r.backgroundOnlyMu.Lock()
 	r.onBackgroundOnly = fn

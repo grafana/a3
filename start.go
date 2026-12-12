@@ -39,6 +39,10 @@ func (c *Client) Start(ctx context.Context, req Request) (*Conversation, error) 
 		return nil, errors.New("a3: event history limit must not be negative")
 	}
 	req = requestSnapshot(req)
+	if err := validateGoals(req, true); err != nil {
+		return nil, err
+	}
+	req = prepareGoalRequest(req)
 	if err := validatePermissionAutoreply(req, true); err != nil {
 		return nil, err
 	}
@@ -83,6 +87,9 @@ func (c *Client) StartCommand(ctx context.Context, req Request, spec CommandSpec
 		return nil, errors.New("a3: event history limit must not be negative")
 	}
 	req = requestSnapshot(req)
+	if err := validateGoals(req, false); err != nil {
+		return nil, err
+	}
 	if err := validatePermissionAutoreply(req, false); err != nil {
 		return nil, err
 	}
@@ -127,6 +134,7 @@ func (c *Client) start(ctx context.Context, req Request, spec CommandSpec, nativ
 		native:              native,
 		images:              images,
 		claudeTasks:         claudeTaskList(req),
+		claudeGoals:         claudeGoalTracker(req),
 		capabilities:        capabilities,
 		client:              c,
 		hooks:               append([]Hook(nil), c.hooks...),
@@ -451,6 +459,7 @@ func (r *Conversation) launch() error {
 
 func (r *Conversation) configureCodex(subprocess proc.Process) {
 	r.codexRPC = providercodex.NewRuntime(subprocess.Stdin(), providercodex.RuntimeConfig{
+		Goal:           nativeGoalAction(r.req.Goal),
 		ForkOnBusy:     r.req.Codex.ForkOnBusy,
 		GroupQuestions: r.req.GroupQuestions,
 		Prompt:         r.req.Prompt,
@@ -485,6 +494,7 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 			r.appendTextEnd(event.ID, ThreadID(event.ThreadID))
 		},
 		ContextUsage: r.appendContextUsage,
+		Goal:         r.appendGoal,
 		Activity:     r.appendCodexActivity,
 		Interaction: func(event providercodex.Interaction) {
 			r.handleProviderInteraction(codexProviderInteraction(event))
@@ -502,12 +512,13 @@ func (r *Conversation) configureCodex(subprocess proc.Process) {
 // ACP agents outlive one turn, so a3 owns their prompts, session, and shutdown.
 func (r *Conversation) configureACP(subprocess proc.Process) {
 	r.acpRPC = provideracp.NewRuntime(subprocess.Stdin(), provideracp.Config{
-		Agent:      string(r.req.Provider),
-		Prompt:     r.req.Prompt,
-		Workdir:    r.spec.Workdir,
-		Session:    string(r.req.Continuation),
-		Model:      r.req.Model,
-		MCPServers: acpMCPServers(r.req.MCPServers),
+		GoalObjective: antigravityGoalObjective(r.req),
+		Agent:         string(r.req.Provider),
+		Prompt:        r.req.Prompt,
+		Workdir:       r.spec.Workdir,
+		Session:       string(r.req.Continuation),
+		Model:         r.req.Model,
+		MCPServers:    acpMCPServers(r.req.MCPServers),
 
 		UnadvertisedHTTPMCP: r.req.Provider == Antigravity,
 		Mode:                r.req.SessionMode,
@@ -530,6 +541,8 @@ func (r *Conversation) configureACP(subprocess proc.Process) {
 		PendingQuestionTool:   acpPendingQuestionTool(r.req.Provider),
 		HoldAfterPrompt:       acpHoldAfterPrompt(r),
 	}, provideracp.Callbacks{
+		TextEnd:        func() { r.appendTextEnd("", "") },
+		BackgroundOnly: r.noteBackgroundOnly,
 		Text: func(event provideracp.Text) {
 			r.appendStreamDelta(event.ID, event.Delta)
 		},
@@ -537,6 +550,7 @@ func (r *Conversation) configureACP(subprocess proc.Process) {
 			r.appendReasoning(event.ID, event.Delta, "")
 		},
 		ContextUsage:   r.appendContextUsage,
+		Goal:           r.appendGoal,
 		SessionOptions: r.appendSessionOptions,
 		Activity:       r.appendACPActivity,
 		Interaction: func(event provideracp.Interaction) {

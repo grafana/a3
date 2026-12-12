@@ -14,13 +14,31 @@ import (
 // prompt, or after the turn settled.
 var ErrTurnSettled = errors.New("pi has no running turn")
 
-// Steer adds text to the running turn and waits for Pi's answer. A refused
-// steer returns its error and leaves the turn running.
+// Steer adds text to the running turn and waits for Pi's answer. A steer that
+// arrives while Start runs startup commands (fork, model, thinking, entries)
+// waits until the initial prompt is written, so it neither fails nor overtakes
+// the prompt. A refused steer returns its error and leaves the turn running.
 func (p *Runtime) Steer(ctx context.Context, text string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	p.mu.Lock()
+	for p.start != nil && !p.start.Compact && p.failed == nil && !p.stdinClosed && !p.completed {
+		if p.startWait == nil {
+			p.startWait = make(chan struct{})
+		}
+		wait := p.startWait
+		p.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-wait:
+		}
+		p.mu.Lock()
+	}
 	if p.failed != nil {
 		err := p.failed
 		p.mu.Unlock()
@@ -32,7 +50,7 @@ func (p *Runtime) Steer(ctx context.Context, text string) error {
 		p.mu.Unlock()
 		return ErrTurnSettled
 	}
-	// A steer before the first command would start the run with it.
+	// A compact start does not open a prompt turn to steer.
 	if p.start != nil {
 		p.mu.Unlock()
 		return ErrTurnStarting
@@ -99,8 +117,18 @@ func (p *Runtime) answerSteer(id string, success bool, errorMessage string) bool
 	return true
 }
 
+// wakeStartWaitersLocked wakes steers waiting for Start to write the prompt.
+// The caller holds p.mu.
+func (p *Runtime) wakeStartWaitersLocked() {
+	if p.startWait != nil {
+		close(p.startWait)
+		p.startWait = nil
+	}
+}
+
 // endSteersLocked answers the steers still waiting when the runtime fails.
 func (p *Runtime) endSteersLocked(err error) {
+	p.wakeStartWaitersLocked()
 	for id, answer := range p.steers {
 		if answer != nil {
 			answer <- err

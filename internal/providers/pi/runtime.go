@@ -119,6 +119,7 @@ type Runtime struct {
 	// start is the rest of the turn's start while a3 waits for Pi's answer to
 	// startRequestID, a startCommand. see turn.go.
 	start          *TurnStart
+	startWait      chan struct{}
 	startRequestID string
 	startCommand   string
 	modelsQueried  bool
@@ -597,6 +598,7 @@ func (p *Runtime) handleResponse(id, command string, success *bool, errorMessage
 	}
 	p.mu.Lock()
 	p.completed = true
+	p.wakeStartWaitersLocked()
 	p.mu.Unlock()
 }
 
@@ -839,6 +841,7 @@ func (p *Runtime) closeStdin() error {
 		return nil
 	}
 	p.stdinClosed = true
+	p.wakeStartWaitersLocked()
 	p.mu.Unlock()
 
 	p.writeMu.Lock()

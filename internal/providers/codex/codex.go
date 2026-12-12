@@ -131,6 +131,7 @@ func contentText(raw json.RawMessage) string {
 
 // RuntimeConfig contains the values needed to start one managed Codex turn.
 type RuntimeConfig struct {
+	Goal                  *providers.GoalAction
 	ForkOnBusy            bool
 	GroupQuestions        bool
 	Prompt                string
@@ -200,6 +201,7 @@ type Interaction = appserver.Interaction
 
 // RuntimeCallbacks project Codex protocol events into root orchestration.
 type RuntimeCallbacks struct {
+	Goal   func(*providers.Goal)
 	Thread func(Thread)
 	Text   func(Text)
 	// Reasoning receives reasoning summary deltas.
@@ -231,7 +233,7 @@ func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallback
 		Config: config.Config, DeveloperInstructions: config.DeveloperInstructions,
 		ApprovalPolicy: config.ApprovalPolicy, ApprovalsReviewer: config.ApprovalsReviewer,
 		Compact: config.Compact, ImagePaths: config.ImagePaths, CollaborationMode: config.CollaborationMode,
-		RevertBeforeTurn: config.RevertBeforeTurn, Skills: config.Skills,
+		RevertBeforeTurn: config.RevertBeforeTurn, Skills: config.Skills, Goal: config.Goal,
 	}, appserver.Callbacks{
 		Thread: func(event appserver.Thread) {
 			if callbacks.Thread != nil {
@@ -261,6 +263,7 @@ func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallback
 				})
 			}
 		},
+		Goal:         callbacks.Goal,
 		ContextUsage: callbacks.ContextUsage,
 		Interaction:  callbacks.Interaction,
 		Conversation: callbacks.Continuation,
@@ -295,6 +298,14 @@ func (r *Runtime) StopThread(ctx context.Context, threadID string) error {
 func (r *Runtime) MCPRequest(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
 	return r.inner.MCPRequest(ctx, method, params)
 }
+
+// ControlGoal runs a native goal RPC on the active thread.
+func (r *Runtime) ControlGoal(ctx context.Context, action providers.GoalAction) (*providers.Goal, error) {
+	return r.inner.ControlGoal(ctx, action)
+}
+
+// EndGoals releases goal waiters and timers after an unexpected process exit.
+func (r *Runtime) EndGoals() { r.inner.EndGoals() }
 
 // Stop interrupts and settles the active turn.
 func (r *Runtime) Stop() error { return r.inner.Stop() }

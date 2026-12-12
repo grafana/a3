@@ -3,6 +3,7 @@
 package codexapp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 
 // Config contains the provider-neutral values needed to start one Codex turn.
 type Config struct {
+	Goal           *providers.GoalAction
 	ForkOnBusy     bool
 	GroupQuestions bool
 	Prompt         string
@@ -104,6 +106,7 @@ type Completion struct {
 
 // Callbacks connect protocol events to a3 process capture.
 type Callbacks struct {
+	Goal   func(*providers.Goal)
 	Thread func(Thread)
 	Text   func(Text)
 	// Reasoning receives reasoning summary deltas.
@@ -138,7 +141,9 @@ type Runtime struct {
 	settled          bool
 	interruptPending bool
 	// steers waits for the answer to each turn/steer request.
-	steers map[string]chan error
+	steers    map[string]chan error
+	started   bool
+	steerWait chan struct{}
 	// childTurns is the running turn of each child thread, and threadStops waits for the
 	// answer to each child's turn/interrupt.
 	childTurns  map[string]string
@@ -155,6 +160,9 @@ type Runtime struct {
 
 	forkID      string
 	forkRefusal string
+	// messageText records items that already emitted text, including completed
+	// messages without deltas. Keep the keys until the turn settles.
+	messageText map[messageKey]bool
 	// commandOutputs is each running command's output so far, and emitMu orders activity
 	// callbacks, so that a delayed output update never comes after the command's end.
 	// emitMu is taken before mu.
@@ -163,6 +171,23 @@ type Runtime struct {
 	// consecutiveStrayLines counts back-to-back non-JSON-RPC stdout lines; a routable
 	// message resets it, and exceeding maxConsecutiveStrayLines fails the runtime.
 	consecutiveStrayLines int
+	goal                  *providers.Goal
+	goalActivating        bool
+	goalActivationDone    chan struct{}
+	goalEnded             bool
+	goalRequests          map[string]pendingGoalRequest
+	goalThread            threadResponse
+	goalActivate          bool
+	goalInterrupted       bool
+	goalHeld              bool
+	goalTimer             *time.Timer
+	goalGeneration        uint64
+	goalEmitMu            sync.Mutex
+}
+
+type messageKey struct {
+	threadID string
+	itemID   string
 }
 
 const maxConsecutiveStrayLines = 100
@@ -247,14 +272,24 @@ func (r *Runtime) Start() error {
 	if r.config.Ephemeral && r.config.Conversation != "" {
 		return errors.New("codex ephemeral threads cannot resume a conversation")
 	}
-	return r.writeRequest(1, "initialize", map[string]any{
+	r.mu.Lock()
+	r.started = true
+	r.mu.Unlock()
+	if err := r.writeRequest(1, "initialize", map[string]any{
 		"clientInfo": map[string]any{
 			"name":    "a3",
 			"title":   "a3",
 			"version": clientVersion(),
 		},
 		"capabilities": map[string]any{"experimentalApi": true},
-	})
+	}); err != nil {
+		r.mu.Lock()
+		r.started = false
+		r.wakeSteersLocked()
+		r.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // HandleLine consumes one app-server JSONL record.
@@ -273,7 +308,7 @@ func (r *Runtime) HandleLine(line string) {
 	}
 	r.resetStrayLines()
 	// A refused steer leaves the turn running.
-	if message.Method == "" && hasRPCID(message.ID) && (r.answerSteer(message) || r.answerThreadStop(message) || r.answerMCPRequest(message)) {
+	if message.Method == "" && hasRPCID(message.ID) && (r.answerSteer(message) || r.answerThreadStop(message) || r.answerMCPRequest(message) || r.answerGoalRequest(message)) {
 		return
 	}
 	if message.Error != nil {
@@ -334,6 +369,9 @@ func hasRPCID(id json.RawMessage) bool {
 // Interrupt asks app-server to stop the active turn. If the handshake has not
 // produced a turn yet, one interrupt is queued until the turn starts.
 func (r *Runtime) Interrupt() error {
+	if err := r.interruptGoal(); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.settled {
@@ -357,7 +395,10 @@ func (r *Runtime) writeInterruptLocked() error {
 // Stop interrupts the active turn when possible and terminalizes every open
 // activity as stopped in deterministic ID order.
 func (r *Runtime) Stop() error {
-	err := r.Interrupt()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	pauseErr := r.pauseActiveGoal(ctx)
+	cancel()
+	err := errors.Join(pauseErr, r.Interrupt())
 	r.complete("stopped", nil)
 	return err
 }
@@ -372,6 +413,14 @@ func (r *Runtime) Completed() bool {
 // startTurn compacts the thread, or starts the prompt's turn, once the thread is ready.
 // split out of handleResponse, so a thread/revert can run first.
 func (r *Runtime) startTurn(response threadResponse) {
+	if r.config.Goal != nil {
+		r.startGoalAction(response)
+		return
+	}
+	r.startPromptTurn(response)
+}
+
+func (r *Runtime) startPromptTurn(response threadResponse) {
 	if r.config.Compact {
 		if err := r.writeRequest(3, "thread/compact/start", map[string]any{"threadId": response.Thread.ID}); err != nil {
 			r.fail(fmt.Errorf("write codex thread/compact/start: %w", err))
@@ -523,6 +572,7 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 		}
 		r.mu.Lock()
 		r.turnID = response.Turn.ID
+		r.wakeSteersLocked()
 		interrupt := r.interruptPending && !r.settled
 		r.interruptPending = false
 		var interruptErr error
@@ -533,6 +583,7 @@ func (r *Runtime) handleResponse(id json.RawMessage, result json.RawMessage) {
 		if interruptErr != nil {
 			r.fail(fmt.Errorf("write codex turn/interrupt: %w", interruptErr))
 		}
+		r.activateGoal()
 	}
 }
 
@@ -561,10 +612,7 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 			Delta    string `json:"delta"`
 		}
 		if json.Unmarshal(params, &event) == nil && event.Delta != "" {
-			r.announceThread(event.ThreadID)
-			if r.callbacks.Text != nil {
-				r.callbacks.Text(Text{ID: event.ItemID, ThreadID: r.publicThreadID(event.ThreadID), Delta: event.Delta})
-			}
+			r.emitMessageText(event.ThreadID, event.ItemID, event.Delta, false)
 		}
 	case "item/commandExecution/outputDelta":
 		// A running command shows its output as it comes, not only at the end.
@@ -643,6 +691,9 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 			return
 		}
 		r.observeThreads(event.Item)
+		if method == "item/completed" && event.Item.Type == "agentMessage" {
+			r.emitMessageText(event.ThreadID, event.Item.ID, event.Item.Text, true)
+		}
 		if method == "item/completed" && endsCommentary(event.Item) && r.callbacks.TextEnd != nil {
 			r.announceThread(event.ThreadID)
 			r.callbacks.TextEnd(Text{ID: event.Item.ID, ThreadID: r.publicThreadID(event.ThreadID)})
@@ -686,10 +737,18 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 		if r.config.Compact {
 			r.complete("completed", nil)
 		}
+	case "thread/goal/updated", "thread/goal/cleared":
+		r.handleGoalNotification(method, params)
 	case "turn/started":
-
+		if r.controlOnlyGoal() {
+			return
+		}
+		r.adoptGoalTurn(params)
 		r.observeChildTurn(method, params)
 	case "turn/completed":
+		if r.controlOnlyGoal() {
+			return
+		}
 		r.observeChildTurn(method, params)
 		var event struct {
 			ThreadID string `json:"threadId"`
@@ -712,6 +771,9 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 		if event.Turn.Error != nil && event.Turn.Error.Message != "" {
 			err = errors.New(event.Turn.Error.Message)
 		}
+		if event.Turn.Status == "completed" && err == nil && r.holdGoalTurn() {
+			return
+		}
 		r.complete(event.Turn.Status, err)
 	case "error":
 		var event struct {
@@ -723,6 +785,29 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 		if json.Unmarshal(params, &event) == nil && !event.WillRetry {
 			r.fail(fmt.Errorf("codex app-server: %s", event.Error.Message))
 		}
+	}
+}
+
+// emitMessageText uses completed text only when no nonempty delta arrived.
+// Replaying a completed snapshot after streamed text would duplicate the reply.
+func (r *Runtime) emitMessageText(threadID, itemID, text string, completed bool) {
+	if text == "" || (completed && itemID == "") {
+		return
+	}
+	key := messageKey{threadID: r.publicThreadID(threadID), itemID: itemID}
+	r.mu.Lock()
+	if r.settled || (completed && r.messageText[key]) {
+		r.mu.Unlock()
+		return
+	}
+	if r.messageText == nil {
+		r.messageText = make(map[messageKey]bool)
+	}
+	r.messageText[key] = true
+	r.mu.Unlock()
+	r.announceThread(threadID)
+	if r.callbacks.Text != nil {
+		r.callbacks.Text(Text{ID: itemID, ThreadID: r.publicThreadID(threadID), Delta: text})
 	}
 }
 
@@ -1107,6 +1192,7 @@ func (r *Runtime) complete(status string, err error) {
 		return
 	}
 	r.settled = true
+	r.endGoalsLocked()
 	r.interruptPending = false
 	r.endSteersLocked()
 	r.endThreadStopsLocked()
@@ -1120,6 +1206,7 @@ func (r *Runtime) complete(status string, err error) {
 		active = append(active, r.active[id])
 	}
 	r.active = make(map[string]Activity)
+	r.messageText = nil
 	for id := range r.commandOutputs {
 		r.endCommandOutputLocked(id)
 	}
@@ -1156,6 +1243,7 @@ type rpcMessage struct {
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
+		Code    int    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 }

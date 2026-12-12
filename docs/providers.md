@@ -385,7 +385,7 @@ denotes transport capability, including during startup and after completion:
 | Getter | Supported native conversations |
 | --- | --- |
 | `PromptRunning` | ACP: Gemini, Cursor, Qwen, OpenCode, Antigravity |
-| `BackgroundOnly` | Claude Code |
+| `BackgroundOnly` | Claude Code; Antigravity (holds when `FollowSubagents` is enabled) |
 
 Other providers and exact `StartCommand` conversations return the zero value.
 `Value` is true only when the transport observes the condition: an unanswered

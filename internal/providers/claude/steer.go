@@ -36,10 +36,11 @@ var (
 // added the message to the conversation, so a stop before its reply ends
 // loses nothing.
 type steer struct {
-	ack     chan error
-	acked   bool
-	started bool
-	dropped func()
+	ack         chan error
+	acked       bool
+	started     bool
+	openedReply bool
+	dropped     func()
 }
 
 // Steer adds text to the running turn and waits until Claude Code takes or
@@ -161,7 +162,17 @@ func (r *Runtime) observePrompts(recordType, commandUUID, state string, answered
 			case "queued":
 				r.ackSteerLocked(pending, nil)
 			case "started":
-				pending.started = true
+				if !pending.started {
+					pending.started = true
+					// A steer that starts after the previous reply ended opens a new
+					// reply whose result has not arrived yet, so completed alone must
+					// not close stdin or report background-only early.
+					if r.active == 0 {
+						r.active++
+						r.settled = false
+						pending.openedReply = true
+					}
+				}
 				r.ackSteerLocked(pending, nil)
 			case "completed":
 				// Claude Code also completes a message it never started, which
@@ -173,6 +184,12 @@ func (r *Runtime) observePrompts(recordType, commandUUID, state string, answered
 				lost = append(lost, takenSteer(pending)...)
 				r.endSteerLocked(commandUUID, ErrSteerDropped)
 			case "cancelled", "discarded", "refused":
+				if pending.openedReply && r.active > 0 {
+					r.active--
+					if r.active == 0 {
+						r.settled = true
+					}
+				}
 				lost = append(lost, takenSteer(pending)...)
 				r.endSteerLocked(commandUUID, ErrSteerDropped)
 			}

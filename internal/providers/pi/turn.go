@@ -110,6 +110,7 @@ func (p *Runtime) nextStartStep() error {
 	id := p.nextRequestIDLocked()
 	var command any
 	var name string
+	clearStart := false
 	switch {
 	case turn.ForkBefore != "":
 		command = struct {
@@ -189,17 +190,23 @@ func (p *Runtime) nextStartStep() error {
 			CustomInstructions string `json:"customInstructions,omitempty"`
 		}{ID: id, Type: "compact", CustomInstructions: turn.CompactInstructions}
 		name = "compact"
-		p.start = nil
+		clearStart = true
 	default:
 		command = promptCommand(id, turn.Prompt, turn.Images)
 		name = "prompt"
-		p.start = nil
+		clearStart = true
 	}
 	p.mu.Unlock()
 	if err := p.writeJSON(command); err != nil {
 		err = fmt.Errorf("write pi rpc %s: %w", name, err)
 		p.fail(err)
 		return err
+	}
+	if clearStart {
+		p.mu.Lock()
+		p.start = nil
+		p.wakeStartWaitersLocked()
+		p.mu.Unlock()
 	}
 	return nil
 }

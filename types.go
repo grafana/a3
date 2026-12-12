@@ -76,6 +76,15 @@ const (
 // do not observe later mutations. Prompt is the initial user message. ExtraArgs
 // are native provider arguments and are passed after the arguments managed by a3.
 type Request struct {
+	// Goal requests a provider-native goal operation. Set starts work; get,
+	// pause and clear are control-only and require Continuation. Resume starts
+	// another native Codex turn. See GoalAction for provider support.
+	Goal *GoalAction
+	// InitialGoal is a caller-supplied tracking seed for a resumed Claude
+	// session. It is not sent to Claude or emitted as authoritative state.
+	// Native acknowledgements replace it. Other providers reject it.
+	InitialGoal *Goal
+
 	// EventHistoryLimit bounds retained stream events. Zero retains all events.
 	// Subscribers that fall behind receive ReplayGapEvent before available history.
 	EventHistoryLimit int

@@ -20,6 +20,7 @@ func TestNativeEventsRemainProjectable(t *testing.T) {
 		{"extensionStatus", a3.ExtensionStatusEvent{}}, {"extensionWidget", a3.ExtensionWidgetEvent{}},
 		{"editorText", a3.EditorTextEvent{}}, {"sessionOptions", a3.SessionOptionsEvent{}},
 		{"sessionTree", a3.SessionTreeEvent{}}, {"replayGap", a3.ReplayGapEvent{DroppedEvents: 3}},
+		{"goal", a3.GoalEvent{Goal: &a3.Goal{Objective: "finish", Status: "active"}}},
 		{"sessionBusy", a3.SessionBusyEvent{Continuation: "busy"}},
 	}
 	for _, test := range tests {

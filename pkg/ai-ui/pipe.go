@@ -275,6 +275,12 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 			return err
 		}
 		return p.write(data)
+	case a3.GoalEvent:
+		data, err := newDataChunk(Data{Name: "a3.goal", Value: event})
+		if err != nil {
+			return err
+		}
+		return p.write(data)
 	case a3.SessionBusyEvent:
 		data, err := newDataChunk(Data{Name: "a3.sessionBusy", Value: event})
 		if err != nil {
@@ -524,7 +530,7 @@ func (p *projector) write(value chunk) error {
 func newApplicationDataChunk(data Data) (chunk, error) {
 	switch data.Name {
 	case "activity", "continuation", "conversation", "interaction",
-		"a3.reasoning", "a3.contextUsage", "a3.compaction", "a3.notice", "a3.extensionStatus", "a3.extensionWidget", "a3.editorText", "a3.sessionOptions", "a3.sessionTree", "a3.replayGap", "a3.sessionBusy":
+		"a3.reasoning", "a3.contextUsage", "a3.compaction", "a3.notice", "a3.extensionStatus", "a3.extensionWidget", "a3.editorText", "a3.sessionOptions", "a3.sessionTree", "a3.replayGap", "a3.sessionBusy", "a3.goal":
 		return chunk{}, fmt.Errorf("ai-ui: data name %s is reserved for A3 stream events", data.Name)
 	}
 	dataChunk, err := newDataChunk(data)

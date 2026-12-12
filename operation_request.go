@@ -24,6 +24,14 @@ func (c *Client) operationRequest(operation string, req Request) Request {
 			*value = false
 		}
 	}
+	if req.Goal != nil {
+		fields = append(fields, "Goal")
+		req.Goal = nil
+	}
+	if req.InitialGoal != nil {
+		fields = append(fields, "InitialGoal")
+		req.InitialGoal = nil
+	}
 	ignoreString("Prompt", &req.Prompt)
 	if req.Continuation != "" {
 		fields = append(fields, "Continuation")

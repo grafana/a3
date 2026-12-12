@@ -73,6 +73,7 @@ fmt.Println(result.Message)
 If you build the reply from text deltas, use `conversation.StreamDeltas(ctx)`.
 To add instructions while an agent is working, call `conversation.Steer(ctx, text)`.
 See [steering an active turn](docs/providers.md#steering-an-active-turn) for provider support.
+For native goal operations and goal state events, see [native goals](docs/native-goals.md).
 
 Applications can instead install a default handler with
 `a3.WithInteractionHandler`; `Request.InteractionHandler` overrides it for one

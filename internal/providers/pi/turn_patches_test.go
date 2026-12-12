@@ -5,10 +5,10 @@ package pi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/grafana/a3/internal/providers"
 )
@@ -91,14 +91,33 @@ func TestATurnForksAndReadsTheEntriesAroundItsPrompt(t *testing.T) {
 	if fork.EntryID != "u2" {
 		t.Fatalf("fork = %+v, want the entry u2", fork)
 	}
-	if err := runtime.Steer(context.Background(), "Also this."); !errors.Is(err, ErrTurnStarting) {
-		t.Fatalf("Steer() before the prompt = %v, want ErrTurnStarting", err)
+	// A steer arriving during startup waits until the initial prompt is written,
+	// so it neither fails nor overtakes the prompt.
+	steerDone := make(chan error, 1)
+	go func() { steerDone <- runtime.Steer(context.Background(), "Also this.") }()
+	select {
+	case err := <-steerDone:
+		t.Fatalf("Steer() returned before the initial prompt: %v", err)
+	case <-time.After(30 * time.Millisecond):
 	}
 	answer(runtime, fork, true, `{"text":"Try again.","cancelled":false}`)
 	answer(runtime, expect(t, input, "get_entries"), true, `{"entries":[],"leafId":"a1"}`)
 	prompt := expect(t, input, "prompt")
 	if prompt.Message != "Try again." {
 		t.Fatalf("prompt = %+v", prompt)
+	}
+	steerCmd := expect(t, input, "prompt")
+	if steerCmd.Message != "Also this." || steerCmd.StreamingBehavior != "steer" {
+		t.Fatalf("steer = %+v, want steered prompt after initial prompt", steerCmd)
+	}
+	answer(runtime, steerCmd, true, `{"disposition":"steered"}`)
+	select {
+	case err := <-steerDone:
+		if err != nil {
+			t.Fatalf("Steer() error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Steer() did not return")
 	}
 	answer(runtime, prompt, true, `{"disposition":"started"}`)
 	runtime.HandleLine(`{"type":"agent_end","messages":[],"willRetry":false}`)

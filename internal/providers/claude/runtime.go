@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -393,6 +394,13 @@ func (r *Runtime) reportContextUsage(raw json.RawMessage) {
 func (r *Runtime) handlePermission(id, toolName string, input map[string]any, threadID, title, displayName, description, decisionReason string) {
 	if displayName == "" {
 		displayName = toolName
+	}
+	// Show exactly what is being approved, including whitespace and long commands.
+	// A display name or description may summarize a different action.
+	if toolName == "Bash" {
+		if command, ok := input["command"].(string); ok && strings.TrimSpace(command) != "" {
+			title = command
+		}
 	}
 	if title == "" {
 		title = firstNonEmpty(description, decisionReason)

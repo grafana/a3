@@ -32,6 +32,10 @@ const (
 	// replyWait bounds how long Busy waits for the root's reply to a child
 	// that ended, without a new step: agy may never wake the root.
 	replyWait = 5 * time.Minute
+	// timerGrace gives a one-shot schedule timer extra time after its
+	// configured duration to fire and flush its message before Busy stops
+	// holding the session for a silently cancelled timer.
+	timerGrace = 30 * time.Second
 )
 
 // nativeID matches agy's conversation IDs, so an ID never leaves its folder.
@@ -113,10 +117,20 @@ type Children struct {
 	// have not yet posted a terminal message; endedTasks keeps finished ones
 	// so a re-read line cannot re-add them, and daemonSteps marks tool result
 	// step indices whose calls opted out of blocking (IsDaemon or cron).
-	tasks       map[string]bool
-	endedTasks  map[string]bool
-	daemonSteps map[int]bool
-	sawTasks    bool
+	// stepTimerCondition and stepTimerDuration remember one-shot schedule
+	// metadata from PLANNER_RESPONSE until its RUNNING step names the task ID;
+	// taskCancelCondition and taskDeadlines let Busy clear timers that agy
+	// cancels silently when a matching message arrives or whose window passed.
+	// killSteps maps manage_task kill result steps to their target task ID.
+	tasks               map[string]bool
+	endedTasks          map[string]bool
+	daemonSteps         map[int]bool
+	stepTimerCondition  map[int]string
+	stepTimerDuration   map[int]time.Duration
+	killSteps           map[int]string
+	taskCancelCondition map[string]string
+	taskDeadlines       map[string]time.Time
+	sawTasks            bool
 	// before holds the root's message files that were there before, and
 	// reports those that were read since.
 	before, reports map[string]bool
@@ -192,6 +206,8 @@ func NewChildren(dataDir, root string) (*Children, error) {
 		dataDir: dataDir, root: root, seen: map[string]bool{}, before: map[string]bool{}, reports: map[string]bool{},
 		priorInbox: map[string]map[string]bool{}, priorOffset: map[string]int64{},
 		tasks: map[string]bool{}, endedTasks: map[string]bool{}, daemonSteps: map[int]bool{},
+		stepTimerCondition: map[int]string{}, stepTimerDuration: map[int]time.Duration{},
+		killSteps: map[int]string{}, taskCancelCondition: map[string]string{}, taskDeadlines: map[string]time.Time{},
 		expectedWakes: map[string]int{}, deliveredSenders: map[string]int{},
 		rootIdle: true, now: time.Now,
 	}
@@ -245,6 +261,7 @@ func NewChildren(dataDir, root string) (*Children, error) {
 // report the root has not answered yet. It gives up on that answer after
 // replyWait without a step.
 func (c *Children) Busy() bool {
+	c.expireTimers()
 	if slices.ContainsFunc(c.children, func(followed *child) bool { return followed.status == "running" }) {
 		return true
 	}
@@ -255,6 +272,39 @@ func (c *Children) Busy() bool {
 		return false
 	}
 	return (c.unread || c.hasUndeliveredWake() || !c.rootIdle) && c.now().Sub(c.changed) < replyWait
+}
+
+func (c *Children) endTask(taskID string) {
+	delete(c.tasks, taskID)
+	delete(c.taskCancelCondition, taskID)
+	delete(c.taskDeadlines, taskID)
+	c.endedTasks[taskID] = true
+}
+
+func (c *Children) cancelMatchingTimers(sender string) {
+	if sender == "" || sender == "user" || len(c.taskCancelCondition) == 0 {
+		return
+	}
+	for taskID, cond := range c.taskCancelCondition {
+		if taskID == sender {
+			continue
+		}
+		if strings.EqualFold(cond, "any") || cond == sender {
+			c.endTask(taskID)
+		}
+	}
+}
+
+func (c *Children) expireTimers() {
+	if len(c.taskDeadlines) == 0 {
+		return
+	}
+	now := c.now()
+	for taskID, deadline := range c.taskDeadlines {
+		if !now.Before(deadline) {
+			c.endTask(taskID)
+		}
+	}
 }
 
 func (c *Children) hasUndeliveredWake() bool {
@@ -423,23 +473,57 @@ func (c *Children) readRoot() error {
 		switch step.Type {
 		case "PLANNER_RESPONSE":
 			for i, call := range step.ToolCalls {
+				resultStep := step.StepIndex + 1 + i
 				if nonBlockingToolCall(call.Name, call.Args) {
-					c.daemonSteps[step.StepIndex+1+i] = true
+					c.daemonSteps[resultStep] = true
+					continue
+				}
+				switch call.Name {
+				case "schedule":
+					if cond := jsonStringValue(call.Args["TimerCondition"]); cond != "" && !strings.EqualFold(cond, "never") {
+						c.stepTimerCondition[resultStep] = cond
+					}
+					if dur, ok := jsonFloatSeconds(call.Args["DurationSeconds"]); ok {
+						c.stepTimerDuration[resultStep] = dur
+					}
+				case providers.ManageTaskTool:
+					if target := manageTaskKillTarget(call.Args, c.root); target != "" {
+						c.killSteps[resultStep] = target
+					}
 				}
 			}
 			c.rootIdle = strings.EqualFold(step.Status, "DONE") && len(step.ToolCalls) == 0
 		case "SYSTEM_MESSAGE":
 			c.rootIdle = false
-			for _, sender := range messageSenders(step.Content) {
-				c.deliveredSenders[sender]++
+			for _, msg := range deliveredMessages(step.Content) {
+				c.deliveredSenders[msg.sender]++
+				if !msg.progressNotice {
+					c.cancelMatchingTimers(msg.sender)
+				}
 			}
 		default:
 			c.rootIdle = false
-			if strings.EqualFold(strings.TrimSpace(step.Status), "RUNNING") && !c.daemonSteps[step.StepIndex] {
+			status := strings.TrimSpace(step.Status)
+			if target, ok := c.killSteps[step.StepIndex]; ok && strings.EqualFold(status, "DONE") {
+				c.endTask(target)
+				delete(c.killSteps, step.StepIndex)
+			}
+			if strings.EqualFold(status, "RUNNING") && !c.daemonSteps[step.StepIndex] {
 				if match := backgroundTaskLine.FindStringSubmatch(step.Content); match != nil && strings.HasPrefix(match[1], prefix) {
-					if !c.endedTasks[match[1]] {
-						c.tasks[match[1]] = true
-						c.sawTasks = true
+					taskID := match[1]
+					c.sawTasks = true
+					if !c.endedTasks[taskID] && !c.tasks[taskID] {
+						c.tasks[taskID] = true
+						if cond := c.stepTimerCondition[step.StepIndex]; cond != "" {
+							c.taskCancelCondition[taskID] = cond
+						}
+						if dur := c.stepTimerDuration[step.StepIndex]; dur > 0 {
+							startedAt := parseMessageTime(step.CreatedAt)
+							if startedAt.IsZero() {
+								startedAt = c.now()
+							}
+							c.taskDeadlines[taskID] = startedAt.Add(dur + timerGrace)
+						}
 					}
 				}
 			}
@@ -479,30 +563,82 @@ func hasJSONString(value any) bool {
 	}
 }
 
+func jsonStringValue(value any) string {
+	text, ok := value.(string)
+	if !ok {
+		return ""
+	}
+	var decoded string
+	if json.Unmarshal([]byte(text), &decoded) == nil {
+		return strings.TrimSpace(decoded)
+	}
+	return strings.TrimSpace(strings.Trim(text, `"`))
+}
+
+func jsonFloatSeconds(value any) (time.Duration, bool) {
+	switch v := value.(type) {
+	case float64:
+		if v <= 0 {
+			return 0, false
+		}
+		return time.Duration(v * float64(time.Second)), true
+	case string:
+		s := strings.TrimSpace(strings.Trim(v, `"`))
+		parsed, err := strconv.ParseFloat(s, 64)
+		if err != nil || parsed <= 0 {
+			return 0, false
+		}
+		return time.Duration(parsed * float64(time.Second)), true
+	default:
+		return 0, false
+	}
+}
+
+func manageTaskKillTarget(args map[string]any, root string) string {
+	action := cmp.Or(jsonStringValue(args["Action"]), jsonStringValue(args["action"]))
+	if !strings.EqualFold(action, "kill") {
+		return ""
+	}
+	taskID := cmp.Or(jsonStringValue(args["TaskId"]), jsonStringValue(args["taskId"]), jsonStringValue(args["task_id"]))
+	if taskID == "" {
+		return ""
+	}
+	if strings.HasPrefix(taskID, "task-") {
+		return root + "/" + taskID
+	}
+	return taskID
+}
+
 func isTaskProgressNotice(content string) bool {
 	return strings.HasPrefix(strings.TrimSpace(content), "Background command is still running")
 }
 
-// messageSenders extracts the sender of each HIGH-priority [Message] block in
-// a root SYSTEM_MESSAGE step.
-func messageSenders(content string) []string {
-	var senders []string
+type deliveredMessage struct {
+	sender         string
+	progressNotice bool
+}
+
+// deliveredMessages extracts the sender and progress-notice flag of each
+// HIGH-priority [Message] block in a root SYSTEM_MESSAGE step.
+func deliveredMessages(content string) []deliveredMessage {
+	var messages []deliveredMessage
 	for line := range strings.Lines(content) {
 		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "[Message] ")
 		if !ok {
 			continue
 		}
-		header, _, _ := strings.Cut(rest, " content=")
+		header, body, _ := strings.Cut(rest, " content=")
 		if strings.Contains(header, "priority=") && !strings.Contains(header, "priority=MESSAGE_PRIORITY_HIGH") {
 			continue
 		}
+		progress := isTaskProgressNotice(body)
 		for field := range strings.FieldsSeq(header) {
 			if sender, ok := strings.CutPrefix(field, "sender="); ok && sender != "" {
-				senders = append(senders, sender)
+				messages = append(messages, deliveredMessage{sender: sender, progressNotice: progress})
 			}
 		}
 	}
-	return senders
+	return messages
 }
 
 // follow reads a running child's prompt, steps and state, and reports whether
@@ -810,21 +946,29 @@ func (c *Children) readReports(event *providers.StreamEvent, followUpInPoll map[
 			continue
 		}
 		c.reports[name] = true
-		if c.tasks[report.Sender] {
+		taskPrefix := c.root + "/task-"
+		if c.tasks[report.Sender] || strings.HasPrefix(report.Sender, taskPrefix) {
+			wasTracked := c.tasks[report.Sender]
 			if !isTaskProgressNotice(report.Content) {
-				delete(c.tasks, report.Sender)
-				c.endedTasks[report.Sender] = true
+				c.endTask(report.Sender)
+				c.cancelMatchingTimers(report.Sender)
 			}
-			if report.Priority == "MESSAGE_PRIORITY_HIGH" {
+			if wasTracked && report.Priority == "MESSAGE_PRIORITY_HIGH" {
 				c.expectedWakes[report.Sender]++
 			}
-			c.changed = c.now()
+			if wasTracked {
+				c.changed = c.now()
+			}
 			continue
 		}
 		from := report.Sender
 		fromChild := from != "system"
 		if from == "system" {
 			from = report.SourceMetadata.ConversationID
+		}
+		c.cancelMatchingTimers(report.Sender)
+		if from != "" && from != report.Sender {
+			c.cancelMatchingTimers(from)
 		}
 		for _, followed := range c.children {
 			if followed.id != from {
@@ -927,6 +1071,7 @@ type transcriptStep struct {
 	StepIndex int    `json:"step_index"`
 	Type      string `json:"type"`
 	Status    string `json:"status"`
+	CreatedAt string `json:"created_at"`
 	Content   string `json:"content"`
 	Error     string `json:"error"`
 	ToolCalls []struct {

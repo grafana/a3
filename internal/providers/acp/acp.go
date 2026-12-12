@@ -32,6 +32,8 @@ const maxActivityDetailBytes = 2048
 
 // Config contains the provider-neutral values needed to run one ACP session.
 type Config struct {
+	// GoalObjective requests Antigravity's advertised /goal command.
+	GoalObjective string
 	// Agent names the provider in protocol errors and is not sent to the agent.
 	Agent string
 	// Prompt is the initial prompt, sent once the session exists.
@@ -192,7 +194,12 @@ type Completion struct {
 
 // Callbacks project ACP protocol events into root orchestration.
 type Callbacks struct {
-	Text func(Text)
+	Goal func(*providers.Goal)
+	// TextEnd marks a reply boundary while the native run remains open.
+	TextEnd func()
+	// BackgroundOnly reports a hold for detached work with no active steer.
+	BackgroundOnly func()
+	Text           func(Text)
 	// Reasoning receives thought chunks. When nil, thoughts are reported as a
 	// reasoning activity instead.
 	Reasoning func(Text)
@@ -227,22 +234,28 @@ type Runtime struct {
 
 	mu sync.Mutex
 
-	started      bool
-	request      *requestWait
-	queued       []string
-	closing      bool
-	settled      bool
-	loading      bool
-	sessionID    string
-	promptActive bool
-	interrupt    bool
+	goalEventsMu       sync.Mutex
+	goalCommandSession string
+	goalCommandOffered bool
+	goalRunning        bool
+	started            bool
+	request            *requestWait
+	queued             []string
+	closing            bool
+	settled            bool
+	loading            bool
+	sessionID          string
+	promptActive       bool
+	interrupt          bool
 	// promptSent reports that the active prompt reached the agent, so a
 	// steer cannot overtake it; steers counts the steers the agent has not
 	// answered yet, and steerDone wakes the run when one is answered.
 
-	promptSent bool
-	steers     int
-	steerDone  chan struct{}
+	promptSent         bool
+	holdingAfterPrompt bool
+	steerStart         chan struct{}
+	steers             int
+	steerDone          chan struct{}
 	// sentWait, when set, closes when the active prompt reaches the agent
 	// or the run settles: a steer that came before then waits on it.
 	sentWait chan struct{}
@@ -296,6 +309,7 @@ func NewRuntime(stdin io.WriteCloser, config Config, callbacks Callbacks) *Runti
 		callbacks:   callbacks,
 		wake:        make(chan struct{}, 1),
 		steerDone:   make(chan struct{}, 1),
+		steerStart:  make(chan struct{}, 1),
 		startReady:  make(chan struct{}),
 		permissions: make(map[string]*permissionRequest),
 		active:      make(map[string]Activity),
@@ -906,6 +920,7 @@ func (r *Runtime) runPrompts(sessionID string) {
 	// The images and attachments belong to Config.Prompt, the first prompt queued.
 	images := r.config.Images
 	attachments := r.config.Attachments
+	goalPrompt := r.config.GoalObjective != ""
 	for {
 		text, ok := r.nextPrompt()
 		if !ok {
@@ -923,6 +938,17 @@ func (r *Runtime) runPrompts(sessionID string) {
 		images = nil
 		attachments = nil
 
+		if goalPrompt {
+			goalPrompt = false
+			allowed, err := r.beginGoalPrompt(sessionID)
+			if err != nil {
+				r.fail(err)
+				return
+			}
+			if !allowed {
+				return
+			}
+		}
 		wait := r.beginRequest()
 		response, err := r.conn.Prompt(r.ctx, acpsdk.PromptRequest{
 			SessionId: acpsdk.SessionId(sessionID),
@@ -1023,6 +1049,30 @@ func (r *Runtime) holdAfterPrompt(deadline time.Time) {
 	if remaining <= 0 {
 		return
 	}
+	r.mu.Lock()
+	if r.settled || r.steers > 0 {
+		r.mu.Unlock()
+		return
+	}
+	select {
+	case <-r.steerStart:
+	default:
+	}
+	r.holdingAfterPrompt = true
+	notify := r.isBackgroundOnlyLocked()
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.holdingAfterPrompt = false
+		r.mu.Unlock()
+	}()
+	if r.callbacks.TextEnd != nil {
+		r.callbacks.TextEnd()
+	}
+	if notify && r.callbacks.BackgroundOnly != nil {
+		r.callbacks.BackgroundOnly()
+	}
+
 	limit := time.NewTimer(remaining)
 	defer limit.Stop()
 	poll := time.NewTicker(backgroundHoldPoll)
@@ -1032,6 +1082,8 @@ func (r *Runtime) holdAfterPrompt(deadline time.Time) {
 		case <-r.ctx.Done():
 			return
 		case <-limit.C:
+			return
+		case <-r.steerStart:
 			return
 		case <-poll.C:
 		}
@@ -1224,6 +1276,17 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 	unanswered := r.unanswered
 	r.mu.Unlock()
 	update := notification.Update
+	if commands := update.AvailableCommandsUpdate; commands != nil {
+		r.mu.Lock()
+		r.goalCommandSession = string(notification.SessionId)
+		r.goalCommandOffered = false
+		for _, command := range commands.AvailableCommands {
+			if command.Name == "goal" {
+				r.goalCommandOffered = true
+			}
+		}
+		r.mu.Unlock()
+	}
 	// A reply ends with usage_update, which can arrive after the prompt settles.
 	if usage := update.UsageUpdate; usage != nil && !loading {
 		if r.callbacks.ContextUsage != nil {
@@ -1553,6 +1616,7 @@ func (r *Runtime) complete(status string, err error) bool {
 	r.questions = nil
 	r.mu.Unlock()
 
+	r.endGoalPrompt()
 	r.cancel()
 	if closeErr := r.agentOutput.Close(); closeErr != nil && err == nil && !errors.Is(closeErr, io.ErrClosedPipe) {
 		err = fmt.Errorf("close %s ACP output adapter: %w", r.config.Agent, closeErr)

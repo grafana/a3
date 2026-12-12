@@ -62,6 +62,7 @@ type Conversation struct {
 
 	// claudeTasks adds Claude Code's task list to its records.
 	claudeTasks *providerclaude.TaskList
+	claudeGoals *providerclaude.GoalTracker
 	// images are Request.Images, read for a provider that takes them inline.
 	images []providers.Image
 	// followSubagents starts the follow of Request.FollowSubagents once.
@@ -184,6 +185,11 @@ func (b *boundedTailBuffer) takeString() string {
 func requestSnapshot(req Request) Request {
 	if req.Provider == CursorSDK && req.CursorSDK.SDKDir == "" {
 		req.CursorSDK.SDKDir = os.Getenv("A3_CURSOR_SDK_DIR")
+	}
+	req.InitialGoal = cloneGoal(req.InitialGoal)
+	if req.Goal != nil {
+		action := *req.Goal
+		req.Goal = &action
 	}
 	req.ExtraArgs = append([]string(nil), req.ExtraArgs...)
 	req.Env = append([]string(nil), req.Env...)
@@ -683,6 +689,9 @@ func (r *Conversation) wait() {
 	}
 	if r.claudeRPC != nil && !r.claudeRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(errors.New("unexpected claude stream-json EOF before result"))
+	}
+	if r.codexRPC != nil {
+		r.codexRPC.EndGoals()
 	}
 	if r.codexRPC != nil && !r.codexRPC.Completed() && !r.wasStopped() {
 		r.setProtocolError(errors.New("unexpected codex app-server EOF before turn completion"))

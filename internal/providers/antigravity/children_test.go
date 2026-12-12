@@ -1080,3 +1080,405 @@ func TestChildrenKeepsRunningWhenReportAndFollowUpArriveInSamePoll(t *testing.T)
 		}
 	})
 }
+
+func TestChildrenClearsScheduleTimerCancelledByMatchingMessage(t *testing.T) {
+	t.Parallel()
+	agy := newProfile(t)
+	children, err := NewChildren(agy.dir, rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = children.Close() })
+
+	cmdTask := rootID + "/task-285"
+	timerTask := rootID + "/task-288"
+	neverTimer := rootID + "/task-289"
+	anyTimer := rootID + "/task-290"
+
+	// Root runs a background command and schedules three timers: one bound to
+	// cmdTask, one with TimerCondition "never", and one with "any".
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 284, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"tool_calls": []map[string]any{
+				{"name": "run_command", "args": map[string]any{"CommandLine": `"go test ./..."`}},
+			},
+		},
+		map[string]any{
+			"step_index": 285, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + cmdTask,
+		},
+		map[string]any{
+			"step_index": 287, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"tool_calls": []map[string]any{
+				{
+					"name": "schedule",
+					"args": map[string]any{
+						"DurationSeconds": "120",
+						"Prompt":          `"Check task-285"`,
+						"TimerCondition":  `"` + cmdTask + `"`,
+					},
+				},
+				{
+					"name": "schedule",
+					"args": map[string]any{
+						"DurationSeconds": "120",
+						"Prompt":          `"Always fire"`,
+						"TimerCondition":  `"never"`,
+					},
+				},
+				{
+					"name": "schedule",
+					"args": map[string]any{
+						"DurationSeconds": "120",
+						"Prompt":          `"Cancel on any"`,
+						"TimerCondition":  `"any"`,
+					},
+				},
+			},
+		},
+		map[string]any{
+			"step_index": 288, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + timerTask,
+		},
+		map[string]any{
+			"step_index": 289, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + neverTimer,
+		},
+		map[string]any{
+			"step_index": 290, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + anyTimer,
+		},
+	)
+	poll(t, children)
+	if !children.Busy() {
+		t.Fatal("Busy() = false while command and timers are active")
+	}
+
+	// cmdTask finishes and wakes the root. agy silently cancels timerTask and
+	// anyTimer without writing message files for them, while neverTimer stays.
+	agy.writeJSON(rootID+"/.system_generated/messages/cmd-done.json", map[string]any{
+		"sender": cmdTask, "priority": "MESSAGE_PRIORITY_HIGH", "content": "exit 0",
+	})
+	agy.writeJSON(rootID+"/.system_generated/messages/read.json", map[string]bool{"cmd-done": true})
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 291, "type": "SYSTEM_MESSAGE", "status": "DONE",
+			"content": "<SYSTEM_MESSAGE>\n[Message] sender=" + cmdTask + " priority=MESSAGE_PRIORITY_HIGH content=exit 0\n</SYSTEM_MESSAGE>",
+		},
+		map[string]any{
+			"step_index": 292, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"content": "All tests passed.",
+		},
+	)
+	poll(t, children)
+	if children.tasks[timerTask] {
+		t.Fatalf("timer %s with matching TimerCondition stayed in tasks: %v", timerTask, children.tasks)
+	}
+	if children.tasks[anyTimer] {
+		t.Fatalf("timer %s with TimerCondition=any stayed in tasks: %v", anyTimer, children.tasks)
+	}
+	if !children.tasks[neverTimer] || !children.Busy() {
+		t.Fatalf("timer %s with TimerCondition=never should remain active: tasks=%v busy=%v", neverTimer, children.tasks, children.Busy())
+	}
+
+	// Once neverTimer fires and root replies, Busy() drops cleanly to false.
+	agy.writeJSON(rootID+"/.system_generated/messages/never-done.json", map[string]any{
+		"sender": neverTimer, "priority": "MESSAGE_PRIORITY_HIGH", "content": "Always fire",
+	})
+	agy.writeJSON(rootID+"/.system_generated/messages/read.json", map[string]bool{"cmd-done": true, "never-done": true})
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 293, "type": "SYSTEM_MESSAGE", "status": "DONE",
+			"content": "<SYSTEM_MESSAGE>\n[Message] sender=" + neverTimer + " priority=MESSAGE_PRIORITY_HIGH content=Always fire\n</SYSTEM_MESSAGE>",
+		},
+		map[string]any{
+			"step_index": 294, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"content": "Done.",
+		},
+	)
+	poll(t, children)
+	if children.Busy() {
+		t.Fatal("Busy() = true after all timers settled and root replied")
+	}
+}
+
+func TestChildrenExpiresOverdueOneShotScheduleTimer(t *testing.T) {
+	t.Parallel()
+	agy := newProfile(t)
+	children, err := NewChildren(agy.dir, rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = children.Close() })
+
+	base := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	now := base
+	children.now = func() time.Time { return now }
+
+	timerTask := rootID + "/task-10"
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 9, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"tool_calls": []map[string]any{
+				{"name": "schedule", "args": map[string]any{"DurationSeconds": "60", "Prompt": `"Check"`}},
+			},
+		},
+		map[string]any{
+			"step_index": 10, "type": "GENERIC", "status": "RUNNING",
+			"created_at": base.Format(time.RFC3339Nano),
+			"content":    "Tool is running as a background task with task id: " + timerTask,
+		},
+		map[string]any{
+			"step_index": 11, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"content": "Waiting for timer.",
+		},
+	)
+	poll(t, children)
+	if !children.Busy() {
+		t.Fatal("Busy() = false before one-shot timer expires")
+	}
+
+	now = base.Add(60*time.Second + 30*time.Second - time.Second)
+	if !children.Busy() {
+		t.Fatal("Busy() = false during timer grace window")
+	}
+
+	now = base.Add(60*time.Second + 30*time.Second)
+	if children.Busy() {
+		t.Fatal("Busy() = true after one-shot timer deadline and grace elapsed")
+	}
+}
+
+func TestChildrenClearsTaskKilledByManageTask(t *testing.T) {
+	t.Parallel()
+	agy := newProfile(t)
+	children, err := NewChildren(agy.dir, rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = children.Close() })
+
+	bgTask := rootID + "/task-20"
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 19, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"tool_calls": []map[string]any{
+				{"name": "schedule", "args": map[string]any{"DurationSeconds": "600", "Prompt": `"Later"`}},
+			},
+		},
+		map[string]any{
+			"step_index": 20, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + bgTask,
+		},
+	)
+	poll(t, children)
+	if !children.Busy() {
+		t.Fatal("Busy() = false before kill")
+	}
+
+	// A failed manage_task kill keeps the task tracked.
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 21, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"tool_calls": []map[string]any{
+				{"name": "manage_task", "args": map[string]any{"Action": `"kill"`, "TaskId": `"task-20"`}},
+			},
+		},
+		map[string]any{
+			"step_index": 22, "type": "GENERIC", "status": "ERROR",
+			"error": "transient error",
+		},
+		map[string]any{
+			"step_index": 23, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"content": "Retrying.",
+		},
+	)
+	poll(t, children)
+	if !children.Busy() {
+		t.Fatal("Busy() = false after failed manage_task kill")
+	}
+
+	// A successful manage_task kill clears the task even without a message file.
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 24, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"tool_calls": []map[string]any{
+				{"name": "manage_task", "args": map[string]any{"Action": `"kill"`, "TaskId": `"task-20"`}},
+			},
+		},
+		map[string]any{
+			"step_index": 25, "type": "GENERIC", "status": "DONE",
+			"content": "Killed task-20",
+		},
+		map[string]any{
+			"step_index": 26, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"content": "Cancelled.",
+		},
+	)
+	poll(t, children)
+	if children.Busy() {
+		t.Fatal("Busy() = true after successful manage_task kill and root reply")
+	}
+}
+
+func TestChildrenDoesNotReAddTaskWhoseReportArrivedBeforeRunningStep(t *testing.T) {
+	t.Parallel()
+	agy := newProfile(t)
+	children, err := NewChildren(agy.dir, rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = children.Close() })
+
+	fastTask := rootID + "/task-42"
+	// Message file lands and is polled before the root transcript flushes RUNNING.
+	agy.writeJSON(rootID+"/.system_generated/messages/fast-done.json", map[string]any{
+		"sender": fastTask, "priority": "MESSAGE_PRIORITY_HIGH", "content": "exit 0",
+	})
+	agy.writeJSON(rootID+"/.system_generated/messages/read.json", map[string]bool{"fast-done": true})
+	poll(t, children)
+
+	// Root transcript flushes RUNNING and final reply on the next poll.
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 42, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + fastTask,
+		},
+		map[string]any{
+			"step_index": 43, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"content": "Finished.",
+		},
+	)
+	poll(t, children)
+	if children.Busy() {
+		t.Fatalf("Busy() = true for fast task whose report arrived before RUNNING step: tasks=%v", children.tasks)
+	}
+}
+
+func TestChildrenProgressNoticeDoesNotCancelMatchingTimers(t *testing.T) {
+	t.Parallel()
+	agy := newProfile(t)
+	children, err := NewChildren(agy.dir, rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = children.Close() })
+
+	cmdTask := rootID + "/task-50"
+	cmdTimer := rootID + "/task-51"
+	anyTimer := rootID + "/task-52"
+
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 49, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"tool_calls": []map[string]any{
+				{"name": "run_command", "args": map[string]any{"CommandLine": `"long-build"`}},
+				{"name": "schedule", "args": map[string]any{"DurationSeconds": "300", "Prompt": `"Check build"`, "TimerCondition": `"` + cmdTask + `"`}},
+				{"name": "schedule", "args": map[string]any{"DurationSeconds": "300", "Prompt": `"Any wake"`, "TimerCondition": `"any"`}},
+			},
+		},
+		map[string]any{
+			"step_index": 50, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + cmdTask,
+		},
+		map[string]any{
+			"step_index": 51, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + cmdTimer,
+		},
+		map[string]any{
+			"step_index": 52, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + anyTimer,
+		},
+	)
+	poll(t, children)
+
+	// A periodic progress notice from cmdTask must keep both cmdTask and its timers alive.
+	agy.writeJSON(rootID+"/.system_generated/messages/progress.json", map[string]any{
+		"sender": cmdTask, "priority": "MESSAGE_PRIORITY_HIGH",
+		"content": "Background command is still running after 60s.",
+	})
+	agy.writeJSON(rootID+"/.system_generated/messages/read.json", map[string]bool{"progress": true})
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 53, "type": "SYSTEM_MESSAGE", "status": "DONE",
+			"content": "<SYSTEM_MESSAGE>\n[Message] sender=" + cmdTask + " priority=MESSAGE_PRIORITY_HIGH content=Background command is still running after 60s.\n</SYSTEM_MESSAGE>",
+		},
+		map[string]any{
+			"step_index": 54, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"content": "Still waiting.",
+		},
+	)
+	poll(t, children)
+	if !children.tasks[cmdTask] || !children.tasks[cmdTimer] || !children.tasks[anyTimer] || !children.Busy() {
+		t.Fatalf("progress notice prematurely cleared live task or timers: tasks=%v busy=%v", children.tasks, children.Busy())
+	}
+
+	// Once cmdTask posts its terminal completion message, both matching timers clear.
+	agy.writeJSON(rootID+"/.system_generated/messages/done.json", map[string]any{
+		"sender": cmdTask, "priority": "MESSAGE_PRIORITY_HIGH",
+		"content": "Command exited with status 0.",
+	})
+	agy.writeJSON(rootID+"/.system_generated/messages/read.json", map[string]bool{"progress": true, "done": true})
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 55, "type": "SYSTEM_MESSAGE", "status": "DONE",
+			"content": "<SYSTEM_MESSAGE>\n[Message] sender=" + cmdTask + " priority=MESSAGE_PRIORITY_HIGH content=Command exited with status 0.\n</SYSTEM_MESSAGE>",
+		},
+		map[string]any{
+			"step_index": 56, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"content": "Build succeeded.",
+		},
+	)
+	poll(t, children)
+	if children.Busy() {
+		t.Fatalf("Busy() = true after terminal completion message cleared timers: tasks=%v", children.tasks)
+	}
+}
+
+func TestChildrenUntrackedSenderCancelsAnyTimerOnly(t *testing.T) {
+	t.Parallel()
+	agy := newProfile(t)
+	children, err := NewChildren(agy.dir, rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = children.Close() })
+
+	anyTimer := rootID + "/task-60"
+	specificTimer := rootID + "/task-61"
+
+	agy.appendSteps(rootID,
+		map[string]any{
+			"step_index": 59, "type": "PLANNER_RESPONSE", "status": "DONE",
+			"tool_calls": []map[string]any{
+				{"name": "schedule", "args": map[string]any{"DurationSeconds": "300", "Prompt": `"Any"`, "TimerCondition": `"any"`}},
+				{"name": "schedule", "args": map[string]any{"DurationSeconds": "300", "Prompt": `"Specific"`, "TimerCondition": `"` + childID + `"`}},
+			},
+		},
+		map[string]any{
+			"step_index": 60, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + anyTimer,
+		},
+		map[string]any{
+			"step_index": 61, "type": "GENERIC", "status": "RUNNING",
+			"content": "Tool is running as a background task with task id: " + specificTimer,
+		},
+	)
+	poll(t, children)
+
+	// An untracked sender (e.g. a prior-turn subagent) cancels TimerCondition="any"
+	// without cancelling a timer bound to a different sender.
+	agy.writeJSON(rootID+"/.system_generated/messages/untracked.json", map[string]any{
+		"sender": olderID, "priority": "MESSAGE_PRIORITY_HIGH", "content": "Late note",
+	})
+	agy.writeJSON(rootID+"/.system_generated/messages/read.json", map[string]bool{"untracked": true})
+	poll(t, children)
+
+	if children.tasks[anyTimer] {
+		t.Fatalf("TimerCondition=any stayed active after untracked sender message: tasks=%v", children.tasks)
+	}
+	if !children.tasks[specificTimer] {
+		t.Fatalf("TimerCondition=%s was cleared by unrelated sender %s: tasks=%v", childID, olderID, children.tasks)
+	}
+}

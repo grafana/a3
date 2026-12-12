@@ -15,7 +15,7 @@ func TestSupportedValueCapabilitiesAcrossLifecycle(t *testing.T) {
 	}{
 		{Claude, false, true}, {Codex, false, false},
 		{Gemini, true, false}, {Cursor, true, false}, {Qwen, true, false},
-		{Opencode, true, false}, {Antigravity, true, false},
+		{Opencode, true, false}, {Antigravity, true, true},
 		{Pi, false, false}, {CursorSDK, false, false}, {TestEcho, false, false},
 		{GrafanaAssistant, false, false}, {"", false, false}, {"unknown", false, false},
 	} {

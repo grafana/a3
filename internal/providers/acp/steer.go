@@ -44,6 +44,10 @@ func (r *Runtime) Steer(ctx context.Context, text string) error {
 	}
 	sessionID := r.sessionID
 	r.steers++
+	select {
+	case r.steerStart <- struct{}{}:
+	default:
+	}
 	r.mu.Unlock()
 	go func() {
 		// The answer comes when the turn ends; the turn's own prompt reports
@@ -78,6 +82,18 @@ func (r *Runtime) PromptRunning() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return !r.settled && r.promptActive && r.promptSent && r.sessionID != ""
+}
+
+// BackgroundOnly reports that the agent ended its reply and the run stays open
+// only for detached background work (HoldAfterPrompt) with no active steer.
+func (r *Runtime) BackgroundOnly() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.isBackgroundOnlyLocked()
+}
+
+func (r *Runtime) isBackgroundOnlyLocked() bool {
+	return !r.settled && r.holdingAfterPrompt && r.steers == 0 && len(r.queued) == 0 && r.unanswered == 0
 }
 
 func (r *Runtime) awaitingSteers() bool {

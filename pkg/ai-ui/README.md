@@ -148,6 +148,7 @@ these concrete keys are additionally reserved:
 | `SessionOptionsEvent` | `a3.sessionOptions` | `data-a3.sessionOptions` |
 | `SessionTreeEvent` | `a3.sessionTree` | `data-a3.sessionTree` |
 | `ReplayGapEvent` | `a3.replayGap` | `data-a3.replayGap` |
+| `GoalEvent` | `a3.goal` | `data-a3.goal` |
 | `SessionBusyEvent` | `a3.sessionBusy` | `data-a3.sessionBusy` |
 
 The existing `data-conversation`, `data-continuation`, `data-activity`,

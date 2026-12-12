@@ -124,6 +124,10 @@ func (r *Conversation) materializeStreamEventLocked(event StreamEvent, includeTe
 }
 
 func cloneStreamEvent(event StreamEvent) StreamEvent {
+	if goal, ok := event.(GoalEvent); ok {
+		goal.Goal = cloneGoal(goal.Goal)
+		return goal
+	}
 	if tree, ok := event.(SessionTreeEvent); ok {
 		tree.Entries = append([]SessionEntry(nil), tree.Entries...)
 		return tree
@@ -174,6 +178,12 @@ func (r *Conversation) appendStreamFromEvent(ev Event) {
 	// Claude Code's task list.
 	if r.claudeTasks != nil && parsed.Recognized {
 		parsed = r.claudeTasks.Observe(parsed)
+	}
+	if r.claudeGoals != nil && parsed.Recognized {
+		parsed = r.claudeGoals.Observe(ev.Data, parsed)
+	}
+	if parsed.GoalUpdate != nil {
+		r.appendGoal(parsed.GoalUpdate.Goal)
 	}
 	if parsed.Continuation != "" {
 		r.captureContinuation(parsed.Continuation)

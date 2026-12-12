@@ -28,12 +28,16 @@ const ownerHelperEnv = "A3_OWNER_TEST_HELPER"
 func TestOwnerHelperProcess(t *testing.T) {
 	mode := os.Getenv(ownerHelperEnv)
 	switch mode {
-	case "exit", "exit-pipes", "exit-system", "hold", "hold-unmarked", "hold-pipes", "hold-unmarked-pipes":
+	case "exit", "exit-pipes", "exit-writing-pipes", "exit-system", "hold", "hold-unmarked", "hold-pipes", "hold-unmarked-pipes":
 		child := exec.Command(os.Args[0], "-test.run=^TestOwnerHelperProcess$")
 		if mode == "exit-system" {
 			child = exec.Command("/bin/sleep", "30")
 		}
-		child.Env = append(os.Environ(), ownerHelperEnv+"=serve")
+		childMode := "serve"
+		if mode == "exit-writing-pipes" {
+			childMode = "serve-writing"
+		}
+		child.Env = append(os.Environ(), ownerHelperEnv+"="+childMode)
 		if strings.Contains(mode, "unmarked") {
 			child.Env = withoutOwnerMark(child.Env)
 		}
@@ -60,6 +64,16 @@ func TestOwnerHelperProcess(t *testing.T) {
 			time.Sleep(time.Minute)
 		}
 		os.Exit(0)
+	case "serve-writing":
+		for {
+			if _, err := fmt.Fprintln(os.Stdout, "server output"); err != nil {
+				os.Exit(3)
+			}
+			if _, err := fmt.Fprintln(os.Stderr, "server error"); err != nil {
+				os.Exit(3)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 	case "serve":
 		time.Sleep(time.Minute)
 		os.Exit(0)
@@ -266,4 +280,66 @@ func TestNormalExitWithDetachedCapturePipesCompletes(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return !processAlive(server) }, "Close left detached server alive")
+}
+
+func TestNormalExitPreservesWritingDescendantUntilClose(t *testing.T) {
+	client := New()
+	t.Cleanup(func() {
+		if err := client.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	conversation, server := startOwnerHelper(t, client, "exit-writing-pipes")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	result, err := conversation.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.Output, "server output") || !strings.Contains(result.Stderr, "server error") {
+		t.Fatal("descendant did not write to both inherited pipes")
+	}
+	time.Sleep(100 * time.Millisecond)
+	conversation.mu.Lock()
+	lateOutput := conversation.stdout.Len()
+	conversation.mu.Unlock()
+	if lateOutput != 0 {
+		t.Fatal("late output retained after turn completion")
+	}
+	if !processAlive(server) {
+		t.Fatal("writing descendant died after normal turn completion")
+	}
+	again, err := conversation.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != again.Output || result.Stderr != again.Stderr {
+		t.Fatal("late descendant output changed completed result")
+	}
+	client.mu.Lock()
+	var drains []<-chan struct{}
+	for capture := range client.captures {
+		drains = append(drains, capture.done)
+	}
+	client.mu.Unlock()
+	if len(drains) == 0 {
+		t.Fatal("no retained capture for the writing descendant")
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return !processAlive(server) }, "Close left writing descendant alive")
+	for _, done := range drains {
+		select {
+		case <-done:
+		default:
+			t.Fatal("Close left a capture drainer running")
+		}
+	}
+	client.mu.Lock()
+	retained := len(client.captures)
+	client.mu.Unlock()
+	if retained != 0 {
+		t.Fatal("Close retained capture resources")
+	}
 }

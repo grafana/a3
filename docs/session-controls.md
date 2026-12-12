@@ -83,13 +83,12 @@ recorded before stopping the CLI, but a hidden detached child after a normal
 exit may remain alive. This platform limitation does not make unrelated
 conversations fail.
 
-After a CLI exits, capture drains for up to 250 milliseconds before retained
-stdout/stderr readers are closed. This releases conversation completion without
-sending a termination signal to detached descendants. A descendant that writes
-to an inherited pipe afterward can receive a broken-pipe error or SIGPIPE;
-long-lived background servers should redirect their output to their own files
-or another independent destination. Explicit Stop/Close still performs owned
-process cleanup.
+After a CLI exits, capture publishes output for up to 250 milliseconds before
+finishing the conversation. If descendants still hold stdout/stderr open, the
+client keeps draining those pipes and discards late output without changing the
+completed result. This keeps writing background servers alive without retaining
+an unbounded output buffer. Drain resources are released at EOF or explicitly
+closed and awaited during Client.Close, after owned process cleanup.
 
 Windows assigns each root to
 a Job Object before it runs and retains nonempty jobs after normal root exit,

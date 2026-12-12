@@ -841,6 +841,7 @@ type Client struct {
 	cleaned      bool
 	cleanupDone  chan struct{}
 	cleanupErr   error
+	captures     map[*retainedCapture]struct{}
 	leftScanMu   sync.Mutex
 	leftScanWait *leftProcessScan
 }
@@ -917,6 +918,7 @@ func (c *Client) cleanup() error {
 	if err := proc.KillOwned(c.owner); err != nil {
 		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("end processes left by conversations: %w", err))
 	}
+	cleanupErr = errors.Join(cleanupErr, c.closeCaptures())
 	c.mu.Lock()
 	c.cleanupErr = cleanupErr
 	close(c.cleanupDone)

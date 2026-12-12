@@ -126,7 +126,8 @@ type Conversation struct {
 	waitErr          error
 	protocolErr      error
 	captureErr       error
-	captureClosed    atomic.Bool
+	captureDetached  atomic.Bool
+	captureMu        sync.RWMutex
 	finished         bool
 	stopped          bool
 	expectedShutdown bool
@@ -603,20 +604,37 @@ func (r *Conversation) Stop(ctx context.Context, force bool) error {
 }
 
 func (r *Conversation) capture(reader io.Reader, typ EventType) {
-	defer r.capWG.Done()
-	if err := scanLines(reader, typ, r.emit); err != nil && !r.expectedCaptureClose(err) {
-		r.setCaptureError(fmt.Errorf("capture %s: %w", typ, err))
-	}
+	r.captureLines(reader, typ, nil)
 }
 
 func (r *Conversation) captureRPC(reader io.Reader, handleLine func(string)) {
+	r.captureLines(reader, EventStdout, handleLine)
+}
+
+func (r *Conversation) captureLines(reader io.Reader, typ EventType, handleLine func(string)) {
 	defer r.capWG.Done()
-	err := scanLines(reader, EventStdout, func(event Event) {
+	err := scanLines(&drainingCaptureReader{Reader: reader, detached: &r.captureDetached}, typ, func(event Event) {
+		r.captureMu.RLock()
+		defer r.captureMu.RUnlock()
+		if r.captureDetached.Load() {
+			return
+		}
 		r.emit(event)
-		handleLine(event.Data)
+		if handleLine != nil {
+			handleLine(event.Data)
+		}
 	})
-	if err != nil && !r.expectedCaptureClose(err) {
-		r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
+	r.captureMu.RLock()
+	detached := r.captureDetached.Load()
+	if err != nil && !detached {
+		r.setCaptureError(fmt.Errorf("capture %s: %w", typ, err))
+	}
+	r.captureMu.RUnlock()
+	if detached {
+		// A scanner limit can stop scanning buffered data after detachment.
+		// Continue draining without retaining output until EOF or a read error;
+		// neither belongs to the already completed conversation's result.
+		_, _ = io.Copy(io.Discard, reader)
 	}
 }
 
@@ -636,7 +654,8 @@ func (r *Conversation) wait() {
 		}
 	}
 	// Detached children can retain the capture pipes after the provider exits.
-	// Allow buffered output to drain, then close any pipes held by descendants.
+	// After the grace period stop publishing output, but keep draining the
+	// inherited pipes so a writing descendant can survive until explicit Close.
 	captured := make(chan struct{})
 	go func() { r.capWG.Wait(); close(captured) }()
 	timer := time.NewTimer(250 * time.Millisecond)
@@ -644,15 +663,10 @@ func (r *Conversation) wait() {
 	select {
 	case <-captured:
 	case <-timer.C:
-		r.captureClosed.Store(true)
-		for _, reader := range []io.Reader{r.proc.Stdout(), r.proc.Stderr()} {
-			if closer, ok := reader.(io.Closer); ok {
-				if err := closer.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
-					r.setCaptureError(fmt.Errorf("close capture after process exit: %w", err))
-				}
-			}
-		}
-		<-captured
+		r.captureMu.Lock()
+		r.captureDetached.Store(true)
+		r.captureMu.Unlock()
+		r.client.retainCapture(r.proc, captured)
 	}
 	r.stopInteractions()
 	if r.claudeRPC != nil {
@@ -1106,9 +1120,4 @@ func taskSteps(steps []providers.TaskStep) []TaskStep {
 		out[i] = TaskStep{Text: step.Text, Status: TaskStatus(step.Status)}
 	}
 	return out
-}
-
-// Closing retained pipes after the drain window is normal shutdown, not a capture failure.
-func (r *Conversation) expectedCaptureClose(err error) bool {
-	return r.captureClosed.Load() && (errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe))
 }

@@ -634,7 +634,9 @@ func (r *Conversation) captureLines(reader io.Reader, typ EventType, handleLine 
 		// A scanner limit can stop scanning buffered data after detachment.
 		// Continue draining without retaining output until EOF or a read error;
 		// neither belongs to the already completed conversation's result.
-		_, _ = io.Copy(io.Discard, reader)
+		if _, err := io.Copy(io.Discard, reader); err != nil {
+			return // Late read errors end draining without changing the completed result.
+		}
 	}
 }
 

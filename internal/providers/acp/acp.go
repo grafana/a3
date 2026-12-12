@@ -404,7 +404,7 @@ func (r *Runtime) initialize() (acpsdk.InitializeResponse, bool) {
 
 func (r *Runtime) authenticate(methodID string) (error, *requestWait) {
 	wait := r.beginRequest()
-	_, err := r.conn.Authenticate(r.ctx, acpsdk.AuthenticateRequest{MethodId: methodID})
+	_, err := r.conn.Authenticate(r.ctx, acpsdk.AuthenticateRequest{MethodId: acpsdk.AuthMethodId(methodID)})
 	return err, wait
 }
 
@@ -582,11 +582,9 @@ func firstAuthMethodID(methods []acpsdk.AuthMethod) string {
 	for _, method := range methods {
 		switch {
 		case method.Agent != nil:
-			return method.Agent.Id
-		case method.EnvVar != nil:
-			return method.EnvVar.Id
+			return string(method.Agent.Id)
 		case method.Terminal != nil:
-			return method.Terminal.Id
+			return string(method.Terminal.Id)
 		}
 	}
 	return ""
@@ -632,7 +630,7 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 		if text := contentBlockText(chunk.Content); text != "" && r.callbacks.Text != nil {
 			messageID := ""
 			if chunk.MessageId != nil {
-				messageID = *chunk.MessageId
+				messageID = string(*chunk.MessageId)
 			}
 			r.callbacks.Text(Text{ID: messageID, Delta: text})
 		}
@@ -661,16 +659,16 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 			return nil
 		}
 		kind := ""
-		if toolCall.Kind != nil {
-			kind = string(*toolCall.Kind)
+		if v, ok := toolCall.Kind.Value(); ok {
+			kind = string(v)
 		}
 		label := ""
-		if toolCall.Title != nil {
-			label = *toolCall.Title
+		if v, ok := toolCall.Title.Value(); ok {
+			label = v
 		}
 		status := ""
-		if toolCall.Status != nil {
-			status = string(*toolCall.Status)
+		if v, ok := toolCall.Status.Value(); ok {
+			status = string(v)
 		}
 		kind, label = r.rememberToolCall(string(toolCall.ToolCallId), kind, label)
 		r.trackActivity(Activity{
@@ -931,4 +929,13 @@ func (w *lockedWriteCloser) closed() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.isClosed
+}
+
+// a3 does not advertise elicitation support, so agents should not send these.
+func (r *Runtime) CreateElicitation(context.Context, acpsdk.CreateElicitationRequest) (acpsdk.CreateElicitationResponse, error) {
+	return acpsdk.CreateElicitationResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodElicitationCreate)
+}
+
+func (r *Runtime) CompleteElicitation(context.Context, acpsdk.CompleteElicitationNotification) error {
+	return nil
 }

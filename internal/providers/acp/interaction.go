@@ -98,12 +98,12 @@ func (r *Runtime) RequestPermission(ctx context.Context, request acpsdk.RequestP
 	}
 	permission := r.newPermissionRequest(interactionID, options)
 	kind := ""
-	if request.ToolCall.Kind != nil {
-		kind = string(*request.ToolCall.Kind)
+	if v, ok := request.ToolCall.Kind.Value(); ok {
+		kind = string(v)
 	}
 	title := ""
-	if request.ToolCall.Title != nil {
-		title = *request.ToolCall.Title
+	if v, ok := request.ToolCall.Title.Value(); ok {
+		title = v
 	}
 	r.publishInteraction(Interaction{
 		ID:      interactionID,

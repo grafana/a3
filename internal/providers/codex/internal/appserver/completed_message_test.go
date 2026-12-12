@@ -94,3 +94,52 @@ func TestCompletedAgentMessageAfterTurnSettlesDoesNotReplay(t *testing.T) {
 		t.Fatalf("text = %#v, want one Hello", got)
 	}
 }
+
+func TestCompletedAsyncAgentMessageEmitsQuestionsAndEndsBlock(t *testing.T) {
+	var events []string
+	var threads []Thread
+	runtime := New(&bytes.Buffer{}, Config{}, Callbacks{
+		Thread:  func(thread Thread) { threads = append(threads, thread) },
+		Text:    func(event Text) { events = append(events, "text:"+event.ThreadID+":"+event.ID+"="+event.Delta) },
+		TextEnd: func(event Text) { events = append(events, "end:"+event.ThreadID+":"+event.ID) },
+	})
+	runtime.HandleLine(`{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"root"}}}`)
+
+	for _, line := range []string{
+		// Async mid-turn message with no deltas: emits text before TextEnd even without commentary phase.
+		`{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"root","item":{"id":"m1","type":"agentMessage","text":"Blocked: need deploy target.","delivery":"async"}}}`,
+		// Async message with structured questions not repeated in text.
+		`{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"root","item":{"id":"m2","type":"agentMessage","text":"Need a choice.","delivery":"async","questions":[{"title":"Target environment?","options":["staging","prod"]}]}}}`,
+		// Async message with short option names that appear as substrings in prose still shows all options.
+		`{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"root","item":{"id":"m3","type":"agentMessage","text":"None of the jobs ran.","delivery":"async","questions":[{"title":"Retry now?","options":["Yes","No"]}]}}}`,
+		// Async message whose text equals the question title omits the duplicate title and appends its options.
+		`{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"root","item":{"id":"m4","type":"agentMessage","text":"Target environment?","delivery":"async","questions":[{"title":"Target environment?","options":["staging","prod"]}]}}}`,
+		// Async message with empty text and only structured questions emits the questions without leading blank lines.
+		`{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"root","item":{"id":"m5","type":"agentMessage","text":"","delivery":"async","questions":[{"title":"Continue?","options":["Yes","No"]}]}}}`,
+		// Child thread async message announces the child thread, tags ThreadID, and ends the block.
+		`{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"child-1","item":{"id":"m6","type":"agentMessage","text":"Child blocker.","delivery":"async"}}}`,
+	} {
+		runtime.HandleLine(line)
+	}
+
+	want := []string{
+		"text::m1=Blocked: need deploy target.",
+		"end::m1",
+		"text::m2=Need a choice.\n\nTarget environment?\n- staging\n- prod",
+		"end::m2",
+		"text::m3=None of the jobs ran.\n\nRetry now?\n- Yes\n- No",
+		"end::m3",
+		"text::m4=Target environment?\n\n- staging\n- prod",
+		"end::m4",
+		"text::m5=Continue?\n- Yes\n- No",
+		"end::m5",
+		"text:child-1:m6=Child blocker.",
+		"end:child-1:m6",
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("events =\n%#v\nwant\n%#v", events, want)
+	}
+	if len(threads) != 1 || threads[0].ID != "child-1" {
+		t.Fatalf("threads = %+v, want child-1 announced", threads)
+	}
+}

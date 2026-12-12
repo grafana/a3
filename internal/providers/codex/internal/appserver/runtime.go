@@ -692,7 +692,7 @@ func (r *Runtime) handleNotification(method string, params json.RawMessage) {
 		}
 		r.observeThreads(event.Item)
 		if method == "item/completed" && event.Item.Type == "agentMessage" {
-			r.emitMessageText(event.ThreadID, event.Item.ID, event.Item.Text, true)
+			r.emitMessageText(event.ThreadID, event.Item.ID, completedAgentMessageText(event.Item), true)
 		}
 		if method == "item/completed" && endsCommentary(event.Item) && r.callbacks.TextEnd != nil {
 			r.announceThread(event.ThreadID)
@@ -861,6 +861,16 @@ type item struct {
 	// Phase is an assistant message's "commentary", "partial_answer" or
 	// "final_answer". Some models leave it out.
 	Phase string `json:"phase"`
+	// Delivery is "async" for mid-turn messages sent as a completed
+	// agentMessage without streaming deltas. Questions carries any structured
+	// questions attached to an async message.
+	Delivery  string                   `json:"delivery"`
+	Questions []asyncUserInputQuestion `json:"questions"`
+}
+
+type asyncUserInputQuestion struct {
+	Title   string   `json:"title"`
+	Options []string `json:"options"`
 }
 
 func (r *Runtime) publicThreadID(id string) string {
@@ -931,11 +941,53 @@ func (r *Runtime) observeThreads(value item) {
 	}
 }
 
+// completedAgentMessageText returns the display text for a completed
+// agentMessage, appending any attached async questions and all of their
+// options so structured choices are never dropped.
+func completedAgentMessageText(value item) string {
+	trimmed := strings.TrimSpace(value.Text)
+	var extra []string
+	for _, q := range value.Questions {
+		title := strings.TrimSpace(q.Title)
+		var opts []string
+		for _, opt := range q.Options {
+			if opt = strings.TrimSpace(opt); opt != "" {
+				opts = append(opts, opt)
+			}
+		}
+		showTitle := title != "" && trimmed != title
+		if !showTitle && len(opts) == 0 {
+			continue
+		}
+		var b strings.Builder
+		if showTitle {
+			b.WriteString(title)
+		}
+		for _, opt := range opts {
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString("- ")
+			b.WriteString(opt)
+		}
+		extra = append(extra, b.String())
+	}
+	if len(extra) == 0 {
+		return value.Text
+	}
+	if trimmed == "" {
+		return strings.Join(extra, "\n\n")
+	}
+	return value.Text + "\n\n" + strings.Join(extra, "\n\n")
+}
+
 // endsCommentary reports a completed assistant message after which the turn
-// goes on: Codex marks it as commentary or a partial answer. A final answer,
-// or a message with no phase, may be the turn's last output.
+// goes on: Codex marks it as commentary, a partial answer, or an async
+// delivery. A final answer, or a message with no phase, may be the turn's last
+// output.
 func endsCommentary(value item) bool {
-	return value.Type == "agentMessage" && value.ID != "" && (value.Phase == "commentary" || value.Phase == "partial_answer")
+	return value.Type == "agentMessage" && value.ID != "" &&
+		(value.Phase == "commentary" || value.Phase == "partial_answer" || value.Delivery == "async")
 }
 
 // subAgentTitle names a subagent by its nickname or the last part of its

@@ -3,38 +3,26 @@ package proc
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
-	"fmt"
-	"syscall"
 )
 
 func scanDarwinOwnedProcesses(owner string, pids []int, readArgs func(int) ([]byte, error)) ([]OwnedProcess, error) {
-	var scanErr error
 	var owned []OwnedProcess
 	for _, pid := range pids {
 		if pid <= 0 {
 			continue
 		}
 		buf, err := readArgs(pid)
-		if errors.Is(err, syscall.ESRCH) {
-			continue // The process exited during the scan.
-		}
+		// Uninspectable processes cannot establish ownership. In particular,
+		// macOS hides environments of unrelated system executables routinely.
 		if err != nil {
-			scanErr = errors.Join(scanErr, fmt.Errorf("proc: inspect environment of PID %d: %w", pid, errors.Join(errors.ErrUnsupported, err)))
 			continue
 		}
 		args, env := procargs(buf)
-		if len(env) == 0 {
-			// Hidden and genuinely empty environments are indistinguishable. Neither
-			// proves ownership; never include this PID in the kill candidates.
-			scanErr = errors.Join(scanErr, fmt.Errorf("proc: ownership of PID %d cannot be inspected: %w", pid, errors.ErrUnsupported))
-			continue
-		}
 		if value, ok := ownerValue(env, owner); ok {
 			owned = append(owned, OwnedProcess{PID: pid, Owner: value, Args: args})
 		}
 	}
-	return owned, scanErr
+	return owned, nil
 }
 
 // procargsEnv reads the environment from a kern.procargs2 buffer.

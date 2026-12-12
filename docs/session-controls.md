@@ -76,12 +76,12 @@ and leaves unrelated processes alone. Concurrent and repeated Close calls wait
 for and return the same cleanup result, including any cleanup error.
 
 Linux discovers inherited ownership marks. macOS can only prove ownership when
-the process environment is readable. A hidden, unreadable or malformed same-user
-environment makes inspection incomplete and returns an error matching
-`errors.ErrUnsupported`, even if that process is unrelated. Cleanup still attempts
-every proven match and preserves the inspection error. It never kills an
-unproven process; a hidden detached child may remain alive. Close reports this
-limit rather than claiming complete macOS cleanup.
+the process environment is readable. Processes with hidden, unreadable or malformed
+same-user environments are skipped, since their ownership cannot be established.
+Cleanup never kills an unproven process. Stop also uses descendant identities
+recorded before stopping the CLI, but a hidden detached child after a normal
+exit may remain alive. This platform limitation does not make unrelated
+conversations fail.
 
 Windows assigns each root to
 a Job Object before it runs and retains nonempty jobs after normal root exit,

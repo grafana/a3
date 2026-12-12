@@ -1,14 +1,13 @@
 package a3
 
 import (
-	"errors"
 	"os/exec"
 	"testing"
 
 	"github.com/grafana/a3/pkg/proc"
 )
 
-func TestCloseReportsHiddenDetachedProcessOwnership(t *testing.T) {
+func TestCloseSkipsProcessesWithoutOwnershipProof(t *testing.T) {
 	unrelated := exec.Command("/bin/sleep", "30")
 	if err := unrelated.Start(); err != nil {
 		t.Fatal(err)
@@ -27,8 +26,8 @@ func TestCloseReportsHiddenDetachedProcessOwnership(t *testing.T) {
 		t.Fatal("normal exit did not leave detached child running")
 	}
 	err := client.Close()
-	if !errors.Is(err, errors.ErrUnsupported) {
-		t.Fatalf("Close = %v, want ErrUnsupported for hidden ownership", err)
+	if err != nil {
+		t.Fatalf("Close = %v, want no error for unproven ownership", err)
 	}
 	if !processAlive(unrelated.Process.Pid) {
 		t.Fatal("Close killed an unrelated process")

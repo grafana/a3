@@ -2,7 +2,6 @@ package proc
 
 import (
 	"encoding/binary"
-	"errors"
 	"reflect"
 	"syscall"
 	"testing"
@@ -10,18 +9,17 @@ import (
 
 // This scan uses synthetic procargs2-shaped buffers, so the hidden-environment
 // contract can also run on Linux with explicitly named Go files.
-func TestDarwinOwnershipScanReportsIncompleteInspection(t *testing.T) {
+func TestDarwinOwnershipScanSkipsUninspectableProcesses(t *testing.T) {
 	marked := darwinArgs("tool", []string{OwnerEnv + "=client/turn"})
 	unrelated := darwinArgs("other", []string{OwnerEnv + "=other/turn"})
 	for _, test := range []struct {
-		name        string
-		buf         []byte
-		readErr     error
-		unsupported bool
+		name    string
+		buf     []byte
+		readErr error
 	}{
-		{name: "hidden environment", buf: darwinArgs("/bin/sleep", nil), unsupported: true},
-		{name: "unreadable environment", readErr: syscall.EPERM, unsupported: true},
-		{name: "malformed buffer", buf: []byte{1}, unsupported: true},
+		{name: "hidden environment", buf: darwinArgs("/bin/sleep", nil)},
+		{name: "unreadable environment", readErr: syscall.EPERM},
+		{name: "malformed buffer", buf: []byte{1}},
 		{name: "exited process", readErr: syscall.ESRCH},
 		{name: "readable unrelated", buf: unrelated},
 	} {
@@ -36,11 +34,8 @@ func TestDarwinOwnershipScanReportsIncompleteInspection(t *testing.T) {
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("owned = %+v, want %+v; unproven PID must never be selected", got, want)
 			}
-			if errors.Is(err, errors.ErrUnsupported) != test.unsupported {
-				t.Fatalf("scan error = %v, want unsupported=%v", err, test.unsupported)
-			}
-			if test.readErr != nil && test.unsupported && !errors.Is(err, test.readErr) {
-				t.Fatalf("scan error %v lost inspection error %v", err, test.readErr)
+			if err != nil {
+				t.Fatalf("scan unrelated uninspectable process: %v", err)
 			}
 		})
 	}

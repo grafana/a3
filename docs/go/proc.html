@@ -242,7 +242,7 @@ including descendants that remove the variable.
 		
 			
 			
-			<h2 id="KillOwned">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=635:669#L9">KillOwned</a>
+			<h2 id="KillOwned">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=501:535#L7">KillOwned</a>
 				<a class="permalink" href="#KillOwned">&#xb6;</a>
 				
 				
@@ -251,9 +251,7 @@ including descendants that remove the variable.
 			<p>KillOwned sends SIGKILL to every process of the current user whose OwnerEnv
 value is owner or starts with owner + &quot;/&quot;. Owner values form a path, so a
 prefix selects everything below it. Processes that end meanwhile, or that
-this user cannot read on Linux, are skipped. On macOS an unreadable or
-hidden environment returns errors.ErrUnsupported alongside any cleanup of
-proven owner matches; unproven processes are never killed. Windows uses
+this user cannot inspect, are skipped; unproven processes are never killed. Windows uses
 retained a3 Job Objects; other platforms return an error matching
 errors.ErrUnsupported.
 
@@ -340,7 +338,7 @@ same start time. Processes that ended meanwhile are skipped.
 
 			
 				
-				<h3 id="OwnedProcesses">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=1507:1564#L30">OwnedProcesses</a>
+				<h3 id="OwnedProcesses">func <a href="https://github.com/grafana/a3/blob/main/pkg/proc/owner_unix.go?s=1299:1356#L27">OwnedProcesses</a>
 					<a class="permalink" href="#OwnedProcesses">&#xb6;</a>
 					
 					
@@ -349,8 +347,7 @@ same start time. Processes that ended meanwhile are skipped.
 				<p>OwnedProcesses lists the processes of the current user, other than this
 one, whose OwnerEnv value is owner or starts with owner + &quot;/&quot;. Windows lists
 a3 Job members instead; unsupported platforms return errors.ErrUnsupported.
-On macOS, results may be partial with errors.ErrUnsupported when the system
-hides an environment and ownership cannot be established.
+On macOS, processes whose environments are hidden are omitted.
 
 				
 				

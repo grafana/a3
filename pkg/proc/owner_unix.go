@@ -11,9 +11,7 @@ import (
 // KillOwned sends SIGKILL to every process of the current user whose OwnerEnv
 // value is owner or starts with owner + "/". Owner values form a path, so a
 // prefix selects everything below it. Processes that end meanwhile, or that
-// this user cannot read on Linux, are skipped. On macOS an unreadable or
-// hidden environment returns errors.ErrUnsupported alongside any cleanup of
-// proven owner matches; unproven processes are never killed. Windows uses
+// this user cannot inspect, are skipped; unproven processes are never killed. Windows uses
 // retained a3 Job Objects; other platforms return an error matching
 // errors.ErrUnsupported.
 func KillOwned(owner string) error {
@@ -35,8 +33,7 @@ func killOwned(processes []OwnedProcess, err error) error {
 // OwnedProcesses lists the processes of the current user, other than this
 // one, whose OwnerEnv value is owner or starts with owner + "/". Windows lists
 // a3 Job members instead; unsupported platforms return errors.ErrUnsupported.
-// On macOS, results may be partial with errors.ErrUnsupported when the system
-// hides an environment and ownership cannot be established.
+// On macOS, processes whose environments are hidden are omitted.
 func OwnedProcesses(owner string) ([]OwnedProcess, error) {
 	if owner == "" {
 		return nil, errors.New("proc: empty process owner")

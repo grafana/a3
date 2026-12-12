@@ -28,7 +28,7 @@ const ownerHelperEnv = "A3_OWNER_TEST_HELPER"
 func TestOwnerHelperProcess(t *testing.T) {
 	mode := os.Getenv(ownerHelperEnv)
 	switch mode {
-	case "exit", "exit-system", "hold", "hold-unmarked", "hold-pipes", "hold-unmarked-pipes":
+	case "exit", "exit-pipes", "exit-system", "hold", "hold-unmarked", "hold-pipes", "hold-unmarked-pipes":
 		child := exec.Command(os.Args[0], "-test.run=^TestOwnerHelperProcess$")
 		if mode == "exit-system" {
 			child = exec.Command("/bin/sleep", "30")
@@ -48,7 +48,15 @@ func TestOwnerHelperProcess(t *testing.T) {
 		if err := os.WriteFile(os.Getenv("A3_OWNER_TEST_PID_FILE"), []byte(strconv.Itoa(child.Process.Pid)), 0o600); err != nil {
 			os.Exit(2)
 		}
-		if mode != "exit" && mode != "exit-system" {
+		if mode == "exit-pipes" {
+			if _, err := fmt.Fprintln(os.Stdout, "final stdout"); err != nil {
+				os.Exit(2)
+			}
+			if _, err := fmt.Fprintln(os.Stderr, "final stderr"); err != nil {
+				os.Exit(2)
+			}
+		}
+		if !strings.HasPrefix(mode, "exit") {
 			time.Sleep(time.Minute)
 		}
 		os.Exit(0)
@@ -230,4 +238,32 @@ func waitFor(t *testing.T, done func() bool, message string) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+func TestNormalExitWithDetachedCapturePipesCompletes(t *testing.T) {
+	client := New()
+	// Registered before the helper cleanup, so a failed assertion kills the
+	// retained writer before Close waits for capture.
+	t.Cleanup(func() {
+		if err := client.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	conversation, server := startOwnerHelper(t, client, "exit-pipes")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	result, err := conversation.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "final stdout\n" || result.Stderr != "final stderr\n" {
+		t.Fatalf("final output lost: stdout=%q stderr=%q", result.Output, result.Stderr)
+	}
+	if !processAlive(server) {
+		t.Fatal("normal exit should preserve detached server until Close")
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return !processAlive(server) }, "Close left detached server alive")
 }

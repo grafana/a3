@@ -126,6 +126,7 @@ type Conversation struct {
 	waitErr          error
 	protocolErr      error
 	captureErr       error
+	captureClosed    atomic.Bool
 	finished         bool
 	stopped          bool
 	expectedShutdown bool
@@ -603,7 +604,7 @@ func (r *Conversation) Stop(ctx context.Context, force bool) error {
 
 func (r *Conversation) capture(reader io.Reader, typ EventType) {
 	defer r.capWG.Done()
-	if err := scanLines(reader, typ, r.emit); err != nil {
+	if err := scanLines(reader, typ, r.emit); err != nil && !r.expectedCaptureClose(err) {
 		r.setCaptureError(fmt.Errorf("capture %s: %w", typ, err))
 	}
 }
@@ -614,7 +615,7 @@ func (r *Conversation) captureRPC(reader io.Reader, handleLine func(string)) {
 		r.emit(event)
 		handleLine(event.Data)
 	})
-	if err != nil {
+	if err != nil && !r.expectedCaptureClose(err) {
 		r.setCaptureError(fmt.Errorf("capture %s: %w", EventStdout, err))
 	}
 }
@@ -635,8 +636,24 @@ func (r *Conversation) wait() {
 		}
 	}
 	// Detached children can retain the capture pipes after the provider exits.
-	// End a stopped turn's children before waiting for those pipes to close.
-	r.capWG.Wait()
+	// Allow buffered output to drain, then close any pipes held by descendants.
+	captured := make(chan struct{})
+	go func() { r.capWG.Wait(); close(captured) }()
+	timer := time.NewTimer(250 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-captured:
+	case <-timer.C:
+		r.captureClosed.Store(true)
+		for _, reader := range []io.Reader{r.proc.Stdout(), r.proc.Stderr()} {
+			if closer, ok := reader.(io.Closer); ok {
+				if err := closer.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+					r.setCaptureError(fmt.Errorf("close capture after process exit: %w", err))
+				}
+			}
+		}
+		<-captured
+	}
 	r.stopInteractions()
 	if r.claudeRPC != nil {
 		r.claudeRPC.DropUnansweredSteers()
@@ -1089,4 +1106,9 @@ func taskSteps(steps []providers.TaskStep) []TaskStep {
 		out[i] = TaskStep{Text: step.Text, Status: TaskStatus(step.Status)}
 	}
 	return out
+}
+
+// Closing retained pipes after the drain window is normal shutdown, not a capture failure.
+func (r *Conversation) expectedCaptureClose(err error) bool {
+	return r.captureClosed.Load() && (errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe))
 }

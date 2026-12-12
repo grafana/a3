@@ -287,9 +287,12 @@ func TestSessionUpdatesBecomeTextAndActivities(t *testing.T) {
 	}
 	wantActivities := []Activity{
 		{ID: "thought", Kind: "reasoning", Status: "running", Label: "Reasoning", Detail: "thinking"},
-		{ID: "call_1", Kind: "command", Status: "running", Label: "bash", Detail: `{"command":"go test ./..."}`},
-		{ID: "call_1", Kind: "command", Status: "completed", Label: "go test ./..."},
+		{ID: "call_1", Tool: "execute", Kind: "command", Status: "running", Label: "bash", Detail: `{"command":"go test ./..."}`},
+		{ID: "call_1", Tool: "execute", Kind: "command", Status: "completed", Label: "go test ./..."},
 		{ID: "plan", Kind: "plan", Status: "running", Label: "Read the code", Detail: "Read the code, Fix it"},
+	}
+	if len(activities) > 0 {
+		activities[len(activities)-1].Steps = nil
 	}
 	if !reflect.DeepEqual(activities, wantActivities) {
 		t.Fatalf("activities = %#v, want %#v", activities, wantActivities)

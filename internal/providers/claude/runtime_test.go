@@ -133,8 +133,8 @@ func TestRuntimeMapsAndAnswersPermissionPrompt(t *testing.T) {
 	interaction.Respond = nil
 	interaction.Canceled = nil
 	want := Interaction{
-		ID: "permission-1", ThreadID: "child-1", Kind: "permission",
-		Title: "Bash command", Prompt: "Run a command?",
+		Feedback: true, ID: "permission-1", ThreadID: "child-1", Kind: "permission",
+		Title: "Bash command", Prompt: "rm temp",
 		Choices: []Choice{
 			{ID: "allow", Label: "Allow", PermissionEffect: "allow_once"},
 			{ID: "deny", Label: "Deny", PermissionEffect: "deny_once"},
@@ -289,6 +289,13 @@ func assertClaudeWrite(t *testing.T, line string, want map[string]any) {
 	var got map[string]any
 	if err := json.Unmarshal([]byte(line), &got); err != nil {
 		t.Fatalf("decode %q: %v", line, err)
+	}
+	if want["type"] == "user" {
+		id, ok := got["uuid"].(string)
+		if !ok || len(id) != 36 {
+			t.Fatalf("missing message UUID: %#v", got)
+		}
+		delete(got, "uuid")
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("write = %#v, want %#v", got, want)

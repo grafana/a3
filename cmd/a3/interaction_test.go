@@ -196,3 +196,21 @@ func (w *recordingWriteCloser) Close() error {
 	w.closed = true
 	return nil
 }
+
+func TestStructuredQuestionsAcceptChoicesAndGroupedJSON(t *testing.T) {
+	q := a3.InteractionQuestion{ID: "db", Text: "Database?", Options: []a3.QuestionOption{{Label: "Postgres"}, {Label: "SQLite"}}}
+	one := a3.InteractionEvent{Kind: a3.InteractionKindQuestion, Questions: []a3.InteractionQuestion{q}}
+	got, err := parseInteractionResponse(one, "2")
+	if err != nil || len(got.Answers["db"].Selected) != 1 || got.Answers["db"].Selected[0] != "SQLite" {
+		t.Fatalf("answer=%+v err=%v", got, err)
+	}
+	group := one
+	group.Questions = append(group.Questions, a3.InteractionQuestion{ID: "name", Text: "Name?", AllowText: true})
+	got, err = parseInteractionResponse(group, `{"db":{"selected":["Postgres"]},"name":{"text":"demo"}}`)
+	if err != nil || got.Answers["name"].Text != "demo" {
+		t.Fatalf("answer=%+v err=%v", got, err)
+	}
+	if _, err := parseInteractionResponse(group, `{"db":{"selected":["Other"]}}`); err == nil {
+		t.Fatal("invalid grouped answer accepted")
+	}
+}

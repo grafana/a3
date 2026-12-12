@@ -147,7 +147,7 @@ func toolActivity(id, name string, input map[string]any, status string) provider
 	if len(input) > 0 {
 		detail = boundedDetail(input)
 	}
-	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
+	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail, Tool: name}
 }
 
 func classifyTool(name string) string {

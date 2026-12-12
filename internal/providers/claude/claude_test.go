@@ -66,7 +66,7 @@ func TestParseOwnsClaudeStreamEvents(t *testing.T) {
 
 	event = Parse(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool-1","name":"Bash","input":{"command":"go test ./..."}}]}}`)
 	wantActivities := []providers.Activity{{
-		ID: "claude:tool-1", Kind: "command", Status: "running",
+		ID: "claude:tool-1", Tool: "Bash", Kind: "command", Status: "running",
 		Label: "go test ./...", Detail: `{"command":"go test ./..."}`,
 	}}
 	if !reflect.DeepEqual(event.Activities, wantActivities) {

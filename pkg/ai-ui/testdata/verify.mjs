@@ -3,6 +3,8 @@ import {
   DefaultChatTransport,
   readUIMessageStream,
   uiMessageChunkSchema,
+  validateUIMessages,
+  jsonSchema,
 } from "ai";
 import assert from "node:assert/strict";
 
@@ -124,3 +126,39 @@ assert.ok(interactionStatuses.includes("running"), "expected the running interac
 assert.equal(interactionStatuses.at(-1), "completed");
 
 console.log("Vercel DefaultChatTransport rendered live text, named data, activity, interactions, conversation state, and settled metadata");
+
+// This fixture is also produced by PipeStream in the Go regression test.
+// Names after data- are literal SDK schema keys, including dots.
+const namespaceStream = `${await readFile(new URL("namespaced-events.sse", import.meta.url), "utf8")}\n`;
+const namespaceTransport = new DefaultChatTransport({
+  api: "https://a3.invalid/api/chat",
+  fetch: async () => new Response(namespaceStream, { headers: {
+    "content-type": "text/event-stream", "x-vercel-ai-ui-message-stream": "v1",
+  } }),
+});
+const namespaceResponse = await namespaceTransport.sendMessages({
+  chatId: "namespace-test", messages: [userMessage], trigger: "submit-message",
+});
+let namespaceMessage;
+for await (const message of readUIMessageStream({ stream: namespaceResponse, terminateOnError: true })) {
+  namespaceMessage = message;
+}
+const applicationNotice = namespaceMessage.parts.find(part => part.type === "data-notice");
+const libraryNotice = namespaceMessage.parts.find(part => part.type === "data-a3.notice");
+assert.equal(applicationNotice.data.message, "application notice");
+assert.equal(libraryNotice.data.message, "library notice");
+assert.notEqual(applicationNotice, libraryNotice);
+const validatedNames = [];
+const namedSchema = name => jsonSchema({}, { validate: async value => {
+  validatedNames.push(name);
+  return { success: true, value };
+} });
+const validated = await validateUIMessages({ messages: [namespaceMessage], dataSchemas: {
+  notice: namedSchema("notice"),
+  "a3.notice": namedSchema("a3.notice"),
+  "a3.application": namedSchema("a3.application"),
+} });
+assert.deepEqual(validated, [namespaceMessage]);
+assert.deepEqual(validatedNames.sort(), ["a3.application", "a3.notice", "notice"]);
+assert.equal((await schema.validate(libraryNotice)).success, true);
+console.log("Vercel SDK preserved data-notice and data-a3.notice with separate literal schema keys");

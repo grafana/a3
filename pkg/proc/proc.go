@@ -51,7 +51,8 @@ type Process interface {
 	Wait() error
 	// Signal sends sig to the process or process group.
 	Signal(os.Signal) error
-	// Kill forcefully terminates the process or process group.
+	// Kill forcefully terminates the process or process group. On Windows it
+	// also ends retained Job descendants after a normal Wait.
 	Kill() error
 }
 

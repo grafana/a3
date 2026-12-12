@@ -52,6 +52,7 @@ func TestDiscoverProvidersReportsProductionProvidersInStableOrder(t *testing.T) 
 		Opencode,
 		Pi,
 		GrafanaAssistant,
+		CursorSDK, Antigravity,
 	}
 	if !reflect.DeepEqual(gotProviders, wantProviders) {
 		t.Fatalf("providers = %#v, want %#v", gotProviders, wantProviders)
@@ -119,8 +120,8 @@ func TestDiscoverProvidersReturnsUnavailableProvidersWithoutFailing(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 8 {
-		t.Fatalf("len(got) = %d, want 8", len(got))
+	if len(got) != 10 {
+		t.Fatalf("len(got) = %d, want 10", len(got))
 	}
 	for _, info := range got {
 		if info.Available {

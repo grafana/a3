@@ -37,3 +37,11 @@ func parseProviderStreamEvent(provider Provider, data string) providers.StreamEv
 		return providers.StreamEvent{}
 	}
 }
+
+// claudeTaskList follows Claude Code's task list for a Claude conversation.
+func claudeTaskList(req Request) *claude.TaskList {
+	if req.Provider != Claude {
+		return nil
+	}
+	return claude.NewTaskList(req.Env)
+}

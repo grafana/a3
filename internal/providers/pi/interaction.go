@@ -4,19 +4,27 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
 
 type uiRequest struct {
-	ID          string   `json:"id"`
-	Method      string   `json:"method"`
-	Title       string   `json:"title"`
-	Message     string   `json:"message"`
-	Options     []string `json:"options"`
-	Placeholder string   `json:"placeholder"`
-	Prefill     string   `json:"prefill"`
-	Timeout     *uint64  `json:"timeout"`
+	ID              string          `json:"id"`
+	Method          string          `json:"method"`
+	Title           string          `json:"title"`
+	Message         string          `json:"message"`
+	NotifyType      string          `json:"notifyType"`
+	StatusKey       string          `json:"statusKey"`
+	StatusText      *string         `json:"statusText"`
+	WidgetKey       string          `json:"widgetKey"`
+	WidgetLines     json.RawMessage `json:"widgetLines"`
+	WidgetPlacement string          `json:"widgetPlacement"`
+	Text            string          `json:"text"`
+	Options         []string        `json:"options"`
+	Placeholder     string          `json:"placeholder"`
+	Prefill         string          `json:"prefill"`
+	Timeout         *uint64         `json:"timeout"`
 }
 
 func (p *Runtime) handleUIRequest(raw []byte) {
@@ -25,7 +33,67 @@ func (p *Runtime) handleUIRequest(raw []byte) {
 		p.fail(fmt.Errorf("decode pi rpc dialog: %w", err))
 		return
 	}
-	if request.Method != "select" && request.Method != "confirm" && request.Method != "input" && request.Method != "editor" {
+	switch request.Method {
+	case "notify":
+		msg := boundString(strings.TrimSpace(stripVT(request.Message)), maxExtensionNoticeBytes)
+		if msg == "" {
+			return
+		}
+		level := "info"
+		if request.NotifyType == "warning" || request.NotifyType == "error" {
+			level = request.NotifyType
+		}
+		p.emitSystemNotice(SystemNoticeEvent{
+			ID:      p.nextNoticeID("notify"),
+			Level:   level,
+			Message: msg,
+			Source:  "notify",
+		})
+		return
+	case "setStatus":
+		key := strings.TrimSpace(request.StatusKey)
+		if key == piTreeResultStatusKey {
+			p.recordTreeCommandResult(request.StatusText)
+			return
+		}
+		if key == "" || len(key) > maxExtensionKeyBytes {
+			return
+		}
+		text := ""
+		if request.StatusText != nil {
+			text = boundString(stripVTSingleLine(*request.StatusText), maxExtensionStatusBytes)
+		}
+		p.emitExtensionStatus(ExtensionStatusEvent{Key: key, Text: text})
+		return
+	case "setWidget":
+		key := strings.TrimSpace(request.WidgetKey)
+		if key == "" || len(key) > maxExtensionKeyBytes {
+			return
+		}
+		var lines []string
+		if len(request.WidgetLines) > 0 && string(request.WidgetLines) != "null" {
+			var rawLines []string
+			if json.Unmarshal(request.WidgetLines, &rawLines) != nil {
+				return
+			}
+			for _, line := range rawLines {
+				if len(lines) >= maxExtensionWidgetLines {
+					break
+				}
+				lines = append(lines, boundString(stripVT(line), maxExtensionWidgetLineB))
+			}
+		}
+		placement := "aboveEditor"
+		if request.WidgetPlacement == "belowEditor" {
+			placement = "belowEditor"
+		}
+		p.emitExtensionWidget(ExtensionWidgetEvent{Key: key, Lines: lines, Placement: placement})
+		return
+	case "set_editor_text":
+		p.emitEditorText(stripVT(request.Text))
+		return
+	case "select", "confirm", "input", "editor":
+	default:
 		return
 	}
 	if request.ID == "" {

@@ -57,7 +57,7 @@ func TestParseOwnsGeminiStreamEvents(t *testing.T) {
 		t.Fatalf("text = %#v, want %#v", event.Text, wantText)
 	}
 	event = Parse(`{"type":"tool_use","tool_id":"tool-1","tool_name":"run_shell_command","parameters":{"command":"go test ./..."}}`)
-	wantActivity := []providers.Activity{{ID: "gemini:tool-1", Kind: "command", Status: "running", Label: "go test ./...", Detail: `{"command":"go test ./..."}`}}
+	wantActivity := []providers.Activity{{ID: "gemini:tool-1", Tool: "run_shell_command", Kind: "command", Status: "running", Label: "go test ./...", Detail: `{"command":"go test ./..."}`}}
 	if !reflect.DeepEqual(event.Activities, wantActivity) {
 		t.Fatalf("activities = %#v, want %#v", event.Activities, wantActivity)
 	}

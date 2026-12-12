@@ -392,7 +392,7 @@ func TestCLIRunRepliesToStreamedProviderInteraction(t *testing.T) {
 	go func() {
 		done <- runWithConfig(
 			[]string{"run", "--provider", "testecho", "--testecho-mode", "interaction", "hello"},
-			stdout,
+			slowPromptWriter{stdout},
 			&stderr,
 			stdin,
 			runConfig{testEchoBin: bin},
@@ -638,6 +638,8 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 		"opencode\tno\topencode\t",
 		"pi\tno\tpi\t",
 		"grafana-assistant\tyes\tgcx\t" + gcxBin,
+		"cursor-sdk\tno\tnode\t",
+		"antigravity\tno\tagy\t",
 		"",
 	}, "\n")
 	if stdout.String() != want {
@@ -1521,7 +1523,7 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 	usage(&stderr)
 
 	for _, want := range []string{
-		"claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|testecho",
+		"claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|antigravity|cursor-sdk|testecho",
 		"--cursor-<native-flag>",
 		"--gemini-<native-flag>",
 		"--qwen-<native-flag>",
@@ -1742,4 +1744,16 @@ func (w *streamCapture) nextLine(t *testing.T) string {
 		t.Fatal("timed out waiting for output line")
 		return ""
 	}
+}
+
+// slowPromptWriter models a terminal that displays a prompt before its write
+// returns. The user's reply can arrive during that interval.
+type slowPromptWriter struct{ io.Writer }
+
+func (w slowPromptWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if strings.Contains(string(p), "[selection running] TestEcho interaction") {
+		time.Sleep(30 * time.Millisecond)
+	}
+	return n, err
 }

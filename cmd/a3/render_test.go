@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/grafana/a3"
@@ -121,5 +122,19 @@ func TestRendererPromptAndActivityColor(t *testing.T) {
 	want := ansiDim + "> " + ansiReset + "do a thing\n" + ansiRed + "[tool failed] tool" + ansiReset + "\n"
 	if got := buf.String(); got != want {
 		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
+func TestRendererShowsAllStructuredQuestions(t *testing.T) {
+	var buf bytes.Buffer
+	r := newStreamRenderer(&buf, false, false)
+	r.Stream(a3.InteractionEvent{ID: "q", Kind: a3.InteractionKindQuestion, Status: a3.StatusRunning, Questions: []a3.InteractionQuestion{{ID: "db", Text: "Database?", Options: []a3.QuestionOption{{Label: "Postgres"}}}, {ID: "name", Text: "Name?", AllowText: true}}})
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"Database?", "Postgres", "Name?", "db", "name", "JSON", "/cancel"} {
+		if !strings.Contains(buf.String(), part) {
+			t.Fatalf("missing %q in %q", part, buf.String())
+		}
 	}
 }

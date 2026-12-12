@@ -25,18 +25,21 @@ func outputPipe(assign func(*os.File)) (io.Reader, func(), func(), error) {
 type autoCloseReader struct {
 	reader *os.File
 	once   sync.Once
+	err    error
 }
 
 func (r *autoCloseReader) Read(p []byte) (int, error) {
 	n, err := r.reader.Read(p)
 	if err != nil {
-		r.close()
+		// Preserve the read error; Close retains its own error for explicit callers.
+		_ = r.Close()
 	}
 	return n, err
 }
 
-func (r *autoCloseReader) close() {
+func (r *autoCloseReader) Close() error {
 	r.once.Do(func() {
-		_ = r.reader.Close()
+		r.err = r.reader.Close()
 	})
+	return r.err
 }

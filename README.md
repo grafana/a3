@@ -70,6 +70,11 @@ if err != nil {
 fmt.Println(result.Message)
 ```
 
+If you build the reply from text deltas, use `conversation.StreamDeltas(ctx)`.
+To add instructions while an agent is working, call `conversation.Steer(ctx, text)`.
+See [steering an active turn](docs/providers.md#steering-an-active-turn) for provider support.
+For native goal operations and goal state events, see [native goals](docs/native-goals.md).
+
 Applications can instead install a default handler with
 `a3.WithInteractionHandler`; `Request.InteractionHandler` overrides it for one
 conversation. If neither a handler nor a public stream owns interactions,
@@ -90,18 +95,20 @@ Provider-neutral conversations · Streamed events · [Provider interactions](doc
 
 | Provider | Continuation | Child threads | Interrupt | Follow-up | Interactions |
 | --- | --- | --- | --- | --- | --- |
-| Claude | Yes | — | — | Yes | Permission |
+| Claude | Yes | Yes | — | Yes | Permission, questions |
 | Codex | Yes | Yes | Yes | — | Permission, selection, text |
 | Gemini | Yes | — | Yes | Yes | Permission |
-| Cursor | Yes | — | Yes | Yes | Permission |
+| Cursor | Yes | — | Yes | Yes | Permission, questions |
+| Cursor SDK | Yes | Yes | Yes | — | — |
+| Antigravity | Yes | Yes | Yes | Yes | Permission, questions |
 | Qwen | Yes | — | Yes | Yes | Permission |
-| OpenCode | Yes | — | Yes | Yes | Permission |
+| OpenCode | Yes | Yes | Yes | Yes | Permission, questions |
 | Pi | Yes | — | Yes | Yes | Selection, text, editor |
 | Grafana Assistant | Yes | — | — | — | — |
 
-Gemini, Cursor, Qwen, and OpenCode run over the [Agent Client
+Gemini, Cursor, Qwen, OpenCode, and Antigravity run over the [Agent Client
 Protocol](https://agentclientprotocol.com), so one shared a3 runtime gives all
-four the same prompts, cancellation, and session resume.
+providers the same prompts, cancellation, and session resume.
 
 Grafana Assistant is an intentionally narrower provider. It streams one
 observability prompt through `gcx`, resumes with the returned Assistant context
@@ -109,6 +116,10 @@ ID, and requires an existing browser OAuth login. It has no local checkout
 access, live stdin follow-up, structured approval bridge, or remote task
 cancellation. See [provider compatibility](docs/providers.md#grafana-assistant-through-gcx)
 for setup and limitations.
+
+Use images and attachments, answer structured questions, inspect MCP Apps, or
+control native sessions through the same client. See [session controls](docs/session-controls.md)
+for supported capabilities, configuration and replay limits.
 
 See [provider compatibility](docs/providers.md) for the native mappings and
 event timing behind this summary.

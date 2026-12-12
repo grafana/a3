@@ -146,7 +146,7 @@ func TestProcessStreamDeduplicatesTerminalTextPerMessage(t *testing.T) {
 			}
 			var deltas []string
 			for _, event := range process.streamEvents {
-				if text, ok := event.(TextEvent); ok {
+				if text, ok := process.materializeStreamEventLocked(event, true).(TextEvent); ok {
 					deltas = append(deltas, text.Delta)
 				}
 			}
@@ -173,7 +173,7 @@ func TestProcessStreamEmitsSeparatorEventBetweenPiMessages(t *testing.T) {
 	}
 	var got []TextEvent
 	for _, event := range process.streamEvents {
-		if text, ok := event.(TextEvent); ok {
+		if text, ok := process.materializeStreamEventLocked(event, true).(TextEvent); ok {
 			got = append(got, text)
 		}
 	}

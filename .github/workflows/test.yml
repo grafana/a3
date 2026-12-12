@@ -66,6 +66,28 @@ jobs:
       - name: Run tests
         run: GOWORK=off go test -mod=readonly ./...
 
+      - name: Test unsupported-platform cleanup contracts
+        run: GOWORK=off go test -mod=readonly pkg/proc/owner_other.go pkg/proc/owner.go pkg/proc/tree.go pkg/proc/owner_other_test.go
+
+  windows-process-test:
+    name: Windows native process cleanup
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.work
+
+      - name: Test native Windows ownership and cleanup
+        env:
+          GOWORK: 'off'
+        run: go test -mod=readonly -v ./pkg/proc . -run '^(TestWindows|TestUnsupported)' -count=1 -timeout=3m
+
   agento11y-test:
     name: Agent Observability adapter tests
     needs: changes

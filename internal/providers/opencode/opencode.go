@@ -110,7 +110,8 @@ func rejectManagedArgs(args []string, names ...string) error {
 
 func toolActivity(id, name string, input map[string]any, status string) providers.Activity {
 	kind := classifyTool(name)
-	label := firstString(input, "command", "file_path", "path", "query", "url", "prompt")
+	// OpenCode's file tools name the file filePath.
+	label := firstString(input, "command", "filePath", "file_path", "path", "query", "url", "prompt")
 	if label == "" {
 		label = name
 	}
@@ -118,7 +119,7 @@ func toolActivity(id, name string, input map[string]any, status string) provider
 	if len(input) > 0 {
 		detail = boundedDetail(input)
 	}
-	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
+	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail, Tool: name}
 }
 
 func classifyTool(name string) string {

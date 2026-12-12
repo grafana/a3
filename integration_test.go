@@ -316,7 +316,11 @@ func waitForLine(t *testing.T, events <-chan Event, line string) {
 }
 
 func processExists(pid int) bool {
-	err := syscall.Kill(pid, 0)
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	err = process.Signal(syscall.Signal(0))
 	if err == nil {
 		return true
 	}

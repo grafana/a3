@@ -3,9 +3,10 @@ title: Providers
 layout: page
 ---
 
-a3 runs eight production agent providers behind the root `a3.Provider` string
+a3 runs ten production agent providers behind the root `a3.Provider` string
 type. Select one with `a3.Claude`, `a3.Codex`, `a3.Gemini`, `a3.Cursor`,
-`a3.Qwen`, `a3.Opencode`, `a3.Pi`, or `a3.GrafanaAssistant`.
+`a3.Qwen`, `a3.Opencode`, `a3.Pi`, `a3.Antigravity`, `a3.CursorSDK`, or
+`a3.GrafanaAssistant`.
 
 Provider-specific command construction, resume behavior, structured event
 parsing, continuation capture, and error interpretation live in a3's internal
@@ -22,6 +23,8 @@ used by `Request.Codex`.
 | Codex | `codex` | `A3_CODEX_BIN` | app-server JSON-RPC | app-server thread resume |
 | Gemini | `gemini` | `A3_GEMINI_BIN` | Agent Client Protocol | `session/load` |
 | Cursor | `cursor-agent` | `A3_CURSOR_BIN` | Agent Client Protocol | `session/load` |
+| Antigravity | `agy` | `A3_ANTIGRAVITY_BIN` | Agent Client Protocol | `session/load` |
+| Cursor SDK | `node` | `A3_CURSOR_SDK_NODE` | embedded Node worker | SDK conversation ID |
 | Qwen | `qwen` | `A3_QWEN_BIN` | Agent Client Protocol | `session/load` |
 | OpenCode | `opencode` | `A3_OPENCODE_BIN` | Agent Client Protocol | `session/load` |
 | Pi | `pi` | `A3_PI_BIN` | JSONL RPC | `--session <session-id>` |
@@ -114,7 +117,7 @@ provider-login workflow.
 
 ## Agent Client Protocol providers
 
-Gemini, Cursor, Qwen, and OpenCode expose an [Agent Client
+Gemini, Cursor, Qwen, OpenCode, and Antigravity expose an [Agent Client
 Protocol](https://agentclientprotocol.com) agent over stdio, and a3 selects it
 for every conversation started by `Client.Start` or `Client.Ask`. ACP is a
 JSON-RPC 2.0 protocol. a3 stays inside its subprocess-and-stdio boundary and
@@ -360,3 +363,58 @@ After completion, `Result.Continuation` remains the authoritative latest native
 ID. It is populated even when the same ID was delivered earlier in a
 `ContinuationEvent`; if a provider reports a newer ID later, the event is not
 repeated and the final result holds the newer value.
+
+## Steering an active turn
+
+Call `Conversation.Steer(ctx, text)` to add input to a running Claude Code,
+Codex, Pi, or OpenCode turn. Claude Code must report message lifecycle events.
+OpenCode responds when its prompt completes. Canceling the context stops the
+caller from waiting. The provider may already have read the message, so retrying
+on cancellation can deliver it twice.
+
+Use `SteerWithDrop` when you need to hear that Claude Code discarded a queued
+message before reading it. Keep the callback short. It can run on the provider's
+reader goroutine.
+
+### Observing prompt and background work
+
+`Conversation.PromptRunning()` and `Conversation.BackgroundOnly()` return the
+non-generic `a3.SupportedValue` (`Value bool`, `Supported bool`). `Supported`
+denotes transport capability, including during startup and after completion:
+
+| Getter | Supported native conversations |
+| --- | --- |
+| `PromptRunning` | ACP: Gemini, Cursor, Qwen, OpenCode, Antigravity |
+| `BackgroundOnly` | Claude Code; Antigravity (holds when `FollowSubagents` is enabled) |
+
+Other providers and exact `StartCommand` conversations return the zero value.
+`Value` is true only when the transport observes the condition: an unanswered
+ACP prompt in an existing session, or all Claude replies ended while background
+tasks keep input open. It is false before readiness, without a runtime, and after
+completion. During startup or protocol failure, false means no positive
+observation; it does **not** confirm that the agent is idle. The two booleans
+cannot distinguish unknown state from an observed false condition. These getters
+are observations, not completion signals; retain the existing `Wait` lifecycle.
+
+Migration from the previous boolean getters: check `Supported` before consuming
+`Value`. Replace `if conversation.PromptRunning()` with:
+
+```go
+if state := conversation.PromptRunning(); state.Supported && state.Value {
+    // The ACP transport observes an unanswered prompt.
+}
+if state := conversation.BackgroundOnly(); state.Supported && state.Value {
+    // Claude Code answered every message and still runs background work.
+}
+```
+
+Code needing to display unknown separately must keep its own lifecycle/error
+context; `Supported` must never be treated as a readiness or activity flag.
+
+## Native sessions, attachments and MCP Apps
+
+See [session controls](session-controls.md) for structured questions, native
+fork/compaction options, attachment fallbacks, MCP Apps and bounded replay.
+Cursor SDK needs a Node installation and an SDK directory containing
+`node_modules/@cursor/sdk`, selected by `Request.CursorSDK.SDKDir` or
+`A3_CURSOR_SDK_DIR`. Its authentication and sandbox options live in `pkg/cursorsdk`.

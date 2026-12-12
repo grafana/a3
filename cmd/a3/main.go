@@ -17,6 +17,7 @@ import (
 	"github.com/grafana/a3"
 	agento11y "github.com/grafana/a3/instrumentation/agento11y"
 	"github.com/grafana/a3/pkg/codex"
+	"github.com/grafana/a3/pkg/cursorsdk"
 	sdk "github.com/grafana/agento11y/go/agento11y"
 )
 
@@ -489,7 +490,7 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 	renderer := newStreamRenderer(stdout, flags.rawOutput, !flags.rawOutput && cfg.color)
 	inputCtx, cancelInput := context.WithCancel(ctx)
 	defer cancelInput()
-	interactions := make(chan a3.InteractionEvent, 64)
+	interactions := make(chan a3.InteractionEvent)
 	stream := run.Stream(context.Background())
 	eventsDone := make(chan struct{})
 	go func() {
@@ -500,16 +501,16 @@ func runInteractive(ctx context.Context, client *a3.Client, eventTap *cliConvers
 			defer wg.Done()
 			defer close(interactions)
 			for event := range stream {
+				if interaction, ok := event.(a3.InteractionEvent); ok && interaction.Status == a3.StatusRunning {
+					// Register the prompt before displaying it so an immediate reply
+					// cannot become ordinary input to the agent.
+					select {
+					case interactions <- interaction:
+					case <-inputCtx.Done():
+					}
+				}
 				if !flags.rawOutput {
 					renderer.Stream(event)
-				}
-				interaction, ok := event.(a3.InteractionEvent)
-				if !ok || interaction.Status != a3.StatusRunning {
-					continue
-				}
-				select {
-				case interactions <- interaction:
-				case <-inputCtx.Done():
 				}
 			}
 		}()
@@ -693,11 +694,25 @@ func (v *requestFlagValues) request() (a3.Request, error) {
 	req := a3.Request{
 		Provider:            a3.Provider(v.provider),
 		Model:               v.model,
-		Codex:               codex.Options{Sandbox: codex.Sandbox(v.sandbox)},
 		Continuation:        a3.Continuation(v.continuation),
 		Workdir:             v.workdir,
 		ExtraArgs:           extraArgs,
 		PermissionAutoreply: autoreply,
+	}
+	if req.Provider == a3.Codex {
+		req.Codex.Sandbox = codex.Sandbox(v.sandbox)
+	}
+	if req.Provider == a3.CursorSDK {
+		switch v.sandbox {
+		case "", "default":
+			req.CursorSDK.Sandbox = cursorsdk.SandboxDefault
+		case "on":
+			req.CursorSDK.Sandbox = cursorsdk.SandboxEnabled
+		case "off":
+			req.CursorSDK.Sandbox = cursorsdk.SandboxDisabled
+		default:
+			return a3.Request{}, fmt.Errorf("invalid cursor-sdk sandbox %q: want default, on, or off", v.sandbox)
+		}
 	}
 	if req.Provider == a3.TestEcho {
 		req.CommandPath = v.testEchoBin
@@ -825,7 +840,7 @@ func extractManagedRequestArgs(args []string, selected a3.Provider) ([]string, s
 	var model, sandbox string
 	for i := 0; i < len(args); i++ {
 		provider, _, name, flagName, hasValue := providerNativeArg(args[i])
-		managed := name == "model" || provider == a3.Codex && name == "sandbox"
+		managed := name == "model" || (provider == a3.Codex || provider == a3.CursorSDK) && name == "sandbox"
 		if provider == "" || !managed {
 			parseArgs = append(parseArgs, args[i])
 			continue
@@ -986,11 +1001,13 @@ func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagN
 		a3.Claude,
 		a3.Codex,
 		a3.Gemini,
+		a3.CursorSDK, // Match the longer prefix before cursor.
 		a3.Cursor,
 		a3.Qwen,
 		a3.Opencode,
 		a3.Pi,
 		a3.GrafanaAssistant,
+		a3.Antigravity,
 	} {
 		prefix := "--" + string(provider) + "-"
 		if name, ok := strings.CutPrefix(flagPart, prefix); ok && name != "" {
@@ -1010,12 +1027,13 @@ func providerNativeArg(arg string) (provider a3.Provider, nativeArg, name, flagN
 // fall back to a conservative rule that reserves the final token as the
 // positional prompt, so an unrecognized boolean flag does not swallow it.
 var providerValueFlags = map[a3.Provider]map[string]bool{
-	a3.Claude:   {"model": true},
-	a3.Codex:    {"model": true},
-	a3.Gemini:   {"model": true},
-	a3.Cursor:   {"model": true, "api-key": true, "endpoint": true, "resume": true},
-	a3.Qwen:     {"model": true},
-	a3.Opencode: {"model": true},
+	a3.Antigravity: {"model": true},
+	a3.Claude:      {"model": true},
+	a3.Codex:       {"model": true},
+	a3.Gemini:      {"model": true},
+	a3.Cursor:      {"model": true, "api-key": true, "endpoint": true, "resume": true},
+	a3.Qwen:        {"model": true},
+	a3.Opencode:    {"model": true},
 	a3.GrafanaAssistant: {
 		"agent-id":   true,
 		"config":     true,
@@ -1055,8 +1073,9 @@ func nativeFlagTakesValue(provider a3.Provider, name string) bool {
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`usage:
-  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|testecho [--continuation continuation] [--workdir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
-  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|testecho [--continuation continuation] [--workdir dir] [--prompt-file path] ["prompt"]
+  a3 ask --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|antigravity|cursor-sdk|testecho [--continuation continuation] [--workdir dir] [--no-stream-output] [--raw] [--prompt-file path|-] "prompt"
+  a3 run --provider claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|antigravity|cursor-sdk|testecho [--continuation continuation] [--workdir dir] [--prompt-file path] ["prompt"]
+  a3 ask --provider cursor-sdk [--cursor-sdk-sandbox default|on|off] "prompt"
   a3 ask --provider codex --codex-model model [--codex-sandbox read-only|workspace-write|danger-full-access] "prompt"
   a3 run --provider claude --claude-<native-flag> [value] ["prompt"]
   a3 ask --provider gemini --gemini-<native-flag> [value] "prompt"

@@ -340,3 +340,38 @@ func TestNativeGoalExitDisallowsFurtherRPCsAndNotifications(t *testing.T) {
 		t.Fatalf("RPC after EOF = %v", err)
 	}
 }
+
+func TestStopBeforeGoalHoldExpiryInterruptsLateContinuation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		completion := make(chan Completion, 1)
+		rt, wire := startedGoalRuntime(t, Config{Prompt: "work"}, Callbacks{
+			Complete: func(c Completion) { completion <- c },
+		})
+		start := nextGoalRPC(t, wire, "turn/start")
+		replyGoalRPC(rt, start, `{"turn":{"id":"first"}}`)
+		rt.HandleLine(`{"method":"thread/goal/updated","params":{"threadId":"root","goal":{"objective":"finish","status":"active"}}}`)
+		rt.HandleLine(`{"method":"turn/completed","params":{"threadId":"root","turn":{"id":"first","status":"completed"}}}`)
+
+		time.Sleep(goalContinuationGrace - 100*time.Millisecond)
+		done := make(chan error, 1)
+		go func() { done <- rt.Stop() }()
+		pause := nextGoalRPC(t, wire, "thread/goal/set")
+		if status := pause["params"].(map[string]any)["status"]; status != "paused" {
+			t.Fatalf("goal status = %v, want paused", status)
+		}
+
+		time.Sleep(150 * time.Millisecond)
+		rt.HandleLine(`{"method":"turn/started","params":{"threadId":"root","turn":{"id":"second"}}}`)
+		replyGoalRPC(rt, pause, `{"goal":{"objective":"finish","status":"paused"}}`)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if got := (<-completion).Status; got != "stopped" {
+			t.Fatalf("completion = %q, want stopped", got)
+		}
+		interrupt := nextGoalRPC(t, wire, "turn/interrupt")
+		if id := interrupt["params"].(map[string]any)["turnId"]; id != "second" {
+			t.Fatalf("interrupted turn = %v, want second", id)
+		}
+	})
+}

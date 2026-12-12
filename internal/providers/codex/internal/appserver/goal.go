@@ -413,6 +413,13 @@ func (r *Runtime) interruptGoal() error {
 func (r *Runtime) pauseActiveGoal(ctx context.Context) error {
 	r.mu.Lock()
 	r.goalInterrupted = true
+	// Stop owns the pause now. Keep the hold open to adopt a continuation
+	// for the interrupt while waiting for the pause acknowledgement.
+	if r.goalHeld && r.goalTimer != nil {
+		r.goalTimer.Stop()
+		r.goalTimer = nil
+		r.goalGeneration++
+	}
 	activation := r.goalActivationDone
 	r.mu.Unlock()
 	if activation != nil {

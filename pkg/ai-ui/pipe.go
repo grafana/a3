@@ -200,7 +200,7 @@ func (p *projector) writeEvent(event a3.StreamEvent) error {
 		}
 		return p.write(conversation)
 	case a3.TextEvent:
-		if event.Delta == "" {
+		if event.ThreadID != "" || event.Delta == "" {
 			return nil
 		}
 		if !p.textStarted {

@@ -56,10 +56,11 @@ func TestTextEndSeparatesAssistantParts(t *testing.T) {
 	}
 }
 
-func TestChildTextEndDoesNotSplitRootAssistantPart(t *testing.T) {
+func TestChildTextDoesNotChangeRootAssistantPart(t *testing.T) {
 	response := httptest.NewRecorder()
 	_, err := PipeStream(context.Background(), response, chunkStream(
 		Event(a3.TextEvent{ID: "root-message", Delta: "before"}),
+		Event(a3.TextEvent{ID: "child-message", ThreadID: "child", Delta: "child-only"}),
 		Event(a3.TextEndEvent{ID: "child-message", ThreadID: "child"}),
 		Event(a3.TextEvent{ID: "root-message", Delta: "after"}),
 		Finish(a3.Result{}, nil),

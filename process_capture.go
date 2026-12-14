@@ -5,26 +5,73 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sync/atomic"
+	"time"
 
 	"github.com/grafana/a3/pkg/proc"
 )
 
-// drainingCaptureReader switches to constant-memory discard after the turn
-// finishes. Keeping the read end open avoids SIGPIPE in surviving descendants.
-type drainingCaptureReader struct {
-	io.Reader
-	detached *atomic.Bool
+// captureReader spends its post-exit grace period waiting for pipe reads.
+// Time spent delivering buffered lines to the provider is outside that budget.
+type captureReader struct {
+	source    io.Reader
+	exited    <-chan struct{}
+	remaining time.Duration
+	requests  chan int
+	results   chan captureRead
+	stop      chan struct{}
+	detached  bool
 }
 
-func (r *drainingCaptureReader) Read(p []byte) (int, error) {
-	if !r.detached.Load() {
-		return r.Reader.Read(p)
+type captureRead struct {
+	data []byte
+	err  error
+}
+
+func (r *captureReader) pump() {
+	var buf [32 * 1024]byte
+	for {
+		select {
+		case size := <-r.requests:
+			n, err := r.source.Read(buf[:min(size, len(buf))])
+			select {
+			case r.results <- captureRead{buf[:n], err}:
+				if err != nil {
+					return
+				}
+				continue
+			case <-r.stop:
+			}
+		case <-r.stop:
+		}
+		// Keep descendant writers alive until client cleanup closes the original pipe.
+		if _, err := io.Copy(io.Discard, r.source); err != nil {
+			return // A late read error only ends draining; the result is already final.
+		}
+		return
 	}
-	if _, err := io.Copy(io.Discard, r.Reader); err != nil {
-		return 0, err
+}
+
+func (r *captureReader) Read(p []byte) (int, error) {
+	r.requests <- len(p)
+	if r.exited != nil {
+		select {
+		case result := <-r.results:
+			return copy(p, result.data), result.err
+		case <-r.exited:
+			r.exited = nil
+		}
 	}
-	return 0, io.EOF
+	start := time.Now()
+	timer := time.NewTimer(r.remaining)
+	defer timer.Stop()
+	select {
+	case result := <-r.results:
+		r.remaining -= time.Since(start)
+		return copy(p, result.data), result.err
+	case <-timer.C:
+		r.detached = true
+		return 0, io.EOF
+	}
 }
 
 type retainedCapture struct {

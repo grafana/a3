@@ -50,9 +50,17 @@ func (r *Conversation) stream(ctx context.Context, includeText bool) <-chan Stre
 		ctx = context.Background()
 	}
 	r.claimInteractionStream()
+	r.streamMu.Lock()
+	r.streamReaders++
+	r.streamMu.Unlock()
 	out := make(chan StreamEvent)
 	go func() {
-		defer close(out)
+		defer func() {
+			r.streamMu.Lock()
+			r.streamReaders--
+			r.streamMu.Unlock()
+			close(out)
+		}()
 		next := 0
 		for {
 			r.streamMu.Lock()
@@ -73,12 +81,25 @@ func (r *Conversation) stream(ctx context.Context, includeText bool) <-chan Stre
 				r.streamMu.Unlock()
 				select {
 				case out <- event:
+					r.streamMu.Lock()
+					if r.req.SingleConsumerStream && !includeText && r.streamReaders == 1 && next > r.streamEventBase {
+						count := next - r.streamEventBase
+						clear(r.streamEvents[:count])
+						r.streamEvents = r.streamEvents[count:]
+						r.streamEventBase = next
+					}
+					r.streamMu.Unlock()
 				case <-ctx.Done():
 					return
 				}
 				continue
 			}
 			if r.streamClosed {
+				if r.req.SingleConsumerStream && !includeText && r.streamReaders == 1 {
+					r.streamEvents = nil
+					r.streamText = nil
+					r.streamThreadText = nil
+				}
 				r.streamMu.Unlock()
 				return
 			}

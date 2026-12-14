@@ -33,6 +33,7 @@ func (c *Client) operationRequest(operation string, req Request) Request {
 		req.InitialGoal = nil
 	}
 	ignoreString("Prompt", &req.Prompt)
+	ignoreString("Claude.SkillCommand", &req.Claude.SkillCommand)
 	if req.Continuation != "" {
 		fields = append(fields, "Continuation")
 		req.Continuation = ""

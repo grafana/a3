@@ -205,6 +205,9 @@ func (f *antigravityFollow) poll() bool {
 	}
 	event, err := f.children.Poll()
 	f.conversation.appendChildWork(event)
+	if f.conversation.acpRPC != nil && (len(event.Threads) > 0 || len(event.Text) > 0 || len(event.Activities) > 0) {
+		f.conversation.acpRPC.NoteProgress()
+	}
 	if err != nil {
 		f.failed = true
 		f.conversation.subagentFollowFailed(err)
@@ -292,4 +295,15 @@ func acpHoldAfterPrompt(r *Conversation) func() bool {
 		return nil
 	}
 	return r.antigravityBusy
+}
+
+// antigravityPromptInactivityTimeout bounds how long an open Antigravity ACP
+// prompt may go completely silent before the turn is stopped.
+const antigravityPromptInactivityTimeout = 15 * time.Minute
+
+func acpPromptInactivityTimeout(provider Provider) time.Duration {
+	if provider == Antigravity {
+		return antigravityPromptInactivityTimeout
+	}
+	return 0
 }

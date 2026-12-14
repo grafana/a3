@@ -139,7 +139,7 @@
 		
 			
 			
-			<h2 id="Options">type <a href="https://github.com/grafana/a3/blob/main/pkg/claude/options.go?s=147:422#L1">Options</a>
+			<h2 id="Options">type <a href="https://github.com/grafana/a3/blob/main/pkg/claude/options.go?s=147:660#L1">Options</a>
 				<a class="permalink" href="#Options">&#xb6;</a>
 				
 				
@@ -147,6 +147,10 @@
 			<p>Options configures the Claude Code provider.
 
 			<pre>type Options struct {
+<span id="Options.SkillCommand"></span>    <span class="comment">// SkillCommand is the final text block of the initial user message, after</span>
+    <span class="comment">// Prompt and Images. Claude Code runs a skill when /name starts a text</span>
+    <span class="comment">// block. Empty adds no block; follow-up messages never repeat it.</span>
+    SkillCommand <a href="https://pkg.go.dev/builtin#string">string</a>
 <span id="Options.PlanExitPermissionMode"></span>    <span class="comment">// PlanExitPermissionMode is the permission mode Claude Code takes when the</span>
     <span class="comment">// user approves its plan, such as &#34;acceptEdits&#34; or &#34;bypassPermissions&#34;.</span>
     <span class="comment">// Empty leaves the mode to Claude Code, which returns to &#34;default&#34;.</span>

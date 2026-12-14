@@ -88,6 +88,11 @@ type Request struct {
 	// EventHistoryLimit bounds retained stream events. Zero retains all events.
 	// Subscribers that fall behind receive ReplayGapEvent before available history.
 	EventHistoryLimit int
+	// SingleConsumerStream releases events after delivery to a sole StreamDeltas
+	// subscriber. Compaction pauses while multiple subscribers are active.
+	// Later subscribers receive ReplayGapEvent for already consumed history.
+	// Leave EventHistoryLimit zero to retain all undelivered events.
+	SingleConsumerStream bool
 	// GroupQuestions requests a single interaction for native question groups.
 	// The default preserves individual Codex selection and text interactions.
 	GroupQuestions bool
@@ -540,6 +545,9 @@ type InteractionEvent struct {
 	// Code's ExitPlanMode, whatever its length: Prompt may hold the tool's
 	// input only up to a bound.
 	Plan string
+	// Command is the shell command of a prompt that runs one, such as Claude
+	// Code's Bash, whatever the prompt's Title. Prompt holds the same command.
+	Command string
 	// Feedback reports a permission prompt whose deny choice takes
 	// InteractionResponse.Feedback, which the agent reads with the denial.
 	Feedback bool

@@ -162,12 +162,14 @@ prompts from plain process output.
 
 | Provider | Structured interactions | Native prompts mapped | Accepted replies |
 | --- | --- | --- | --- |
-| Claude | Yes | Tool-use permission requests | Allow, deny, or cancel |
+| Claude | Yes | Tool-use permission requests and AskUserQuestion | Allow, deny, answer, or cancel |
 | Codex | Yes | Command, file-change, and permission approvals; user-input questions | One offered choice, free text when `AllowText` is true, or cancel |
 | Gemini | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
-| Cursor | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
+| Cursor | Yes | ACP permissions and questions | Choose, answer, or cancel |
 | Qwen | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
-| OpenCode | Yes | ACP `session/request_permission` tool-call approvals | One offered choice, or cancel |
+| OpenCode | Yes | ACP permissions and questions | Choose, answer, or cancel |
+| Antigravity | Yes | ACP permissions and questions | Choose, answer, or cancel |
+| Cursor SDK | No | None | None |
 | Pi | Yes | Extension UI select, confirm, input, and editor requests | One offered choice, text for input/editor, or cancel |
 | Grafana Assistant | No | gcx machine mode auto-denies Assistant approvals | None |
 
@@ -270,12 +272,14 @@ identifies child work inside the current conversation and is not a resume token.
 
 | Provider | `ThreadEvent` | Child text/activity attribution | Current behavior |
 | --- | --- | --- | --- |
-| Claude | No | No | Sub-agent details are not mapped from Claude's current a3 process stream. |
+| Claude | Yes | Yes | Task lifecycle records and parent tool IDs identify subagent output. |
 | Codex | Yes | Yes | App-server collaboration records provide parent/child lifecycle, and notification thread IDs attribute interleaved output. |
 | Gemini | No | No | Child identity is not exposed through a3's current stream mapping. |
+| Cursor SDK | Yes | Yes | Task IDs identify subagent output. |
+| Antigravity | Yes | Yes | Enable `FollowSubagents` to observe child work. |
 | Cursor | No | No | Child identity is not exposed through a3's current stream mapping. |
 | Qwen | No | No | Qwen has sub-agent hooks, but a3 does not consume a separate hook transport. |
-| OpenCode | No | No | Child sessions are not mapped from a3's current JSON process stream. |
+| OpenCode | Yes | Yes | Enable `FollowSubagents` to observe child sessions. |
 | Pi | No | No | Sub-agent behavior is extension-dependent and has no stable core RPC mapping in a3. |
 | Grafana Assistant | No | No | gcx exposes no child-agent identity in its Assistant stream. |
 

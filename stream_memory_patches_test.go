@@ -122,3 +122,132 @@ func TestDiscardOutputAndOnStdoutLineStreamWithoutBuffering(t *testing.T) {
 		t.Fatalf("stderr buffer not released after takeString()")
 	}
 }
+func TestSingleConsumerStreamCompactsConsumedEvents(t *testing.T) {
+	t.Parallel()
+	conversation := &Conversation{
+		req: Request{
+			Provider:             Claude,
+			SingleConsumerStream: true,
+		},
+		streamNotify: make(chan struct{}),
+	}
+
+	stream := conversation.StreamDeltas(context.Background())
+
+	const total = 2000
+	done := make(chan int, 1)
+	go func() {
+		count := 0
+		for range stream {
+			count++
+		}
+		done <- count
+	}()
+
+	for i := range total {
+		conversation.appendStreamDelta("agent", fmt.Sprintf("chunk-%d", i))
+	}
+	// Verify interaction append/replace remains index-safe after prefix compaction.
+	idx := conversation.appendInteractionStreamEvent(InteractionEvent{ID: "i-1", Title: "before"})
+	conversation.replaceInteractionStreamEvent(idx, InteractionEvent{ID: "i-1", Title: "after"})
+	conversation.closeStream()
+
+	got := <-done
+	if got != total+1 {
+		t.Fatalf("received %d events, want %d", got, total+1)
+	}
+
+	conversation.streamMu.Lock()
+	remaining := len(conversation.streamEvents)
+	textLen := len(conversation.streamText)
+	threadTextLen := len(conversation.streamThreadText)
+	conversation.streamMu.Unlock()
+
+	if remaining != 0 {
+		t.Fatalf("streamEvents retained %d elements after single-consumer drain, want 0", remaining)
+	}
+	if textLen != 0 || threadTextLen != 0 {
+		t.Fatalf("streamText (%d) or streamThreadText (%d) retained after closeStream", textLen, threadTextLen)
+	}
+}
+
+func TestSingleConsumerStreamGuardsSecondSubscriber(t *testing.T) {
+	t.Parallel()
+	conversation := &Conversation{
+		req: Request{
+			Provider:             Claude,
+			SingleConsumerStream: true,
+		},
+		streamNotify: make(chan struct{}),
+	}
+
+	first := conversation.StreamDeltas(context.Background())
+	for i := range 10 {
+		conversation.appendStreamDelta("agent", fmt.Sprintf("early-%d", i))
+	}
+	// Drain a few events on the first subscriber before a second subscriber attaches.
+	for range 5 {
+		if ev := <-first; ev == nil {
+			t.Fatal("first subscriber received nil event")
+		}
+	}
+
+	// Second subscriber pauses prefix compaction without leaving nil holes,
+	// so unconsumed interaction settlements are preserved.
+	secondCtx, cancelSecond := context.WithCancel(context.Background())
+	second := conversation.StreamDeltas(secondCtx)
+	interactionIdx := conversation.appendInteractionStreamEvent(InteractionEvent{ID: "i-multi", Title: "pending"})
+	conversation.replaceInteractionStreamEvent(interactionIdx, InteractionEvent{ID: "i-multi", Title: "settled"})
+
+	for i := range 10 {
+		conversation.appendStreamDelta("agent", fmt.Sprintf("mid-%d", i))
+	}
+	// Drain until the second subscriber receives the settled interaction, then cancel it.
+	var sawSettled bool
+	for !sawSettled {
+		ev, ok := <-second
+		if !ok {
+			t.Fatal("second subscriber closed before receiving settled interaction")
+		}
+		if ev == nil {
+			t.Fatal("second subscriber received nil event")
+		}
+		if ie, ok := ev.(InteractionEvent); ok && ie.ID == "i-multi" {
+			if ie.Title != "settled" {
+				t.Fatalf("second subscriber interaction title = %q, want settled", ie.Title)
+			}
+			sawSettled = true
+		}
+	}
+	cancelSecond()
+	for range second {
+	}
+
+	// After the second subscriber exits, streamReaders drops back to 1 and compaction resumes.
+	for i := range 20 {
+		conversation.appendStreamDelta("agent", fmt.Sprintf("late-%d", i))
+	}
+	conversation.closeStream()
+
+	firstCount := 5
+	for ev := range first {
+		if ev == nil {
+			t.Fatal("first subscriber received nil event")
+		}
+		firstCount++
+	}
+	if firstCount != 41 {
+		t.Fatalf("first subscriber received %d events, want 41", firstCount)
+	}
+
+	conversation.streamMu.Lock()
+	remaining := len(conversation.streamEvents)
+	readers := conversation.streamReaders
+	conversation.streamMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("streamEvents retained %d elements after returning to single subscriber, want 0", remaining)
+	}
+	if readers != 0 {
+		t.Fatalf("streamReaders = %d after all subscribers exited, want 0", readers)
+	}
+}

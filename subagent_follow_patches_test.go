@@ -168,3 +168,12 @@ func TestChildWorkStartsAThreadBeforeItsWorkAndEndsItAfter(t *testing.T) {
 		t.Fatalf("order = %q, want %q", order, want)
 	}
 }
+
+func TestACPPromptInactivityTimeout(t *testing.T) {
+	if got := acpPromptInactivityTimeout(Antigravity); got != antigravityPromptInactivityTimeout {
+		t.Fatalf("acpPromptInactivityTimeout(Antigravity) = %v, want %v", got, antigravityPromptInactivityTimeout)
+	}
+	if got := acpPromptInactivityTimeout(Opencode); got != 0 {
+		t.Fatalf("acpPromptInactivityTimeout(Opencode) = %v, want 0", got)
+	}
+}

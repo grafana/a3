@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 )
@@ -44,6 +45,7 @@ func (r *Runtime) Steer(ctx context.Context, text string) error {
 	}
 	sessionID := r.sessionID
 	r.steers++
+	r.lastProgress = time.Now()
 	select {
 	case r.steerStart <- struct{}{}:
 	default:

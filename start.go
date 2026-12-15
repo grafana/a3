@@ -379,6 +379,7 @@ func (r *Conversation) launch() error {
 
 	r.startHooks(r.ownerCtx, startedAt)
 	r.emit(Event{Type: EventStarted, Time: startedAt, Data: fmt.Sprintf("pid=%d pgid=%d", subprocess.PID(), subprocess.PGID())})
+	r.providerExited = make(chan struct{})
 	r.capWG.Add(2)
 	if r.acpRPC != nil {
 		go r.captureRPC(subprocess.Stdout(), r.acpRPC.HandleLine)
@@ -537,9 +538,10 @@ func (r *Conversation) configureACP(subprocess proc.Process) {
 		Images:                r.images,
 		Attachments:           providerAttachments(r.req.Attachments),
 
-		AdditionalDirectories: r.req.AdditionalDirectories,
-		PendingQuestionTool:   acpPendingQuestionTool(r.req.Provider),
-		HoldAfterPrompt:       acpHoldAfterPrompt(r),
+		AdditionalDirectories:   r.req.AdditionalDirectories,
+		PendingQuestionTool:     acpPendingQuestionTool(r.req.Provider),
+		HoldAfterPrompt:         acpHoldAfterPrompt(r),
+		PromptInactivityTimeout: acpPromptInactivityTimeout(r.req.Provider),
 	}, provideracp.Callbacks{
 		TextEnd:        func() { r.appendTextEnd("", "") },
 		BackgroundOnly: r.noteBackgroundOnly,
@@ -571,6 +573,7 @@ func (r *Conversation) configureClaude(subprocess proc.Process) {
 
 		Images:                 r.images,
 		PlanExitPermissionMode: r.req.Claude.PlanExitPermissionMode,
+		SkillCommand:           r.req.Claude.SkillCommand,
 	}, providerclaude.RuntimeCallbacks{
 		Interaction: func(event providerclaude.Interaction) {
 			r.handleProviderInteraction(claudeProviderInteraction(event))

@@ -111,6 +111,12 @@ type Config struct {
 	// agent writes when that work reports back belongs to the run. Nil holds
 	// nothing.
 	HoldAfterPrompt func() bool
+	// PromptInactivityTimeout bounds how long an in-flight session/prompt may
+	// go without agent progress before the runtime fails and tears down the
+	// connection. Pending permission or question prompts pause the timer.
+	// Zero disables the check.
+	//
+	PromptInactivityTimeout time.Duration
 }
 
 const (
@@ -259,6 +265,9 @@ type Runtime struct {
 	// sentWait, when set, closes when the active prompt reaches the agent
 	// or the run settles: a steer that came before then waits on it.
 	sentWait chan struct{}
+	// lastProgress records the last agent update or user-prompt boundary for
+	// Config.PromptInactivityTimeout.
+	lastProgress time.Time
 
 	nextPermissionID int64
 	permissions      map[string]*permissionRequest
@@ -950,10 +959,12 @@ func (r *Runtime) runPrompts(sessionID string) {
 			}
 		}
 		wait := r.beginRequest()
+		stopWatch := r.startPromptInactivityWatch()
 		response, err := r.conn.Prompt(r.ctx, acpsdk.PromptRequest{
 			SessionId: acpsdk.SessionId(sessionID),
 			Prompt:    prompt,
 		})
+		stopWatch()
 		// A steer that came as this prompt ended runs as one more turn of the agent, and
 		// detached work such as Antigravity's subagents or background tasks keeps the run
 		// open until it finishes and the root replies. A steer can also arrive during that
@@ -1031,7 +1042,9 @@ func (r *Runtime) settlePromptWork(wait *requestWait) *requestWait {
 		switch {
 		case r.awaitingSteers():
 			release()
+			stopWatch := r.startPromptInactivityWatch()
 			r.awaitSteers()
+			stopWatch()
 			deadline = time.Now().Add(maxBackgroundHold)
 		case r.holdsAfterPrompt() && time.Now().Before(deadline):
 			release()
@@ -1289,6 +1302,9 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 	}
 	// A reply ends with usage_update, which can arrive after the prompt settles.
 	if usage := update.UsageUpdate; usage != nil && !loading {
+		if !settled {
+			r.NoteProgress()
+		}
 		if r.callbacks.ContextUsage != nil {
 			r.callbacks.ContextUsage(providers.ContextUsage{Used: usage.Used, Limit: usage.Size})
 		}
@@ -1297,6 +1313,7 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 	if loading || settled {
 		return nil
 	}
+	r.NoteProgress()
 
 	switch {
 	// While a pending question call waits, Antigravity writes its questions as the reply,

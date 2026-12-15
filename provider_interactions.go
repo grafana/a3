@@ -31,6 +31,7 @@ func claudeProviderInteraction(event providerclaude.Interaction) providerInterac
 
 	public.Questions = interactionQuestions(event.Questions)
 	public.Plan = event.Plan
+	public.Command = event.Command
 	public.Feedback = event.Feedback
 	return providerInteraction{
 		Event:    public,

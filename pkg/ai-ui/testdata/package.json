@@ -6,6 +6,6 @@
     "test": "node verify.mjs"
   },
   "devDependencies": {
-    "ai": "7.1.2"
+    "ai": "7.1.5"
   }
 }

@@ -3,7 +3,7 @@ module github.com/grafana/a3/instrumentation/agento11y
 go 1.26.0
 
 require (
-	github.com/grafana/a3 v0.6.0
+	github.com/grafana/a3 v0.10.0
 	github.com/grafana/agento11y/go v0.20.1
 	go.opentelemetry.io/otel/sdk v1.48.0
 )

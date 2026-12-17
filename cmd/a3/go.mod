@@ -6,7 +6,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/grafana/a3 v0.10.0
 	github.com/grafana/a3/instrumentation/agento11y v0.0.0-20260806130004-514cfb01629a
-	github.com/grafana/agento11y/go v0.20.1
+	github.com/grafana/agento11y/go v0.22.0
 	golang.org/x/sys v0.51.0
 )
 
@@ -15,7 +15,7 @@ require (
 	github.com/coder/acp-go-sdk v0.13.5 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
-	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
+	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect

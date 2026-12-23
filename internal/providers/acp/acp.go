@@ -7,6 +7,7 @@
 package acp
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -523,7 +524,12 @@ func (r *Runtime) run() {
 		}
 		r.config.Session = session
 	}
-	sessionID, options, modes, err, sessionWait := r.openSession(initialized.AgentCapabilities, directories)
+	meta, err := acpsdk.NewMeta(r.sessionMeta())
+	if err != nil {
+		r.fail(fmt.Errorf("encode ACP session metadata: %w", err))
+		return
+	}
+	sessionID, options, modes, err, sessionWait := r.openSession(initialized.AgentCapabilities, directories, meta)
 	if err != nil {
 		if r.Completed() {
 			r.endRequest(sessionWait)
@@ -551,7 +557,7 @@ func (r *Runtime) run() {
 			return
 		}
 		r.endRequest(authWait)
-		sessionID, options, modes, err, sessionWait = r.openSession(initialized.AgentCapabilities, directories)
+		sessionID, options, modes, err, sessionWait = r.openSession(initialized.AgentCapabilities, directories, meta)
 		if err != nil {
 			if r.Completed() {
 				r.endRequest(sessionWait)
@@ -733,15 +739,15 @@ func (r *Runtime) initialize() (acpsdk.InitializeResponse, bool) {
 
 func (r *Runtime) authenticate(methodID string) (error, *requestWait) {
 	wait := r.beginRequest()
-	_, err := r.conn.Authenticate(r.ctx, acpsdk.AuthenticateRequest{MethodId: methodID})
+	_, err := r.conn.Authenticate(r.ctx, acpsdk.AuthenticateRequest{MethodId: acpsdk.AuthMethodId(methodID)})
 	return err, wait
 }
 
-func (r *Runtime) openSession(caps acpsdk.AgentCapabilities, directories []string) (string, []acpsdk.SessionConfigOption, *acpsdk.SessionModeState, error, *requestWait) {
+func (r *Runtime) openSession(caps acpsdk.AgentCapabilities, directories []string, meta acpsdk.Meta) (string, []acpsdk.SessionConfigOption, *acpsdk.SessionModeState, error, *requestWait) {
 	if r.config.Session != "" && r.config.PreferResume && caps.SessionCapabilities.Resume != nil {
 		wait := r.beginRequest()
 		response, err := r.conn.ResumeSession(r.ctx, acpsdk.ResumeSessionRequest{
-			Meta:                  r.sessionMeta(),
+			Meta:                  meta,
 			SessionId:             acpsdk.SessionId(r.config.Session),
 			Cwd:                   r.config.Workdir,
 			McpServers:            r.sessionMCPServers(),
@@ -759,7 +765,7 @@ func (r *Runtime) openSession(caps acpsdk.AgentCapabilities, directories []strin
 
 		wait := r.beginRequest()
 		response, err := r.conn.LoadSession(r.ctx, acpsdk.LoadSessionRequest{
-			Meta:       r.sessionMeta(),
+			Meta:       meta,
 			SessionId:  acpsdk.SessionId(r.config.Session),
 			Cwd:        r.config.Workdir,
 			McpServers: r.sessionMCPServers(),
@@ -774,7 +780,7 @@ func (r *Runtime) openSession(caps acpsdk.AgentCapabilities, directories []strin
 
 	wait := r.beginRequest()
 	response, err := r.conn.NewSession(r.ctx, acpsdk.NewSessionRequest{
-		Meta:       r.sessionMeta(),
+		Meta:       meta,
 		Cwd:        r.config.Workdir,
 		McpServers: r.sessionMCPServers(),
 
@@ -796,8 +802,11 @@ func (r *Runtime) sessionMeta() map[string]any {
 // appendsAntigravitySystemPrompt reports the initialize capability
 // _meta.antigravity.systemPrompt.append. An agent without it ignores the
 // session field, so the instructions would be lost silently.
-func appendsAntigravitySystemPrompt(meta map[string]any) bool {
-	extension, _ := meta["antigravity"].(map[string]any)
+func appendsAntigravitySystemPrompt(meta acpsdk.Meta) bool {
+	var extension map[string]any
+	if err := meta.Get("antigravity", &extension); err != nil {
+		return false
+	}
 	systemPrompt, _ := extension["systemPrompt"].(map[string]any)
 	supported, _ := systemPrompt["append"].(bool)
 	return supported
@@ -1209,11 +1218,9 @@ func advertisedAuthMethod(methods []acpsdk.AuthMethod, want string) string {
 		var id string
 		switch {
 		case method.Agent != nil:
-			id = method.Agent.Id
-		case method.EnvVar != nil:
-			id = method.EnvVar.Id
+			id = string(method.Agent.Id)
 		case method.Terminal != nil:
-			id = method.Terminal.Id
+			id = string(method.Terminal.Id)
 		}
 		if id == want {
 			return id
@@ -1306,7 +1313,7 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 			r.NoteProgress()
 		}
 		if r.callbacks.ContextUsage != nil {
-			r.callbacks.ContextUsage(providers.ContextUsage{Used: usage.Used, Limit: usage.Size})
+			r.callbacks.ContextUsage(providers.ContextUsage{Used: int(usage.Used), Limit: int(usage.Size)})
 		}
 		return nil
 	}
@@ -1324,7 +1331,7 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 		if text := contentBlockText(chunk.Content); text != "" && r.callbacks.Text != nil {
 			messageID := ""
 			if chunk.MessageId != nil {
-				messageID = *chunk.MessageId
+				messageID = string(*chunk.MessageId)
 			}
 			r.callbacks.Text(Text{ID: messageID, Delta: text})
 		}
@@ -1343,55 +1350,55 @@ func (r *Runtime) SessionUpdate(_ context.Context, notification acpsdk.SessionNo
 		}
 		id := string(toolCall.ToolCallId)
 		call := r.rememberToolCall(id, string(toolCall.Kind), toolCall.Title)
-		r.rememberToolInput(id, toolCall.RawInput, toolCall.Locations)
-		output := toolCallOutputText(toolCall.Content, toolCall.RawOutput)
-		r.observeBackgroundTask(id, call.Label, toolCall.RawInput, output)
-		call = r.refineManageTask(id, call, toolCall.RawInput, toolCall.Meta)
-		resolvedStatus := r.resolveToolCallStatus(id, call.Kind, string(toolCall.Status), toolCall.RawOutput)
+		rawInput := toolValue(toolCall.RawInput)
+		rawOutput := toolValue(toolCall.RawOutput)
+		r.rememberToolInput(id, rawInput, toolCall.Locations)
+		output := toolCallOutputText(toolCall.Content, rawOutput)
+		r.observeBackgroundTask(id, call.Label, rawInput, output)
+		call = r.refineManageTask(id, call, rawInput, toolCall.Meta)
+		resolvedStatus := r.resolveToolCallStatus(id, call.Kind, string(toolCall.Status), rawOutput)
 		r.trackActivity(Activity{
 			ID:     id,
 			Kind:   call.Kind,
 			Status: resolvedStatus,
 			Label:  call.Label,
-			Detail: boundedDetail(cmp.Or(output, rawInputDetail(toolCall.RawInput))),
-			Tool:   r.activityTool(id, call, toolCall.RawInput),
+			Detail: boundedDetail(cmp.Or(output, rawInputDetail(rawInput))),
+			Tool:   r.activityTool(id, call, rawInput),
 		})
-		r.followProposedPlan(id, toolCall.RawInput, string(toolCall.Status))
-		r.followQuestionCall(id, call.Label, toolCall.RawInput, string(toolCall.Status))
+		r.followProposedPlan(id, rawInput, string(toolCall.Status))
+		r.followQuestionCall(id, call.Label, rawInput, string(toolCall.Status))
 	case update.ToolCallUpdate != nil:
 		toolCall := update.ToolCallUpdate
 		if toolCall.ToolCallId == "" {
 			return nil
 		}
 		id := string(toolCall.ToolCallId)
-		kind := ""
-		if toolCall.Kind != nil {
-			kind = string(*toolCall.Kind)
-		}
-		label := ""
-		if toolCall.Title != nil {
-			label = *toolCall.Title
-		}
-		status := ""
-		if toolCall.Status != nil {
-			status = string(*toolCall.Status)
-		}
-		call := r.rememberToolCall(id, kind, label)
-		r.rememberToolInput(id, toolCall.RawInput, toolCall.Locations)
-		output := toolCallOutputText(toolCall.Content, toolCall.RawOutput)
-		r.observeBackgroundTask(id, call.Label, toolCall.RawInput, output)
-		call = r.refineManageTask(id, call, toolCall.RawInput, toolCall.Meta)
-		resolvedStatus := r.resolveToolCallStatus(id, call.Kind, status, toolCall.RawOutput)
+		kind, _ := toolCall.Kind.Value()
+		label, _ := toolCall.Title.Value()
+		state, _ := toolCall.Status.Value()
+		status := string(state)
+		input, _ := toolCall.RawInput.Value()
+		result, _ := toolCall.RawOutput.Value()
+		rawInput, rawOutput := toolValue(input), toolValue(result)
+		locations, _ := toolCall.Locations.Value()
+		content, _ := toolCall.Content.Value()
+		meta, _ := toolCall.Meta.Value()
+		call := r.rememberToolCall(id, string(kind), label)
+		r.rememberToolInput(id, rawInput, locations)
+		output := toolCallOutputText(content, rawOutput)
+		r.observeBackgroundTask(id, call.Label, rawInput, output)
+		call = r.refineManageTask(id, call, rawInput, meta)
+		resolvedStatus := r.resolveToolCallStatus(id, call.Kind, status, rawOutput)
 		r.trackActivity(Activity{
 			ID:     id,
 			Kind:   call.Kind,
 			Status: resolvedStatus,
 			Label:  call.Label,
-			Detail: boundedDetail(cmp.Or(output, rawInputDetail(toolCall.RawInput))),
-			Tool:   r.activityTool(id, call, toolCall.RawInput),
+			Detail: boundedDetail(cmp.Or(output, rawInputDetail(rawInput))),
+			Tool:   r.activityTool(id, call, rawInput),
 		})
-		r.followProposedPlan(id, toolCall.RawInput, status)
-		r.followQuestionCall(id, call.Label, toolCall.RawInput, status)
+		r.followProposedPlan(id, rawInput, status)
+		r.followQuestionCall(id, call.Label, rawInput, status)
 	case update.Plan != nil:
 		var labels []string
 		var steps []providers.TaskStep
@@ -1746,6 +1753,15 @@ func (w *lockedWriteCloser) closed() bool {
 	return w.isClosed
 }
 
+// a3 does not advertise elicitation support, so agents should not send these.
+func (r *Runtime) CreateElicitation(context.Context, acpsdk.CreateElicitationRequest) (acpsdk.CreateElicitationResponse, error) {
+	return acpsdk.CreateElicitationResponse{}, acpsdk.NewMethodNotFound(acpsdk.ClientMethodElicitationCreate)
+}
+
+func (r *Runtime) CompleteElicitation(context.Context, acpsdk.CompleteElicitationNotification) error {
+	return nil
+}
+
 // selectValues lists the values of a select option, grouped or not.
 func selectValues(options acpsdk.SessionConfigSelectOptions) []string {
 	var values []string
@@ -1762,4 +1778,21 @@ func selectValues(options acpsdk.SessionConfigSelectOptions) []string {
 		}
 	}
 	return values
+}
+
+// toolValue decodes optional tool data into the maps, strings and numbers
+// used by the provider. Missing or malformed details convey no information.
+func toolValue(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return nil
+	}
+	// A large number in unrelated metadata must not hide a command from
+	// the permission checks.
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil
+	}
+	return value
 }

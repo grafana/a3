@@ -116,11 +116,11 @@ func inlineAttachment(att providers.Attachment, caps acpsdk.PromptCapabilities, 
 	}
 	uri := fileURL(att.Path)
 	if isPDF {
-		size := int(info.Size())
+		size := info.Size()
 		block := acpsdk.ResourceLinkBlock(name, uri)
 		block.ResourceLink.MimeType = &mimeType
 		block.ResourceLink.Size = &size
-		return block, size, true
+		return block, int(size), true
 	}
 	data, ok := readBoundedFile(att.Path, limit)
 	if !ok || totalBytes+len(data) > maxTotalAttachmentBytes {

@@ -110,16 +110,14 @@ func (r *Runtime) RequestPermission(ctx context.Context, request acpsdk.RequestP
 		interactionID = r.nextPermissionKey()
 	}
 	permission := r.newPermissionRequest(interactionID, options)
-	kind := ""
-	if request.ToolCall.Kind != nil {
-		kind = string(*request.ToolCall.Kind)
-	}
-	title := ""
-	if request.ToolCall.Title != nil {
-		title = *request.ToolCall.Title
-	}
-	rawInput := request.ToolCall.RawInput
-	locations := toolCallLocationPaths(request.ToolCall.Locations)
+	toolKind, _ := request.ToolCall.Kind.Value()
+	kind := string(toolKind)
+	title, _ := request.ToolCall.Title.Value()
+	input, _ := request.ToolCall.RawInput.Value()
+	rawInput := toolValue(input)
+	paths, _ := request.ToolCall.Locations.Value()
+	locations := toolCallLocationPaths(paths)
+	meta, _ := request.ToolCall.Meta.Value()
 	trackedCall, trackedInput, hasTracked := r.trackedToolForPermission(toolCallID)
 	if hasTracked {
 		if kind == "" {
@@ -137,7 +135,7 @@ func (r *Runtime) RequestPermission(ctx context.Context, request acpsdk.RequestP
 		ID:      interactionID,
 		Kind:    "permission",
 		Title:   approvalTitle(kind),
-		Prompt:  firstText(r.manageTaskPermissionPrompt(toolCallID, title, rawInput, request.ToolCall.Meta), subjectPrompt, title, rawInputLabel(rawInput), trackedInput.label),
+		Prompt:  firstText(r.manageTaskPermissionPrompt(toolCallID, title, rawInput, meta), subjectPrompt, title, rawInputLabel(rawInput), trackedInput.label),
 		Choices: choices,
 		// ACP permission prompts accept exactly one offered option, never text.
 		Canceled: permission.canceled,
@@ -177,11 +175,13 @@ func (r *Runtime) preapprovedOutcome(request acpsdk.RequestPermissionRequest) (a
 }
 
 func (r *Runtime) isPreapprovedRequest(request acpsdk.RequestPermissionRequest) bool {
-	if request.ToolCall.Title == nil {
+	name, ok := request.ToolCall.Title.Value()
+	if !ok {
 		return false
 	}
-	title := strings.TrimSuffix(strings.TrimSpace(*request.ToolCall.Title), "?")
-	rawInput := rawInputMap(request.ToolCall.RawInput)
+	title := strings.TrimSuffix(strings.TrimSpace(name), "?")
+	input, _ := request.ToolCall.RawInput.Value()
+	rawInput := rawInputMap(toolValue(input))
 	// Shell commands carry CommandLine / command aliases (or were already
 	// observed as commands on the tracked tool call) and must never match an
 	// MCP title allowlist.

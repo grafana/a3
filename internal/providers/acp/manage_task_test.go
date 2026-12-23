@@ -29,12 +29,12 @@ func TestManageTaskActivitiesAndOutput(t *testing.T) {
 			Kind:       acpsdk.ToolKindExecute,
 			Title:      "run_command",
 			Status:     inProgress,
-			RawInput:   map[string]any{"CommandLine": "go test ./internal/harnesschat/..."},
+			RawInput:   toolJSON(t, map[string]any{"CommandLine": "go test ./internal/harnesschat/..."}),
 		}},
 		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
 			ToolCallId: "cmd-1",
-			Status:     &completed,
-			RawOutput:  "Tool is running as a background task with task id: d65d506c-d1c0-4167-aadb-6d07b92233ec/task-76\nLog output:\nok",
+			Status:     acpsdk.PatchSet(completed),
+			RawOutput:  acpsdk.PatchSet(toolJSON(t, "Tool is running as a background task with task id: d65d506c-d1c0-4167-aadb-6d07b92233ec/task-76\nLog output:\nok")),
 		}},
 	} {
 		if err := runtime.SessionUpdate(t.Context(), acpsdk.SessionNotification{Update: update}); err != nil {
@@ -102,16 +102,16 @@ func TestManageTaskActivitiesAndOutput(t *testing.T) {
 			Kind:       otherKind,
 			Title:      tc.title,
 			Status:     inProgress,
-			RawInput:   tc.rawInput,
+			RawInput:   toolJSON(t, tc.rawInput),
 		}}
 		// Later ToolCallUpdate frames often resend the raw title with nil rawInput.
 		finish := acpsdk.SessionUpdate{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
 			ToolCallId: acpsdk.ToolCallId(tc.id),
-			Kind:       &otherKind,
-			Title:      &rawTitle,
-			Status:     &completed,
-			RawOutput:  tc.rawOutput,
-			Content:    tc.content,
+			Kind:       acpsdk.PatchSet(otherKind),
+			Title:      acpsdk.PatchSet(rawTitle),
+			Status:     acpsdk.PatchSet(completed),
+			RawOutput:  acpsdk.PatchSet(toolJSON(t, tc.rawOutput)),
+			Content:    acpsdk.PatchSet(tc.content),
 		}}
 		for _, update := range []acpsdk.SessionUpdate{start, finish} {
 			if err := runtime.SessionUpdate(t.Context(), acpsdk.SessionNotification{Update: update}); err != nil {
@@ -151,13 +151,13 @@ func TestManageTaskUpgradesWhenRawInputArrivesInUpdate(t *testing.T) {
 		}},
 		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
 			ToolCallId: "mt-stream",
-			RawInput:   map[string]any{"Action": "kill", "TaskId": "conv/task-4"},
-			Status:     &inProgress,
+			RawInput:   acpsdk.PatchSet(toolJSON(t, map[string]any{"Action": "kill", "TaskId": "conv/task-4"})),
+			Status:     acpsdk.PatchSet(inProgress),
 		}},
 		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
 			ToolCallId: "mt-stream",
-			Status:     &completed,
-			RawOutput:  "Cancelled.",
+			Status:     acpsdk.PatchSet(completed),
+			RawOutput:  acpsdk.PatchSet(toolJSON(t, "Cancelled.")),
 		}},
 	} {
 		if err := runtime.SessionUpdate(t.Context(), acpsdk.SessionNotification{Update: update}); err != nil {
@@ -199,14 +199,14 @@ func TestMCPManageTaskIsNotRewritten(t *testing.T) {
 			Kind:       acpsdk.ToolKindOther,
 			Title:      "Run manage_task",
 			Status:     acpsdk.ToolCallStatusInProgress,
-			RawInput:   map[string]any{"Action": "list"},
-			Meta:       map[string]any{"is_mcp_tool_call": true},
+			RawInput:   toolJSON(t, map[string]any{"Action": "list"}),
+			Meta:       acpsdk.Meta{"is_mcp_tool_call": toolJSON(t, true)},
 		}},
 		// Later ToolCallUpdate frames often omit _meta while reusing the remembered title.
 		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
 			ToolCallId: "mcp-1",
-			Status:     &completed,
-			RawOutput:  "mcp result",
+			Status:     acpsdk.PatchSet(completed),
+			RawOutput:  acpsdk.PatchSet(toolJSON(t, "mcp result")),
 		}},
 	} {
 		if err := runtime.SessionUpdate(t.Context(), acpsdk.SessionNotification{Update: update}); err != nil {
@@ -230,9 +230,9 @@ func TestMCPManageTaskIsNotRewritten(t *testing.T) {
 	_, err := runtime.RequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: "mcp-1",
-			Kind:       &kind,
-			Title:      &title,
-			RawInput:   map[string]any{"Action": "kill", "TaskId": "sess/task-1"},
+			Kind:       acpsdk.PatchSet(kind),
+			Title:      acpsdk.PatchSet(title),
+			RawInput:   acpsdk.PatchSet(toolJSON(t, map[string]any{"Action": "kill", "TaskId": "sess/task-1"})),
 		},
 		Options: []acpsdk.PermissionOption{{
 			OptionId: "allow",
@@ -264,9 +264,9 @@ func TestManageTaskPermissionPromptIsReadable(t *testing.T) {
 	_, err := runtime.RequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: "perm-1",
-			Kind:       &kind,
-			Title:      &title,
-			RawInput:   map[string]any{"Action": "kill", "TaskId": "sess/task-12"},
+			Kind:       acpsdk.PatchSet(kind),
+			Title:      acpsdk.PatchSet(title),
+			RawInput:   acpsdk.PatchSet(toolJSON(t, map[string]any{"Action": "kill", "TaskId": "sess/task-12"})),
 		},
 		Options: []acpsdk.PermissionOption{{
 			OptionId: "allow",
@@ -297,14 +297,14 @@ func TestLongBackgroundCommandSummaryIsBounded(t *testing.T) {
 			Kind:       acpsdk.ToolKindExecute,
 			Title:      longCmd,
 			Status:     acpsdk.ToolCallStatusCompleted,
-			RawOutput:  "Tool is running as a background task with task id: sess/task-3",
+			RawOutput:  toolJSON(t, "Tool is running as a background task with task id: sess/task-3"),
 		}},
 		{ToolCall: &acpsdk.SessionUpdateToolCall{
 			ToolCallId: "mt-long",
 			Kind:       acpsdk.ToolKindOther,
 			Title:      "Run manage_task",
 			Status:     acpsdk.ToolCallStatusInProgress,
-			RawInput:   map[string]any{"Action": "status", "TaskId": "sess/task-3"},
+			RawInput:   toolJSON(t, map[string]any{"Action": "status", "TaskId": "sess/task-3"}),
 		}},
 	} {
 		if err := runtime.SessionUpdate(t.Context(), acpsdk.SessionNotification{Update: update}); err != nil {

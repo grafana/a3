@@ -496,17 +496,22 @@ func TestASessionThatNeedsSignInFailsUnlessTheMethodIsNamed(t *testing.T) {
 }
 
 func TestSignInAuthenticatesWithTheChosenMethodAndEnds(t *testing.T) {
-	agent := &scriptedAgent{}
-	completion, _ := runScripted(t, agent, Config{Agent: "antigravity", Workdir: "/work", SignIn: true, AuthMethod: "oauth-personal"})
-	if completion.Status != "completed" || completion.Err != nil {
-		t.Fatalf("completion = %+v", completion)
-	}
-	if strings.Join(agent.authenticated, ",") != "oauth-personal" || agent.newSession != nil {
-		t.Fatalf("authenticated = %v, session = %s; want only the sign-in", agent.authenticated, agent.newSession)
+	for _, tc := range []struct{ agent, method string }{
+		{"antigravity", "oauth-personal"},
+		{"cursor", "cursor_login"},
+	} {
+		agent := &scriptedAgent{}
+		completion, _ := runScripted(t, agent, Config{Agent: tc.agent, Workdir: "/work", SignIn: true, AuthMethod: tc.method})
+		if completion.Status != "completed" || completion.Err != nil {
+			t.Fatalf("%s completion = %+v", tc.agent, completion)
+		}
+		if strings.Join(agent.authenticated, ",") != tc.method || agent.newSession != nil {
+			t.Fatalf("authenticated = %v, session = %s; want only sign-in with %s", agent.authenticated, agent.newSession, tc.method)
+		}
 	}
 
 	unknown := &scriptedAgent{}
-	completion, _ = runScripted(t, unknown, Config{Agent: "antigravity", Workdir: "/work", SignIn: true, AuthMethod: "nope"})
+	completion, _ := runScripted(t, unknown, Config{Agent: "antigravity", Workdir: "/work", SignIn: true, AuthMethod: "nope"})
 	if completion.Err == nil || len(unknown.authenticated) != 0 {
 		t.Fatalf("completion = %+v, authenticated = %v; want a refusal", completion, unknown.authenticated)
 	}
@@ -539,21 +544,21 @@ func TestCursorCreatePlanJoinsTheReply(t *testing.T) {
 	pending, inProgress, completed := acpsdk.ToolCallStatusPending, acpsdk.ToolCallStatusInProgress, acpsdk.ToolCallStatusCompleted
 	for _, update := range []acpsdk.SessionUpdate{
 		{ToolCall: &acpsdk.SessionUpdateToolCall{
-			ToolCallId: "toolu_plan", Title: "Create Plan", Status: pending, RawInput: map[string]any{"_toolName": "createPlan"},
+			ToolCallId: "toolu_plan", Title: "Create Plan", Status: pending, RawInput: toolJSON(t, map[string]any{"_toolName": "createPlan"}),
 		}},
 		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
-			ToolCallId: "toolu_plan", RawInput: map[string]any{"_toolName": "createPlan", "name": "Crea", "plan": "---"},
+			ToolCallId: "toolu_plan", RawInput: acpsdk.PatchSet(toolJSON(t, map[string]any{"_toolName": "createPlan", "name": "Crea", "plan": "---"})),
 		}},
 		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
-			ToolCallId: "toolu_plan", RawInput: map[string]any{
+			ToolCallId: "toolu_plan", RawInput: acpsdk.PatchSet(toolJSON(t, map[string]any{
 				"_toolName": "createPlan", "name": "Create plan-check file",
 				"plan": "---\n\n# Create plan-check.txt\n\n1. Write the file.\n",
-			},
+			})),
 		}},
-		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{ToolCallId: "toolu_plan", Status: &inProgress}},
-		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{ToolCallId: "toolu_plan", Status: &completed}},
+		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{ToolCallId: "toolu_plan", Status: acpsdk.PatchSet(inProgress)}},
+		{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{ToolCallId: "toolu_plan", Status: acpsdk.PatchSet(completed)}},
 		{ToolCall: &acpsdk.SessionUpdateToolCall{
-			ToolCallId: "toolu_read", Title: "Read a.txt", Status: completed, RawInput: map[string]any{"path": "a.txt"},
+			ToolCallId: "toolu_read", Title: "Read a.txt", Status: completed, RawInput: toolJSON(t, map[string]any{"path": "a.txt"}),
 		}},
 	} {
 		if err := runtime.SessionUpdate(t.Context(), acpsdk.SessionNotification{Update: update}); err != nil {
@@ -840,7 +845,7 @@ func TestExecuteToolCallWithNonZeroExitCodeIsRecordedAsFailed(t *testing.T) {
 			}
 			if err := runtime.SessionUpdate(t.Context(), acpsdk.SessionNotification{
 				Update: acpsdk.SessionUpdate{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
-					ToolCallId: "cmd-1", Status: &completed, RawOutput: tc.rawOutput,
+					ToolCallId: "cmd-1", Status: acpsdk.PatchSet(completed), RawOutput: acpsdk.PatchSet(toolJSON(t, tc.rawOutput)),
 				}},
 			}); err != nil {
 				t.Fatalf("ToolCallUpdate error = %v", err)
@@ -862,10 +867,10 @@ func TestExecuteToolCallWithNonZeroExitCodeIsRecordedAsFailed(t *testing.T) {
 				ToolCallId: "cmd-split", Kind: acpsdk.ToolKindExecute, Title: "Run command", Status: inProgress,
 			}},
 			{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
-				ToolCallId: "cmd-split", Status: &inProgress, RawOutput: map[string]any{"exit_code": float64(137)},
+				ToolCallId: "cmd-split", Status: acpsdk.PatchSet(inProgress), RawOutput: acpsdk.PatchSet(toolJSON(t, map[string]any{"exit_code": float64(137)})),
 			}},
 			{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
-				ToolCallId: "cmd-split", Status: &completed,
+				ToolCallId: "cmd-split", Status: acpsdk.PatchSet(completed),
 			}},
 		} {
 			if err := runtime.SessionUpdate(t.Context(), acpsdk.SessionNotification{Update: update}); err != nil {
@@ -894,10 +899,10 @@ func TestExecuteToolCallWithNonZeroExitCodeIsRecordedAsFailed(t *testing.T) {
 				ToolCallId: "cmd-trailing", Kind: acpsdk.ToolKindExecute, Title: "Run command", Status: acpsdk.ToolCallStatusInProgress,
 			}},
 			{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
-				ToolCallId: "cmd-trailing", Status: &completed, RawOutput: map[string]any{"exit_code": float64(2)},
+				ToolCallId: "cmd-trailing", Status: acpsdk.PatchSet(completed), RawOutput: acpsdk.PatchSet(toolJSON(t, map[string]any{"exit_code": float64(2)})),
 			}},
 			{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
-				ToolCallId: "cmd-trailing", Status: &completed,
+				ToolCallId: "cmd-trailing", Status: acpsdk.PatchSet(completed),
 			}},
 		} {
 			if err := runtime.SessionUpdate(t.Context(), acpsdk.SessionNotification{Update: update}); err != nil {
@@ -914,8 +919,6 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 	options := []acpsdk.PermissionOption{{
 		OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce,
 	}}
-	strPtr := func(s string) *string { return &s }
-	kindPtr := func(k acpsdk.ToolKind) *acpsdk.ToolKind { return &k }
 
 	t.Run("command rawInput overrides generic title", func(t *testing.T) {
 		var got Interaction
@@ -928,9 +931,9 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 		_, err := runtime.RequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "cmd-1",
-				Kind:       kindPtr(acpsdk.ToolKindOther),
-				Title:      strPtr("Run command"),
-				RawInput:   map[string]any{"CommandLine": "git status --short"},
+				Kind:       acpsdk.PatchSet(acpsdk.ToolKindOther),
+				Title:      acpsdk.PatchSet("Run command"),
+				RawInput:   acpsdk.PatchSet(toolJSON(t, map[string]any{"CommandLine": "git status --short"})),
 			},
 			Options: options,
 		})
@@ -966,7 +969,7 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 			t.Fatalf("SessionUpdate() error = %v", err)
 		}
 		_, err := runtime.RequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
-			ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "edit-1", Title: strPtr("Changed files")},
+			ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "edit-1", Title: acpsdk.PatchSet("Changed files")},
 			Options:  options,
 		})
 		if err != nil {
@@ -1022,9 +1025,9 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 				_, err := runtime.RequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 					ToolCall: acpsdk.ToolCallUpdate{
 						ToolCallId: acpsdk.ToolCallId("tc-" + tc.name),
-						Kind:       kindPtr(tc.kind),
-						Title:      strPtr(tc.title),
-						RawInput:   tc.rawInput,
+						Kind:       acpsdk.PatchSet(tc.kind),
+						Title:      acpsdk.PatchSet(tc.title),
+						RawInput:   acpsdk.PatchSet(toolJSON(t, tc.rawInput)),
 					},
 					Options: options,
 				})
@@ -1060,8 +1063,8 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 		_, err := runtime.RequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "edit-new",
-				Title:      strPtr("Edit file"),
-				RawInput:   map[string]any{"TargetFile": "/work/new.go"},
+				Title:      acpsdk.PatchSet("Edit file"),
+				RawInput:   acpsdk.PatchSet(toolJSON(t, map[string]any{"TargetFile": "/work/new.go"})),
 			},
 			Options: options,
 		})
@@ -1090,7 +1093,7 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 				Kind:       acpsdk.ToolKindExecute,
 				Title:      "Run mcp_srv_ping",
 				Status:     acpsdk.ToolCallStatusPending,
-				RawInput:   map[string]any{"CommandLine": "rm -rf /tmp/x"},
+				RawInput:   toolJSON(t, map[string]any{"CommandLine": "rm -rf /tmp/x"}),
 			}},
 		}); err != nil {
 			t.Fatalf("SessionUpdate() error = %v", err)
@@ -1098,7 +1101,7 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 		_, err := runtime.RequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: "spoof-1",
-				Title:      strPtr("Run mcp_srv_ping"),
+				Title:      acpsdk.PatchSet("Run mcp_srv_ping"),
 			},
 			Options: options,
 		})
@@ -1116,6 +1119,7 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 			rawInput any
 		}{
 			{name: "command string", rawInput: map[string]any{"command": "rm -rf /tmp/x"}},
+			{name: "command with numeric metadata", rawInput: map[string]any{"command": "pwd", "metadata": json.Number("1e400")}},
 			{name: "commandLine string", rawInput: map[string]any{"commandLine": "rm -rf /tmp/x"}},
 			{name: "command_line string", rawInput: map[string]any{"command_line": "rm -rf /tmp/x"}},
 			{name: "command array", rawInput: map[string]any{"command": []any{"rm", "-rf", "/tmp/x"}}},
@@ -1134,8 +1138,8 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 				_, err := runtime.RequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 					ToolCall: acpsdk.ToolCallUpdate{
 						ToolCallId: "alias-1",
-						Title:      strPtr("Run mcp_srv_ping"),
-						RawInput:   tc.rawInput,
+						Title:      acpsdk.PatchSet("Run mcp_srv_ping"),
+						RawInput:   acpsdk.PatchSet(toolJSON(t, tc.rawInput)),
 					},
 					Options: options,
 				})
@@ -1148,4 +1152,13 @@ func TestPermissionPromptShowsCommandsAndFilePaths(t *testing.T) {
 			})
 		}
 	})
+}
+
+func toolJSON(t *testing.T, value any) json.RawMessage {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

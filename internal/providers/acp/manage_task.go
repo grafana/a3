@@ -27,12 +27,9 @@ var rawOutputTextFields = []string{
 	"error",
 }
 
-func isMCPToolMeta(meta map[string]any) bool {
-	if meta == nil {
-		return false
-	}
-	isMCP, _ := meta["is_mcp_tool_call"].(bool)
-	return isMCP
+func isMCPToolMeta(meta acpsdk.Meta) bool {
+	var isMCP bool
+	return meta.Get("is_mcp_tool_call", &isMCP) == nil && isMCP
 }
 
 func isManageTaskTitle(title string) bool {
@@ -114,7 +111,7 @@ func (r *Runtime) observeBackgroundTask(id, callLabel string, rawInput any, outp
 // refineManageTask replaces Antigravity's raw "Run manage_task" title with an
 // action-specific tool name and concise target label while preserving them
 // across later ToolCallUpdate frames that omit rawInput.
-func (r *Runtime) refineManageTask(id string, call Activity, rawInput any, meta map[string]any) Activity {
+func (r *Runtime) refineManageTask(id string, call Activity, rawInput any, meta acpsdk.Meta) Activity {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -157,7 +154,7 @@ func (r *Runtime) refineManageTask(id string, call Activity, rawInput any, meta 
 	return call
 }
 
-func (r *Runtime) manageTaskPermissionPrompt(id, title string, rawInput any, meta map[string]any) string {
+func (r *Runtime) manageTaskPermissionPrompt(id, title string, rawInput any, meta acpsdk.Meta) string {
 	r.mu.Lock()
 	if isMCPToolMeta(meta) {
 		if id != "" {

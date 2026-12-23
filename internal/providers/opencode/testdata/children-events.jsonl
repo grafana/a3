@@ -1,0 +1,23 @@
+{"type":"server.connected","properties":{}}
+{"type":"session.status","properties":{"sessionID":"ses_root","status":{"type":"busy"}}}
+{"type":"message.part.updated","properties":{"part":{"id":"prt_root","sessionID":"ses_root","messageID":"msg_root","type":"text","text":"I will ask a subagent."}}}
+{"type":"session.created","properties":{"info":{"id":"ses_child","parentID":"ses_root","title":"Read a.txt (@general subagent)"}}}
+{"type":"session.created","properties":{"info":{"id":"ses_stranger","parentID":"ses_elsewhere","title":"Another chat's subagent"}}}
+{"type":"session.status","properties":{"sessionID":"ses_child","status":{"type":"busy"}}}
+{"type":"message.updated","properties":{"info":{"id":"msg_user","sessionID":"ses_child","role":"user"}}}
+{"type":"message.part.updated","properties":{"part":{"id":"prt_prompt","sessionID":"ses_child","messageID":"msg_user","type":"text","text":"Read a.txt and report its first word."}}}
+{"type":"message.updated","properties":{"info":{"id":"msg_reply","sessionID":"ses_child","role":"assistant"}}}
+{"type":"message.part.updated","properties":{"part":{"id":"prt_think","sessionID":"ses_child","messageID":"msg_reply","type":"reasoning","text":"Read the file first."}}}
+{"type":"message.part.updated","properties":{"part":{"id":"prt_tool","sessionID":"ses_child","messageID":"msg_reply","type":"tool","callID":"call_1","tool":"read","state":{"status":"running","input":{"filePath":"/work/a.txt"}}}}}
+{"type":"message.part.updated","properties":{"part":{"id":"prt_tool","sessionID":"ses_child","messageID":"msg_reply","type":"tool","callID":"call_1","tool":"read","state":{"status":"completed","input":{"filePath":"/work/a.txt"},"output":"hello is the first word"}}}}
+{"type":"message.part.updated","properties":{"part":{"id":"prt_text","sessionID":"ses_child","messageID":"msg_reply","type":"text","text":""}}}
+{"type":"message.part.delta","properties":{"sessionID":"ses_child","messageID":"msg_reply","partID":"prt_text","field":"text","delta":"The first word "}}
+{"type":"message.part.delta","properties":{"sessionID":"ses_child","messageID":"msg_reply","partID":"prt_think","field":"text","delta":" Then answer."}}
+{"type":"message.part.updated","properties":{"part":{"id":"prt_text","sessionID":"ses_child","messageID":"msg_reply","type":"text","text":"The first word is hello."},"delta":"is hello."}}
+{"type":"message.part.updated","properties":{"part":{"id":"prt_other","sessionID":"ses_stranger","messageID":"msg_other","type":"text","text":"Not ours."}}}
+{"type":"session.created","properties":{"info":{"id":"ses_nested","parentID":"ses_child","title":"Nested check"}}}
+{"type":"session.status","properties":{"sessionID":"ses_nested","status":{"type":"idle"}}}
+{"type":"session.idle","properties":{"sessionID":"ses_nested"}}
+{"type":"session.status","properties":{"sessionID":"ses_child","status":{"type":"idle"}}}
+{"type":"session.updated","properties":{"info":{"id":"ses_child","parentID":"ses_root","title":"Read a.txt (@general subagent)"}}}
+{"type":"session.status","properties":{"sessionID":"ses_root","status":{"type":"idle"}}}

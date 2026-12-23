@@ -392,7 +392,7 @@ func TestCLIRunRepliesToStreamedProviderInteraction(t *testing.T) {
 	go func() {
 		done <- runWithConfig(
 			[]string{"run", "--provider", "testecho", "--testecho-mode", "interaction", "hello"},
-			stdout,
+			slowPromptWriter{stdout},
 			&stderr,
 			stdin,
 			runConfig{testEchoBin: bin},
@@ -610,6 +610,7 @@ func TestRunWithConfigCleanupFailureDoesNotMaskCommandFailure(t *testing.T) {
 func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 	binDir := t.TempDir()
 	claudeBin := writeProviderExecutable(t, binDir, "claude")
+	gcxBin := writeProviderExecutable(t, binDir, "gcx")
 	codexBin := writeProviderExecutable(t, t.TempDir(), "codex-custom")
 
 	t.Setenv("PATH", binDir)
@@ -620,6 +621,7 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 	t.Setenv("A3_QWEN_BIN", "")
 	t.Setenv("A3_OPENCODE_BIN", "")
 	t.Setenv("A3_PI_BIN", "")
+	t.Setenv("A3_GCX_BIN", "")
 
 	var stdout, stderr bytes.Buffer
 	code := runWithConfig([]string{"providers"}, &stdout, &stderr, strings.NewReader(""), runConfig{})
@@ -635,6 +637,9 @@ func TestCLIProvidersReportsAvailableProductionProviders(t *testing.T) {
 		"qwen\tno\tqwen\t",
 		"opencode\tno\topencode\t",
 		"pi\tno\tpi\t",
+		"grafana-assistant\tyes\tgcx\t" + gcxBin,
+		"cursor-sdk\tno\tnode\t",
+		"antigravity\tno\tagy\t",
 		"",
 	}, "\n")
 	if stdout.String() != want {
@@ -856,6 +861,55 @@ func TestCLIAskClaudeUsesStreamingJSONByDefault(t *testing.T) {
 	}
 }
 
+func TestCLIAskGrafanaAssistantUsesGCXJSONStream(t *testing.T) {
+	mockGCX, cleanup := mockproc.New("gcx")
+	defer cleanup()
+	t.Setenv("A3_GCX_BIN", mockGCX.Command)
+	mockGCX.On(
+		mockproc.Args("assistant", "prompt"),
+		mockproc.Flags("--agent-id", "grafana_assistant_cli"),
+		mockproc.Flags("--json"),
+		mockproc.Flags("--context-id", "ctx-old"),
+		mockproc.Flags("--timeout", "60"),
+	).Reply(
+		`{"type":"status","taskId":"task-1","contextId":"ctx-new","state":"working"}` + "\n" +
+			`{"type":"message","taskId":"task-1","contextId":"ctx-new","text":"Alert A is firing."}` + "\n" +
+			`{"type":"status","taskId":"task-1","contextId":"ctx-new","state":"completed","final":true}` + "\n",
+	)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithConfig([]string{
+		"ask", "--provider", "grafana-assistant",
+		"--continuation", "ctx-old",
+		"--grafana-assistant-timeout", "60",
+		"What alerts are firing?",
+	}, &stdout, &stderr, strings.NewReader(""), runConfig{})
+	if code != 0 {
+		t.Fatalf("code = %d, stdout = %q stderr = %q", code, stdout.String(), stderr.String())
+	}
+	if want := "> What alerts are firing?\nAlert A is firing.\n"; stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != "" {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+
+	calls, err := mockGCX.Calls()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("len(calls) = %d, want 1", len(calls))
+	}
+	wantArgs := []string{
+		"assistant", "prompt", "--agent-id", "grafana_assistant_cli", "--json",
+		"--context-id", "ctx-old", "--timeout", "60", "--", "What alerts are firing?",
+	}
+	if !reflect.DeepEqual(calls[0].Args, wantArgs) {
+		t.Fatalf("gcx args = %#v, want %#v", calls[0].Args, wantArgs)
+	}
+}
+
 func TestCLIAskRawEmitsRawJSONStream(t *testing.T) {
 	mockClaude, cleanup := mockproc.New("claude")
 	defer cleanup()
@@ -1073,6 +1127,19 @@ func TestRequestFlagsProviderPrefixedPassthrough(t *testing.T) {
 			name: "pi system prompt value without trailing prompt",
 			args: []string{"--provider", "pi", "--pi-system-prompt", "Be concise."},
 			want: a3.Request{Provider: a3.Pi, ExtraArgs: []string{"--system-prompt", "Be concise."}},
+		},
+		{
+			name: "grafana assistant timeout and context",
+			args: []string{
+				"--provider", "grafana-assistant",
+				"--grafana-assistant-timeout", "60",
+				"--grafana-assistant-context", "production",
+				"prompt",
+			},
+			want: a3.Request{
+				Provider:  a3.GrafanaAssistant,
+				ExtraArgs: []string{"--timeout", "60", "--context", "production"},
+			},
 		},
 	}
 	for _, tt := range tests {
@@ -1456,11 +1523,12 @@ func TestCLIUsageListsSupportedProviders(t *testing.T) {
 	usage(&stderr)
 
 	for _, want := range []string{
-		"claude|codex|gemini|cursor|qwen|opencode|pi|testecho",
+		"claude|codex|gemini|cursor|qwen|opencode|pi|grafana-assistant|antigravity|cursor-sdk|testecho",
 		"--cursor-<native-flag>",
 		"--gemini-<native-flag>",
 		"--qwen-<native-flag>",
 		"--pi-<native-flag>",
+		"--grafana-assistant-<native-flag>",
 		"--o11y-endpoint",
 		"a3 providers",
 	} {
@@ -1676,4 +1744,16 @@ func (w *streamCapture) nextLine(t *testing.T) string {
 		t.Fatal("timed out waiting for output line")
 		return ""
 	}
+}
+
+// slowPromptWriter models a terminal that displays a prompt before its write
+// returns. The user's reply can arrive during that interval.
+type slowPromptWriter struct{ io.Writer }
+
+func (w slowPromptWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if strings.Contains(string(p), "[selection running] TestEcho interaction") {
+		time.Sleep(30 * time.Millisecond)
+	}
+	return n, err
 }

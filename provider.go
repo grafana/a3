@@ -7,15 +7,19 @@ import (
 	"strings"
 
 	providercmd "github.com/grafana/a3/internal/providers"
+	"github.com/grafana/a3/internal/providers/antigravity"
 	"github.com/grafana/a3/internal/providers/claude"
 	"github.com/grafana/a3/internal/providers/codex"
 	"github.com/grafana/a3/internal/providers/cursor"
+	"github.com/grafana/a3/internal/providers/cursorsdk"
 	"github.com/grafana/a3/internal/providers/gemini"
+	"github.com/grafana/a3/internal/providers/grafanaassistant"
 	"github.com/grafana/a3/internal/providers/opencode"
 	"github.com/grafana/a3/internal/providers/pi"
 	"github.com/grafana/a3/internal/providers/qwen"
 	"github.com/grafana/a3/internal/providers/testecho"
 	codexoptions "github.com/grafana/a3/pkg/codex"
+	cursorsdkoptions "github.com/grafana/a3/pkg/cursorsdk"
 )
 
 // CommandSpec is an exact process command supplied to StartCommand.
@@ -76,6 +80,12 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 		return publicCommandSpec(opencode.Build(providerReq))
 	case Pi:
 		return publicCommandSpec(pi.Build(providerReq))
+	case GrafanaAssistant:
+		return publicCommandSpec(grafanaassistant.Build(providerReq))
+	case Antigravity:
+		return publicCommandSpec(antigravity.Build(providerReq))
+	case CursorSDK:
+		return publicCommandSpec(cursorsdk.Build(providerReq))
 	case TestEcho:
 		return publicCommandSpec(testecho.Build(providerReq))
 	case "":
@@ -89,7 +99,7 @@ func buildProviderCommand(req Request) (CommandSpec, error) {
 // Protocol rather than a one-way structured output stream.
 func usesACP(provider Provider) bool {
 	switch provider {
-	case Gemini, Cursor, Qwen, Opencode:
+	case Gemini, Cursor, Qwen, Opencode, Antigravity:
 		return true
 	default:
 		return false
@@ -98,8 +108,9 @@ func usesACP(provider Provider) bool {
 
 func internalProviderRequest(req Request) providercmd.Request {
 	extraArgs := append([]string(nil), req.ExtraArgs...)
-	// Codex and the ACP providers select their model over their own protocol.
-	if req.Model != "" && req.Provider != Codex && !usesACP(req.Provider) {
+	// Codex, the Cursor SDK worker and the ACP providers select their model
+	// over their own protocol.
+	if req.Model != "" && req.Provider != Codex && req.Provider != CursorSDK && req.Provider != GrafanaAssistant && !usesACP(req.Provider) {
 		extraArgs = append([]string{"--model", req.Model}, extraArgs...)
 	}
 	return providercmd.Request{
@@ -113,6 +124,19 @@ func internalProviderRequest(req Request) providercmd.Request {
 }
 
 func validateRequestRuntimeOptions(req Request) error {
+	if req.Provider == CursorSDK {
+		switch req.CursorSDK.Sandbox {
+		case cursorsdkoptions.SandboxDefault, cursorsdkoptions.SandboxEnabled, cursorsdkoptions.SandboxDisabled:
+		default:
+			return fmt.Errorf("unsupported cursor-sdk sandbox %q", req.CursorSDK.Sandbox)
+		}
+		if (req.CursorSDK.LocalNetwork || req.CursorSDK.AutoReview) && req.CursorSDK.Sandbox != cursorsdkoptions.SandboxEnabled {
+			return errors.New("cursor-sdk LocalNetwork and AutoReview require an explicitly enabled sandbox")
+		}
+	}
+	if req.Provider == GrafanaAssistant && req.Model != "" {
+		return errors.New("grafana-assistant does not support model selection")
+	}
 	if permissionAutoreplyEnabled(req.PermissionAutoreply) && req.Provider == Claude {
 		if arg := claudePermissionPromptSuppressingArg(req.ExtraArgs); arg != "" {
 			return fmt.Errorf("Claude argument %q suppresses the permission prompt channel required by permission autoreply", arg)
@@ -126,6 +150,12 @@ func validateRequestRuntimeOptions(req Request) error {
 		if err := rejectManagedArgs(req.ExtraArgs, "--model"); err != nil {
 			return fmt.Errorf("Pi model set by both Request.Model and ExtraArgs: %w", err)
 		}
+	}
+	if err := validateCodexApprovals(req); err != nil {
+		return err
+	}
+	if err := validatePiOptions(req); err != nil {
+		return err
 	}
 	if req.Codex.Sandbox == "" {
 		return nil

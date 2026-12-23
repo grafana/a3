@@ -3,6 +3,7 @@
 package codex
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -130,11 +131,25 @@ func contentText(raw json.RawMessage) string {
 
 // RuntimeConfig contains the values needed to start one managed Codex turn.
 type RuntimeConfig struct {
-	Prompt       string
-	Workdir      string
-	Continuation string
-	Model        string
-	Sandbox      string
+	Goal                  *providers.GoalAction
+	ForkOnBusy            bool
+	GroupQuestions        bool
+	Prompt                string
+	Workdir               string
+	Continuation          string
+	Model                 string
+	Sandbox               string
+	Ephemeral             bool
+	Config                map[string]any
+	DeveloperInstructions string
+	ApprovalPolicy        string
+	ApprovalsReviewer     string
+	Compact               bool
+	ImagePaths            []string
+	CollaborationMode     string
+	RevertBeforeTurn      string
+	// Skills are sent as skill items after the prompt's text.
+	Skills []Skill
 }
 
 // Text is one Codex assistant text delta.
@@ -152,6 +167,12 @@ type Activity struct {
 	Status   string
 	Label    string
 	Detail   string
+	// ExitCode is a finished command's exit code.
+	ExitCode *int
+	// Diff is a file change's unified diff.
+	Diff string
+	// MCP is an MCP tool call's server, tool, arguments, result and view.
+	MCP *providers.MCPCall
 }
 
 // Thread is one child-thread lifecycle snapshot.
@@ -159,6 +180,8 @@ type Thread struct {
 	ID       string
 	ParentID string
 	Status   string
+	// Title names the thread for the user, such as the agent's name.
+	Title string
 }
 
 // Completion describes the terminal state of one Codex turn.
@@ -169,14 +192,25 @@ type Completion struct {
 
 type Choice = appserver.Choice
 
+// Skill is a skill item of a turn.
+type Skill = appserver.Skill
+
 type Response = appserver.Response
 
 type Interaction = appserver.Interaction
 
 // RuntimeCallbacks project Codex protocol events into root orchestration.
 type RuntimeCallbacks struct {
-	Thread       func(Thread)
-	Text         func(Text)
+	Goal   func(*providers.Goal)
+	Thread func(Thread)
+	Text   func(Text)
+	// Reasoning receives reasoning summary deltas.
+	Reasoning func(Text)
+	// TextEnd receives the end of an assistant message after which the turn
+	// goes on.
+	TextEnd func(Text)
+	// ContextUsage receives each thread's context window after a model call.
+	ContextUsage func(providers.ContextUsage)
 	Activity     func(Activity)
 	Interaction  func(Interaction)
 	Continuation func(string) error
@@ -192,12 +226,18 @@ type Runtime struct {
 // NewRuntime creates a managed Codex app-server runtime over stdin.
 func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallbacks) *Runtime {
 	inner := appserver.New(stdin, appserver.Config{
-		Prompt: config.Prompt, Workdir: config.Workdir, Conversation: config.Continuation,
-		Model: config.Model, Sandbox: config.Sandbox,
+		ForkOnBusy:     config.ForkOnBusy,
+		GroupQuestions: config.GroupQuestions,
+		Prompt:         config.Prompt, Workdir: config.Workdir, Conversation: config.Continuation,
+		Model: config.Model, Sandbox: config.Sandbox, Ephemeral: config.Ephemeral,
+		Config: config.Config, DeveloperInstructions: config.DeveloperInstructions,
+		ApprovalPolicy: config.ApprovalPolicy, ApprovalsReviewer: config.ApprovalsReviewer,
+		Compact: config.Compact, ImagePaths: config.ImagePaths, CollaborationMode: config.CollaborationMode,
+		RevertBeforeTurn: config.RevertBeforeTurn, Skills: config.Skills, Goal: config.Goal,
 	}, appserver.Callbacks{
 		Thread: func(event appserver.Thread) {
 			if callbacks.Thread != nil {
-				callbacks.Thread(Thread{ID: event.ID, ParentID: event.ParentID, Status: event.Status})
+				callbacks.Thread(Thread{ID: event.ID, ParentID: event.ParentID, Status: event.Status, Title: event.Title})
 			}
 		},
 		Text: func(event appserver.Text) {
@@ -205,14 +245,26 @@ func NewRuntime(stdin io.Writer, config RuntimeConfig, callbacks RuntimeCallback
 				callbacks.Text(Text{ID: event.ID, ThreadID: event.ThreadID, Delta: event.Delta})
 			}
 		},
+		Reasoning: func(event appserver.Text) {
+			if callbacks.Reasoning != nil {
+				callbacks.Reasoning(Text{ID: event.ID, ThreadID: event.ThreadID, Delta: event.Delta})
+			}
+		},
+		TextEnd: func(event appserver.Text) {
+			if callbacks.TextEnd != nil {
+				callbacks.TextEnd(Text{ID: event.ID, ThreadID: event.ThreadID})
+			}
+		},
 		Activity: func(event appserver.Activity) {
 			if callbacks.Activity != nil {
 				callbacks.Activity(Activity{
 					ID: event.ID, ThreadID: event.ThreadID, Kind: event.Kind, Status: event.Status,
-					Label: event.Label, Detail: event.Detail,
+					Label: event.Label, Detail: event.Detail, ExitCode: event.ExitCode, Diff: event.Diff, MCP: event.MCP,
 				})
 			}
 		},
+		Goal:         callbacks.Goal,
+		ContextUsage: callbacks.ContextUsage,
 		Interaction:  callbacks.Interaction,
 		Conversation: callbacks.Continuation,
 		Complete: func(completion appserver.Completion) {
@@ -233,6 +285,27 @@ func (r *Runtime) HandleLine(line string) { r.inner.HandleLine(line) }
 
 // Interrupt asks app-server to interrupt the active turn.
 func (r *Runtime) Interrupt() error { return r.inner.Interrupt() }
+
+// Steer adds text to the active turn.
+func (r *Runtime) Steer(ctx context.Context, text string) error { return r.inner.Steer(ctx, text) }
+
+// StopThread interrupts one subagent's running turn.
+func (r *Runtime) StopThread(ctx context.Context, threadID string) error {
+	return r.inner.StopThread(ctx, threadID)
+}
+
+// MCPRequest sends one MCP Apps request on the run's thread.
+func (r *Runtime) MCPRequest(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	return r.inner.MCPRequest(ctx, method, params)
+}
+
+// ControlGoal runs a native goal RPC on the active thread.
+func (r *Runtime) ControlGoal(ctx context.Context, action providers.GoalAction) (*providers.Goal, error) {
+	return r.inner.ControlGoal(ctx, action)
+}
+
+// EndGoals releases goal waiters and timers after an unexpected process exit.
+func (r *Runtime) EndGoals() { r.inner.EndGoals() }
 
 // Stop interrupts and settles the active turn.
 func (r *Runtime) Stop() error { return r.inner.Stop() }

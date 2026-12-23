@@ -608,7 +608,7 @@ steps:
   - uses: actions/checkout@v6
 
   - id: get-secrets
-    uses: grafana/shared-workflows/actions/get-vault-secrets@v2.0.0
+    uses: grafana/shared-workflows/actions/get-vault-secrets@9db747257befb42b5a69e806d2eb3f722110e0e0 # get-vault-secrets/v2.2.1
     with:
       vault_instance: dev
       repo_secrets: |

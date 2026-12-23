@@ -269,3 +269,90 @@ func (r *gatedStartRunner) StartProcess(ctx context.Context, spec CommandSpec) (
 	}
 	return r.delegate.StartProcess(ctx, spec)
 }
+
+func TestConcurrentCloseWaitsForTheSameCleanup(t *testing.T) {
+	runner := newFakeRunner()
+	client := New(withProcessRunner(runner))
+	if _, err := client.Start(t.Context(), Request{Provider: TestEcho}); err != nil {
+		t.Fatal(err)
+	}
+	process := runner.waitForProcess(t)
+	first := make(chan error, 1)
+	second := make(chan error, 1)
+	go func() { first <- client.Close() }()
+	<-process.killCh
+	go func() { second <- client.Close() }()
+	returnedEarly := false
+	select {
+	case err := <-second:
+		returnedEarly = true
+		t.Errorf("concurrent Close returned before owned process exited: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	process.finish(nil)
+	if err := <-first; err != nil {
+		t.Error(err)
+	}
+	if !returnedEarly {
+		if err := <-second; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestRepeatedCloseKeepsTheCleanupError(t *testing.T) {
+	runner := newFakeRunner()
+	want := errors.New("termination failed")
+	client := New(withProcessRunner(cleanupErrorRunner{runner: runner, err: want}))
+	if _, err := client.Start(t.Context(), Request{Provider: TestEcho}); err != nil {
+		t.Fatal(err)
+	}
+	process := runner.waitForProcess(t)
+	go func() { <-process.killCh; process.finish(nil) }()
+	for i := range 2 {
+		if err := client.Close(); !errors.Is(err, want) {
+			t.Errorf("Close %d = %v, want original cleanup error", i+1, err)
+		}
+	}
+}
+
+type cleanupErrorRunner struct {
+	runner *fakeRunner
+	err    error
+}
+
+func (r cleanupErrorRunner) StartProcess(ctx context.Context, spec CommandSpec) (proc.Process, error) {
+	process, err := r.runner.StartProcess(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	return cleanupErrorProcess{Process: process, err: r.err}, nil
+}
+
+type cleanupErrorProcess struct {
+	proc.Process
+	err error
+}
+
+func (p cleanupErrorProcess) Kill() error { return errors.Join(p.Process.Kill(), p.err) }
+
+func TestStopReturnsRecordedCleanupFailure(t *testing.T) {
+	runner := newFakeRunner()
+	client := New(withProcessRunner(runner))
+	t.Cleanup(func() {
+		if err := client.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	conversation, err := client.Start(t.Context(), Request{Provider: TestEcho})
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := runner.waitForProcess(t)
+	// Descendant inspection/cleanup records failures through this same path.
+	conversation.setCaptureError(errors.ErrUnsupported)
+	go func() { <-process.killCh; process.finish(nil) }()
+	if err := conversation.Stop(t.Context(), true); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("Stop = %v, want cleanup failure", err)
+	}
+}

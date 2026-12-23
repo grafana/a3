@@ -49,7 +49,8 @@ type chunk struct {
 type Data struct {
 	// Name becomes the chunk type data-{name}. "activity", "continuation",
 	// "conversation", and "interaction" are reserved for provider-neutral a3
-	// stream events.
+	// stream events, along with the concrete a3.<name> library event names
+	// listed in the package README. Other a3.* names remain application-owned.
 	Name string
 	// ID optionally identifies stateful data that later chunks can reconcile.
 	ID string

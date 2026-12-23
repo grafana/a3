@@ -17,19 +17,23 @@ import (
 
 const maxActivityDetailBytes = 2048
 
-// Build returns the Cursor Agent CLI command for req.
-//
-// The prompt, resumed session, and model travel over the Agent Client Protocol
-// rather than argv. Cursor exposes its ACP agent as a subcommand, so caller
-// arguments follow it.
+// PermissionTitle is the title of Cursor's permission prompt for an MCP tool.
+func PermissionTitle(server, tool string) string {
+	return server + "-" + tool + ": " + tool
+}
+
+// Build returns the Cursor Agent CLI command for req.  The prompt, resumed session, and
+// model travel over the Agent Client Protocol rather than argv. Cursor exposes its ACP
+// agent as a subcommand that takes no options of its own, and reads any argument after
+// it as a prompt for its interactive mode, so caller arguments are global options in
+// front of it.  puts them after "acp".
 func Build(req providers.Request) (providers.CommandSpec, error) {
 	if err := rejectManagedArgs(req.ExtraArgs,
 		"-p", "--print", "-f", "--force", "--yolo", "--output-format", "--stream-partial-output", "--resume", "--continue",
 	); err != nil {
 		return providers.CommandSpec{}, err
 	}
-	args := []string{"acp"}
-	args = append(args, req.ExtraArgs...)
+	args := append(append([]string(nil), req.ExtraArgs...), "acp")
 	return providers.CommandSpec{
 		Path:    commandPath(req, "A3_CURSOR_BIN", "cursor-agent"),
 		Args:    args,
@@ -139,7 +143,7 @@ func toolActivity(id, name string, input map[string]any, status string) provider
 	if len(input) > 0 {
 		detail = boundedDetail(input)
 	}
-	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail}
+	return providers.Activity{ID: id, Kind: kind, Status: status, Label: label, Detail: detail, Tool: name}
 }
 
 func classifyTool(name string) string {

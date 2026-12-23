@@ -1,0 +1,15 @@
+data: {"type":"start","messageId":"namespace-test"}
+
+data: {"type":"data-a3.application","data":"still application-owned"}
+
+data: {"type":"start-step"}
+
+data: {"type":"data-notice","id":"application-1","data":{"message":"application notice"}}
+
+data: {"type":"data-a3.notice","data":{"id":"library-1","level":"info","title":"","message":"library notice","source":"","customType":""}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"finish","finishReason":"stop"}
+
+data: [DONE]

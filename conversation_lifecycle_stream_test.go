@@ -147,6 +147,7 @@ func TestProcessLifecycleIsSharedByEveryProvider(t *testing.T) {
 		Qwen,
 		Opencode,
 		Pi,
+		GrafanaAssistant,
 		TestEcho,
 	}
 	for _, provider := range providers {

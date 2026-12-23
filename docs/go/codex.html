@@ -109,6 +109,16 @@
 			
 			
 				
+				<dd><a href="#ApprovalPolicy">type ApprovalPolicy</a></dd>
+				
+				
+			
+				
+				<dd><a href="#ApprovalsReviewer">type ApprovalsReviewer</a></dd>
+				
+				
+			
+				
 				<dd><a href="#Options">type Options</a></dd>
 				
 					
@@ -117,7 +127,17 @@
 				
 			
 				
+				<dd><a href="#Overrides">type Overrides</a></dd>
+				
+				
+			
+				
 				<dd><a href="#Sandbox">type Sandbox</a></dd>
+				
+				
+			
+				
+				<dd><a href="#Skill">type Skill</a></dd>
 				
 				
 			
@@ -148,7 +168,72 @@
 		
 			
 			
-			<h2 id="Options">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=554:690#L7">Options</a>
+			<h2 id="ApprovalPolicy">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=589:615#L9">ApprovalPolicy</a>
+				<a class="permalink" href="#ApprovalPolicy">&#xb6;</a>
+				
+				
+			</h2>
+			<p>ApprovalPolicy is when Codex asks before it acts.
+
+			<pre>type ApprovalPolicy <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// ApprovalUntrusted asks before every command that Codex does not trust.</span>
+    <span id="ApprovalUntrusted">ApprovalUntrusted</span> <a href="#ApprovalPolicy">ApprovalPolicy</a> = &#34;untrusted&#34;
+    <span class="comment">// ApprovalOnRequest lets the model decide when to ask.</span>
+    <span id="ApprovalOnRequest">ApprovalOnRequest</span> <a href="#ApprovalPolicy">ApprovalPolicy</a> = &#34;on-request&#34;
+    <span class="comment">// ApprovalNever never asks. A request that needs approval is refused.</span>
+    <span id="ApprovalNever">ApprovalNever</span> <a href="#ApprovalPolicy">ApprovalPolicy</a> = &#34;never&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="ApprovalsReviewer">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=1030:1059#L21">ApprovalsReviewer</a>
+				<a class="permalink" href="#ApprovalsReviewer">&#xb6;</a>
+				
+				
+			</h2>
+			<p>ApprovalsReviewer is who answers Codex approval requests.
+
+			<pre>type ApprovalsReviewer <a href="https://pkg.go.dev/builtin#string">string</a></pre>
+
+			
+				
+				<pre>const (
+    <span class="comment">// ReviewerUser sends approval requests to the interaction handler.</span>
+    <span id="ReviewerUser">ReviewerUser</span> <a href="#ApprovalsReviewer">ApprovalsReviewer</a> = &#34;user&#34;
+    <span class="comment">// ReviewerAutoReview lets a Codex subagent approve or deny low-risk</span>
+    <span class="comment">// requests. The rest reach the interaction handler.</span>
+    <span id="ReviewerAutoReview">ReviewerAutoReview</span> <a href="#ApprovalsReviewer">ApprovalsReviewer</a> = &#34;auto_review&#34;
+)</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Options">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=1402:3010#L32">Options</a>
 				<a class="permalink" href="#Options">&#xb6;</a>
 				
 				
@@ -156,9 +241,38 @@
 			<p>Options configures the Codex provider.
 
 			<pre>type Options struct {
+<span id="Options.ForkOnBusy"></span>    <span class="comment">// ForkOnBusy permits resuming a busy thread by forking its history.</span>
+    <span class="comment">// The default reports a3.ErrSessionBusy and preserves the requested session.</span>
+    ForkOnBusy <a href="https://pkg.go.dev/builtin#bool">bool</a>
 <span id="Options.Sandbox"></span>    <span class="comment">// Sandbox selects the Codex app-server sandbox policy. Empty uses Codex&#39;s</span>
     <span class="comment">// default policy.</span>
     Sandbox <a href="#Sandbox">Sandbox</a>
+<span id="Options.Ephemeral"></span>    <span class="comment">// Ephemeral asks the app server not to persist or return conversation state</span>
+    <span class="comment">// for a fresh thread. It cannot be combined with a resumed continuation.</span>
+    Ephemeral <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="Options.Overrides"></span>    <span class="comment">// Overrides supplies optional native configuration and named skills.</span>
+    Overrides *<a href="#Overrides">Overrides</a>
+<span id="Options.DeveloperInstructions"></span>    <span class="comment">// DeveloperInstructions are appended to Codex&#39;s own instructions for the</span>
+    <span class="comment">// thread.</span>
+    DeveloperInstructions <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Options.ApprovalPolicy"></span>    <span class="comment">// ApprovalPolicy is sent in thread/start and thread/resume. Empty sends</span>
+    <span class="comment">// ApprovalOnRequest.</span>
+    ApprovalPolicy <a href="#ApprovalPolicy">ApprovalPolicy</a>
+<span id="Options.ApprovalsReviewer"></span>    <span class="comment">// ApprovalsReviewer is sent in thread/start and thread/resume. Empty</span>
+    <span class="comment">// leaves Codex&#39;s default, ReviewerUser.</span>
+    ApprovalsReviewer <a href="#ApprovalsReviewer">ApprovalsReviewer</a>
+<span id="Options.Compact"></span>    <span class="comment">// Compact compacts the resumed thread with thread/compact/start instead</span>
+    <span class="comment">// of starting a turn with the prompt. It needs a continuation.</span>
+    Compact <a href="https://pkg.go.dev/builtin#bool">bool</a>
+<span id="Options.CollaborationMode"></span>    <span class="comment">// CollaborationMode sends the turn in Codex&#39;s &#34;plan&#34; or &#34;default&#34;</span>
+    <span class="comment">// collaboration mode. Empty keeps the thread&#39;s mode. The thread&#39;s model</span>
+    <span class="comment">// and effort fill the mode&#39;s settings, which Codex requires.</span>
+    CollaborationMode <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Options.RevertBeforeTurn"></span>    <span class="comment">// RevertBeforeTurn rewinds the resumed thread to before this Codex turn</span>
+    <span class="comment">// ID, with thread/revert, before the prompt&#39;s turn starts. The reverted</span>
+    <span class="comment">// turns leave the thread&#39;s history; their file changes stay. It needs a</span>
+    <span class="comment">// continuation.</span>
+    RevertBeforeTurn <a href="https://pkg.go.dev/builtin#string">string</a>
 }
 </pre>
 
@@ -172,7 +286,7 @@
 
 			
 				
-				<h3 id="WithSandbox">func <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=764:805#L14">WithSandbox</a>
+				<h3 id="WithSandbox">func <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=3201:3242#L74">WithSandbox</a>
 					<a class="permalink" href="#WithSandbox">&#xb6;</a>
 					
 					
@@ -188,7 +302,38 @@
 		
 			
 			
-			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=136:155#L1">Sandbox</a>
+			<h2 id="Overrides">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=3432:3684#L80">Overrides</a>
+				<a class="permalink" href="#Overrides">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Overrides holds optional native Codex configuration and named skills.
+Options remains comparable when selecting or comparing provider settings.
+
+			<pre>type Overrides struct {
+<span id="Overrides.Config"></span>    <span class="comment">// Config holds config.toml overrides keyed by dotted path. Values travel</span>
+    <span class="comment">// over stdin, never argv or the environment.</span>
+    Config map[<a href="https://pkg.go.dev/builtin#string">string</a>]<a href="https://pkg.go.dev/encoding/json">json</a>.<a href="https://pkg.go.dev/encoding/json#RawMessage">RawMessage</a>
+<span id="Overrides.Skills"></span>    <span class="comment">// Skills are named skills included with the prompt.</span>
+    Skills []<a href="#Skill">Skill</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Sandbox">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=160:179#L1">Sandbox</a>
 				<a class="permalink" href="#Sandbox">&#xb6;</a>
 				
 				
@@ -207,6 +352,33 @@
     <span class="comment">// SandboxDangerFullAccess disables filesystem sandbox restrictions.</span>
     <span id="SandboxDangerFullAccess">SandboxDangerFullAccess</span> <a href="#Sandbox">Sandbox</a> = &#34;danger-full-access&#34;
 )</pre>
+			
+
+			
+
+			
+			
+			
+
+			
+
+			
+		
+			
+			
+			<h2 id="Skill">type <a href="https://github.com/grafana/a3/blob/main/pkg/codex/options.go?s=3080:3127#L68">Skill</a>
+				<a class="permalink" href="#Skill">&#xb6;</a>
+				
+				
+			</h2>
+			<p>Skill is one Codex skill a turn uses: its name and its SKILL.md.
+
+			<pre>type Skill struct {
+<span id="Skill.Name"></span>    Name <a href="https://pkg.go.dev/builtin#string">string</a>
+<span id="Skill.Path"></span>    Path <a href="https://pkg.go.dev/builtin#string">string</a>
+}
+</pre>
+
 			
 
 			

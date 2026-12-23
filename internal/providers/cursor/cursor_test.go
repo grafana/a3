@@ -7,6 +7,7 @@ package cursor
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func TestBuildStartsTheACPAgentAndKeepsExtraArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The prompt and resumed session belong to the protocol, not to argv.
-	want := []string{"acp", "--trust"}
+	want := []string{"--trust", "acp"}
 	if !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("Args = %#v, want %#v", spec.Args, want)
 	}
@@ -55,12 +56,25 @@ func TestParseOwnsCursorStreamEvents(t *testing.T) {
 		t.Fatalf("text = %#v, want %#v", event.Text, wantText)
 	}
 	event = Parse(`{"type":"tool_call","subtype":"started","call_id":"tool-1","tool_call":{"shellToolCall":{"args":{"command":"go test ./..."}}}}`)
-	wantActivity := []providers.Activity{{ID: "cursor:tool-1", Kind: "command", Status: "running", Label: "go test ./...", Detail: `{"command":"go test ./..."}`}}
+	wantActivity := []providers.Activity{{ID: "cursor:tool-1", Tool: "shellToolCall", Kind: "command", Status: "running", Label: "go test ./...", Detail: `{"command":"go test ./..."}`}}
 	if !reflect.DeepEqual(event.Activities, wantActivity) {
 		t.Fatalf("activities = %#v, want %#v", event.Activities, wantActivity)
 	}
 	event = Parse(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"authentication failed"}`)
 	if event.Err == nil || !strings.Contains(event.Err.Error(), "authentication failed") {
 		t.Fatalf("error = %v, want authentication failure", event.Err)
+	}
+}
+
+func TestBuildPutsCallerOptionsBeforeTheACPCommand(t *testing.T) {
+	spec, err := Build(providers.Request{CommandPath: "/opt/cursor-agent", ExtraArgs: []string{"--sandbox", "enabled"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"--sandbox", "enabled", "acp"}; !slices.Equal(spec.Args, want) {
+		t.Fatalf("args = %q, want %q", spec.Args, want)
+	}
+	if _, err := Build(providers.Request{ExtraArgs: []string{"--force"}}); err == nil {
+		t.Fatal("a managed flag was accepted")
 	}
 }

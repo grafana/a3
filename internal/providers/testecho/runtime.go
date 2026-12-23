@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 )
 
@@ -165,7 +166,11 @@ func (r *Runtime) closeIfIdle() error {
 	}
 	r.closed = true
 	r.mu.Unlock()
-	return r.stdin.Close()
+	err := r.stdin.Close()
+	if errors.Is(err, os.ErrClosed) {
+		return nil
+	}
+	return err
 }
 
 func (r *Runtime) writeJSON(value any) error {

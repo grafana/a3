@@ -106,6 +106,21 @@ func (r *streamRenderer) interaction(event a3.InteractionEvent) {
 	if prompt := strings.TrimSpace(event.Prompt); prompt != "" && collapse(prompt) != title {
 		r.write(prompt)
 	}
+	if event.Kind == a3.InteractionKindQuestion && len(event.Questions) > 0 {
+		for _, question := range event.Questions {
+			r.write(fmt.Sprintf("%s [%s]", question.Text, question.ID))
+			for i, option := range question.Options {
+				r.write(fmt.Sprintf("  %d) %s", i+1, option.Label))
+			}
+		}
+		if len(event.Questions) == 1 {
+			r.write("Reply with a choice number, answer text, or /cancel.")
+		} else {
+			r.write(`Reply with a JSON object keyed by question ID, using {"selected":["choice"]} or {"text":"answer"} for each answer. /cancel cancels.`)
+		}
+		return
+	}
+
 	for index, choice := range event.Choices {
 		line := fmt.Sprintf("  %d) %s", index+1, collapse(choice.Label))
 		if description := collapse(choice.Description); description != "" {

@@ -19,12 +19,17 @@ type processRunner interface {
 }
 
 type osProcessRunner struct{}
+type processOwnerContextKey struct{}
 
 func (osProcessRunner) StartProcess(ctx context.Context, spec CommandSpec) (proc.Process, error) {
+	env := spec.Env
+	if owner, ok := ctx.Value(processOwnerContextKey{}).(string); ok {
+		env = append(append([]string(nil), env...), proc.OwnerEnv+"="+owner)
+	}
 	return proc.Start(ctx, proc.Command{
 		Path:    spec.Path,
 		Args:    spec.Args,
-		Env:     spec.Env,
+		Env:     env,
 		Workdir: spec.Workdir,
 	})
 }

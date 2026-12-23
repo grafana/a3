@@ -22,7 +22,7 @@ func TestPipeStreamProjectsTextAndReconcilesActivity(t *testing.T) {
 	t.Parallel()
 
 	when := time.Date(2026, time.August, 2, 21, 30, 0, 0, time.UTC)
-	result := a3.Result{ID: "conversation-1", Message: "hi 世界"}
+	result := a3.Result{ID: "conversation-1", Message: "hi 世界", Stderr: "retained tail\n", StderrTruncated: true}
 	chunks := chunkStream(
 		Event(a3.TextEvent{ID: "assistant", Delta: "hi "}),
 		Event(a3.ActivityEvent{

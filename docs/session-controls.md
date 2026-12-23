@@ -15,7 +15,9 @@ or free text. `ValidateQuestionAnswers` validates a response. Existing single
 selection and text replies still work. Codex retains individual question delivery
 by default; `Request.GroupQuestions` opts into grouped questions. Secret answers
 are excluded from streams and replay. Permission prompts can carry a plan and
-accept denial feedback independently of question answers.
+accept denial feedback independently of question answers. Claude shell approvals
+also carry the complete command in `InteractionEvent.Command`, independent of
+the tool's display name. Hosts must show it in full before allowing execution.
 
 `Request.Images` accepts absolute paths and image media types for Claude, Codex,
 Cursor SDK, Pi and ACP providers. `Request.Attachments` carries other files for
@@ -33,7 +35,7 @@ own storage of any returned credential.
 
 These three operations accept the existing `Request`, but ignore `Prompt`,
 `Continuation`, `Images`, `Attachments`, `GroupQuestions` and `FollowSubagents`.
-They also ignore turn actions: `OpenCode.RewindAfterMessage`,
+They also ignore `Claude.SkillCommand` and turn actions: `OpenCode.RewindAfterMessage`,
 `CursorSDK.Summarize`, Codex's `ForkOnBusy`, `Compact`, `CollaborationMode` and
 `RevertBeforeTurn`, and all Pi turn options. Ignored image and attachment paths
 are never opened. The caller's request is unchanged.
@@ -83,8 +85,10 @@ recorded before stopping the CLI, but a hidden detached child after a normal
 exit may remain alive. This platform limitation does not make unrelated
 conversations fail.
 
-After a CLI exits, capture publishes output for up to 250 milliseconds before
-finishing the conversation. If descendants still hold stdout/stderr open, the
+After a CLI exits, capture allows up to 250 milliseconds of additional pipe-read
+waiting before finishing the conversation. Time spent delivering captured lines
+to stdout handlers or provider parsers does not consume this budget, so a busy
+handler does not discard already buffered final output. If descendants still hold stdout/stderr open, the
 client keeps draining those pipes and discards late output without changing the
 completed result. This keeps writing background servers alive without retaining
 an unbounded output buffer. Drain resources are released at EOF or explicitly
@@ -163,3 +167,25 @@ The AI UI adapter projects the additional events as named data parts, preserves
 question/task metadata, and starts a new text part after mid-turn commentary.
 The CLI supports individual questions interactively and grouped answers as JSON
 keyed by question ID; `/cancel` cancels a prompt.
+
+## Claude skill commands
+
+Set `Request.Claude.SkillCommand` to a user-selected command such as
+`/review the diff`. It becomes a separate final text block in the initial user
+message, after the prompt and any images. Claude requires the command to start
+a text block. Follow-up and steering messages do not repeat it. The caller owns
+skill selection and must not derive commands from untrusted context.
+
+## Single-consumer streams and inactivity
+
+`Request.SingleConsumerStream` discards events only after delivery to a sole
+`StreamDeltas` subscriber. Compaction pauses while several subscribers are
+active. Leave `EventHistoryLimit` at zero to keep undelivered events; late
+subscribers receive a replay gap for history already consumed. A canceled
+subscriber does not discard its undelivered event. Full cumulative text is
+released when the sole delta subscriber drains the closed stream.
+
+An open Antigravity prompt fails after 15 minutes without progress. Agent and
+subagent updates reset the watchdog. Pending permission and question prompts
+pause it so time spent waiting for the user does not fail the turn. Other ACP
+providers keep their existing behavior.

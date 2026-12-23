@@ -66,6 +66,30 @@ func TestPermissionPromptPrefersProviderDescription(t *testing.T) {
 	}
 }
 
+func TestABashPromptIsTheCommandNotItsDescription(t *testing.T) {
+	interaction := capturePermissionInteraction(
+		t,
+		`{"type":"control_request","request_id":"perm-5","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build","description":"Clean the build"},"title":"Clean the build","display_name":"Shell","description":"Clean the build"}}`,
+	)
+	if interaction.Prompt != "rm -rf build" {
+		t.Fatalf("prompt = %q, want the command the user approves", interaction.Prompt)
+	}
+	if interaction.Command != "rm -rf build" {
+		t.Fatalf("command = %q, want the command, whatever the display name", interaction.Command)
+	}
+}
+
+func TestALongBashCommandStaysWholeInItsPrompt(t *testing.T) {
+	command := "echo " + strings.Repeat("x", 4096)
+	interaction := capturePermissionInteraction(
+		t,
+		`{"type":"control_request","request_id":"perm-6","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"`+command+`"}}}`,
+	)
+	if interaction.Prompt != command {
+		t.Fatalf("prompt has %d bytes, want the whole %d-byte command", len(interaction.Prompt), len(command))
+	}
+}
+
 func TestCallerQuestionCancelDoesNotInterruptTheTurn(t *testing.T) {
 	interaction, stdin := capturePermissionInteractionStdin(
 		t,
@@ -307,6 +331,93 @@ func TestTheFirstMessageCarriesTheImagesAfterItsText(t *testing.T) {
 	}
 	if string(queued.Message.Content) != `"and this?"` {
 		t.Fatalf("a later message = %s, want plain text", queued.Message.Content)
+	}
+}
+
+func TestTheFirstMessageEndsWithTheSkillCommandBlock(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		images []providers.Image
+		want   string
+	}{
+		{
+			name: "text only",
+			want: `[{"type":"text","text":"ok, merged. /wrap-up-thread"},{"type":"text","text":"/wrap-up-thread"}]`,
+		},
+		{
+			name:   "after the images",
+			images: []providers.Image{{MediaType: "image/png", Data: "cG5n"}},
+			want: `[{"type":"text","text":"ok, merged. /wrap-up-thread"},` +
+				`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"cG5n"}},` +
+				`{"type":"text","text":"/wrap-up-thread"}]`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdin := &bytes.Buffer{}
+			runtime := NewRuntime(nopWriteCloser{stdin}, RuntimeConfig{
+				Prompt: "ok, merged. /wrap-up-thread", Images: tc.images, SkillCommand: "/wrap-up-thread",
+			}, RuntimeCallbacks{})
+			if err := runtime.Start(); err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			if err := runtime.Send(t.Context(), "and /wrap-up-thread again"); err != nil {
+				t.Fatalf("Send() error = %v", err)
+			}
+			runtime.HandleLine(`{"type":"control_response","response":{"subtype":"success","request_id":"a3-initialize"}}`)
+
+			lines := strings.Split(strings.TrimSpace(stdin.String()), "\n")
+			if len(lines) != 3 {
+				t.Fatalf("got %d lines, want initialize and two messages: %q", len(lines), stdin.String())
+			}
+			var first, queued struct {
+				Message struct {
+					Content json.RawMessage `json:"content"`
+				} `json:"message"`
+			}
+			if err := json.Unmarshal([]byte(lines[1]), &first); err != nil {
+				t.Fatal(err)
+			}
+			var got, wanted any
+			if err := json.Unmarshal(first.Message.Content, &got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tc.want), &wanted); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, wanted) {
+				t.Fatalf("first content = %s, want %s", first.Message.Content, tc.want)
+			}
+			if err := json.Unmarshal([]byte(lines[2]), &queued); err != nil {
+				t.Fatal(err)
+			}
+			if string(queued.Message.Content) != `"and /wrap-up-thread again"` {
+				t.Fatalf("a later message = %s, want plain text without the command block", queued.Message.Content)
+			}
+		})
+	}
+}
+
+func TestAPromptWithoutASkillCommandStaysPlainText(t *testing.T) {
+	stdin := &bytes.Buffer{}
+	runtime := NewRuntime(nopWriteCloser{stdin}, RuntimeConfig{Prompt: "hello"}, RuntimeCallbacks{})
+	if err := runtime.Start(); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	runtime.HandleLine(`{"type":"control_response","response":{"subtype":"success","request_id":"a3-initialize"}}`)
+	lines := strings.Split(strings.TrimSpace(stdin.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines, want initialize and the prompt: %q", len(lines), stdin.String())
+	}
+	var first struct {
+		Message struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &first); err != nil {
+		t.Fatal(err)
+	}
+	if string(first.Message.Content) != `"hello"` {
+		t.Fatalf("content = %s, want plain text", first.Message.Content)
 	}
 }
 

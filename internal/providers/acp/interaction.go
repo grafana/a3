@@ -99,6 +99,7 @@ func (r *Runtime) RequestPermission(ctx context.Context, request acpsdk.RequestP
 		return acpsdk.RequestPermissionResponse{}, err
 	}
 
+	r.NoteProgress()
 	if outcome, ok := r.preapprovedOutcome(request); ok {
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
 	}
@@ -145,6 +146,7 @@ func (r *Runtime) RequestPermission(ctx context.Context, request acpsdk.RequestP
 
 	select {
 	case outcome := <-permission.result:
+		r.NoteProgress()
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
 	case <-permission.canceled:
 		return acpsdk.RequestPermissionResponse{}, context.Canceled

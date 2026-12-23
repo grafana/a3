@@ -127,8 +127,9 @@ type Conversation struct {
 	waitErr          error
 	protocolErr      error
 	captureErr       error
+	providerExited   chan struct{}
+	capturePumps     sync.WaitGroup
 	captureDetached  atomic.Bool
-	captureMu        sync.RWMutex
 	finished         bool
 	stopped          bool
 	expectedShutdown bool
@@ -619,30 +620,27 @@ func (r *Conversation) captureRPC(reader io.Reader, handleLine func(string)) {
 
 func (r *Conversation) captureLines(reader io.Reader, typ EventType, handleLine func(string)) {
 	defer r.capWG.Done()
-	err := scanLines(&drainingCaptureReader{Reader: reader, detached: &r.captureDetached}, typ, func(event Event) {
-		r.captureMu.RLock()
-		defer r.captureMu.RUnlock()
-		if r.captureDetached.Load() {
-			return
-		}
+	capture := &captureReader{
+		source:    reader,
+		exited:    r.providerExited,
+		remaining: 250 * time.Millisecond,
+		requests:  make(chan int),
+		results:   make(chan captureRead),
+		stop:      make(chan struct{}),
+	}
+	r.capturePumps.Go(capture.pump)
+	defer close(capture.stop)
+	err := scanLines(capture, typ, func(event Event) {
 		r.emit(event)
 		if handleLine != nil {
 			handleLine(event.Data)
 		}
 	})
-	r.captureMu.RLock()
-	detached := r.captureDetached.Load()
-	if err != nil && !detached {
-		r.setCaptureError(fmt.Errorf("capture %s: %w", typ, err))
+	if capture.detached || err != nil {
+		r.captureDetached.Store(true)
 	}
-	r.captureMu.RUnlock()
-	if detached {
-		// A scanner limit can stop scanning buffered data after detachment.
-		// Continue draining without retaining output until EOF or a read error;
-		// neither belongs to the already completed conversation's result.
-		if _, err := io.Copy(io.Discard, reader); err != nil {
-			return // Late read errors end draining without changing the completed result.
-		}
+	if err != nil {
+		r.setCaptureError(fmt.Errorf("capture %s: %w", typ, err))
 	}
 }
 
@@ -661,20 +659,12 @@ func (r *Conversation) wait() {
 			r.setCaptureError(fmt.Errorf("end processes left by the stopped conversation: %w", err))
 		}
 	}
-	// Detached children can retain the capture pipes after the provider exits.
-	// After the grace period stop publishing output, but keep draining the
-	// inherited pipes so a writing descendant can survive until explicit Close.
-	captured := make(chan struct{})
-	go func() { r.capWG.Wait(); close(captured) }()
-	timer := time.NewTimer(250 * time.Millisecond)
-	defer timer.Stop()
-	select {
-	case <-captured:
-	case <-timer.C:
-		r.captureMu.Lock()
-		r.captureDetached.Store(true)
-		r.captureMu.Unlock()
-		r.client.retainCapture(r.proc, captured)
+	close(r.providerExited)
+	r.capWG.Wait()
+	if r.captureDetached.Load() {
+		drained := make(chan struct{})
+		go func() { r.capturePumps.Wait(); close(drained) }()
+		r.client.retainCapture(r.proc, drained)
 	}
 	r.stopInteractions()
 	if r.claudeRPC != nil {

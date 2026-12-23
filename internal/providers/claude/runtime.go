@@ -14,7 +14,8 @@ import (
 )
 
 type RuntimeConfig struct {
-	Prompt string
+	SkillCommand string
+	Prompt       string
 	// Images go after the text of Prompt, in the same user message.
 	Images []providers.Image
 	// PlanExitPermissionMode is the mode Claude Code takes when the user
@@ -55,6 +56,9 @@ type Interaction struct {
 	Questions []providers.Question
 	// Plan is ExitPlanMode's plan.
 	Plan string
+	// Command is the shell command of a Bash prompt, whatever its display
+	// name, empty for any other tool.
+	Command string
 	// Feedback reports a permission prompt whose deny takes Response.Feedback.
 	Feedback bool
 	Respond  func(context.Context, Response) error
@@ -395,12 +399,11 @@ func (r *Runtime) handlePermission(id, toolName string, input map[string]any, th
 	if displayName == "" {
 		displayName = toolName
 	}
-	// Show exactly what is being approved, including whitespace and long commands.
-	// A display name or description may summarize a different action.
-	if toolName == "Bash" {
-		if command, ok := input["command"].(string); ok && strings.TrimSpace(command) != "" {
-			title = command
-		}
+	// A shell command's prompt is the command itself, whatever its length, not
+	// Claude's description of it, so the user approves exactly what runs.
+	command := commandOf(toolName, input)
+	if command != "" {
+		title = command
 	}
 	if title == "" {
 		title = firstNonEmpty(description, decisionReason)
@@ -445,7 +448,7 @@ func (r *Runtime) handlePermission(id, toolName string, input map[string]any, th
 	}
 	r.callbacks.Interaction(Interaction{
 		ID: id, ThreadID: r.taskThread(threadID), Kind: kind, Title: displayName, Prompt: title,
-		Choices: choices, Questions: pending.questions, Plan: planOf(toolName, input), Feedback: kind == "permission",
+		Choices: choices, Questions: pending.questions, Plan: planOf(toolName, input), Command: command, Feedback: kind == "permission",
 		Respond: func(ctx context.Context, response Response) error {
 			return r.respondPermission(ctx, id, response)
 		},
@@ -465,6 +468,19 @@ func planOf(toolName string, input map[string]any) string {
 	}
 	plan, _ := input["plan"].(string)
 	return plan
+}
+
+// commandOf is the shell command of a Bash permission request, empty for any
+// other tool.
+func commandOf(toolName string, input map[string]any) string {
+	if toolName != "Bash" {
+		return ""
+	}
+	command, _ := input["command"].(string)
+	if strings.TrimSpace(command) == "" {
+		return ""
+	}
+	return command
 }
 
 func compactToolInput(input map[string]any) string {
@@ -590,7 +606,7 @@ func (r *Runtime) initialize() error {
 	}
 	messages := make([]map[string]any, 0, len(r.queued)+1)
 	if r.config.Prompt != "" {
-		prompt := userMessage(r.config.Prompt, r.config.Images...)
+		prompt := promptMessage(r.config.Prompt, r.config.Images, r.config.SkillCommand)
 		// A UUID makes Claude Code report the prompt's progress, which shows that it can
 		// steer.
 		prompt["uuid"] = newMessageUUID()
@@ -693,15 +709,22 @@ func (r *Runtime) writeJSONLocked(value any) error {
 }
 
 func userMessage(text string, images ...providers.Image) map[string]any {
+	return promptMessage(text, images, "")
+}
+
+func promptMessage(text string, images []providers.Image, skillCommand string) map[string]any {
 	var content any = text
 
-	if len(images) > 0 {
+	if len(images) > 0 || skillCommand != "" {
 		blocks := []map[string]any{{"type": "text", "text": text}}
 		for _, image := range images {
 			blocks = append(blocks, map[string]any{
 				"type":   "image",
 				"source": map[string]any{"type": "base64", "media_type": image.MediaType, "data": image.Data},
 			})
+		}
+		if skillCommand != "" {
+			blocks = append(blocks, map[string]any{"type": "text", "text": skillCommand})
 		}
 		content = blocks
 	}
